@@ -11,6 +11,7 @@ export function Sheet({
   onClose,
   title,
   description,
+  leading,
   children,
   footer,
   variant = "side",
@@ -20,6 +21,7 @@ export function Sheet({
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
+  leading?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   variant?: "side" | "center";
@@ -83,17 +85,18 @@ export function Sheet({
           ),
       )}
     >
-      <div className="flex items-start gap-3 px-6 pt-6 pb-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex shrink-0 items-start gap-3 px-6 pt-6 pb-4">
+        {leading && <div className="shrink-0">{leading}</div>}
+        <div className={cx("min-w-0 flex-1", !!leading && "self-center")}>
           <h2 id={titleId} className="text-title font-semibold">{title}</h2>
           {description && <div id={descriptionId} className="mt-1 text-body text-fg-muted">{description}</div>}
         </div>
-        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2">
+        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2 min-h-11 min-w-11">
           <XIcon />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">{children}</div>
-      {footer && <div className="border-t border-line px-6 py-4">{footer}</div>}
+      {footer && <div className="shrink-0 border-t border-line px-6 py-4">{footer}</div>}
     </dialog>
   );
 }

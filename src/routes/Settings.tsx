@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
 import { LANGUAGE_CHOICES } from "../lib/format";
@@ -353,22 +353,20 @@ function Ratings() {
       ].filter(Boolean)
     : [];
   return (
-    <div className="flex items-start gap-4 border-t border-line pt-6">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-body font-medium">Your ratings</p>
-        <p className="text-body text-fg-muted tabular-nums">
-          {summary === undefined
-            ? "\u00a0"
-            : parts.length === 0
-              ? "Rate titles you’ve seen and your picks lean toward them. Use the thumbs on any title page."
-              : parts.join(" · ")}
-        </p>
-        <p className="text-body text-fg-faint">
-          Rate from 1 to 10. Whole-title scores and watched progress sync to Simkl when Keep Simkl up to date is on.
-          Season and episode scores stay in Krida. Rating a movie marks it watched.
-        </p>
+    <div className="flex flex-col gap-4 border-t border-line pt-6">
+      <div className="flex items-start gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-accent/10 text-[20px] text-accent"><StarIcon /></span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-subhead font-medium">Your ratings</p>
+          <p className="text-body text-fg-muted">Rate what you've watched to find more of what you love. Give movies, shows, seasons and episodes a score from 1 to 10.</p>
+        </div>
       </div>
-      <Button onClick={() => setOpen(true)}>{total === 0 && !summary?.onSimkl ? "Rate a few" : "Rate more"}</Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-h-5 text-caption text-fg-muted tabular-nums">
+          {summary === undefined ? "Loading your ratings…" : parts.length ? parts.join(" · ") : "Your next favorite starts with your taste."}
+        </p>
+        <Button className="min-h-11" onClick={() => setOpen(true)}>Rate watched titles</Button>
+      </div>
       <StarterSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );

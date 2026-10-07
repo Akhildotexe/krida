@@ -40,27 +40,27 @@ try {
   assert.equal(await dialog().getByRole("button", { name: "8 out of 10", exact: true }).getAttribute("aria-pressed"), "true");
   passed("the reported title saves an exact score, restores focus and reopens with it selected");
 
-  await dialog().getByRole("combobox", { name: "Rating scope", exact: true }).selectOption("episode");
+  await dialog().getByRole("radio", { name: "Episode", exact: true }).check();
   await dialog().getByRole("combobox", { name: "Episode", exact: true }).selectOption("3");
-  await dialog().getByRole("combobox", { name: "Show status", exact: true }).selectOption("rewatching");
+  await dialog().getByRole("radio", { name: "Rewatching", exact: true }).check();
   await dialog().getByRole("button", { name: "6 out of 10", exact: true }).click();
   await save();
   await page.getByText(/Rewatching/).first().waitFor();
   await rate().click();
   assert.equal(await dialog().getByRole("button", { name: "8 out of 10", exact: true }).getAttribute("aria-pressed"), "true");
-  await dialog().getByRole("combobox", { name: "Rating scope", exact: true }).selectOption("episode");
+  await dialog().getByRole("radio", { name: "Episode", exact: true }).check();
   await dialog().getByRole("combobox", { name: "Episode", exact: true }).selectOption("3");
   assert.equal(await dialog().getByRole("button", { name: "6 out of 10", exact: true }).getAttribute("aria-pressed"), "true");
   assert.equal(await dialog().getByRole("combobox", { name: "Episode", exact: true }).locator("option").count(), 6);
-  await dialog().getByRole("combobox", { name: "Rating scope", exact: true }).selectOption("season");
+  await dialog().getByRole("radio", { name: "Season", exact: true }).check();
   await dialog().getByRole("button", { name: "9 out of 10", exact: true }).click();
   await save();
   passed("episode and season scores persist independently; Rewatching retains the show score and real episode list");
 
   await page.goto(`${base}/settings`);
-  await page.getByRole("button", { name: "Rate more", exact: true }).click();
+  await page.getByRole("button", { name: "Rate watched titles", exact: true }).click();
   const starter = page.getByRole("dialog", { name: "Rate what you've watched", exact: true });
-  const titles = () => starter.locator("li > p").evaluateAll((els) => els.map((e) => e.textContent));
+  const titles = () => starter.locator("li [data-rating-title]").evaluateAll((els) => els.map((e) => e.textContent));
   await starter.getByRole("button", { name: "Rate Inception", exact: true }).waitFor();
   const before = await titles();
   await starter.getByRole("button", { name: "Rate Inception", exact: true }).click();
@@ -92,7 +92,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/title/series/${showId}`);
   await rate().click();
-  await dialog().getByRole("combobox", { name: "Rating scope", exact: true }).selectOption("episode");
+  await dialog().getByRole("radio", { name: "Episode", exact: true }).check();
   await dialog().getByRole("combobox", { name: "Episode", exact: true }).selectOption("2");
   await dialog().getByRole("button", { name: "7 out of 10", exact: true }).click();
   await page.screenshot({ path: `${out}/mobile-episode-rating.png` });
@@ -101,7 +101,7 @@ try {
   await save();
   await page.reload();
   await rate().click();
-  await dialog().getByRole("combobox", { name: "Rating scope", exact: true }).selectOption("episode");
+  await dialog().getByRole("radio", { name: "Episode", exact: true }).check();
   await dialog().getByRole("combobox", { name: "Episode", exact: true }).selectOption("2");
   assert.equal(await dialog().getByRole("button", { name: "7 out of 10", exact: true }).getAttribute("aria-pressed"), "true");
   passed("mobile controls fit the viewport, save successfully and persist across reload");
