@@ -25,3 +25,6 @@ dist-ssr
 
 .vercel
 .critly/local
+
+.vercel
+.env*
