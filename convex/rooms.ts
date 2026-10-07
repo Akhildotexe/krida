@@ -548,7 +548,7 @@ export const advance = mutation({
     roomId: v.id("rooms"),
     fromVideoId: v.string(),
     media: mediaValidator,
-    // Ignored: the old multi-item Up next. Kept so tabs on the previous version don't error.
+    // The old multi-item Up next, for tabs opened before the single Next slot.
     queueItemId: v.optional(v.string()),
     // Started by the Up next countdown rather than a press.
     auto: v.optional(v.boolean()),
@@ -981,7 +981,7 @@ export const queueAdd = mutation({
     if (queue.some((q) => q.media.videoId === media.videoId)) return false;
     if (queue.length >= QUEUE_LIMIT) throw new ConvexError({ code: "INVALID", message: "Up next is full" });
     const item = { id: randomHex(6), media, addedBy: profile._id, addedAt: Date.now() };
-    await ctx.db.patch(roomId, { queue: [...queue, item], lastActiveAt: Date.now() });
+    await ctx.db.patch(roomId, { queue: [...queue, item], next: room.next ?? queue[0] ?? item, lastActiveAt: Date.now() });
     // Get it ready now, so playing it later starts at once.
     await ctx.scheduler.runAfter(0, internal.engine.warm, { media });
     await event(ctx, roomId, profile._id, `added ${mediaTitle(media)} to Up next`);
@@ -994,7 +994,8 @@ export const queueRemove = mutation({
   handler: async (ctx, { token, roomId, itemId }) => {
     await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
-    await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== itemId) });
+    const queue = (room.queue ?? []).filter((q) => q.id !== itemId);
+    await ctx.db.patch(roomId, { queue, next: queue[0] });
   },
 });
 
@@ -1010,7 +1011,7 @@ export const queueRestore = mutation({
     const room = await getRoomOrThrow(ctx, roomId);
     const queue = (room.queue ?? []).filter((q) => q.id !== item.id);
     queue.splice(Math.min(index, queue.length), 0, item);
-    await ctx.db.patch(roomId, { queue });
+    await ctx.db.patch(roomId, { queue, next: queue[0] });
   },
 });
 
@@ -1024,7 +1025,7 @@ export const queueMove = mutation({
     if (from === -1) return;
     const [item] = queue.splice(from, 1);
     queue.splice(Math.max(0, Math.min(to, queue.length)), 0, item);
-    await ctx.db.patch(roomId, { queue });
+    await ctx.db.patch(roomId, { queue, next: queue[0] });
   },
 });
 

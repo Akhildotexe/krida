@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircleIcon,
   CheckIcon,
-  ListIcon,
+  FilmStripIcon,
   PlayIcon,
   PlusIcon,
   StarIcon,
@@ -245,8 +245,13 @@ function TitleView({ meta }: { meta: Meta }) {
               }}
             />
             <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
-            <IconButton label="Choose a source" size="lg" tone="glass" onClick={() => setSourcesFor(targetMedia)}>
-              <ListIcon />
+            <IconButton
+              label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
+              size="lg"
+              tone="glass"
+              onClick={() => setSourcesFor(targetMedia)}
+            >
+              <FilmStripIcon />
             </IconButton>
           </div>
           {(meta.cast?.length || meta.director?.length) && (
@@ -264,11 +269,10 @@ function TitleView({ meta }: { meta: Meta }) {
           progress={progress}
           initialSeason={target.video?.season}
           onPlay={(video, row) => play(mediaFor(meta, video), { startAt: row && !row.finished ? row.position : 0 })}
-          onSources={(video) => setSourcesFor(mediaFor(meta, video))}
           inParty={!!party}
           nextId={nextId ?? undefined}
           watchedElsewhere={watchedElsewhere}
-          onTogether={(video) => (party ? void lineUp(mediaFor(meta, video)) : openStartParty(mediaFor(meta, video)))}
+          onQueue={(video) => void lineUp(mediaFor(meta, video))}
         />
       )}
 
@@ -320,8 +324,7 @@ function Episodes({
   progress,
   initialSeason,
   onPlay,
-  onSources,
-  onTogether,
+  onQueue,
   inParty,
   nextId,
   watchedElsewhere,
@@ -330,8 +333,7 @@ function Episodes({
   progress: ProgressItem[] | undefined;
   initialSeason?: number;
   onPlay: (video: Video, row?: ProgressItem) => void;
-  onSources: (video: Video) => void;
-  onTogether: (video: Video) => void;
+  onQueue: (video: Video) => void;
   inParty: boolean;
   nextId?: string;
   watchedElsewhere: Set<string>;
@@ -425,8 +427,7 @@ function Episodes({
             row={byVideo.get(v.id)}
             imdbId={meta.id}
             onPlay={() => onPlay(v, byVideo.get(v.id))}
-            onSources={() => onSources(v)}
-            onTogether={() => onTogether(v)}
+            onQueue={() => onQueue(v)}
             inParty={inParty}
             lined={nextId === v.id}
             watchedElsewhere={watchedElsewhere.has(`${v.season}:${v.episode}`)}
@@ -442,8 +443,7 @@ function EpisodeRow({
   row,
   imdbId,
   onPlay,
-  onSources,
-  onTogether,
+  onQueue,
   inParty,
   lined,
   watchedElsewhere,
@@ -452,8 +452,7 @@ function EpisodeRow({
   row?: ProgressItem;
   imdbId: string;
   onPlay: () => void;
-  onSources: () => void;
-  onTogether: () => void;
+  onQueue: () => void;
   inParty: boolean;
   lined: boolean;
   watchedElsewhere: boolean;
@@ -510,18 +509,10 @@ function EpisodeRow({
             {upcoming ? `Airs ${released}` : released}
             {row && !row.finished && ` · ${timeLeft(row.position, row.duration)}`}
           </p>
-          {!upcoming && (
+          {/* Sources and starting a party live on the page's main buttons; a row only lines episodes up. */}
+          {inParty && !upcoming && (
             <div className="-my-1 -mr-1 flex shrink-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-              {inParty ? (
-                <AfterThisButton lined={lined} onLineUp={onTogether} />
-              ) : (
-                <IconButton label={`Watch ${episodeLabel(video.season, video.episode)} together`} size="sm" onClick={onTogether}>
-                  <UsersThreeIcon />
-                </IconButton>
-              )}
-              <IconButton label={`Sources for ${episodeLabel(video.season, video.episode)}`} size="sm" onClick={onSources}>
-                <ListIcon />
-              </IconButton>
+              <AfterThisButton lined={lined} onLineUp={onQueue} />
             </div>
           )}
         </div>
