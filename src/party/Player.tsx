@@ -620,7 +620,7 @@ export function Player({
               panelOpen && "md:right-[412px]",
             )}
           >
-            <Button size="lg" className="bg-white/90 text-black hover:bg-white" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
+            <Button variant="overlay" size="lg" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
               {skip.label}
             </Button>
           </motion.div>

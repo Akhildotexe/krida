@@ -47,6 +47,7 @@ await playing();
 log("S1 E2 playing", JSON.stringify(await state()));
 await seek(316);
 await page.getByRole("button", { name: "Skip intro" }).waitFor({ timeout: 30000 });
+await page.waitForTimeout(600);
 await page.screenshot({ path: `${outDir}/skip-intro.png` });
 await page.getByRole("button", { name: "Skip intro" }).click();
 await page.waitForTimeout(1500);

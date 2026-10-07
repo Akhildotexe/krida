@@ -6,7 +6,7 @@ export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
 }
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay";
 type Size = "md" | "lg";
 
 const variants: Record<Variant, string> = {
@@ -14,6 +14,8 @@ const variants: Record<Variant, string> = {
   secondary: "bg-white/10 text-fg hover:bg-white/15",
   ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
+  // Sits on top of video: dark glass and a faint edge, readable on bright and dark frames alike.
+  overlay: "bg-black/65 text-white ring-1 ring-white/25 ring-inset backdrop-blur-md hover:bg-black/80",
 };
 
 const sizes: Record<Size, string> = {
