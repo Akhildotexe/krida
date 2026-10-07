@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { Button, IconButton } from "../components/ui";
 import { Finder, type Pick } from "./Finder";
-import { ChatBody, ChatButton, PeopleButton, QueueList } from "./panels";
+import { ChatBody, ChatButton, PartyButton, QueueList } from "./panels";
 import type { Member, RoomData } from "./shared";
 
 /**
@@ -16,7 +16,8 @@ export function Lobby({
   online,
   onPick,
   onBack,
-  onPeople,
+  onParty,
+  partyOpen,
   onChat,
   chatOpen,
 }: {
@@ -24,7 +25,8 @@ export function Lobby({
   online: Member[];
   onPick: (pick: Pick) => void;
   onBack: () => void;
-  onPeople: () => void;
+  onParty: () => void;
+  partyOpen: boolean;
   onChat: () => void;
   chatOpen: boolean;
 }) {
@@ -33,7 +35,7 @@ export function Lobby({
   const others = online.filter((m) => !m.isMe);
   const who = others.length
     ? `You and ${others.map((m) => m.name).join(" and ")} are here.`
-    : "Invite someone from People, or start without them.";
+    : "Invite someone from Party, or start without them.";
 
   return (
     <div className="relative isolate h-full overflow-y-auto overscroll-contain bg-page">
@@ -49,7 +51,7 @@ export function Lobby({
           <ArrowLeftIcon />
         </IconButton>
         <p className="min-w-0 flex-1 truncate text-subhead font-semibold">Watch party</p>
-        <PeopleButton online={online} onClick={onPeople} />
+        <PartyButton online={online} count={room.queue.length} active={partyOpen} onClick={onParty} />
         <span className="lg:hidden">
           <ChatButton room={room} active={chatOpen} onClick={onChat} />
         </span>

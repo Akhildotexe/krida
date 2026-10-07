@@ -19,6 +19,7 @@ import { mediaFor, usePlay, useQueueAdd, type Media } from "../lib/play";
 import { useParty } from "../lib/party";
 import { useOpenStartParty } from "../components/partybar";
 import { QueueButton } from "../party/Finder";
+import { playAdd } from "../lib/sound";
 import { Art } from "../components/artwork";
 import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
 import { TitleArt } from "./Home";
@@ -92,6 +93,7 @@ function TitleView({ meta }: { meta: Meta }) {
   const [queued, setQueued] = useState<Set<string>>(new Set());
   const addToQueue = async (media: Media) => {
     setQueued((q) => new Set(q).add(media.videoId));
+    playAdd();
     await queueAdd(media);
   };
 

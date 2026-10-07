@@ -10,7 +10,7 @@ import { useAuthed } from "../lib/session";
 import { getMeta, nextEpisode, useAsync } from "../lib/cinemeta";
 import { episodeLabel } from "../lib/format";
 import { errorMessage, mediaFor, type Media } from "../lib/play";
-import { playJoin } from "../lib/sound";
+import { playAdd, playJoin, playReady } from "../lib/sound";
 import { ButtonLink, IconButton, Spinner } from "../components/ui";
 import { SourcesSheet } from "../components/sources";
 import { Lobby } from "../party/Lobby";
@@ -20,10 +20,8 @@ import { TitleSheet, type Pick } from "../party/Finder";
 import {
   ChatButton,
   ChatPanel,
-  PeopleButton,
-  PeoplePanel,
-  UpNextButton,
-  UpNextPanel,
+  PartyButton,
+  PartyPanel,
   type PanelName,
 } from "../party/panels";
 import { canGoBack, ONLINE_MS, useNow, type Member, type RoomData } from "../party/shared";
@@ -111,6 +109,16 @@ function Room({ room }: { room: RoomData }) {
   const arrival = useJoinMoments(online);
   useEventToasts(room);
 
+  // A stream that took a while to start gets a cue: you may have looked away while it prepared.
+  const preparingSince = useRef<number | null>(null);
+  useEffect(() => {
+    if (room.status === "preparing") preparingSince.current ??= Date.now();
+    else if (room.status === "ready" && preparingSince.current !== null) {
+      if (Date.now() - preparingSince.current > 2500) playReady();
+      preparingSince.current = null;
+    } else preparingSince.current = null;
+  }, [room.status]);
+
   // Outside the player (lobby, preparing) we're still here and watching the screen.
   const playing = room.status === "ready" && !!room.stream;
   useEffect(() => {
@@ -144,8 +152,7 @@ function Room({ room }: { room: RoomData }) {
 
   const topBarButtons = (
     <>
-      <PeopleButton online={online} onClick={() => toggle("people")} />
-      <UpNextButton count={room.queue.length} active={panel === "upnext"} onClick={() => toggle("upnext")} />
+      <PartyButton online={online} count={room.queue.length} active={panel === "party"} onClick={() => toggle("party")} />
       <ChatButton room={room} active={panel === "chat"} onClick={() => toggle("chat")} />
     </>
   );
@@ -158,7 +165,8 @@ function Room({ room }: { room: RoomData }) {
           online={online}
           onPick={setPick}
           onBack={exit}
-          onPeople={() => toggle("people")}
+          onParty={() => toggle("party")}
+          partyOpen={panel === "party"}
           onChat={() => toggle("chat")}
           chatOpen={panel === "chat"}
         />
@@ -191,10 +199,10 @@ function Room({ room }: { room: RoomData }) {
       )}
 
       <AnimatePresence>
-        {panel === "people" && <PeoplePanel key="people" room={room} online={online} onClose={() => setPanel(null)} />}
+
         {panel === "chat" && <ChatPanel key="chat" room={room} onClose={() => setPanel(null)} />}
-        {panel === "upnext" && (
-          <UpNextPanel key="upnext" room={room} autoNext={autoNext} onPick={setPick} onClose={() => setPanel(null)} />
+        {panel === "party" && (
+          <PartyPanel key="party" room={room} online={online} autoNext={autoNext} onPick={setPick} onClose={() => setPanel(null)} />
         )}
       </AnimatePresence>
 
@@ -210,7 +218,10 @@ function Room({ room }: { room: RoomData }) {
             (e) => toast.error(errorMessage(e, "Couldn't switch to that")),
           );
         }}
-        onQueue={(picked) => void queueAdd({ token, roomId: room._id, media: picked })}
+        onQueue={(picked) => {
+          playAdd();
+          void queueAdd({ token, roomId: room._id, media: picked });
+        }}
       />
 
       <SourcesSheet

@@ -528,7 +528,7 @@ export function Player({
       <div
         className={cx(
           "absolute inset-x-0 top-0 flex items-center gap-3 p-4 transition-[opacity,padding] duration-200 md:p-6",
-          panelOpen && "md:pr-[392px]",
+          panelOpen && "md:pr-[412px]",
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
@@ -617,7 +617,7 @@ export function Player({
             className={cx(
               "absolute right-4 transition-[bottom] duration-200 md:right-6",
               visible ? "bottom-32" : "bottom-8",
-              panelOpen && "md:right-[392px]",
+              panelOpen && "md:right-[412px]",
             )}
           >
             <Button size="lg" className="bg-white/90 text-black hover:bg-white" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
@@ -636,7 +636,7 @@ export function Player({
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
               "absolute right-4 bottom-32 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-card bg-overlay/95 p-3 shadow-overlay backdrop-blur-md md:right-6",
-              panelOpen && "md:right-[392px]",
+              panelOpen && "md:right-[412px]",
             )}
           >
             <Art
@@ -678,7 +678,7 @@ export function Player({
       <div
         className={cx(
           "absolute inset-x-0 bottom-0 flex flex-col gap-2 px-4 pb-4 transition-[opacity,padding] duration-200 md:px-6 md:pb-6",
-          panelOpen && "md:pr-[392px]",
+          panelOpen && "md:pr-[412px]",
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >

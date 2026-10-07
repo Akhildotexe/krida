@@ -67,7 +67,7 @@ export function Settings() {
         <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
           <span>
             <span className="block text-body font-medium">Sounds</span>
-            <span className="block text-body text-fg-muted">A quiet chime when you’re invited or someone joins</span>
+            <span className="block text-body text-fg-muted">Quiet cues for invites, people joining, messages and Up next. Never during playback controls.</span>
           </span>
           <Toggle
             checked={me.prefs.sounds}

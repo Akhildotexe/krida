@@ -39,9 +39,11 @@ const login = async (page, name, pw) => {
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Krida home" }).waitFor();
   // Start clean: a party from an earlier run would otherwise still be open.
-  await page.waitForTimeout(1500);
   const leave = page.getByRole("button", { name: "Leave party" });
-  if (await leave.isVisible().catch(() => false)) await leave.click();
+  if (await leave.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+    await leave.click();
+    await page.getByRole("region", { name: "Your watch party" }).waitFor({ state: "detached" });
+  }
 };
 
 await login(a, "Kausthubh", p1);
@@ -87,7 +89,7 @@ log("Dune playing for both", JSON.stringify({ A: sa, B: sb }), "drift", Math.abs
 
 // 4. A switches mid-movie to the queued episode from the Up next panel
 await wake(a);
-await a.getByRole("button", { name: /^Up next/ }).click();
+await a.getByRole("button", { name: /^Party:/ }).click();
 await a.getByRole("button", { name: /Play Breaking Bad now/ }).click();
 await Promise.all([
   a.waitForFunction(() => document.title.includes("S1 E3")),
@@ -118,8 +120,8 @@ await a.getByText(/You’re in a party with Friend/).waitFor();
 await a.waitForTimeout(1200);
 await shot(a, "title-in-party");
 await wake(b);
-await b.getByRole("button", { name: "People in this party" }).click();
-await b.getByText("Browsing, still in the party").waitFor({ timeout: 25000 });
+await b.getByRole("button", { name: /^Party:/ }).click();
+await b.getByText("· browsing").waitFor({ timeout: 25000 });
 log("B sees A browsing");
 await b.keyboard.press("Escape");
 // A queues Interstellar from its title page, then returns
@@ -147,8 +149,8 @@ log("auto-advanced to Interstellar for both");
 
 // 8. Back to picking
 await wake(a);
-await a.getByRole("button", { name: /^Up next/ }).click();
-await a.getByRole("button", { name: "Stop and pick something else" }).click();
+await a.getByRole("button", { name: /^Party:/ }).click();
+await a.getByRole("button", { name: "Pick something else" }).click();
 await Promise.all([a.getByText("What are we watching?").waitFor(), b.getByText("What are we watching?").waitFor()]);
 log("both back in the lobby");
 await b.waitForTimeout(800);
