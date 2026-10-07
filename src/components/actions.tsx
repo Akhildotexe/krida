@@ -7,14 +7,21 @@ import { cx, IconButton } from "./ui";
 
 type CardItem = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
 
-export function SaveButton({ saved, onToggle, size = "lg" }: { saved: boolean; onToggle: () => void; size?: "sm" | "lg" }) {
+export function SaveButton({ saved, onToggle, size = "lg", loading = false }: {
+  saved: boolean;
+  onToggle: () => void;
+  size?: "sm" | "lg";
+  loading?: boolean;
+}) {
   return (
     <IconButton
       label={saved ? "Remove from My list" : "Add to My list"}
       size={size}
       tone="glass"
       aria-pressed={saved}
-      onClick={onToggle}
+      aria-busy={loading}
+      aria-disabled={loading}
+      onClick={() => !loading && onToggle()}
     >
       <span className={cx("relative grid place-items-center", size === "lg" ? "size-6" : "size-4")}>
         <AnimatePresence mode="popLayout" initial={false}>
@@ -39,7 +46,7 @@ export function SaveButton({ saved, onToggle, size = "lg" }: { saved: boolean; o
  * removing one makes its card leave: the toast is the only place left to take it back.
  */
 export function CardActions({ item, undo }: { item: CardItem; undo?: boolean }) {
-  const saved = useSaved(item.id) ?? false;
+  const saved = useSaved(item.id);
   const rating = useRating(item.id);
   const setSaved = useSetSaved();
   const rate = useRate();
@@ -48,23 +55,28 @@ export function CardActions({ item, undo }: { item: CardItem; undo?: boolean }) 
     <>
       <SaveButton
         size="sm"
-        saved={saved}
+        saved={saved ?? false}
+        loading={saved === undefined}
         onToggle={() => {
           const removed = setSaved(saveItem, !saved);
           if (saved && undo)
-            toast(`Removed ${item.name} from My list`, {
-              duration: 6000,
-              action: {
-                label: "Undo",
-                onClick: () => void removed.then((addedAt) => setSaved(saveItem, true, addedAt ?? undefined)),
-              },
+            void removed.then((addedAt) => {
+              if (addedAt === null) return;
+              toast(`Removed ${item.name} from My list`, {
+                duration: 6000,
+                action: {
+                  label: "Undo",
+                  onClick: () => void setSaved(saveItem, true, addedAt),
+                },
+              });
             });
         }}
       />
       <RateMenu
         size="sm"
         align="end"
-        value={rating}
+        value={rating ?? null}
+        loading={rating === undefined}
         onChange={(value) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, value)}
       />
     </>

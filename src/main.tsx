@@ -7,6 +7,7 @@ import { MotionConfig } from "motion/react";
 import { Toaster } from "sonner";
 import "./styles.css";
 import { SessionProvider, useSession } from "./lib/session";
+import { MineProvider } from "./lib/mine";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { ProfileGate } from "./routes/ProfileGate";
 import { Home } from "./routes/Home";
@@ -70,7 +71,9 @@ function Gate() {
     <PartyProvider>
       <PartyUIProvider>
         <InviteListener />
-        <Outlet />
+        <MineProvider key={token}>
+          <Outlet />
+        </MineProvider>
       </PartyUIProvider>
     </PartyProvider>
   );

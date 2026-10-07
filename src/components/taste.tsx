@@ -57,7 +57,7 @@ export function RateButton({ item }: { item: Item }) {
   const { token } = useAuthed();
   const saved = useQuery(api.feedback.forTitle, { token, id: item.id });
   const rate = useRate();
-  return <RateMenu value={saved ?? null} onChange={(value) => rate(item, value)} />;
+  return <RateMenu value={saved ?? null} loading={saved === undefined} onChange={(value) => rate(item, value)} />;
 }
 
 /**
@@ -70,19 +70,26 @@ export function RateMenu({
   onChange,
   size = "lg",
   align = "center",
+  loading = false,
 }: {
   value: Rating | null;
   onChange: (next: Rating | null) => void;
   size?: "sm" | "lg";
   align?: "center" | "end";
+  loading?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
@@ -94,13 +101,22 @@ export function RateMenu({
   const current = CHOICES.find((c) => c.value === value);
   const Icon = current?.icon ?? ThumbsUpIcon;
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <IconButton
+        ref={trigger}
         label={current ? `Your rating: ${current.label}. Change it` : "Rate this"}
         size={size}
         tone="glass"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        aria-busy={loading}
+        aria-disabled={loading}
+        onClick={() => !loading && setOpen((o) => !o)}
       >
         <Icon weight={current ? "fill" : "regular"} className={cx(current && value !== "down" && "text-accent")} />
       </IconButton>
@@ -122,6 +138,7 @@ export function RateMenu({
               value={value}
               onChange={(next) => {
                 setOpen(false);
+                trigger.current?.focus();
                 onChange(next);
               }}
             />

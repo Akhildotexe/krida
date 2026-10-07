@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
 import { enqueue, listChangePending } from "./simkl";
@@ -58,14 +59,15 @@ export const has = query({
 
 /** Every id in My list, so each poster can show whether it's saved. */
 export const savedIds = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
+  args: { token: v.string(), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(v.string()),
+  handler: async (ctx, { token, paginationOpts }) => {
     const profile = await requireProfile(ctx, token);
     const rows = await ctx.db
       .query("library")
       .withIndex("by_profile", (q) => q.eq("profileId", profile._id))
-      .collect();
-    return rows.map((r) => r.imdbId);
+      .paginate(paginationOpts);
+    return { ...rows, page: rows.page.map((r) => r.imdbId) };
   },
 });
 
@@ -84,6 +86,7 @@ export const toggle = mutation({
     // Undo puts a title back where it was in My list.
     addedAt: v.optional(v.number()),
   },
+  returns: v.union(v.number(), v.null()),
   handler: async (ctx, { token, item, saved, addedAt }) => {
     const profile = await requireProfile(ctx, token);
     const rows = await ctx.db

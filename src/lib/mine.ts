@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from "convex/react";
+import { createContext, createElement, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
@@ -6,32 +7,59 @@ import type { Rating } from "../components/taste";
 import { useAuthed } from "./session";
 
 /*
- * What this profile has saved and rated, for every poster on the page. Convex keeps one subscription per
- * query however many cards ask, and the lookups below are built once per result, not once per card.
+ * One shared set of paged subscriptions for every poster, rather than requests from each card.
  */
 
 type SaveItem = FunctionArgs<typeof api.library.toggle>["item"];
 type RateItem = FunctionArgs<typeof api.feedback.set>["item"];
 
-const savedSets = new WeakMap<string[], Set<string>>();
-const ratingMaps = new WeakMap<object, Map<string, Rating>>();
+const PAGE_SIZE = 200;
+const MineContext = createContext<{
+  saved: Set<string>;
+  ratings: Map<string, Rating>;
+  savedReady: boolean;
+  ratingsReady: boolean;
+} | null>(null);
 
-export function useSaved(id: string): boolean | undefined {
-  const { token } = useAuthed();
-  const ids = useQuery(api.library.savedIds, { token });
-  if (!ids) return undefined;
-  let set = savedSets.get(ids);
-  if (!set) savedSets.set(ids, (set = new Set(ids)));
-  return set.has(id);
+function useLoadAll({ status, loadMore }: { status: string; loadMore: (count: number) => void }) {
+  useEffect(() => {
+    if (status === "CanLoadMore") loadMore(PAGE_SIZE);
+  }, [status, loadMore]);
+  return status === "Exhausted";
 }
 
-export function useRating(id: string): Rating | null {
+export function MineProvider({ children }: { children: ReactNode }) {
   const { token } = useAuthed();
-  const rows = useQuery(api.feedback.mine, { token });
-  if (!rows) return null;
-  let map = ratingMaps.get(rows);
-  if (!map) ratingMaps.set(rows, (map = new Map(rows.map((r) => [r.id, r.value]))));
-  return map.get(id) ?? null;
+  const saved = usePaginatedQuery(api.library.savedIds, { token }, { initialNumItems: PAGE_SIZE });
+  const thumbs = usePaginatedQuery(api.feedback.mine, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
+  const imported = usePaginatedQuery(api.feedback.mine, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
+  const savedReady = useLoadAll(saved);
+  const thumbsReady = useLoadAll(thumbs);
+  const importedReady = useLoadAll(imported);
+  const value = useMemo(() => ({
+    saved: new Set(saved.results),
+    // Same precedence as feedback.forTitle: an explicit Krida thumb wins.
+    ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.value])),
+    savedReady,
+    ratingsReady: thumbsReady && importedReady,
+  }), [saved.results, thumbs.results, imported.results, savedReady, thumbsReady, importedReady]);
+  return createElement(MineContext.Provider, { value }, children);
+}
+
+function useMine() {
+  const mine = useContext(MineContext);
+  if (!mine) throw new Error("useMine outside MineProvider");
+  return mine;
+}
+
+export function useSaved(id: string): boolean | undefined {
+  const mine = useMine();
+  return mine.saved.has(id) ? true : mine.savedReady ? false : undefined;
+}
+
+export function useRating(id: string): Rating | null | undefined {
+  const mine = useMine();
+  return mine.ratingsReady ? mine.ratings.get(id) ?? null : undefined;
 }
 
 /** Add to or remove from My list. Every place showing it changes at once; resolves to when it was added, for Undo. */
@@ -39,8 +67,12 @@ export function useSetSaved() {
   const { token } = useAuthed();
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
     const id = item.imdbId;
-    const ids = store.getQuery(api.library.savedIds, { token });
-    if (ids) store.setQuery(api.library.savedIds, { token }, saved ? [id, ...ids.filter((x) => x !== id)] : ids.filter((x) => x !== id));
+    for (const { args, value } of store.getAllQueries(api.library.savedIds)) {
+      if (args.token !== token || !value) continue;
+      const page = value.page.filter((x) => x !== id);
+      if (saved && args.paginationOpts.cursor === null) page.unshift(id);
+      store.setQuery(api.library.savedIds, args, { ...value, page });
+    }
     if (store.getQuery(api.library.has, { token, imdbId: id }) !== undefined)
       store.setQuery(api.library.has, { token, imdbId: id }, saved);
     if (saved) return;
@@ -60,12 +92,13 @@ export function useSetSaved() {
 export function useRate() {
   const { token } = useAuthed();
   const set = useMutation(api.feedback.set).withOptimisticUpdate((store, { token, item, value }) => {
-    const rows = store.getQuery(api.feedback.mine, { token });
-    if (rows)
-      store.setQuery(api.feedback.mine, { token }, [
-        ...rows.filter((r) => r.id !== item.id),
-        ...(value ? [{ id: item.id, value }] : []),
-      ]);
+    for (const result of store.getAllQueries(api.feedback.mine)) {
+      if (result.args.token !== token || !result.value) continue;
+      const page = result.value.page.filter((r) => r.id !== item.id);
+      if (value && result.args.source === "krida" && result.args.paginationOpts.cursor === null)
+        page.push({ id: item.id, value });
+      store.setQuery(api.feedback.mine, result.args, { ...result.value, page });
+    }
     if (store.getQuery(api.feedback.forTitle, { token, id: item.id }) !== undefined)
       store.setQuery(api.feedback.forTitle, { token, id: item.id }, value);
   });
