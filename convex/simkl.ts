@@ -196,7 +196,8 @@ export const status = query({
       account: c.account ?? null,
       syncing: isSyncing(c),
       waiting: waiting.length,
-      pausedUntil: c.backoffUntil && c.backoffUntil > Date.now() ? c.backoffUntil : null,
+      // The page compares with its own clock (a cached query can't know the time has passed).
+      pausedUntil: c.backoffUntil ?? null,
       overBudget: usedToday(c) >= DAILY_BUDGET,
       imported: c.snapshot !== undefined,
       lastSyncAt: c.lastSyncAt ?? null,
@@ -293,13 +294,14 @@ export const connection = internalQuery({
 });
 
 export const claimSync = internalMutation({
-  args: { profileId: v.id("profiles") },
-  handler: async (ctx, { profileId }) => {
+  args: { profileId: v.id("profiles"), flush: v.optional(v.boolean()) },
+  handler: async (ctx, { profileId, flush }) => {
     const c = await connectionFor(ctx, profileId);
     if (!c || c.needsReconnect || isSyncing(c)) return false;
     if (c.backoffUntil && c.backoffUntil > Date.now()) return false;
     if (usedToday(c) >= DAILY_BUDGET) return false;
-    await ctx.db.patch(c._id, { syncing: Date.now() });
+    // A send run that starts is the one that was booked: the booking is spent.
+    await ctx.db.patch(c._id, { syncing: Date.now(), ...(flush ? { flushAt: undefined } : {}) });
     return true;
   },
 });
@@ -356,6 +358,7 @@ const trackedFields = {
   year: v.optional(v.string()),
   status: trackedStatusValidator,
   rating: v.optional(v.number()),
+  ratedAt: v.optional(v.number()),
   watchedEpisodes: v.optional(v.number()),
   totalEpisodes: v.optional(v.number()),
   nextSeason: v.optional(v.number()),
@@ -379,9 +382,66 @@ export const applyEntries = internalMutation({
       const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched };
       if (existing) await ctx.db.replace(existing._id, doc);
       else await ctx.db.insert("tracked", doc);
+      if (existing && existing.rating !== e.rating) await thumbFromSimkl(ctx, profileId, e);
     }
   },
 });
+
+/** 9–10 love, 6–8 like, 1–4 not for me; 5 is no opinion either way. */
+export const thumbFor = (rating: number | undefined) =>
+  rating === undefined ? null : rating >= 9 ? "love" : rating >= 6 ? "up" : rating <= 4 ? "down" : null;
+/** A thumb as a Simkl rating, when one has to be sent. */
+const RATING_FOR = { love: 9, up: 7, down: 3 } as const;
+
+/** Rated (or un-rated) on Simkl after the Krida thumb was set: the thumb follows. */
+async function thumbFromSimkl(
+  ctx: MutationCtx,
+  profileId: Id<"profiles">,
+  e: { id: string; type: "movie" | "series"; name: string; poster?: string; rating?: number; ratedAt?: number },
+) {
+  if (await pending(ctx, profileId, `rate:${e.id}`)) return;
+  const thumb = await ctx.db
+    .query("feedback")
+    .withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", e.id))
+    .first();
+  if (thumb && e.ratedAt && thumb.at > e.ratedAt) return;
+  const value = thumbFor(e.rating);
+  if (thumb && thumb.value === value) return;
+  if (thumb) await ctx.db.delete(thumb._id);
+  if (value)
+    await ctx.db.insert("feedback", {
+      profileId,
+      id: e.id,
+      type: e.type,
+      value,
+      name: e.name,
+      poster: e.poster,
+      at: e.ratedAt ?? Date.now(),
+    });
+}
+
+/**
+ * A thumb set in Krida, as a Simkl rating. Only for titles Simkl already has as watched, watching,
+ * on hold or dropped: rating anything else would make Simkl file it as watched. A rating already in
+ * the same band (your 10 when you press Love) is left as it is; clearing the thumb clears it.
+ */
+export async function rateOnSimkl(
+  ctx: MutationCtx,
+  profileId: Id<"profiles">,
+  item: { id: string; type: "movie" | "series"; name: string },
+  value: "down" | "up" | "love" | null,
+) {
+  const tracked = await ctx.db
+    .query("tracked")
+    .withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", item.id))
+    .first();
+  if (!tracked || tracked.status === "plantowatch") return;
+  if (value === null) {
+    if (tracked.rating !== undefined) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
+    return;
+  }
+  if (thumbFor(tracked.rating) !== value) await enqueue(ctx, profileId, "rate", { ...item, rating: RATING_FOR[value] });
+}
 
 export const removeMissing = internalMutation({
   args: { profileId: v.id("profiles"), keep: v.array(v.number()) },
@@ -566,6 +626,7 @@ export const sync = internalAction({
     } catch (error) {
       await failed(ctx, profileId, error, state.calls);
     }
+    await ctx.runMutation(internal.simkl.settle, { profileId, sent: [], retry: [] });
   },
 });
 
@@ -602,7 +663,7 @@ export const resetImport = internalMutation({
 // ---------------------------------------------------------------------------------------------
 // Krida → Simkl: an outbox, sent in batches
 
-type Op = "watched" | "plan" | "unplan";
+type Op = "watched" | "plan" | "unplan" | "rate";
 type OutItem = {
   id: string;
   type: "movie" | "series";
@@ -610,6 +671,7 @@ type OutItem = {
   year?: string;
   season?: number;
   episode?: number;
+  rating?: number;
 };
 
 const listKey = (id: string) => `list:${id}`;
@@ -633,8 +695,18 @@ export async function listChangePending(ctx: QueryCtx, profileId: Id<"profiles">
 export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: Op, item: OutItem) {
   const c = await connectionFor(ctx, profileId);
   if (!c || !c.writeBack || !c.scope.includes("media:write")) return;
-  const key = op === "watched" ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}` : listKey(item.id);
+  const key =
+    op === "watched"
+      ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}`
+      : op === "rate"
+        ? `rate:${item.id}`
+        : listKey(item.id);
   const existing = await pending(ctx, profileId, key);
+  // A newer rating for the same title replaces the one waiting.
+  if (existing && op === "rate") {
+    await ctx.db.patch(existing._id, { item, at: Date.now() });
+    return;
+  }
   if (existing) {
     if (existing.op === op) return;
     // Saved then unsaved (or the reverse) before it was sent: nothing to tell Simkl.
@@ -643,18 +715,45 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
   }
   const now = Date.now();
   await ctx.db.insert("syncOutbox", { profileId, op, key, item, at: now, attempts: 0, nextAt: now + BATCH_WAIT });
-  if (!c.flushAt || c.flushAt < now) {
-    await ctx.db.patch(c._id, { flushAt: now + BATCH_WAIT });
-    await ctx.scheduler.runAfter(BATCH_WAIT, internal.simkl.flush, { profileId });
-  }
+  await book(ctx, profileId);
 }
 
-export const due = internalQuery({
+/**
+ * Make sure a send run is booked for the earliest waiting change, and only one: a run already
+ * booked in time is left alone.
+ */
+async function book(ctx: MutationCtx, profileId: Id<"profiles">, minDelay = 5_000) {
+  const c = await connectionFor(ctx, profileId);
+  if (!c) return;
+  const next = await ctx.db
+    .query("syncOutbox")
+    .withIndex("by_profile", (q) => q.eq("profileId", profileId))
+    .first();
+  if (!next) {
+    if (c.flushAt) await ctx.db.patch(c._id, { flushAt: undefined });
+    return;
+  }
+  const now = Date.now();
+  const at = Math.max(next.nextAt + 1_000, now + minDelay);
+  if (c.flushAt && c.flushAt > now && c.flushAt <= at) return;
+  await ctx.db.patch(c._id, { flushAt: at });
+  await ctx.scheduler.runAt(at, internal.simkl.flush, { profileId });
+}
+
+/** A send run that couldn't start (a sync was going): try again in a couple of minutes. */
+export const rebook = internalMutation({
   args: { profileId: v.id("profiles") },
-  handler: async (ctx, { profileId }) =>
+  handler: async (ctx, { profileId }) => await book(ctx, profileId, 2 * MINUTE),
+});
+
+// The time comes in as an argument: a query that read the clock itself could be answered from
+// Convex's query cache with an older "nothing due".
+export const due = internalQuery({
+  args: { profileId: v.id("profiles"), now: v.number() },
+  handler: async (ctx, { profileId, now }) =>
     await ctx.db
       .query("syncOutbox")
-      .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", Date.now()))
+      .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000))
       .take(100),
 });
 
@@ -691,18 +790,8 @@ export const settle = internalMutation({
           nextAt: Math.max(notBefore ?? 0, Date.now() + Math.min(6 * 60, 2 ** op.attempts) * MINUTE),
         });
     }
-    // Schedule the next send for whatever is still waiting.
-    const next = await ctx.db
-      .query("syncOutbox")
-      .withIndex("by_profile", (q) => q.eq("profileId", profileId))
-      .first();
-    const c = await connectionFor(ctx, profileId);
-    if (!c) return;
-    if (next) {
-      const at = Math.max(next.nextAt, Date.now() + 5_000);
-      await ctx.db.patch(c._id, { flushAt: at });
-      await ctx.scheduler.runAt(at, internal.simkl.flush, { profileId });
-    } else await ctx.db.patch(c._id, { flushAt: undefined });
+    // Book the next send for whatever is still waiting.
+    await book(ctx, profileId);
   },
 });
 
@@ -754,6 +843,16 @@ function listBody(ops: Doc<"syncOutbox">[], extra: object = {}) {
   return body;
 }
 
+function ratingsBody(ops: Doc<"syncOutbox">[]) {
+  const body: { movies: object[]; shows: object[] } = { movies: [], shows: [] };
+  for (const { item, at } of ops) {
+    const ids = idsFor(item.id);
+    if (ids)
+      body[bucket(item)].push({ title: item.name, year: yearOf(item.year), ids, rating: item.rating, rated_at: new Date(at).toISOString() });
+  }
+  return body;
+}
+
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -761,7 +860,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * spaced out; a 429 stops the run and everything waits for Simkl's retry-after.
  */
 async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<typeof session>["call"]) {
-  const ops: Doc<"syncOutbox">[] = await ctx.runQuery(internal.simkl.due, { profileId });
+  const ops: Doc<"syncOutbox">[] = await ctx.runQuery(internal.simkl.due, { profileId, now: Date.now() });
   if (ops.length === 0) return;
   const groups: { ops: Doc<"syncOutbox">[]; path: string; body: object }[] = [];
   const of = (op: Op) => ops.filter((o) => o.op === op);
@@ -769,6 +868,10 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
   if (of("plan").length) groups.push({ ops: of("plan"), path: "/sync/add-to-list", body: listBody(of("plan"), { to: "plantowatch" }) });
   // Only titles that were on the watchlist and never watched get here, so nothing watched is lost.
   if (of("unplan").length) groups.push({ ops: of("unplan"), path: "/sync/history/remove", body: listBody(of("unplan")) });
+  const rated = of("rate").filter((o) => (o.item.rating ?? 0) > 0);
+  const cleared = of("rate").filter((o) => !o.item.rating);
+  if (rated.length) groups.push({ ops: rated, path: "/sync/ratings", body: ratingsBody(rated) });
+  if (cleared.length) groups.push({ ops: cleared, path: "/sync/ratings/remove", body: listBody(cleared) });
   for (const [i, group] of groups.entries()) {
     if (i > 0) await pause(1_200);
     const ids = group.ops.map((o) => o._id);
@@ -797,9 +900,9 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
 export const flush = internalAction({
   args: { profileId: v.id("profiles") },
   handler: async (ctx, { profileId }) => {
-    if (!(await ctx.runMutation(internal.simkl.claimSync, { profileId }))) {
+    if (!(await ctx.runMutation(internal.simkl.claimSync, { profileId, flush: true }))) {
       const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
-      if (conn && !conn.needsReconnect) await ctx.scheduler.runAfter(2 * MINUTE, internal.simkl.flush, { profileId });
+      if (conn && !conn.needsReconnect) await ctx.runMutation(internal.simkl.rebook, { profileId });
       return;
     }
     const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
@@ -811,6 +914,8 @@ export const flush = internalAction({
     } catch (error) {
       await failed(ctx, profileId, error, state.calls);
     }
+    // Whatever is still waiting (not due yet, or retrying) gets the next run booked.
+    await ctx.runMutation(internal.simkl.settle, { profileId, sent: [], retry: [] });
   },
 });
 
@@ -892,7 +997,7 @@ export const inspect = internalAction({
 export const queue = internalMutation({
   args: {
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan")),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
     item: v.object({
       id: v.string(),
       type: v.union(v.literal("movie"), v.literal("series")),
@@ -900,6 +1005,7 @@ export const queue = internalMutation({
       year: v.optional(v.string()),
       season: v.optional(v.number()),
       episode: v.optional(v.number()),
+      rating: v.optional(v.number()),
     }),
   },
   handler: async (ctx, { profileId, op, item }) => await enqueue(ctx, profileId, op, item),

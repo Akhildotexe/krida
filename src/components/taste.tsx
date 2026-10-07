@@ -130,8 +130,12 @@ export function StarterSheet({ open, onClose }: { open: boolean; onClose: () => 
       onClose={onClose}
       variant="center"
       wide
-      title="Rate what you’ve seen"
-      description="Skip anything you haven’t watched. A handful is enough to start; your picks update in a few seconds."
+      title={starter?.fromHistory ? "Rate what you’ve watched" : "Rate what you’ve seen"}
+      description={
+        starter?.fromHistory
+          ? "Starting with what you watched but never rated on Simkl. Each thumb goes to Simkl as a rating too (Love 9, Like 7, Not for me 3)."
+          : "Skip anything you haven’t watched. A handful is enough to start; your picks update in a few seconds."
+      }
       footer={
         <div className="flex items-center justify-between gap-4">
           <p className="text-body text-fg-muted tabular-nums">{rated === 0 ? "Nothing rated yet" : `${rated} rated`}</p>

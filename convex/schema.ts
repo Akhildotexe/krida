@@ -192,7 +192,7 @@ export default defineSchema({
   // Changes made in Krida waiting to go to Simkl, batched and retried with backoff.
   syncOutbox: defineTable({
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan")),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
     // Coalescing key: one pending change per episode or per watchlist entry.
     key: v.string(),
     item: v.object({
@@ -202,6 +202,8 @@ export default defineSchema({
       year: v.optional(v.string()),
       season: v.optional(v.number()),
       episode: v.optional(v.number()),
+      // For "rate": 1–10, or 0 to clear the rating.
+      rating: v.optional(v.number()),
     }),
     at: v.number(),
     attempts: v.number(),
@@ -234,6 +236,7 @@ export default defineSchema({
     year: v.optional(v.string()),
     status: trackedStatusValidator,
     rating: v.optional(v.number()),
+    ratedAt: v.optional(v.number()),
     watchedEpisodes: v.optional(v.number()),
     totalEpisodes: v.optional(v.number()),
     // The episode Simkl says comes next for a show in progress.

@@ -92,6 +92,14 @@ All of it lives in `convex/simkl.ts`.
     `/sync/history/remove`), at least 1.2 s apart (Simkl allows one write a second).
   - Opposite list changes before sending cancel out.
   - Failures retry with exponential backoff; a change is dropped after 8 attempts or if Simkl rejects it (4xx).
+- **Ratings.** A thumb and a Simkl rating are one rating, and the newest wins.
+  - Simkl → thumb: 9–10 is Love, 6–8 Like, 1–4 Not for me; 5 shows no thumb.
+  - Thumb → Simkl: Love = 9, Like = 7, Not for me = 3 (op `rate`, sent with `/sync/ratings`). Only for titles
+    Simkl has as watched, watching, on hold or dropped: rating anything else makes Simkl file it as watched.
+  - A Simkl rating already in the same band is kept, so your 10 stays a 10. Clearing a thumb clears the rating.
+  - The starter sheet leads with watched-but-unrated Simkl titles.
+- **Scheduling.** All send runs are booked through `book()` (one booking at a time). Queries that need the time
+  take it as an argument, because Convex caches query results and a query that reads `Date.now()` can answer stale.
 - **Order and conflicts.** Each sync pushes first, then pulls. A pull never overrides a list change that is still
   waiting in the outbox.
 - **Budget.** Simkl's allowance is per user (500 a day on free) and shared with their other apps. Krida counts its

@@ -174,7 +174,7 @@ function SimklConnection() {
     ? status.imported
       ? "Syncing…"
       : "Importing your library…"
-    : status.pausedUntil
+    : status.pausedUntil && status.pausedUntil > Date.now()
       ? `Simkl asked for a pause until ${new Date(status.pausedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${waiting}`
       : status.overBudget
         ? `Synced enough for today; picks up again tomorrow${waiting}`
@@ -328,6 +328,14 @@ function Ratings() {
   const summary = useQuery(api.feedback.summary, { token });
   const [open, setOpen] = useState(false);
   const total = summary ? summary.love + summary.up + summary.down : 0;
+  const parts = summary
+    ? [
+        summary.love && `${summary.love} loved`,
+        summary.up && `${summary.up} liked`,
+        summary.down && `${summary.down} not for you`,
+        summary.onSimkl && `${summary.onSimkl} rated on Simkl`,
+      ].filter(Boolean)
+    : [];
   return (
     <div className="flex items-start gap-4 border-t border-line pt-6">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -335,18 +343,16 @@ function Ratings() {
         <p className="text-body text-fg-muted tabular-nums">
           {summary === undefined
             ? "\u00a0"
-            : total === 0
+            : parts.length === 0
               ? "Rate titles you’ve seen and your picks lean toward them. Use the thumbs on any title page."
-              : [
-                  summary.love && `${summary.love} loved`,
-                  summary.up && `${summary.up} liked`,
-                  summary.down && `${summary.down} not for you`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+              : parts.join(" · ")}
+        </p>
+        <p className="text-body text-fg-faint">
+          Thumbs and Simkl ratings are the same rating: 9–10 is Love, 6–8 Like, 1–4 Not for me. Thumbs on titles
+          you’ve watched are sent to Simkl.
         </p>
       </div>
-      <Button onClick={() => setOpen(true)}>{total === 0 ? "Rate a few" : "Rate more"}</Button>
+      <Button onClick={() => setOpen(true)}>{total === 0 && !summary?.onSimkl ? "Rate a few" : "Rate more"}</Button>
       <StarterSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );

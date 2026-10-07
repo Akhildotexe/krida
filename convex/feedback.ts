@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireProfile } from "./lib/auth";
+import { rateOnSimkl, thumbFor } from "./simkl";
 
 /**
  * A profile's own ratings, Netflix-style: Not for me, I like this, Love this. They're the strongest
@@ -29,9 +30,17 @@ export const set = mutation({
       .query("feedback")
       .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id))
       .first();
-    if (existing?.value === (value ?? undefined)) return;
+    const tracked = await ctx.db
+      .query("tracked")
+      .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id))
+      .first();
+    // What the button showed: your thumb here, or your Simkl rating as one.
+    const shown = existing ? existing.value : thumbFor(tracked?.rating);
+    if (shown === value) return;
     if (existing) await ctx.db.delete(existing._id);
     if (value) await ctx.db.insert("feedback", { profileId: me._id, ...item, value, at: Date.now() });
+    // On Simkl too, for titles it has as watched.
+    await rateOnSimkl(ctx, me._id, item, value);
     // A short wait lets a run of ratings (the starter sheet) land in one recompute.
     await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
   },
@@ -45,7 +54,13 @@ export const forTitle = query({
       .query("feedback")
       .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id))
       .first();
-    return row?.value ?? null;
+    if (row) return row.value;
+    // Rated on Simkl but never thumbed here: show it as the matching thumb.
+    const tracked = await ctx.db
+      .query("tracked")
+      .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id))
+      .first();
+    return thumbFor(tracked?.rating);
   },
 });
 
@@ -65,20 +80,35 @@ export const starter = query({
           .collect()
       ).map((f) => [f.id, f.value]),
     );
-    // Titles most people have seen, a few from each genre (built with the catalogs).
+    // What you've watched (Simkl) but never rated, most recent first; then titles most people have
+    // seen, a few from each genre (built with the catalogs).
+    const history = (
+      await ctx.db
+        .query("tracked")
+        .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
+        .collect()
+    )
+      .filter((t) => (t.status === "completed" || t.status === "watching") && t.rating === undefined && !rated.has(t.id))
+      .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
+      .slice(0, 32)
+      .map((t) => ({
+        id: t.id,
+        type: t.type,
+        name: t.name,
+        poster: t.id.startsWith("tt") ? undefined : t.poster,
+        year: t.year,
+        value: null,
+      }));
     const doc = await ctx.db
       .query("catalogCache")
       .withIndex("by_key", (q) => q.eq("key", "tmdb:starter"))
       .first();
-    const items = (doc?.items ?? []).map((x) => ({
-      id: x.id,
-      type: x.type,
-      name: x.name,
-      poster: x.poster,
-      year: x.year,
-      value: rated.get(x.id) ?? null,
-    }));
-    return { items, rated: rated.size };
+    const seen = new Set(history.map((h) => h.id));
+    const popular = (doc?.items ?? [])
+      .filter((x) => !seen.has(x.id))
+      .map((x) => ({ id: x.id, type: x.type, name: x.name, poster: x.poster, year: x.year, value: rated.get(x.id) ?? null }));
+    const items = [...history, ...popular].slice(0, 48);
+    return { items, rated: rated.size, fromHistory: history.length };
   },
 });
 
@@ -91,7 +121,14 @@ export const summary = query({
       .query("feedback")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id))
       .collect();
+    const onSimkl = (
+      await ctx.db
+        .query("tracked")
+        .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
+        .collect()
+    ).filter((t) => t.rating !== undefined).length;
     return {
+      onSimkl,
       love: rows.filter((r) => r.value === "love").length,
       up: rows.filter((r) => r.value === "up").length,
       down: rows.filter((r) => r.value === "down").length,

@@ -147,6 +147,7 @@ export type SimklEntry = {
   year?: string;
   status: Status;
   rating?: number;
+  ratedAt?: number;
   watchedEpisodes?: number;
   totalEpisodes?: number;
   nextSeason?: number;
@@ -240,6 +241,7 @@ export function parseLibrary(body: any): SimklEntry[] {
         year: m.year ? String(m.year) : undefined,
         status,
         rating: int(row.user_rating),
+        ratedAt: time(row.user_rated_at),
         watchedEpisodes: int(row.watched_episodes_count),
         totalEpisodes: int(row.total_episodes_count),
         ...(row.status === "watching" || row.status === "hold" ? nextUp(row.next_to_watch, anime) : {}),
