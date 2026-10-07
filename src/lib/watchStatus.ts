@@ -1,0 +1,15 @@
+export type WatchStatus = "plantowatch" | "watching" | "completed" | "rewatching" | "hold" | "dropped";
+
+export const WATCH_STATUSES: { value: WatchStatus; label: string }[] = [
+  { value: "plantowatch", label: "Plan to watch" },
+  { value: "watching", label: "Watching" },
+  { value: "completed", label: "Watched" },
+  { value: "rewatching", label: "Rewatching" },
+  { value: "hold", label: "On hold" },
+  { value: "dropped", label: "Dropped" },
+];
+
+export const statusLabel = (status: WatchStatus) => WATCH_STATUSES.find((s) => s.value === status)!.label;
+
+export const watchStatusOptions = (type: "movie" | "series") =>
+  type === "movie" ? WATCH_STATUSES.filter((status) => status.value !== "watching" && status.value !== "hold") : WATCH_STATUSES;

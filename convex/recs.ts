@@ -182,7 +182,7 @@ type History = {
     addedAt?: number;
   }[];
   feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; rating?: number | null; at: number }[];
-  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed"; at: number }[];
+  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed" | "plantowatch" | "hold" | "dropped"; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
@@ -217,7 +217,8 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   const cleared = new Set(feedback.filter((f) => scoreOf(f) === null).map((f) => f.id));
   for (const row of viewing) {
     exclude.add(row.id);
-    if (!thumbed.has(row.id)) put(row.id, row.type, 0.5 * decay(row.at, IMPORTED_HALF_LIFE_DAYS), true);
+    if (row.state !== "dropped" && !thumbed.has(row.id))
+      put(row.id, row.type, (row.state === "hold" ? 0.25 : 0.5) * decay(row.at, IMPORTED_HALF_LIFE_DAYS), row.state !== "plantowatch");
   }
   for (const t of tracked) {
     exclude.add(t.id);
@@ -264,6 +265,10 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   for (const t of tracked)
     if (!thumbed.has(t.id) && (t.status === "dropped" || (!cleared.has(t.id) && t.rating !== undefined && t.rating <= 4)))
       dislikedIds.push({ id: t.id, type: t.type });
+  for (const row of viewing) if (row.state === "dropped") {
+    weights.delete(row.id);
+    dislikedIds.push({ id: row.id, type: row.type });
+  }
   const disliked = (await mapLimit(dislikedIds.slice(0, 15), 8, (d) => featuresFor(ctx, d.id, d.type))).filter(
     (x): x is CatalogItem => x !== null,
   );
