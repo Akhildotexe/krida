@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -67,6 +67,7 @@ function remember<T>(key: string, load: () => Promise<T>): Promise<T> {
 function useSearch(query: string) {
   const { token } = useAuthed();
   const run = useAction(api.titles.search);
+  const runPage = useAction(api.titles.searchPage);
   const [attempt, setAttempt] = useState(0);
   const key = query.length >= 2 ? `search:${token}:${query.toLowerCase()}:${attempt}` : null;
   const state = useAsync<Found>(key, () =>
@@ -88,7 +89,51 @@ function useSearch(query: string) {
         }),
     ),
   );
-  return { ...state, retry: () => setAttempt((n) => n + 1) };
+  const [more, setMore] = useState<{ key: string | null; data?: Found; loading: boolean; error?: Error }>({ key: null, loading: false });
+  const lifetime = useRef({ active: true });
+  const pending = useRef<object | null>(null);
+  useEffect(() => {
+    const session = { active: true };
+    lifetime.current = session;
+    pending.current = null;
+    return () => { session.active = false; };
+  }, [key]);
+  const data = more.key === key && more.data ? more.data : state.data;
+  const loadingMore = more.key === key && more.loading;
+  const moreError = more.key === key ? more.error : undefined;
+  const loadMore = useCallback(async () => {
+    if (!key || !data?.nextCursor || pending.current) return;
+    const session = lifetime.current;
+    const request = {};
+    pending.current = request;
+    setMore({ key, data, loading: true });
+    try {
+      const batch = await remember(`${key}:${JSON.stringify(data.nextCursor)}`, () => runPage({ token, q: query, cursor: data.nextCursor! }));
+      if (!session.active) return;
+      const seen = new Set([
+        ...(data.genre?.results ?? []), ...data.results, ...(data.person?.titles ?? []), ...data.anime,
+      ].map((r) => `${r.type}:${r.id}`));
+      const added = batch.results.filter((r) => {
+        const id = `${r.type}:${r.id}`;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      const next: Found = {
+        ...data, nextCursor: batch.nextCursor,
+        ...(data.tags
+          ? { genre: { title: tagsTitle(data.tags), results: [...(data.genre?.results ?? []), ...added] } }
+          : { results: [...data.results, ...added] }),
+      };
+      cache.set(key, Promise.resolve(next));
+      setMore({ key, data: next, loading: false });
+    } catch (error) {
+      if (session.active) setMore({ key, data, loading: false, error: error instanceof Error ? error : new Error("Couldn't load more titles") });
+    } finally {
+      if (pending.current === request) pending.current = null;
+    }
+  }, [key, data, runPage, token, query]);
+  return { ...state, data, loadingMore, moreError, loadMore, hasMore: !!data?.nextCursor, retry: () => setAttempt((n) => n + 1) };
 }
 
 export function Search() {
@@ -118,6 +163,7 @@ export function Search() {
   }, []);
 
   const query = urlQuery.trim();
+  useEffect(() => { window.scrollTo(0, 0); }, [query]);
   const tags = useMemo(() => parseTags(query), [query]);
   const found = useSearch(query);
   const results = found.data?.results;
@@ -229,6 +275,7 @@ export function Search() {
               ]}
             />
           )}
+          {found.data && <p className="text-body text-fg-muted tabular-nums">{filtered.length} {filtered.length === 1 ? "title" : "titles"} loaded</p>}
           {found.error ? (
             <EmptyState
               title="Search isn’t answering"
@@ -237,7 +284,7 @@ export function Search() {
             />
           ) : found.loading || !found.data ? (
             <ResultsSkeleton />
-          ) : filtered.length === 0 && !found.data.person && found.data.anime.length === 0 ? (
+          ) : filtered.length === 0 && !found.data.person && found.data.anime.length === 0 && !found.hasMore ? (
             <EmptyState
               title={`No results for “${query}”`}
               description={
@@ -252,6 +299,7 @@ export function Search() {
           )}
         </section>
       )}
+      {query.length >= 2 && found.data && !found.loading && !found.error && <SearchMore found={found} />}
     </main>
   );
 }
@@ -395,7 +443,7 @@ function TagResults({
           <div className="flex min-w-0 flex-col gap-1">
             <h2 className="text-title font-semibold md:text-display">{title}</h2>
             <p className="text-body text-fg-muted tabular-nums">
-              {found.error ? " " : items ? `${items.length} ${items.length === 1 ? "title" : "titles"}` : found.loading ? "Finding them on TMDB…" : " "}
+              {found.error ? " " : items ? `${items.length} ${items.length === 1 ? "title" : "titles"} loaded` : found.loading ? "Finding them on TMDB…" : " "}
             </p>
           </div>
           <Segmented
@@ -417,7 +465,7 @@ function TagResults({
           />
         ) : found.loading || !found.data ? (
           <ResultsSkeleton />
-        ) : !items?.length ? (
+        ) : !items?.length && !found.hasMore ? (
           <EmptyState
             title={`Nothing for “${formatTags(tags)}”`}
             description={
@@ -428,10 +476,33 @@ function TagResults({
             action={tags.type ? <Button onClick={() => onType("all")}>Show movies and shows</Button> : undefined}
           />
         ) : (
-          <ResultsGrid items={items} />
+          <ResultsGrid items={items ?? []} />
         )}
       </section>
     </>
+  );
+}
+
+function SearchMore({ found }: { found: ReturnType<typeof useSearch> }) {
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { hasMore, loadingMore, moreError, loadMore } = found;
+  useEffect(() => {
+    if (!hasMore || loadingMore || moreError || !sentinel.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+    }, { rootMargin: "600px 0px" });
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, moreError, loadMore]);
+  const count = found.data?.tags ? found.data.genre?.results.length ?? 0 : found.data?.results.length ?? 0;
+  if (!hasMore && !count) return null;
+  return (
+    <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center">
+      <p role="status" aria-live="polite" className="text-body text-fg-muted">
+        {moreError ? "Couldn't load more titles. Your results are still here." : loadingMore ? "Finding more titles…" : !hasMore ? "You've reached the end of these results." : "More titles load as you scroll."}
+      </p>
+      {hasMore && <Button className="min-h-11" onClick={() => void loadMore()} loading={loadingMore}>{moreError ? "Try again" : "Load more titles"}</Button>}
+    </div>
   );
 }
 
