@@ -22,7 +22,7 @@ export const SWITCH_TTL_MS = 30_000;
 /** Everyone's in for a suggestion: this long to cancel before it starts. */
 const START_DELAY_MS = 3_000;
 const SUGGESTION_LIMIT = 20;
-const QUEUE_LIMIT = 30;
+const QUEUE_LIMIT = 50;
 
 async function getRoomOrThrow(ctx: MutationCtx, roomId: Id<"rooms">) {
   const room = await ctx.db.get(roomId);
@@ -407,15 +407,14 @@ export const sweep = internalMutation({
         .query("roomMembers")
         .withIndex("by_room", (q) => q.eq("roomId", room._id))
         .collect();
-      let stillIn = 0;
       for (const m of members) {
         if (m.left) continue;
         if (now - m.lastSeenAt > AWAY_LEAVE_MS) {
           await ctx.db.patch(m._id, { left: true, watching: false, swept: true });
           if (room.kind === "party") await event(ctx, room._id, m.profileId, "left the party");
-        } else stillIn++;
+        }
       }
-      if (stillIn === 0 || now - room.lastActiveAt > IDLE_CLOSE_MS) await closeRoom(ctx, room);
+      if (now - room.lastActiveAt > IDLE_CLOSE_MS) await closeRoom(ctx, room);
     }
   },
 });
