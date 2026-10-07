@@ -46,6 +46,19 @@ export const set = mutation({
   },
 });
 
+/** All of a profile's ratings, so each poster can show its own. */
+export const mine = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    const rows = await ctx.db
+      .query("feedback")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
+      .collect();
+    return rows.map((r) => ({ id: r.id, value: r.value }));
+  },
+});
+
 export const forTitle = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, { token, id }) => {

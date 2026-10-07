@@ -7,6 +7,8 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art, searchAll, useAsync } from "../lib/cinemeta";
 import { Art, PosterCard, StatusBadge } from "../components/artwork";
+import { CardActions } from "../components/actions";
+import { useSaved } from "../lib/mine";
 import { Rail } from "../components/rail";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 
@@ -375,6 +377,7 @@ function Browse({
                     poster={item.poster ?? art.poster(item.id)}
                     title={item.name}
                     subtitle={item.year}
+                    actions={<CardActions item={item} />}
                   />
                 ))}
               </Rail>
@@ -392,14 +395,25 @@ const FullBleed = ({ children }: { children: React.ReactNode }) => <div classNam
 const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
 
 function ResultCard({ item: m }: { item: Result }) {
+  // Results don't update on their own, so My list, which can change from this card, is read live.
+  const saved = useSaved(m.id);
+  const status =
+    saved === undefined || (m.status && m.status !== "saved" && m.status !== "planned")
+      ? m.status
+      : saved
+        ? "saved"
+        : m.status === "planned"
+          ? "planned"
+          : undefined;
   return (
     <PosterCard
       to={`/title/${m.type}/${m.id}`}
       poster={m.poster}
       title={m.name}
       subtitle={[m.year, m.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ")}
-      badge={m.status ? <StatusBadge status={m.status} /> : undefined}
+      badge={status ? <StatusBadge status={status} /> : undefined}
       progress={m.progress}
+      actions={<CardActions item={m} />}
     />
   );
 }
