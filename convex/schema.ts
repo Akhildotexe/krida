@@ -181,7 +181,34 @@ export default defineSchema({
     needsReconnect: v.optional(v.boolean()),
     writeBack: v.boolean(),
     connectedAt: v.number(),
+    // When the outbox is due to be sent next (a send is scheduled for then).
+    flushAt: v.optional(v.number()),
+    // Simkl said "slow down" (429): nothing is sent or fetched before this.
+    backoffUntil: v.optional(v.number()),
+    // Requests made today (UTC), to stay well inside the user's shared daily allowance.
+    usage: v.optional(v.object({ day: v.string(), count: v.number() })),
   }).index("by_profile", ["profileId", "provider"]),
+
+  // Changes made in Krida waiting to go to Simkl, batched and retried with backoff.
+  syncOutbox: defineTable({
+    profileId: v.id("profiles"),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan")),
+    // Coalescing key: one pending change per episode or per watchlist entry.
+    key: v.string(),
+    item: v.object({
+      id: v.string(),
+      type: v.union(v.literal("movie"), v.literal("series")),
+      name: v.string(),
+      year: v.optional(v.string()),
+      season: v.optional(v.number()),
+      episode: v.optional(v.number()),
+    }),
+    at: v.number(),
+    attempts: v.number(),
+    nextAt: v.number(),
+  })
+    .index("by_profile", ["profileId", "nextAt"])
+    .index("by_key", ["profileId", "key"]),
 
   oauthStates: defineTable({
     state: v.string(),
@@ -212,6 +239,8 @@ export default defineSchema({
     // The episode Simkl says comes next for a show in progress.
     nextSeason: v.optional(v.number()),
     nextEpisode: v.optional(v.number()),
+    // Watched episodes, compact: "1:1-12,14;2:1-3".
+    watched: v.optional(v.string()),
     lastWatchedAt: v.optional(v.number()),
     addedAt: v.optional(v.number()),
   })
@@ -236,7 +265,7 @@ export default defineSchema({
     poster: v.optional(v.string()),
     year: v.optional(v.string()),
     addedAt: v.number(),
-    // Came in from the profile's Simkl watchlist (and leaves My list when it leaves that watchlist).
+    // On the profile's Simkl watchlist and kept in step with it: it leaves My list when it leaves there.
     source: v.optional(v.literal("simkl")),
   })
     .index("by_profile", ["profileId", "addedAt"])

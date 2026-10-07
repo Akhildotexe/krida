@@ -169,13 +169,18 @@ function SimklConnection() {
       </div>
     );
 
+  const waiting = status.waiting > 0 ? ` · ${count(status.waiting, "change", "changes")} to send` : "";
   const state = status.syncing
     ? status.imported
       ? "Syncing…"
       : "Importing your library…"
-    : status.lastSyncAt
-      ? `Synced ${ago(status.lastSyncAt)}`
-      : "Waiting to import";
+    : status.pausedUntil
+      ? `Simkl asked for a pause until ${new Date(status.pausedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${waiting}`
+      : status.overBudget
+        ? `Synced enough for today; picks up again tomorrow${waiting}`
+        : status.lastSyncAt
+          ? `In sync, checked ${ago(status.lastSyncAt)}${waiting}`
+          : "Waiting to import";
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start gap-4">
@@ -213,7 +218,7 @@ function SimklConnection() {
           <span className="block text-body font-medium">Keep Simkl up to date</span>
           <span className="block text-body text-fg-muted">
             {status.canWrite
-              ? "What you finish here is marked watched, and what you add to My list joins your Simkl watchlist."
+              ? "What you finish here is marked watched, and My list and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
               : "Simkl only allowed reading. Connect again to let Krida update it."}
           </span>
         </span>

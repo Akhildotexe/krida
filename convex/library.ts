@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
+import { enqueue, listChangePending } from "./simkl";
 import { internal } from "./_generated/api";
 
 export const list = query({
@@ -46,24 +47,22 @@ export const toggle = mutation({
       .query("library")
       .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", item.imdbId))
       .collect();
+    const tracked = await ctx.db
+      .query("tracked")
+      .withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId))
+      .first();
+    const out = { id: item.imdbId, type: item.type, name: item.name, year: item.year };
     if (saved && rows.length === 0) {
       await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: Date.now() });
-      // Saved here: on the Simkl watchlist too, unless Simkl already has it somewhere.
-      const simkl = await ctx.db
-        .query("connections")
-        .withIndex("by_profile", (q) => q.eq("profileId", profile._id).eq("provider", "simkl"))
-        .first();
-      const tracked = await ctx.db
-        .query("tracked")
-        .withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId))
-        .first();
-      if (simkl?.writeBack && !tracked)
-        await ctx.scheduler.runAfter(0, internal.simkl.addToWatchlist, {
-          profileId: profile._id,
-          item: { id: item.imdbId, type: item.type, name: item.name, year: item.year },
-        });
+      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…).
+      if (!tracked) await enqueue(ctx, profile._id, "plan", out);
     }
-    if (!saved) for (const r of rows) await ctx.db.delete(r._id);
+    if (!saved && rows.length > 0) {
+      for (const r of rows) await ctx.db.delete(r._id);
+      // Off the Simkl watchlist too, but only if it's just planned there: nothing watched is touched.
+      if (tracked?.status === "plantowatch" || (await listChangePending(ctx, profile._id, item.imdbId)))
+        await enqueue(ctx, profile._id, "unplan", out);
+    }
     if (saved !== rows.length > 0) await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
   },
 });
@@ -91,7 +90,13 @@ export const fromSimkl = internalMutation({
         .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", imdbId))
         .first();
     for (const p of planned) {
-      if (await find(p.id)) continue;
+      // Krida just changed this entry and Simkl hasn't heard yet: Krida's change wins.
+      if (await listChangePending(ctx, profileId, p.id)) continue;
+      const existing = await find(p.id);
+      if (existing) {
+        if (!existing.source) await ctx.db.patch(existing._id, { source: "simkl" });
+        continue;
+      }
       await ctx.db.insert("library", {
         profileId,
         type: p.type,
@@ -104,6 +109,7 @@ export const fromSimkl = internalMutation({
       });
     }
     for (const id of notPlanned) {
+      if (await listChangePending(ctx, profileId, id)) continue;
       const row = await find(id);
       if (row?.source === "simkl") await ctx.db.delete(row._id);
     }

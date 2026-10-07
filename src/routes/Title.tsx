@@ -67,6 +67,17 @@ export function Title() {
  * you were watching elsewhere) the episode Simkl says comes next.
  */
 function playTarget(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {
+  const target = kridaTarget(meta, progress);
+  if (meta.type === "movie" || !simklNext || (target.row && !target.row.finished)) return target;
+  // Watched further somewhere else (Simkl knows): carry on from there.
+  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
+  const next = episodes.find((v) => v.season === simklNext.season && v.episode === simklNext.episode);
+  if (!next || (next.released && new Date(next.released).getTime() > Date.now())) return target;
+  const at = (v?: Video) => (v ? episodes.indexOf(v) : -1);
+  return at(next) > at(target.video) ? { video: next, row: undefined } : target;
+}
+
+function kridaTarget(meta: Meta, progress: ProgressItem[] | undefined) {
   if (meta.type === "movie") {
     const row = progress?.[0];
     if (row && !row.finished && row.position > 60) return { video: undefined, row };
@@ -79,9 +90,6 @@ function playTarget(meta: Meta, progress: ProgressItem[] | undefined, simklNext?
     if (current && !latest.finished) return { video: current, row: latest };
     const next = nextEpisode(meta, latest.videoId);
     if (next) return { video: next, row: undefined };
-  } else if (simklNext) {
-    const next = episodes.find((v) => v.season === simklNext.season && v.episode === simklNext.episode);
-    if (next && !(next.released && new Date(next.released).getTime() > Date.now())) return { video: next, row: undefined };
   }
   return { video: episodes[0], row: undefined };
 }
@@ -113,6 +121,7 @@ function TitleView({ meta }: { meta: Meta }) {
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
+  const watchedElsewhere = useMemo(() => new Set(simkl?.watched ?? []), [simkl?.watched]);
   const targetMedia = mediaFor(meta, target.video);
   const startAt = target.row && !target.row.finished ? target.row.position : 0;
 
@@ -252,6 +261,7 @@ function TitleView({ meta }: { meta: Meta }) {
           onSources={(video) => setSourcesFor(mediaFor(meta, video))}
           inParty={!!party}
           queued={queued}
+          watchedElsewhere={watchedElsewhere}
           onTogether={(video) => (party ? void addToQueue(mediaFor(meta, video)) : openStartParty(mediaFor(meta, video)))}
         />
       )}
@@ -308,6 +318,7 @@ function Episodes({
   onTogether,
   inParty,
   queued,
+  watchedElsewhere,
 }: {
   meta: Meta;
   progress: ProgressItem[] | undefined;
@@ -317,6 +328,7 @@ function Episodes({
   onTogether: (video: Video) => void;
   inParty: boolean;
   queued: Set<string>;
+  watchedElsewhere: Set<string>;
 }) {
   const seasons = useMemo(() => {
     const set = new Set((meta.videos ?? []).map((v) => v.season));
@@ -411,6 +423,7 @@ function Episodes({
             onTogether={() => onTogether(v)}
             inParty={inParty}
             queued={queued.has(v.id)}
+            watchedElsewhere={watchedElsewhere.has(`${v.season}:${v.episode}`)}
           />
         ))}
       </ol>
@@ -427,6 +440,7 @@ function EpisodeRow({
   onTogether,
   inParty,
   queued,
+  watchedElsewhere,
 }: {
   video: Video;
   row?: ProgressItem;
@@ -436,6 +450,7 @@ function EpisodeRow({
   onTogether: () => void;
   inParty: boolean;
   queued: boolean;
+  watchedElsewhere: boolean;
 }) {
   const upcoming = video.released ? new Date(video.released).getTime() > Date.now() : false;
   const released = video.released
@@ -476,7 +491,13 @@ function EpisodeRow({
           <p className="min-w-0 flex-1 text-body font-medium text-fg">
             <span className="text-fg-faint tabular-nums">{video.episode}.</span> {episodeTitle(video)}
           </p>
-          {row?.finished && <CheckCircleIcon weight="fill" className="mt-0.5 shrink-0 text-fg-faint" aria-label="Watched" />}
+          {(row?.finished || (watchedElsewhere && !row)) && (
+            <CheckCircleIcon
+              weight="fill"
+              className="mt-0.5 shrink-0 text-fg-faint"
+              aria-label={row?.finished ? "Watched" : "Watched (on Simkl)"}
+            />
+          )}
         </div>
         <div className="flex min-h-8 items-center gap-2">
           <p className="min-w-0 flex-1 truncate text-caption text-fg-faint">

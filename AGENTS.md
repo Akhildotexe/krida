@@ -71,6 +71,33 @@ Recompute (`recs.computeAll`) runs after:
 - rating something
 - a Simkl sync that changed anything
 
+## Simkl sync (both ways)
+
+All of it lives in `convex/simkl.ts`.
+
+- **Simkl → Krida.** The first import is the full library, one type at a time, with watched episodes
+  (`extended=full&include_all_episodes=yes`). If Simkl says `max_items`, it splits by status.
+  After that, Krida reads `/sync/activities` and fetches only the buckets that moved (`date_from` deltas,
+  ratings delta, ids-only diff for removals).
+  - It runs while someone uses Krida: on open and when the tab comes back to the front, at most every 10 minutes
+    (`touch`), or on Sync now.
+  - Plan-to-watch titles are mirrored into My list (`library.source = "simkl"`).
+- **Krida → Simkl.** These changes go into the `syncOutbox` table:
+  - finishing a movie or episode
+  - adding to My list
+  - removing from My list, only if the title is just planned on Simkl, so no history is lost
+
+  How the outbox behaves:
+  - Changes wait 45 s and are sent as one request per kind (`/sync/history`, `/sync/add-to-list`,
+    `/sync/history/remove`), at least 1.2 s apart (Simkl allows one write a second).
+  - Opposite list changes before sending cancel out.
+  - Failures retry with exponential backoff; a change is dropped after 8 attempts or if Simkl rejects it (4xx).
+- **Order and conflicts.** Each sync pushes first, then pulls. A pull never overrides a list change that is still
+  waiting in the outbox.
+- **Budget.** Simkl's allowance is per user (500 a day on free) and shared with their other apps. Krida counts its
+  requests (`connections.usage`) and stops at 250 a day. A 429 sets `backoffUntil` from Retry-After.
+  A normal day is a handful of requests; the full import is about 4.
+
 ## Rules
 
 - **Secrets stay on the server.** TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live
@@ -80,8 +107,7 @@ Recompute (`recs.computeAll`) runs after:
 - **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Respect API limits.**
-  - Simkl: sync only on app open (at most hourly) or Sync now, always via `/sync/activities` deltas. Never on a
-    timer, or the client id gets suspended.
+  - Simkl: see "Simkl sync" below. Never poll on a timer, or the client id gets suspended.
   - MDBList: free plan is 1000 requests a day; batch up to 200 ids per POST, and ratings are cached for 7 days.
   - TMDB: no daily cap, but cache id mappings (`titleInfo`).
 - **Simkl redirect URLs** registered on the Simkl app are exactly `https://krida-tv.vercel.app/connect/simkl` and
@@ -105,6 +131,7 @@ npx convex run --prod catalogs:refresh     # rebuild catalog rows now (also reco
 npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
 npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
 npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
+npx convex run --prod simkl:queue '{"profileId":"…","op":"plan","item":{…}}'   # queue a change as if made in Krida
 npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens
 ```
 

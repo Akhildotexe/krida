@@ -7,6 +7,7 @@ import {
   mutation,
   query,
   type ActionCtx,
+  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -14,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { randomHex, requireProfile } from "./lib/auth";
 import {
   authorizeUrl,
+  expandEpisodes,
   ISSUER,
   parseLibrary,
   pkcePair,
@@ -21,6 +23,9 @@ import {
   revoke,
   simkl,
   SimklAuthError,
+  SimklRateError,
+  SimklRejectedError,
+  SimklTooBigError,
   tokenGrant,
   type SimklEntry,
 } from "./lib/simkl";
@@ -28,17 +33,30 @@ import { mapLimit } from "./lib/tmdb";
 import { mediaValidator, trackedStatusValidator } from "./schema";
 
 /**
- * Simkl, per profile: connect with OAuth, import the library (watched, watching, dropped, ratings,
- * plan to watch), keep it current, and mark what you finish in Krida as watched there.
+ * Simkl, per profile, kept in step both ways.
  *
- * Syncing follows Simkl's rules: one full pull the first time, then only what /sync/activities says
- * moved. It runs when someone opens Krida (at most hourly) or presses Sync now, never on a timer.
+ * Simkl → Krida: one full import (watched, watching, dropped, ratings, plan to watch, and which
+ * episodes), then only what /sync/activities says moved. It runs while someone is using Krida (on
+ * open and on coming back to the tab, at most every ten minutes) or on Sync now, never on a timer.
+ *
+ * Krida → Simkl: finishing a movie or an episode, and adding or removing a title from My list, go
+ * into an outbox. It's sent in batches (one request per kind of change, a second apart, as Simkl
+ * asks), retried with backoff, and sent first in every sync so Simkl's answer already includes it.
+ *
+ * Simkl's daily allowance is per user and shared with their other apps, so Krida keeps itself to a
+ * budget and stops when Simkl says to slow down.
  */
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const STATE_TTL = 15 * MINUTE;
-const SYNC_EVERY = 60 * MINUTE;
+const SYNC_EVERY = 10 * MINUTE;
+// Changes wait this long so a run of them goes as one request.
+const BATCH_WAIT = 45_000;
+// Of the user's 500 requests a day (free plan), shared with their other Simkl apps.
+const DAILY_BUDGET = 250;
+const today = () => new Date().toISOString().slice(0, 10);
+const usedToday = (c: Doc<"connections">) => (c.usage?.day === today() ? c.usage.count : 0);
 const SYNC_LEASE = 10 * MINUTE;
 const KITSU = "https://anime-kitsu.strem.fun";
 
@@ -170,9 +188,16 @@ export const status = query({
       .query("tracked")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
       .collect();
+    const waiting = await ctx.db
+      .query("syncOutbox")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
+      .collect();
     return {
       account: c.account ?? null,
       syncing: isSyncing(c),
+      waiting: waiting.length,
+      pausedUntil: c.backoffUntil && c.backoffUntil > Date.now() ? c.backoffUntil : null,
+      overBudget: usedToday(c) >= DAILY_BUDGET,
       imported: c.snapshot !== undefined,
       lastSyncAt: c.lastSyncAt ?? null,
       lastError: c.lastError ?? null,
@@ -187,7 +212,7 @@ export const status = query({
   },
 });
 
-/** Called when the app opens: catch up with Simkl if it's been a while. */
+/** Called when the app opens or comes back to the front: catch up with Simkl if it's been a while. */
 export const touch = mutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
@@ -195,6 +220,7 @@ export const touch = mutation({
     const c = await connectionFor(ctx, me._id);
     if (!c || c.needsReconnect || isSyncing(c)) return;
     if (c.lastSyncAt && c.lastSyncAt > Date.now() - SYNC_EVERY) return;
+    if ((c.backoffUntil && c.backoffUntil > Date.now()) || usedToday(c) >= DAILY_BUDGET) return;
     await ctx.scheduler.runAfter(0, internal.simkl.sync, { profileId: me._id });
   },
 });
@@ -270,7 +296,9 @@ export const claimSync = internalMutation({
   args: { profileId: v.id("profiles") },
   handler: async (ctx, { profileId }) => {
     const c = await connectionFor(ctx, profileId);
-    if (!c || isSyncing(c)) return false;
+    if (!c || c.needsReconnect || isSyncing(c)) return false;
+    if (c.backoffUntil && c.backoffUntil > Date.now()) return false;
+    if (usedToday(c) >= DAILY_BUDGET) return false;
     await ctx.db.patch(c._id, { syncing: Date.now() });
     return true;
   },
@@ -288,16 +316,21 @@ export const patchConnection = internalMutation({
       lastSyncAt: v.optional(v.number()),
       lastError: v.optional(v.string()),
       needsReconnect: v.optional(v.boolean()),
+      backoffUntil: v.optional(v.number()),
       done: v.optional(v.boolean()),
     }),
+    // Requests this run made, counted against today's budget.
+    calls: v.optional(v.number()),
   },
-  handler: async (ctx, { profileId, patch: { done, ...patch } }) => {
+  handler: async (ctx, { profileId, patch: { done, ...patch }, calls }) => {
     const c = await connectionFor(ctx, profileId);
     if (!c) return;
+    const day = today();
     await ctx.db.patch(c._id, {
       ...patch,
       ...(done ? { syncing: undefined } : {}),
       ...(done && !patch.lastError ? { lastError: undefined } : {}),
+      ...(calls ? { usage: { day, count: (c.usage?.day === day ? c.usage.count : 0) + calls } } : {}),
     });
   },
 });
@@ -327,6 +360,7 @@ const trackedFields = {
   totalEpisodes: v.optional(v.number()),
   nextSeason: v.optional(v.number()),
   nextEpisode: v.optional(v.number()),
+  watched: v.optional(v.string()),
   lastWatchedAt: v.optional(v.number()),
   addedAt: v.optional(v.number()),
 };
@@ -341,7 +375,8 @@ export const applyEntries = internalMutation({
           q.eq("profileId", profileId).eq("source", "simkl").eq("externalId", e.externalId),
         )
         .first();
-      const doc = { profileId, source: "simkl" as const, ...e };
+      // A ratings-only delta carries no episode list; keep the one we have.
+      const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched };
       if (existing) await ctx.db.replace(existing._id, doc);
       else await ctx.db.insert("tracked", doc);
     }
@@ -361,12 +396,13 @@ export const removeMissing = internalMutation({
       if (!keepSet.has(r.externalId)) {
         await ctx.db.delete(r._id);
         removed++;
-        // Gone from Simkl: also gone from My list, if that's where it came from.
+        // Gone from Simkl: also gone from My list if it was kept in step, unless Krida is about to add it back.
         const listed = await ctx.db
           .query("library")
           .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", r.id))
           .first();
-        if (listed?.source === "simkl") await ctx.db.delete(listed._id);
+        if (listed?.source === "simkl" && !(await pending(ctx, profileId, listKey(r.id))))
+          await ctx.db.delete(listed._id);
       }
     return removed;
   },
@@ -410,8 +446,8 @@ async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEn
     return { externalId: simklId, id, imdb: imdb && imdb !== id ? imdb : undefined, ...rest };
   });
   const rows = resolved.filter((r): r is NonNullable<typeof r> => r !== null);
-  for (let i = 0; i < rows.length; i += 200) {
-    const chunk = rows.slice(i, i + 200);
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
     await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: chunk });
     // The Simkl watchlist is part of My list.
     await ctx.runMutation(internal.library.fromSimkl, {
@@ -435,30 +471,67 @@ const simklIds = (body: any) => {
   return out;
 };
 
+const STATUSES_BY_TYPE: Record<string, string[]> = {
+  shows: ["watching", "plantowatch", "hold", "completed", "dropped"],
+  anime: ["watching", "plantowatch", "hold", "completed", "dropped"],
+  movies: ["plantowatch", "completed", "dropped"],
+};
+
+/** One Simkl session: a token that refreshes once on a surprise 401, and a count of requests made. */
+function session(ctx: ActionCtx, conn: Doc<"connections">) {
+  let token: string | null = null;
+  let refreshed = false;
+  const state = { calls: 0 };
+  const call = async <T>(path: string, options?: Parameters<typeof simkl>[2]): Promise<T> => {
+    token ??= await freshToken(ctx, conn);
+    try {
+      state.calls++;
+      return await simkl<T>(path, token, options);
+    } catch (error) {
+      if (!(error instanceof SimklAuthError) || refreshed) throw error;
+      refreshed = true;
+      token = await freshToken(ctx, conn, true);
+      state.calls++;
+      return await simkl<T>(path, token, options);
+    }
+  };
+  return { call, state };
+}
+
+/** The whole library of one type, episodes included, split by status if Simkl finds it too big. */
+async function pullType(call: ReturnType<typeof session>["call"], type: string) {
+  const params = { language: "en", ...(type === "movies" ? {} : { extended: "full", include_all_episodes: "yes" }) };
+  try {
+    return parseLibrary(await call<any>(`/sync/all-items/${type}`, { params }));
+  } catch (error) {
+    if (!(error instanceof SimklTooBigError)) throw error;
+    const out: SimklEntry[] = [];
+    for (const status of STATUSES_BY_TYPE[type])
+      out.push(...parseLibrary(await call<any>(`/sync/all-items/${type}/${status}`, { params })));
+    return out;
+  }
+}
+
+/**
+ * Bring Krida up to date with Simkl: whatever Krida changed goes first (so Simkl's answer already
+ * includes it), then only what /sync/activities says moved comes back.
+ */
 export const sync = internalAction({
   args: { profileId: v.id("profiles") },
   handler: async (ctx, { profileId }) => {
     if (!(await ctx.runMutation(internal.simkl.claimSync, { profileId }))) return;
     const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
     if (!conn) return;
+    const { call, state } = session(ctx, conn);
     try {
-      let token = await freshToken(ctx, conn);
-      let activities: any;
-      try {
-        activities = await simkl<any>("/sync/activities", token);
-      } catch (error) {
-        // A 401 before the token says it expires: refresh once and retry.
-        if (!(error instanceof SimklAuthError)) throw error;
-        token = await freshToken(ctx, conn, true);
-        activities = await simkl<any>("/sync/activities", token);
-      }
+      await push(ctx, profileId, call);
+      const activities = await call<any>("/sync/activities");
       const prev = conn.snapshot ? JSON.parse(conn.snapshot) : null;
       let changed = false;
       if (!prev) {
         // First import: the whole library, one type at a time as Simkl asks.
         const entries: SimklEntry[] = [];
-        for (const type of ["shows", "movies", "anime"])
-          entries.push(...parseLibrary(await simkl<any>(`/sync/all-items/${type}`, token, { params: { language: "en" } })));
+        for (const type of ["shows", "movies", "anime"]) entries.push(...(await pullType(call, type)));
         await store(ctx, profileId, entries);
         await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep: entries.map((e) => e.simklId) });
         changed = true;
@@ -467,15 +540,16 @@ export const sync = internalAction({
         const blocks = ["tv_shows", "anime", "movies"];
         const moved = (key: string) => blocks.some((b) => activities?.[b]?.[key] !== prev?.[b]?.[key]);
         if (["watching", "plantowatch", "hold", "completed", "dropped"].some(moved)) {
-          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/all-items", token, { params: { date_from: from, language: "en" } })));
+          const params = { date_from: from, language: "en", extended: "full", include_all_episodes: "yes" };
+          await store(ctx, profileId, parseLibrary(await call<any>("/sync/all-items", { params })));
           changed = true;
         }
         if (moved("rated_at")) {
-          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/ratings", token, { params: { date_from: from, language: "en" } })));
+          await store(ctx, profileId, parseLibrary(await call<any>("/sync/ratings", { params: { date_from: from, language: "en" } })));
           changed = true;
         }
         if (moved("removed_from_list")) {
-          const body = await simkl<any>("/sync/all-items", token, { params: { extended: "simkl_ids_only" } });
+          const body = await call<any>("/sync/all-items", { params: { extended: "simkl_ids_only" } });
           const keep = simklIds(body);
           // An answer in a shape we don't recognise must never wipe the library.
           if (keep.length > 0 || Object.keys(body ?? {}).length === 0) {
@@ -486,24 +560,35 @@ export const sync = internalAction({
       await ctx.runMutation(internal.simkl.patchConnection, {
         profileId,
         patch: { snapshot: JSON.stringify(activities), lastSyncAt: Date.now(), needsReconnect: false, done: true },
+        calls: state.calls,
       });
       if (changed) await ctx.scheduler.runAfter(0, internal.recs.computeAll, {});
     } catch (error) {
-      const auth = error instanceof SimklAuthError;
-      console.warn("simkl sync failed", error instanceof Error ? error.message : error);
-      await ctx.runMutation(internal.simkl.patchConnection, {
-        profileId,
-        patch: {
-          lastError: auth
-            ? "Simkl signed Krida out. Connect again to keep your history in sync."
-            : "Couldn’t reach Simkl. Krida tries again next time you open it.",
-          needsReconnect: auth ? true : undefined,
-          done: true,
-        },
-      });
+      await failed(ctx, profileId, error, state.calls);
     }
   },
 });
+
+/** Record why a run stopped, and when it may try again. */
+async function failed(ctx: ActionCtx, profileId: Id<"profiles">, error: unknown, calls: number) {
+  console.warn("simkl", error instanceof Error ? error.message : error);
+  const auth = error instanceof SimklAuthError;
+  const rate = error instanceof SimklRateError;
+  await ctx.runMutation(internal.simkl.patchConnection, {
+    profileId,
+    patch: {
+      lastError: auth
+        ? "Simkl signed Krida out. Connect again to keep your history in sync."
+        : rate
+          ? "Simkl asked Krida to slow down. It catches up in a few minutes."
+          : "Couldn’t reach Simkl. Krida tries again next time you open it.",
+      needsReconnect: auth ? true : undefined,
+      backoffUntil: rate ? Date.now() + error.retryAfter : undefined,
+      done: true,
+    },
+    calls,
+  });
+}
 
 /** Start the next sync from scratch: a full import (used after changing what an import keeps). */
 export const resetImport = internalMutation({
@@ -515,28 +600,222 @@ export const resetImport = internalMutation({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Writing back
+// Krida → Simkl: an outbox, sent in batches
 
-/** The /sync/history body for something finished in Krida. Anime go under shows[], by Kitsu id. */
-function historyBody(media: typeof mediaValidator.type) {
-  const watched_at = new Date().toISOString();
-  const kitsu = media.imdbId.startsWith("kitsu:") ? Number(media.imdbId.slice(6)) : undefined;
-  const ids = kitsu ? { kitsu } : media.imdbId.startsWith("tt") ? { imdb: media.imdbId } : null;
-  if (!ids) return null;
-  const year = media.year ? Number.parseInt(media.year, 10) || undefined : undefined;
-  if (media.type === "movie")
-    return kitsu
-      ? { shows: [{ title: media.name, ids, watched_at }] }
-      : { movies: [{ title: media.name, year, ids, watched_at }] };
-  if (media.season === undefined || media.episode === undefined) return null;
-  if (kitsu) return { shows: [{ title: media.name, ids, episodes: [{ number: media.episode, watched_at }] }] };
+type Op = "watched" | "plan" | "unplan";
+type OutItem = {
+  id: string;
+  type: "movie" | "series";
+  name: string;
+  year?: string;
+  season?: number;
+  episode?: number;
+};
+
+const listKey = (id: string) => `list:${id}`;
+
+async function pending(ctx: QueryCtx, profileId: Id<"profiles">, key: string) {
+  return await ctx.db
+    .query("syncOutbox")
+    .withIndex("by_key", (q) => q.eq("profileId", profileId).eq("key", key))
+    .first();
+}
+
+/** Whether Krida has a change for this watchlist entry that Simkl hasn't heard about yet. */
+export async function listChangePending(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
+  return await pending(ctx, profileId, listKey(id));
+}
+
+/**
+ * Queue a change for Simkl. Changes wait a little so a run of them (a binge, a few saves) goes as one
+ * request; a save and an unsave of the same title before then cancel out.
+ */
+export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: Op, item: OutItem) {
+  const c = await connectionFor(ctx, profileId);
+  if (!c || !c.writeBack || !c.scope.includes("media:write")) return;
+  const key = op === "watched" ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}` : listKey(item.id);
+  const existing = await pending(ctx, profileId, key);
+  if (existing) {
+    if (existing.op === op) return;
+    // Saved then unsaved (or the reverse) before it was sent: nothing to tell Simkl.
+    await ctx.db.delete(existing._id);
+    return;
+  }
+  const now = Date.now();
+  await ctx.db.insert("syncOutbox", { profileId, op, key, item, at: now, attempts: 0, nextAt: now + BATCH_WAIT });
+  if (!c.flushAt || c.flushAt < now) {
+    await ctx.db.patch(c._id, { flushAt: now + BATCH_WAIT });
+    await ctx.scheduler.runAfter(BATCH_WAIT, internal.simkl.flush, { profileId });
+  }
+}
+
+export const due = internalQuery({
+  args: { profileId: v.id("profiles") },
+  handler: async (ctx, { profileId }) =>
+    await ctx.db
+      .query("syncOutbox")
+      .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", Date.now()))
+      .take(100),
+});
+
+export const settle = internalMutation({
+  args: {
+    profileId: v.id("profiles"),
+    sent: v.array(v.id("syncOutbox")),
+    retry: v.array(v.id("syncOutbox")),
+    // Retry no sooner than this (a 429), else back off by attempts.
+    notBefore: v.optional(v.number()),
+  },
+  handler: async (ctx, { profileId, sent, retry, notBefore }) => {
+    for (const id of sent) {
+      const op = await ctx.db.get(id);
+      if (!op) continue;
+      await ctx.db.delete(id);
+      // On the Simkl watchlist now: My list keeps it in step from here on.
+      if (op.op === "plan") {
+        const row = await ctx.db
+          .query("library")
+          .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", op.item.id))
+          .first();
+        if (row && !row.source) await ctx.db.patch(row._id, { source: "simkl" });
+      }
+    }
+    for (const id of retry) {
+      const op = await ctx.db.get(id);
+      if (!op) continue;
+      // After about a day of trying, a change is dropped rather than retried forever.
+      if (op.attempts >= 8) await ctx.db.delete(id);
+      else
+        await ctx.db.patch(id, {
+          attempts: op.attempts + 1,
+          nextAt: Math.max(notBefore ?? 0, Date.now() + Math.min(6 * 60, 2 ** op.attempts) * MINUTE),
+        });
+    }
+    // Schedule the next send for whatever is still waiting.
+    const next = await ctx.db
+      .query("syncOutbox")
+      .withIndex("by_profile", (q) => q.eq("profileId", profileId))
+      .first();
+    const c = await connectionFor(ctx, profileId);
+    if (!c) return;
+    if (next) {
+      const at = Math.max(next.nextAt, Date.now() + 5_000);
+      await ctx.db.patch(c._id, { flushAt: at });
+      await ctx.scheduler.runAt(at, internal.simkl.flush, { profileId });
+    } else await ctx.db.patch(c._id, { flushAt: undefined });
+  },
+});
+
+const idsFor = (id: string) =>
+  id.startsWith("kitsu:") ? { kitsu: Number(id.slice(6)) } : id.startsWith("tt") ? { imdb: id } : null;
+const yearOf = (year?: string) => (year ? Number.parseInt(year, 10) || undefined : undefined);
+// Anime go under shows[] (Simkl resolves them by Kitsu id); movies by IMDb id under movies[].
+const bucket = (item: OutItem) => (item.type === "movie" && !item.id.startsWith("kitsu:") ? "movies" : "shows");
+
+/** /sync/history: movies, and episodes grouped per show and season. */
+function historyBody(ops: Doc<"syncOutbox">[]) {
+  const movies: object[] = [];
+  const shows = new Map<string, { title: string; year?: number; ids: object; seasons: Map<number, object[]>; flat: object[] }>();
+  for (const { item, at } of ops) {
+    const ids = idsFor(item.id);
+    if (!ids) continue;
+    const watched_at = new Date(at).toISOString();
+    if (bucket(item) === "movies") {
+      movies.push({ title: item.name, year: yearOf(item.year), ids, watched_at });
+      continue;
+    }
+    const show = shows.get(item.id) ?? { title: item.name, year: yearOf(item.year), ids, seasons: new Map<number, object[]>(), flat: [] as object[] };
+    shows.set(item.id, show);
+    if (item.episode === undefined) continue;
+    // Kitsu numbers each entry's episodes from 1, which is how Simkl numbers anime too.
+    if (item.id.startsWith("kitsu:")) show.flat.push({ number: item.episode, watched_at });
+    else {
+      const list = show.seasons.get(item.season ?? 1) ?? [];
+      list.push({ number: item.episode, watched_at });
+      show.seasons.set(item.season ?? 1, list);
+    }
+  }
   return {
-    shows: [{ title: media.name, year, ids, seasons: [{ number: media.season, episodes: [{ number: media.episode, watched_at }] }] }],
+    movies,
+    shows: [...shows.values()].map(({ seasons, flat, ...show }) => ({
+      ...show,
+      ...(flat.length ? { episodes: flat } : {}),
+      ...(seasons.size ? { seasons: [...seasons.entries()].map(([number, episodes]) => ({ number, episodes })) } : {}),
+    })),
   };
 }
 
-/** Saved to My list in Krida: put it on the Simkl watchlist too. */
-export const addToWatchlist = internalAction({
+function listBody(ops: Doc<"syncOutbox">[], extra: object = {}) {
+  const body: { movies: object[]; shows: object[] } = { movies: [], shows: [] };
+  for (const { item } of ops) {
+    const ids = idsFor(item.id);
+    if (ids) body[bucket(item)].push({ title: item.name, year: yearOf(item.year), ids, ...extra });
+  }
+  return body;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Send what's due, one request per kind of change. Simkl allows one write a second, so requests are
+ * spaced out; a 429 stops the run and everything waits for Simkl's retry-after.
+ */
+async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<typeof session>["call"]) {
+  const ops: Doc<"syncOutbox">[] = await ctx.runQuery(internal.simkl.due, { profileId });
+  if (ops.length === 0) return;
+  const groups: { ops: Doc<"syncOutbox">[]; path: string; body: object }[] = [];
+  const of = (op: Op) => ops.filter((o) => o.op === op);
+  if (of("watched").length) groups.push({ ops: of("watched"), path: "/sync/history", body: historyBody(of("watched")) });
+  if (of("plan").length) groups.push({ ops: of("plan"), path: "/sync/add-to-list", body: listBody(of("plan"), { to: "plantowatch" }) });
+  // Only titles that were on the watchlist and never watched get here, so nothing watched is lost.
+  if (of("unplan").length) groups.push({ ops: of("unplan"), path: "/sync/history/remove", body: listBody(of("unplan")) });
+  for (const [i, group] of groups.entries()) {
+    if (i > 0) await pause(1_200);
+    const ids = group.ops.map((o) => o._id);
+    try {
+      await call(group.path, { method: "POST", body: group.body });
+      await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [] });
+    } catch (error) {
+      if (error instanceof SimklRejectedError) {
+        // Simkl won't take these as they are; retrying the same request can't help.
+        await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [] });
+        continue;
+      }
+      const rest = groups.slice(i).flatMap((g) => g.ops.map((o) => o._id));
+      await ctx.runMutation(internal.simkl.settle, {
+        profileId,
+        sent: [],
+        retry: rest,
+        notBefore: error instanceof SimklRateError ? Date.now() + error.retryAfter : undefined,
+      });
+      throw error;
+    }
+  }
+}
+
+/** The outbox's own run, between syncs. Waits its turn if a sync is going. */
+export const flush = internalAction({
+  args: { profileId: v.id("profiles") },
+  handler: async (ctx, { profileId }) => {
+    if (!(await ctx.runMutation(internal.simkl.claimSync, { profileId }))) {
+      const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
+      if (conn && !conn.needsReconnect) await ctx.scheduler.runAfter(2 * MINUTE, internal.simkl.flush, { profileId });
+      return;
+    }
+    const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
+    if (!conn) return;
+    const { call, state } = session(ctx, conn);
+    try {
+      await push(ctx, profileId, call);
+      await ctx.runMutation(internal.simkl.patchConnection, { profileId, patch: { done: true }, calls: state.calls });
+    } catch (error) {
+      await failed(ctx, profileId, error, state.calls);
+    }
+  },
+});
+
+/** Older scheduled jobs call these; both now go through the outbox. */
+export const addToWatchlist = internalMutation({
   args: {
     profileId: v.id("profiles"),
     item: v.object({
@@ -546,43 +825,20 @@ export const addToWatchlist = internalAction({
       year: v.optional(v.string()),
     }),
   },
-  handler: async (ctx, { profileId, item }) => {
-    const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
-    if (!conn || !conn.writeBack || conn.needsReconnect || !conn.scope.includes("media:write")) return;
-    const kitsu = item.id.startsWith("kitsu:") ? Number(item.id.slice(6)) : undefined;
-    const ids = kitsu ? { kitsu } : item.id.startsWith("tt") ? { imdb: item.id } : null;
-    if (!ids) return;
-    const year = item.year ? Number.parseInt(item.year, 10) || undefined : undefined;
-    const entry = { title: item.name, year, ids, to: "plantowatch" };
-    const body = item.type === "movie" && !kitsu ? { movies: [entry] } : { shows: [entry] };
-    try {
-      await simkl("/sync/add-to-list", await freshToken(ctx, conn), { method: "POST", body });
-    } catch (error) {
-      console.warn("simkl add to watchlist failed", error instanceof Error ? error.message : error);
-    }
-  },
+  handler: async (ctx, { profileId, item }) => await enqueue(ctx, profileId, "plan", item),
 });
 
-export const markWatched = internalAction({
+export const markWatched = internalMutation({
   args: { profileId: v.id("profiles"), media: mediaValidator },
-  handler: async (ctx, { profileId, media }) => {
-    const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
-    if (!conn || !conn.writeBack || conn.needsReconnect || !conn.scope.includes("media:write")) return;
-    const body = historyBody(media);
-    if (!body) return;
-    try {
-      let token = await freshToken(ctx, conn);
-      try {
-        await simkl("/sync/history", token, { method: "POST", body });
-      } catch (error) {
-        if (!(error instanceof SimklAuthError)) throw error;
-        token = await freshToken(ctx, conn, true);
-        await simkl("/sync/history", token, { method: "POST", body });
-      }
-    } catch (error) {
-      console.warn("simkl mark watched failed", error instanceof Error ? error.message : error);
-    }
-  },
+  handler: async (ctx, { profileId, media }) =>
+    await enqueue(ctx, profileId, "watched", {
+      id: media.imdbId,
+      type: media.type,
+      name: media.name,
+      year: media.year,
+      season: media.season,
+      episode: media.episode,
+    }),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -613,6 +869,8 @@ export const forTitle = query({
       watchedEpisodes: row.watchedEpisodes ?? null,
       totalEpisodes: row.totalEpisodes ?? null,
       next: row.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
+      // Episodes watched anywhere Simkl knows about, as "season:episode".
+      watched: expandEpisodes(row.watched),
     };
   },
 });
@@ -628,4 +886,21 @@ export const inspect = internalAction({
     for (const [k, list] of Object.entries(body ?? {})) out[k] = Array.isArray(list) ? { count: list.length, sample: list.slice(0, 2) } : list;
     return out;
   },
+});
+
+/** Support aid (CLI only): queue a change for Simkl as if it was made in Krida. */
+export const queue = internalMutation({
+  args: {
+    profileId: v.id("profiles"),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan")),
+    item: v.object({
+      id: v.string(),
+      type: v.union(v.literal("movie"), v.literal("series")),
+      name: v.string(),
+      year: v.optional(v.string()),
+      season: v.optional(v.number()),
+      episode: v.optional(v.number()),
+    }),
+  },
+  handler: async (ctx, { profileId, op, item }) => await enqueue(ctx, profileId, op, item),
 });

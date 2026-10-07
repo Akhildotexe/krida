@@ -16,6 +16,18 @@ export const SCOPE = "media:read media:write";
 export const REDIRECT_URIS = ["https://krida-tv.vercel.app/connect/simkl", "http://localhost/connect/simkl"];
 
 export class SimklAuthError extends Error {}
+/** 429: Simkl asked us to slow down; `retryAfter` is in ms. */
+export class SimklRateError extends Error {
+  retryAfter: number;
+  constructor(retryAfter: number) {
+    super("rate limited");
+    this.retryAfter = retryAfter;
+  }
+}
+/** 400 max_items: the response would be too big to build; ask for less at a time. */
+export class SimklTooBigError extends Error {}
+/** Any other 4xx: the request itself is wrong, so retrying won't help. */
+export class SimklRejectedError extends Error {}
 
 function base64url(bytes: Uint8Array) {
   let s = "";
@@ -102,6 +114,16 @@ export async function simkl<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401) throw new SimklAuthError("unauthorized");
+  if (res.status === 429) {
+    const seconds = Number(res.headers.get("retry-after"));
+    throw new SimklRateError((Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000);
+  }
+  if (res.status === 400) {
+    const body = await res.json().catch(() => null);
+    if (body?.error === "max_items") throw new SimklTooBigError(String(body.message ?? "max_items"));
+    throw new SimklRejectedError(`Simkl rejected ${path}: ${body?.error ?? 400}`);
+  }
+  if (res.status >= 400 && res.status < 500) throw new SimklRejectedError(`Simkl answered ${res.status} for ${path}`);
   if (!res.ok) throw new Error(`Simkl answered ${res.status} for ${path}`);
   const text = await res.text();
   return (text ? JSON.parse(text) : {}) as T;
@@ -129,6 +151,8 @@ export type SimklEntry = {
   totalEpisodes?: number;
   nextSeason?: number;
   nextEpisode?: number;
+  // Watched episodes, compact: "1:1-12,14;2:1-3".
+  watched?: string;
   lastWatchedAt?: number;
   addedAt?: number;
 };
@@ -151,6 +175,47 @@ function nextUp(value: unknown, anime: boolean) {
   if (!m) return {};
   const season = m[1] ? Number(m[1]) : anime ? 1 : undefined;
   return season === undefined ? {} : { nextSeason: season, nextEpisode: Number(m[2]) };
+}
+
+/** Watched episodes as "season:ranges" joined by ";", e.g. "1:1-12,14;2:1-3". */
+function compactEpisodes(seasons: unknown): string | undefined {
+  if (!Array.isArray(seasons)) return undefined;
+  const parts: string[] = [];
+  for (const season of seasons) {
+    const n = Number(season?.number ?? 1);
+    const eps = (Array.isArray(season?.episodes) ? season.episodes : [])
+      .map((e: any) => Number(e?.number))
+      .filter((e: number) => Number.isInteger(e) && e > 0)
+      .sort((a: number, b: number) => a - b);
+    if (!Number.isInteger(n) || eps.length === 0) continue;
+    const ranges: string[] = [];
+    let start = eps[0];
+    let prev = eps[0];
+    for (const e of [...eps.slice(1), Infinity]) {
+      if (e === prev || e === prev + 1) {
+        prev = e;
+        continue;
+      }
+      ranges.push(start === prev ? String(start) : `${start}-${prev}`);
+      start = prev = e;
+    }
+    parts.push(`${n}:${ranges.join(",")}`);
+  }
+  return parts.length ? parts.join(";") : undefined;
+}
+
+/** "1:1-3;2:2" → ["1:1", "1:2", "1:3", "2:2"]. */
+export function expandEpisodes(compact: string | undefined): string[] {
+  if (!compact) return [];
+  const out: string[] = [];
+  for (const part of compact.split(";")) {
+    const [season, ranges] = part.split(":");
+    for (const range of (ranges ?? "").split(",")) {
+      const [a, b] = range.split("-").map(Number);
+      for (let e = a; e <= (b || a) && e - a < 5000; e++) out.push(`${season}:${e}`);
+    }
+  }
+  return out;
 }
 
 export function parseLibrary(body: any): SimklEntry[] {
@@ -178,6 +243,7 @@ export function parseLibrary(body: any): SimklEntry[] {
         watchedEpisodes: int(row.watched_episodes_count),
         totalEpisodes: int(row.total_episodes_count),
         ...(row.status === "watching" || row.status === "hold" ? nextUp(row.next_to_watch, anime) : {}),
+        watched: compactEpisodes(row.seasons),
         lastWatchedAt: time(row.last_watched_at),
         addedAt: time(row.added_to_watchlist_at),
       });

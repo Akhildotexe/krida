@@ -320,8 +320,13 @@ export const home = query({
     const rows: Row[] = [];
     for (const r of recs.filter((r) => r.kind !== "taste").sort((a, b) => a.order - b.order)) {
       if (r.items.length < 4) continue;
+      // The first "For you and…" keeps the plain key (saved row orders use it); any more get their own.
+      const key =
+        r.kind === "because" || (r.kind === "together" && rows.some((x) => x.key === "together"))
+          ? `${r.kind}:${r.order}`
+          : r.kind;
       rows.push({
-        key: r.kind === "because" ? `because:${r.order}` : r.kind,
+        key,
         title: r.title,
         style: "poster",
         items: r.items,

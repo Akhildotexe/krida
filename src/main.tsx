@@ -37,11 +37,25 @@ function Gate() {
   useEffect(() => {
     setSoundsEnabled(me?.prefs.sounds ?? true);
   }, [me?.prefs.sounds]);
-  // Opening Krida catches up with Simkl (at most hourly; the server decides).
+  // Opening Krida, or coming back to it, catches up with Simkl. The server decides whether it's due
+  // (at most every ten minutes); this only avoids asking more than once a minute.
   const touchSimkl = useMutation(api.simkl.touch);
   const signedIn = !!me;
   useEffect(() => {
-    if (token && signedIn) void touchSimkl({ token }).catch(() => {});
+    if (!token || !signedIn) return;
+    let last = 0;
+    const touch = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void touchSimkl({ token }).catch(() => {});
+    };
+    touch();
+    document.addEventListener("visibilitychange", touch);
+    window.addEventListener("focus", touch);
+    return () => {
+      document.removeEventListener("visibilitychange", touch);
+      window.removeEventListener("focus", touch);
+    };
   }, [token, signedIn, touchSimkl]);
 
   if (!token) return <ProfileGate />;
