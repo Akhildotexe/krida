@@ -70,7 +70,7 @@ async function event(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id<"profi
 async function startJob(
   ctx: MutationCtx,
   room: Doc<"rooms">,
-  args: { index?: number; startAt: number; media?: Media; by: Id<"profiles"> },
+  args: { index?: number; startAt: number; media?: Media; by: Id<"profiles">; autoStreak?: number },
 ) {
   const media = args.media ?? room.media;
   if (!media) throw new ConvexError({ code: "INVALID", message: "Pick something to watch first" });
@@ -83,6 +83,7 @@ async function startJob(
     error: undefined,
     jobId,
     requestedBy: args.by,
+    autoStreak: args.autoStreak ?? 0,
     lastActiveAt: now,
     playback: {
       ...room.playback,
@@ -185,6 +186,12 @@ export const get = query({
         watching: m.watching ?? true,
         position: m.position,
         isMe: profile._id === me._id,
+        // In a party, a skip moves everyone, so it only happens when everyone has it on.
+        auto: {
+          skipIntro: profile.prefs.skipIntro ?? true,
+          skipRecap: profile.prefs.skipRecap ?? true,
+          autoNext: profile.prefs.autoNext ?? true,
+        },
       });
     }
     const stream = room.streamId ? await ctx.db.get(room.streamId) : null;
@@ -201,6 +208,7 @@ export const get = query({
       source: room.source,
       sourceIndex: room.sourceIndex,
       playback: room.playback,
+      autoStreak: room.autoStreak ?? 0,
       closedAt: room.closedAt,
       members,
       stream: stream
@@ -345,6 +353,8 @@ export const control = mutation({
         by: profile._id,
         action,
       },
+      // Someone pausing or seeking is still awake; automatic skips and catching up don't count.
+      ...(action === "pause" || action === "seek" ? { autoStreak: 0 } : {}),
     });
   },
 });
@@ -409,13 +419,20 @@ export const advance = mutation({
     fromVideoId: v.string(),
     media: mediaValidator,
     queueItemId: v.optional(v.string()),
+    // Started by the Up next countdown rather than a press.
+    auto: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, roomId, fromVideoId, media, queueItemId }) => {
+  handler: async (ctx, { token, roomId, fromVideoId, media, queueItemId, auto }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
     if (room.media?.videoId !== fromVideoId || room.status !== "ready") return false;
     if (queueItemId) await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== queueItemId) });
-    await startJob(ctx, (await ctx.db.get(roomId))!, { media, startAt: 0, by: profile._id });
+    await startJob(ctx, (await ctx.db.get(roomId))!, {
+      media,
+      startAt: 0,
+      by: profile._id,
+      autoStreak: auto ? (room.autoStreak ?? 0) + 1 : 0,
+    });
     return true;
   },
 });
