@@ -59,6 +59,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const usedToday = (c: Doc<"connections">) => (c.usage?.day === today() ? c.usage.count : 0);
 const SYNC_LEASE = 10 * MINUTE;
 const KITSU = "https://anime-kitsu.strem.fun";
+class SimklStoppedError extends Error {}
 
 async function connectionFor(ctx: QueryCtx, profileId: Id<"profiles">) {
   return await ctx.db
@@ -162,13 +163,15 @@ export const saveConnection = internalMutation({
   },
   handler: async (ctx, { profileId, ...tokens }) => {
     const existing = await connectionFor(ctx, profileId);
+    await clearOutbox(ctx, profileId);
+    if (existing) await cancelFlush(ctx, existing);
     // A fresh connection (maybe another Simkl account) starts over with a full import.
     const doc = {
       profileId,
       provider: "simkl" as const,
       ...tokens,
       writeBack: existing?.writeBack ?? true,
-      connectedAt: Date.now(),
+      connectedAt: Math.max(Date.now(), (existing?.connectedAt ?? 0) + 1),
     };
     if (existing) await ctx.db.replace(existing._id, doc);
     else await ctx.db.insert("connections", doc);
@@ -238,10 +241,15 @@ export const syncNow = mutation({
 
 export const setWriteBack = mutation({
   args: { token: v.string(), writeBack: v.boolean() },
+  returns: v.null(),
   handler: async (ctx, { token, writeBack }) => {
     const me = await requireProfile(ctx, token);
     const c = await connectionFor(ctx, me._id);
-    if (c) await ctx.db.patch(c._id, { writeBack });
+    if (c) {
+      await ctx.db.patch(c._id, { writeBack });
+      await book(ctx, me._id);
+    }
+    return null;
   },
 });
 
@@ -251,6 +259,8 @@ export const disconnect = mutation({
     const me = await requireProfile(ctx, token);
     const c = await connectionFor(ctx, me._id);
     if (!c) return;
+    await cancelFlush(ctx, c);
+    await clearOutbox(ctx, me._id);
     await ctx.db.delete(c._id);
     await ctx.scheduler.runAfter(0, internal.simkl.forget, {
       profileId: me._id,
@@ -295,13 +305,15 @@ export const connection = internalQuery({
 
 export const claimSync = internalMutation({
   args: { profileId: v.id("profiles"), flush: v.optional(v.boolean()) },
+  returns: v.boolean(),
   handler: async (ctx, { profileId, flush }) => {
     const c = await connectionFor(ctx, profileId);
     if (!c || c.needsReconnect || isSyncing(c)) return false;
+    if (flush && (!c.writeBack || !c.scope.includes("media:write"))) return false;
     if (c.backoffUntil && c.backoffUntil > Date.now()) return false;
     if (usedToday(c) >= DAILY_BUDGET) return false;
     // A send run that starts is the one that was booked: the booking is spent.
-    await ctx.db.patch(c._id, { syncing: Date.now(), ...(flush ? { flushAt: undefined } : {}) });
+    await ctx.db.patch(c._id, { syncing: Date.now(), ...(flush ? { flushAt: undefined, flushJobId: undefined } : {}) });
     return true;
   },
 });
@@ -323,10 +335,12 @@ export const patchConnection = internalMutation({
     }),
     // Requests this run made, counted against today's budget.
     calls: v.optional(v.number()),
+    expectedConnectedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { profileId, patch: { done, ...patch }, calls }) => {
+  returns: v.null(),
+  handler: async (ctx, { profileId, patch: { done, ...patch }, calls, expectedConnectedAt }) => {
     const c = await connectionFor(ctx, profileId);
-    if (!c) return;
+    if (!c || (expectedConnectedAt !== undefined && c.connectedAt !== expectedConnectedAt)) return null;
     const day = today();
     await ctx.db.patch(c._id, {
       ...patch,
@@ -334,6 +348,7 @@ export const patchConnection = internalMutation({
       ...(done && !patch.lastError ? { lastError: undefined } : {}),
       ...(calls ? { usage: { day, count: (c.usage?.day === day ? c.usage.count : 0) + calls } } : {}),
     });
+    return null;
   },
 });
 
@@ -369,8 +384,11 @@ const trackedFields = {
 };
 
 export const applyEntries = internalMutation({
-  args: { profileId: v.id("profiles"), entries: v.array(v.object(trackedFields)) },
-  handler: async (ctx, { profileId, entries }) => {
+  args: { profileId: v.id("profiles"), entries: v.array(v.object(trackedFields)),
+    ratingsOnly: v.optional(v.boolean()), expectedConnectedAt: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { profileId, entries, ratingsOnly, expectedConnectedAt }) => {
+    if (expectedConnectedAt !== undefined && (await connectionFor(ctx, profileId))?.connectedAt !== expectedConnectedAt) return null;
     for (const e of entries) {
       const existing = await ctx.db
         .query("tracked")
@@ -380,10 +398,13 @@ export const applyEntries = internalMutation({
         .first();
       // A ratings-only delta carries no episode list; keep the one we have.
       const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched };
-      if (existing) await ctx.db.replace(existing._id, doc);
+      if (existing && ratingsOnly) await ctx.db.patch(existing._id, { rating: e.rating, ratedAt: e.ratedAt });
+      else if (existing) await ctx.db.replace(existing._id, doc);
       else await ctx.db.insert("tracked", doc);
-      if (existing && existing.rating !== e.rating) await thumbFromSimkl(ctx, profileId, e);
+      if (existing?.rating !== e.rating || (e.ratedAt !== undefined && existing?.ratedAt !== e.ratedAt))
+        await thumbFromSimkl(ctx, profileId, e);
     }
+    return null;
   },
 });
 
@@ -405,8 +426,12 @@ async function thumbFromSimkl(
     .withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", e.id))
     .first();
   if (thumb && e.ratedAt && thumb.at > e.ratedAt) return;
+  if (thumb && e.rating !== undefined && !e.ratedAt) return;
   const value = thumbFor(e.rating);
-  if (thumb && thumb.value === value) return;
+  if (thumb && thumb.value === value) {
+    if (e.ratedAt && e.ratedAt > thumb.at) await ctx.db.patch(thumb._id, { at: e.ratedAt });
+    return;
+  }
   if (thumb) await ctx.db.delete(thumb._id);
   if (value)
     await ctx.db.insert("feedback", {
@@ -421,9 +446,8 @@ async function thumbFromSimkl(
 }
 
 /**
- * A thumb set in Krida, as a Simkl rating. Only for titles Simkl already has as watched, watching,
- * on hold or dropped: rating anything else would make Simkl file it as watched. A rating already in
- * the same band (your 10 when you press Love) is left as it is; clearing the thumb clears it.
+ * Love/Like can introduce a title to Simkl: movies become watched, new shows become watching.
+ * Not for me on an unseen title stays local. Preserve exact ratings within the selected band.
  */
 export async function rateOnSimkl(
   ctx: MutationCtx,
@@ -435,17 +459,26 @@ export async function rateOnSimkl(
     .query("tracked")
     .withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", item.id))
     .first();
-  if (!tracked || tracked.status === "plantowatch") return;
+  const queued = await pending(ctx, profileId, `rate:${item.id}`);
+  const seen = (tracked && tracked.status !== "plantowatch") ||
+    (queued?.inFlight && (queued.item.rating ?? 0) > 0);
   if (value === null) {
-    if (tracked.rating !== undefined) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
+    if (tracked?.rating !== undefined || queued) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
     return;
   }
-  if (thumbFor(tracked.rating) !== value) await enqueue(ctx, profileId, "rate", { ...item, rating: RATING_FOR[value] });
+  if (value === "down" && !seen) {
+    if (queued) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
+    return;
+  }
+  const rating = thumbFor(tracked?.rating) === value ? tracked!.rating! : RATING_FOR[value];
+  if (queued || thumbFor(tracked?.rating) !== value) await enqueue(ctx, profileId, "rate", { ...item, rating });
 }
 
 export const removeMissing = internalMutation({
-  args: { profileId: v.id("profiles"), keep: v.array(v.number()) },
-  handler: async (ctx, { profileId, keep }) => {
+  args: { profileId: v.id("profiles"), keep: v.array(v.number()), expectedConnectedAt: v.optional(v.number()) },
+  returns: v.number(),
+  handler: async (ctx, { profileId, keep, expectedConnectedAt }) => {
+    if (expectedConnectedAt !== undefined && (await connectionFor(ctx, profileId))?.connectedAt !== expectedConnectedAt) return 0;
     const keepSet = new Set(keep);
     const rows = await ctx.db
       .query("tracked")
@@ -475,6 +508,7 @@ async function freshToken(ctx: ActionCtx, c: Doc<"connections">, force = false) 
   const t = await tokenGrant({ grant_type: "refresh_token", refresh_token: c.refreshToken });
   await ctx.runMutation(internal.simkl.patchConnection, {
     profileId: c.profileId,
+    expectedConnectedAt: c.connectedAt,
     patch: { accessToken: t.accessToken, refreshToken: t.refreshToken ?? c.refreshToken, expiresAt: t.expiresAt, scope: t.scope || c.scope },
   });
   return t.accessToken;
@@ -495,7 +529,8 @@ async function resolveId(e: SimklEntry): Promise<string | undefined> {
   return e.imdb;
 }
 
-async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEntry[]) {
+async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEntry[],
+  expectedConnectedAt: number, ratingsOnly = false) {
   if (entries.length === 0) return 0;
   const known: { externalId: number; id: string }[] = await ctx.runQuery(internal.simkl.knownIds, { profileId });
   const idFor = new Map(known.map((k) => [k.externalId, k.id]));
@@ -508,10 +543,12 @@ async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEn
   const rows = resolved.filter((r): r is NonNullable<typeof r> => r !== null);
   for (let i = 0; i < rows.length; i += 100) {
     const chunk = rows.slice(i, i + 100);
-    await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: chunk });
+    await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: chunk, ratingsOnly, expectedConnectedAt });
+    if (ratingsOnly) continue;
     // The Simkl watchlist is part of My list.
     await ctx.runMutation(internal.library.fromSimkl, {
       profileId,
+      expectedConnectedAt,
       planned: chunk
         .filter((r) => r.status === "plantowatch")
         .map((r) => ({ id: r.id, type: r.type, name: r.name, poster: r.id.startsWith("tt") ? undefined : r.poster, year: r.year, addedAt: r.addedAt })),
@@ -543,14 +580,29 @@ function session(ctx: ActionCtx, conn: Doc<"connections">) {
   let refreshed = false;
   const state = { calls: 0 };
   const call = async <T>(path: string, options?: Parameters<typeof simkl>[2]): Promise<T> => {
+    const check = async () => {
+      const current: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId: conn.profileId });
+      if (!current || current.connectedAt !== conn.connectedAt || current.needsReconnect ||
+        (options?.method === "POST" && (!current.writeBack || !current.scope.includes("media:write"))))
+        throw new SimklStoppedError("Simkl connection changed");
+      if (current.backoffUntil && current.backoffUntil > Date.now())
+        throw new SimklRateError(current.backoffUntil - Date.now());
+      if (usedToday(current) + state.calls >= DAILY_BUDGET)
+        throw new SimklRateError(Date.parse(`${today()}T00:00:00Z`) + DAY - Date.now());
+    };
+    await check();
     token ??= await freshToken(ctx, conn);
+    // Refreshing a token is network I/O too: the connection can change while it is pending.
+    await check();
     try {
       state.calls++;
       return await simkl<T>(path, token, options);
     } catch (error) {
       if (!(error instanceof SimklAuthError) || refreshed) throw error;
       refreshed = true;
+      await check();
       token = await freshToken(ctx, conn, true);
+      await check();
       state.calls++;
       return await simkl<T>(path, token, options);
     }
@@ -584,7 +636,7 @@ export const sync = internalAction({
     if (!conn) return;
     const { call, state } = session(ctx, conn);
     try {
-      await push(ctx, profileId, call);
+      await push(ctx, profileId, call, conn.connectedAt);
       const activities = await call<any>("/sync/activities");
       const prev = conn.snapshot ? JSON.parse(conn.snapshot) : null;
       let changed = false;
@@ -592,8 +644,8 @@ export const sync = internalAction({
         // First import: the whole library, one type at a time as Simkl asks.
         const entries: SimklEntry[] = [];
         for (const type of ["shows", "movies", "anime"]) entries.push(...(await pullType(call, type)));
-        await store(ctx, profileId, entries);
-        await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep: entries.map((e) => e.simklId) });
+        await store(ctx, profileId, entries, conn.connectedAt);
+        await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep: entries.map((e) => e.simklId), expectedConnectedAt: conn.connectedAt });
         changed = true;
       } else if (activities?.all !== prev.all) {
         const from: string = prev.all;
@@ -601,11 +653,11 @@ export const sync = internalAction({
         const moved = (key: string) => blocks.some((b) => activities?.[b]?.[key] !== prev?.[b]?.[key]);
         if (["watching", "plantowatch", "hold", "completed", "dropped"].some(moved)) {
           const params = { date_from: from, language: "en", extended: "full", include_all_episodes: "yes" };
-          await store(ctx, profileId, parseLibrary(await call<any>("/sync/all-items", { params })));
+          await store(ctx, profileId, parseLibrary(await call<any>("/sync/all-items", { params })), conn.connectedAt);
           changed = true;
         }
         if (moved("rated_at")) {
-          await store(ctx, profileId, parseLibrary(await call<any>("/sync/ratings", { params: { date_from: from, language: "en" } })));
+          await store(ctx, profileId, parseLibrary(await call<any>("/sync/ratings", { params: { date_from: from, language: "en" } })), conn.connectedAt, true);
           changed = true;
         }
         if (moved("removed_from_list")) {
@@ -613,30 +665,36 @@ export const sync = internalAction({
           const keep = simklIds(body);
           // An answer in a shape we don't recognise must never wipe the library.
           if (keep.length > 0 || Object.keys(body ?? {}).length === 0) {
-            if ((await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep })) > 0) changed = true;
+            if ((await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep, expectedConnectedAt: conn.connectedAt })) > 0) changed = true;
           }
         }
       }
       await ctx.runMutation(internal.simkl.patchConnection, {
         profileId,
+        expectedConnectedAt: conn.connectedAt,
         patch: { snapshot: JSON.stringify(activities), lastSyncAt: Date.now(), needsReconnect: false, done: true },
         calls: state.calls,
       });
       if (changed) await ctx.scheduler.runAfter(0, internal.recs.computeAll, {});
     } catch (error) {
-      await failed(ctx, profileId, error, state.calls);
+      await failed(ctx, profileId, error, state.calls, conn.connectedAt);
     }
     await ctx.runMutation(internal.simkl.settle, { profileId, sent: [], retry: [] });
   },
 });
 
 /** Record why a run stopped, and when it may try again. */
-async function failed(ctx: ActionCtx, profileId: Id<"profiles">, error: unknown, calls: number) {
+async function failed(ctx: ActionCtx, profileId: Id<"profiles">, error: unknown, calls: number, expectedConnectedAt: number) {
+  if (error instanceof SimklStoppedError) {
+    await ctx.runMutation(internal.simkl.patchConnection, { profileId, expectedConnectedAt, patch: { done: true }, calls });
+    return;
+  }
   console.warn("simkl", error instanceof Error ? error.message : error);
   const auth = error instanceof SimklAuthError;
   const rate = error instanceof SimklRateError;
   await ctx.runMutation(internal.simkl.patchConnection, {
     profileId,
+    expectedConnectedAt,
     patch: {
       lastError: auth
         ? "Simkl signed Krida out. Connect again to keep your history in sync."
@@ -703,19 +761,37 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
         : listKey(item.id);
   const existing = await pending(ctx, profileId, key);
   // A newer rating for the same title replaces the one waiting.
-  if (existing && op === "rate") {
+  if (existing && op === "rate" && !existing.inFlight) {
     await ctx.db.patch(existing._id, { item, at: Date.now() });
+    await book(ctx, profileId);
     return;
   }
   if (existing) {
-    if (existing.op === op) return;
+    if (existing.op === op && op !== "rate") return;
     // Saved then unsaved (or the reverse) before it was sent: nothing to tell Simkl.
     await ctx.db.delete(existing._id);
-    return;
+    if (!existing.inFlight) {
+      await book(ctx, profileId);
+      return;
+    }
   }
   const now = Date.now();
   await ctx.db.insert("syncOutbox", { profileId, op, key, item, at: now, attempts: 0, nextAt: now + BATCH_WAIT });
   await book(ctx, profileId);
+}
+
+async function cancelFlush(ctx: MutationCtx, c: Doc<"connections">) {
+  if (c.flushJobId) {
+    const job = await ctx.db.system.get(c.flushJobId);
+    if (job?.state.kind === "pending") await ctx.scheduler.cancel(c.flushJobId);
+  }
+  if (c.flushAt || c.flushJobId) await ctx.db.patch(c._id, { flushAt: undefined, flushJobId: undefined });
+}
+
+async function clearOutbox(ctx: MutationCtx, profileId: Id<"profiles">) {
+  const rows = await ctx.db.query("syncOutbox").withIndex("by_profile", (q) => q.eq("profileId", profileId)).take(1000);
+  if (rows.length === 1000) throw new ConvexError("Too many pending Simkl changes to reconnect safely. Sync them first.");
+  for (const row of rows) await ctx.db.delete(row._id);
 }
 
 /**
@@ -725,19 +801,26 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
 async function book(ctx: MutationCtx, profileId: Id<"profiles">, minDelay = 5_000) {
   const c = await connectionFor(ctx, profileId);
   if (!c) return;
+  if (!c.writeBack || !c.scope.includes("media:write") || c.needsReconnect) {
+    await cancelFlush(ctx, c);
+    return;
+  }
   const next = await ctx.db
     .query("syncOutbox")
     .withIndex("by_profile", (q) => q.eq("profileId", profileId))
     .first();
   if (!next) {
-    if (c.flushAt) await ctx.db.patch(c._id, { flushAt: undefined });
+    await cancelFlush(ctx, c);
     return;
   }
   const now = Date.now();
-  const at = Math.max(next.nextAt + 1_000, now + minDelay);
-  if (c.flushAt && c.flushAt > now && c.flushAt <= at) return;
-  await ctx.db.patch(c._id, { flushAt: at });
-  await ctx.scheduler.runAt(at, internal.simkl.flush, { profileId });
+  const tomorrow = Date.parse(`${today()}T00:00:00Z`) + DAY;
+  const notBefore = Math.max(c.backoffUntil ?? 0, usedToday(c) >= DAILY_BUDGET ? tomorrow : 0);
+  const at = Math.max(next.nextAt + 1_000, now + minDelay, notBefore);
+  if (c.flushAt && c.flushAt > now && c.flushAt <= at && c.flushAt >= notBefore) return;
+  await cancelFlush(ctx, c);
+  const flushJobId = await ctx.scheduler.runAt(at, internal.simkl.flush, { profileId });
+  await ctx.db.patch(c._id, { flushAt: at, flushJobId });
 }
 
 /** A send run that couldn't start (a sync was going): try again in a couple of minutes. */
@@ -755,6 +838,29 @@ export const due = internalQuery({
       .query("syncOutbox")
       .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000))
       .take(100),
+});
+
+/** Freeze the sender's batch before network I/O. Later edits replace claimed rows rather than mutating them. */
+export const claimDue = internalMutation({
+  args: { profileId: v.id("profiles"), now: v.number(), expectedConnectedAt: v.optional(v.number()) },
+  returns: v.array(v.object({
+    _id: v.id("syncOutbox"), _creationTime: v.number(), profileId: v.id("profiles"),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
+    key: v.string(), item: v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+      name: v.string(), year: v.optional(v.string()), season: v.optional(v.number()),
+      episode: v.optional(v.number()), rating: v.optional(v.number()) }),
+    at: v.number(), attempts: v.number(), nextAt: v.number(), inFlight: v.optional(v.boolean()),
+  })),
+  handler: async (ctx, { profileId, now, expectedConnectedAt }) => {
+    const c = await connectionFor(ctx, profileId);
+    if (expectedConnectedAt !== undefined && c?.connectedAt !== expectedConnectedAt) return [];
+    if (!c?.writeBack || !c.scope.includes("media:write") || c.needsReconnect ||
+      (c.backoffUntil && c.backoffUntil > now) || usedToday(c) >= DAILY_BUDGET) return [];
+    const rows = await ctx.db.query("syncOutbox")
+      .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000)).take(100);
+    for (const row of rows) await ctx.db.patch(row._id, { inFlight: true });
+    return rows;
+  },
 });
 
 export const settle = internalMutation({
@@ -859,8 +965,8 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Send what's due, one request per kind of change. Simkl allows one write a second, so requests are
  * spaced out; a 429 stops the run and everything waits for Simkl's retry-after.
  */
-async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<typeof session>["call"]) {
-  const ops: Doc<"syncOutbox">[] = await ctx.runQuery(internal.simkl.due, { profileId, now: Date.now() });
+async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<typeof session>["call"], expectedConnectedAt: number) {
+  const ops: Doc<"syncOutbox">[] = await ctx.runMutation(internal.simkl.claimDue, { profileId, now: Date.now(), expectedConnectedAt });
   if (ops.length === 0) return;
   const groups: { ops: Doc<"syncOutbox">[]; path: string; body: object }[] = [];
   const of = (op: Op) => ops.filter((o) => o.op === op);
@@ -909,10 +1015,10 @@ export const flush = internalAction({
     if (!conn) return;
     const { call, state } = session(ctx, conn);
     try {
-      await push(ctx, profileId, call);
-      await ctx.runMutation(internal.simkl.patchConnection, { profileId, patch: { done: true }, calls: state.calls });
+      await push(ctx, profileId, call, conn.connectedAt);
+      await ctx.runMutation(internal.simkl.patchConnection, { profileId, expectedConnectedAt: conn.connectedAt, patch: { done: true }, calls: state.calls });
     } catch (error) {
-      await failed(ctx, profileId, error, state.calls);
+      await failed(ctx, profileId, error, state.calls, conn.connectedAt);
     }
     // Whatever is still waiting (not due yet, or retrying) gets the next run booked.
     await ctx.runMutation(internal.simkl.settle, { profileId, sent: [], retry: [] });

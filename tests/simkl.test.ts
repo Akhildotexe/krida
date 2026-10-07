@@ -1,0 +1,380 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { sha256 } from "../convex/lib/auth";
+import { enqueue } from "../convex/simkl";
+
+const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
+const movie = { id: "tt0047478", type: "movie" as const, name: "Seven Samurai" };
+const token = "test-session";
+const now = Date.parse("2026-10-07T20:00:00Z");
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const { profileId, connectionId } = await t.run(async (ctx) => {
+    const profileId = await ctx.db.insert("profiles", {
+      name: "Test", hue: 145, passwordHash: "unused", salt: "unused", order: 0,
+      failedAttempts: 0, prefs: { audioLang: "en", sounds: false },
+    });
+    await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: now });
+    const connectionId = await ctx.db.insert("connections", {
+      profileId, provider: "simkl", accessToken: "fake-token", scope: "media:read media:write",
+      writeBack: true, connectedAt: now,
+    });
+    return { profileId, connectionId };
+  });
+  const tracked = async (extra: Partial<import("../convex/_generated/dataModel").Doc<"tracked">> = {}) => t.run(async (ctx) =>
+    await ctx.db.insert("tracked", {
+      profileId, source: "simkl", externalId: 123, ...movie, status: "completed", ...extra,
+    }),
+  );
+  const rows = () => t.run(async (ctx) => await ctx.db.query("syncOutbox").collect());
+  return { t, profileId, connectionId, tracked, rows };
+}
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_CLIENT_ID", "fake-client"); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("ratings", () => {
+  test("rating several titles books one recommendation refresh", async () => {
+    const { t, profileId } = await fixture();
+    for (let i = 0; i < 10; i++) {
+      await t.mutation(api.feedback.set, { token, item: { ...movie, id: `tt${i + 1000000}` }, value: "up" });
+    }
+    const profile = await t.run(async (ctx) => await ctx.db.get(profileId));
+    expect(profile?.recsJobId).toBeDefined();
+    const jobs = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter((j) => j.name.includes("recs") && j.state.kind === "pending")).toHaveLength(1);
+  });
+
+  test("Like on a new movie goes to Simkl; Not for me on a new title stays local", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 7 } }]);
+    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000002" }, value: "down" });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("a new series is rated without inventing watched episodes", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.feedback.set, { token, item: { ...movie, type: "series" }, value: "love" });
+    const pending = await rows();
+    expect(pending).toMatchObject([{ op: "rate", item: { type: "series", rating: 9 } }]);
+    expect(pending[0].item.episode).toBeUndefined();
+  });
+
+  test("clearing an imported rating stays cleared while removal is pending", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ rating: 10, ratedAt: now - 1000 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBeNull();
+    expect(await rows()).toMatchObject([{ item: { rating: 0 } }]);
+    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    expect(await rows()).toMatchObject([{ item: { rating: 10 } }]);
+  });
+
+  test("Like then clear before sending cannot leave a Like queued", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked();
+    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    expect((await rows()).some((r) => (r.item.rating ?? 0) > 0)).toBe(false);
+  });
+
+  test("an exact Simkl rating in the selected band is kept", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ rating: 10, ratedAt: now - 1000 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    expect(await rows()).toEqual([]);
+  });
+
+  test("a newer rating in the first import replaces an older local thumb", async () => {
+    const { t, profileId } = await fixture();
+    await t.mutation(api.feedback.set, { token, item: movie, value: "down" });
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 10, ratedAt: now + 1000 },
+    ] });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
+  });
+
+  test("a ratings-only delta preserves episode counts, next episode and watch dates", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ watched: "1:1-3", watchedEpisodes: 3, totalEpisodes: 10, nextSeason: 1,
+      nextEpisode: 4, lastWatchedAt: now - 3000, addedAt: now - 4000 });
+    await t.mutation(internal.simkl.applyEntries, { profileId, ratingsOnly: true, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 7, ratedAt: now },
+    ] });
+    const row = await t.run(async (ctx) => await ctx.db.query("tracked").first());
+    expect(row).toMatchObject({ watched: "1:1-3", watchedEpisodes: 3, totalEpisodes: 10,
+      nextEpisode: 4, lastWatchedAt: now - 3000, addedAt: now - 4000, rating: 7 });
+  });
+
+  test("old provider data cannot restore a freshly cleared rating", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ rating: 10, ratedAt: now - 1000 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 10, ratedAt: now - 1000 },
+    ] });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBeNull();
+  });
+
+  test("a ratings-only HTTP pull cannot change the watchlist or tracked status", async () => {
+    const { t, profileId, connectionId, tracked } = await fixture();
+    const prev = { all: "2026-10-07T19:00:00Z", movies: { rated_at: "2026-10-07T19:00:00Z" } };
+    await tracked({ status: "plantowatch" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(connectionId, { snapshot: JSON.stringify(prev) });
+      await ctx.db.insert("library", { profileId, imdbId: movie.id, type: "movie", name: movie.name,
+        source: "simkl", addedAt: now });
+    });
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
+      if (String(url).includes("/sync/activities"))
+        return Response.json({ all: "2026-10-07T20:00:00Z", movies: { rated_at: "2026-10-07T20:00:00Z" } });
+      return Response.json({ movies: [{ status: "completed", user_rating: 7,
+        user_rated_at: "2026-10-07T20:00:00Z", movie: { title: movie.name, ids: { simkl: 123, imdb: movie.id } } }] });
+    }));
+    await t.action(internal.simkl.sync, { profileId });
+    const row = await t.run(async (ctx) => await ctx.db.query("tracked").first());
+    expect(row).toMatchObject({ status: "plantowatch", rating: 7 });
+    expect(await t.run(async (ctx) => await ctx.db.query("library").collect())).toHaveLength(1);
+  });
+
+  test("ratings require a valid profile session", async () => {
+    const { t, rows } = await fixture();
+    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow();
+    expect(await rows()).toEqual([]);
+  });
+
+  test("an unrated first import does not erase an unsynced local preference", async () => {
+    const { t, profileId, connectionId } = await fixture();
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, { writeBack: false }));
+    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
+      { ...movie, externalId: 123, status: "completed" },
+    ] });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
+  });
+
+  test("a later external rating restores a freshly cleared thumb", async () => {
+    const { t, profileId, tracked, rows } = await fixture();
+    await tracked({ rating: 10, ratedAt: now - 1000 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(internal.simkl.settle, { profileId, sent: (await rows()).map((r) => r._id), retry: [] });
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 7, ratedAt: now + 1000 },
+    ] });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("up");
+  });
+
+  test("cleared ratings are not counted as positive recommendation signals", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ rating: 10 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    const history = await t.query(internal.recs.history, { profileId });
+    expect(history.feedback).toMatchObject([{ value: null }]);
+    expect(await t.query(api.feedback.summary, { token })).toMatchObject({ love: 0, up: 0, down: 0 });
+    expect(await t.query(api.feedback.starter, { token })).toMatchObject({ rated: 0, fromHistory: 1 });
+  });
+});
+
+describe("outbox", () => {
+  test("the HTTP sender delivers the old batch and then the newer rating", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    vi.setSystemTime(now + 50_000);
+    const sentBodies: unknown[] = [];
+    let started!: () => void;
+    const sending = new Promise<void>((resolve) => { started = resolve; });
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(init!.body as string));
+      if (sentBodies.length === 1) { started(); await response; }
+      return new Response(JSON.stringify({ added: { movies: 1 } }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const firstFlush = t.action(internal.simkl.flush, { profileId });
+    await sending;
+    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    release();
+    await firstFlush;
+    expect(await rows()).toMatchObject([{ item: { rating: 9 } }]);
+    vi.setSystemTime(now + 110_000);
+    await t.action(internal.simkl.flush, { profileId });
+    expect(sentBodies).toMatchObject([
+      { movies: [{ rating: 7 }] }, { movies: [{ rating: 9 }] },
+    ]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("the HTTP sender stops between groups if write-back is switched off", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => {
+      await enqueue(ctx, profileId, "watched", movie);
+      await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 });
+    });
+    vi.setSystemTime(now + 50_000);
+    let started!: () => void;
+    const sending = new Promise<void>((resolve) => { started = resolve; });
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async () => {
+      started(); await response;
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await sending;
+    await t.mutation(api.simkl.setWriteBack, { token, writeBack: false });
+    release();
+    await vi.advanceTimersByTimeAsync(1_300);
+    await flush;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await rows()).toMatchObject([{ op: "rate" }]);
+  });
+
+  test("a batch cannot exceed the daily request budget", async () => {
+    const { t, profileId, connectionId, rows } = await fixture();
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, { usage: { day: "2026-10-07", count: 249 } }));
+    await t.mutation(async (ctx) => {
+      await enqueue(ctx, profileId, "watched", movie);
+      await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 });
+    });
+    vi.setSystemTime(now + 50_000);
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await vi.advanceTimersByTimeAsync(1_300);
+    await flush;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const connection = await t.query(internal.simkl.connection, { profileId });
+    expect(connection?.usage?.count).toBe(250);
+    expect(connection?.flushAt).toBeGreaterThanOrEqual(Date.parse("2026-10-08T00:00:00Z"));
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("acknowledging an in-flight Like does not delete a newer Love", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    vi.setSystemTime(now + 50_000);
+    const sent = await t.mutation(internal.simkl.claimDue, { profileId, now: Date.now() });
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 9 }));
+    await t.mutation(internal.simkl.settle, { profileId, sent: sent.map((r) => r._id), retry: [] });
+    expect(await rows()).toMatchObject([{ item: { rating: 9 } }]);
+  });
+
+  test("a 401 retry cannot exceed the daily request budget", async () => {
+    const { t, profileId, connectionId, rows } = await fixture();
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, {
+      usage: { day: "2026-10-07", count: 249 }, refreshToken: "fake-refresh",
+    }));
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    vi.setSystemTime(now + 50_000);
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await t.action(internal.simkl.flush, { profileId });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const connection = await t.query(internal.simkl.connection, { profileId });
+    expect(connection?.usage?.count).toBe(250);
+    expect(connection?.needsReconnect).not.toBe(true);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("switching write-back off during token refresh prevents the media request", async () => {
+    const { t, profileId, connectionId, rows } = await fixture();
+    vi.stubEnv("SIMKL_CLIENT_SECRET", "fake-secret");
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, {
+      expiresAt: now, refreshToken: "fake-refresh",
+    }));
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    vi.setSystemTime(now + 50_000);
+    let started!: () => void;
+    const refreshing = new Promise<void>((resolve) => { started = resolve; });
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async () => {
+      started(); await response;
+      return Response.json({ access_token: "refreshed-fake-token", scope: "media:read media:write" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await refreshing;
+    await t.mutation(api.simkl.setWriteBack, { token, writeBack: false });
+    release();
+    await flush;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("unsaving while an add is in flight queues the removal", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "plan", movie));
+    vi.setSystemTime(now + 50_000);
+    const sent = await t.mutation(internal.simkl.claimDue, { profileId, now: Date.now() });
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "unplan", movie));
+    await t.mutation(internal.simkl.settle, { profileId, sent: sent.map((r) => r._id), retry: [] });
+    expect(await rows()).toMatchObject([{ op: "unplan" }]);
+  });
+
+  test("write-back off prevents queued changes from being claimed", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    await t.mutation(api.simkl.setWriteBack, { token, writeBack: false });
+    expect(await t.mutation(internal.simkl.claimDue, { profileId, now: now + 50_000 })).toEqual([]);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("an opposite change after an ambiguous network failure is still sent", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "plan", movie));
+    vi.setSystemTime(now + 50_000);
+    const sent = await t.mutation(internal.simkl.claimDue, { profileId, now: Date.now() });
+    await t.mutation(internal.simkl.settle, { profileId, sent: [], retry: sent.map((r) => r._id) });
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "unplan", movie));
+    expect(await rows()).toMatchObject([{ op: "unplan" }]);
+  });
+
+  test("backoff books one job at the allowed time rather than waking repeatedly", async () => {
+    const { t, profileId, connectionId } = await fixture();
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, { backoffUntil: now + 600_000 }));
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    const connection = await t.run(async (ctx) => await ctx.db.get(connectionId));
+    expect(connection?.flushAt).toBe(now + 600_000);
+    expect(await t.mutation(internal.simkl.claimDue, { profileId, now: now + 50_000 })).toEqual([]);
+  });
+
+  test("disabling and re-enabling write-back cancels and replaces the booking", async () => {
+    const { t, profileId, connectionId } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "plan", movie));
+    const before = await t.run(async (ctx) => await ctx.db.get(connectionId));
+    await t.mutation(api.simkl.setWriteBack, { token, writeBack: false });
+    const job = await t.run(async (ctx) => await ctx.db.system.get(before!.flushJobId!));
+    expect(job?.state.kind).toBe("canceled");
+    await t.mutation(api.simkl.setWriteBack, { token, writeBack: true });
+    const after = await t.run(async (ctx) => await ctx.db.get(connectionId));
+    expect(after?.flushJobId).toBeDefined();
+    expect(after?.flushJobId).not.toBe(before?.flushJobId);
+  });
+
+  test("reconnecting clears old-account writes and fences old import callbacks", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "rate", { ...movie, rating: 7 }));
+    await t.mutation(internal.simkl.saveConnection, { profileId, accessToken: "new-fake-token", scope: "media:read media:write" });
+    expect(await rows()).toEqual([]);
+    await t.mutation(internal.simkl.applyEntries, { profileId, expectedConnectedAt: now, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 10 },
+    ] });
+    await t.mutation(internal.library.fromSimkl, { profileId, expectedConnectedAt: now,
+      planned: [movie], notPlanned: [] });
+    expect(await t.run(async (ctx) => await ctx.db.query("tracked").collect())).toEqual([]);
+    expect(await t.run(async (ctx) => await ctx.db.query("library").collect())).toEqual([]);
+    await t.mutation(internal.simkl.patchConnection, { profileId, expectedConnectedAt: now,
+      patch: { accessToken: "old-fake-token", snapshot: "old" } });
+    const connection = await t.query(internal.simkl.connection, { profileId });
+    expect(connection?.accessToken).toBe("new-fake-token");
+    expect(connection?.snapshot).toBeUndefined();
+  });
+});

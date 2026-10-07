@@ -133,7 +133,7 @@ export function StarterSheet({ open, onClose }: { open: boolean; onClose: () => 
       title={starter?.fromHistory ? "Rate what you’ve watched" : "Rate what you’ve seen"}
       description={
         starter?.fromHistory
-          ? "Starting with what you watched but never rated on Simkl. Each thumb goes to Simkl as a rating too (Love 9, Like 7, Not for me 3)."
+          ? "Starting with what you watched but never rated on Simkl. With sync on, Love sends 9, Like 7, and Not for me 3 for watched titles."
           : "Skip anything you haven’t watched. A handful is enough to start; your picks update in a few seconds."
       }
       footer={

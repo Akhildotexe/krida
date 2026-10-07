@@ -61,6 +61,7 @@ export type TokenSet = { accessToken: string; refreshToken?: string; expiresAt?:
 export async function tokenGrant(params: Record<string, string>): Promise<TokenSet> {
   const res = await fetch(`${API}/oauth2/token`, {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": USER_AGENT },
     body: new URLSearchParams({
       ...params,
@@ -106,6 +107,7 @@ export async function simkl<T>(
   for (const [k, value] of Object.entries(params)) url.searchParams.set(k, value);
   const res = await fetch(url, {
     method,
+    signal: AbortSignal.timeout(30_000),
     headers: {
       "user-agent": USER_AGENT,
       authorization: `Bearer ${accessToken}`,

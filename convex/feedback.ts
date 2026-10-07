@@ -24,6 +24,7 @@ export const set = mutation({
     // null clears the rating.
     value: v.union(valueValidator, v.null()),
   },
+  returns: v.null(),
   handler: async (ctx, { token, item, value }) => {
     const me = await requireProfile(ctx, token);
     const existing = await ctx.db
@@ -36,18 +37,24 @@ export const set = mutation({
       .first();
     // What the button showed: your thumb here, or your Simkl rating as one.
     const shown = existing ? existing.value : thumbFor(tracked?.rating);
-    if (shown === value) return;
+    if (shown === value) return null;
     if (existing) await ctx.db.delete(existing._id);
-    if (value) await ctx.db.insert("feedback", { profileId: me._id, ...item, value, at: Date.now() });
-    // On Simkl too, for titles it has as watched.
+    await ctx.db.insert("feedback", { profileId: me._id, ...item, value, at: Date.now() });
+    // Positive ratings can add a previously untracked title on Simkl.
     await rateOnSimkl(ctx, me._id, item, value);
-    // A short wait lets a run of ratings (the starter sheet) land in one recompute.
-    await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
+    // One pending recompute per profile, even if the starter sheet sends many ratings.
+    const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
+    if (job?.state.kind !== "pending") {
+      const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
+      await ctx.db.patch(me._id, { recsJobId });
+    }
+    return null;
   },
 });
 
 export const forTitle = query({
   args: { token: v.string(), id: v.string() },
+  returns: v.union(valueValidator, v.null()),
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
     const row = await ctx.db
@@ -88,7 +95,8 @@ export const starter = query({
         .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
         .collect()
     )
-      .filter((t) => (t.status === "completed" || t.status === "watching") && t.rating === undefined && !rated.has(t.id))
+      .filter((t) => (t.status === "completed" || t.status === "watching") &&
+        (rated.has(t.id) ? rated.get(t.id) === null : t.rating === undefined))
       .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
       .slice(0, 32)
       .map((t) => ({
@@ -108,7 +116,7 @@ export const starter = query({
       .filter((x) => !seen.has(x.id))
       .map((x) => ({ id: x.id, type: x.type, name: x.name, poster: x.poster, year: x.year, value: rated.get(x.id) ?? null }));
     const items = [...history, ...popular].slice(0, 48);
-    return { items, rated: rated.size, fromHistory: history.length };
+    return { items, rated: [...rated.values()].filter((value) => value !== null).length, fromHistory: history.length };
   },
 });
 

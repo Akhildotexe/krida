@@ -71,6 +71,7 @@ export const toggle = mutation({
 export const fromSimkl = internalMutation({
   args: {
     profileId: v.id("profiles"),
+    expectedConnectedAt: v.optional(v.number()),
     planned: v.array(
       v.object({
         id: v.string(),
@@ -83,7 +84,13 @@ export const fromSimkl = internalMutation({
     ),
     notPlanned: v.array(v.string()),
   },
-  handler: async (ctx, { profileId, planned, notPlanned }) => {
+  returns: v.null(),
+  handler: async (ctx, { profileId, planned, notPlanned, expectedConnectedAt }) => {
+    if (expectedConnectedAt !== undefined) {
+      const connection = await ctx.db.query("connections")
+        .withIndex("by_profile", (q) => q.eq("profileId", profileId).eq("provider", "simkl")).first();
+      if (connection?.connectedAt !== expectedConnectedAt) return null;
+    }
     const find = async (imdbId: string) =>
       await ctx.db
         .query("library")
@@ -113,6 +120,7 @@ export const fromSimkl = internalMutation({
       const row = await find(id);
       if (row?.source === "simkl") await ctx.db.delete(row._id);
     }
+    return null;
   },
 });
 

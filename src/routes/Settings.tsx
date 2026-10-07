@@ -348,8 +348,8 @@ function Ratings() {
               : parts.join(" · ")}
         </p>
         <p className="text-body text-fg-faint">
-          Thumbs and Simkl ratings are the same rating: 9–10 is Love, 6–8 Like, 1–4 Not for me. Thumbs on titles
-          you’ve watched are sent to Simkl.
+          Thumbs and Simkl ratings stay in sync. Like or Love adds a new movie as watched and a new show as watching.
+          Not for me stays here for titles you haven’t watched. Turn on Keep Simkl up to date to send changes.
         </p>
       </div>
       <Button onClick={() => setOpen(true)}>{total === 0 && !summary?.onSimkl ? "Rate a few" : "Rate more"}</Button>

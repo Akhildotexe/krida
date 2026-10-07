@@ -180,7 +180,7 @@ type History = {
     lastWatchedAt?: number;
     addedAt?: number;
   }[];
-  feedback: { id: string; type: Kind; value: "down" | "up" | "love"; at: number }[];
+  feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
@@ -211,7 +211,8 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   const aliases = new Map<string, string>();
   const names = new Map(tracked.map((t) => [t.id, t.name]));
   // Thumbs (set here, or following a Simkl rating) speak for a title; the Simkl rating is the fallback.
-  const thumbed = new Set(feedback.map((f) => f.id));
+  const thumbed = new Set(feedback.filter((f) => f.value !== null).map((f) => f.id));
+  const cleared = new Set(feedback.filter((f) => f.value === null).map((f) => f.id));
   for (const t of tracked) {
     exclude.add(t.id);
     if (t.imdb) {
@@ -220,28 +221,31 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
       aliases.set(t.id, t.imdb);
     }
     if (thumbed.has(t.id)) continue;
+    const rating = cleared.has(t.id) ? undefined : t.rating;
     // Dropped, or rated 4 or lower: never a seed.
-    if (t.status === "dropped" || (t.rating !== undefined && t.rating <= 4)) continue;
+    if (t.status === "dropped" || (rating !== undefined && rating <= 4)) continue;
     // Unrated: how you watched it is the signal. Finished counts; started long ago and never got
     // far reads as quietly abandoned.
     const abandoned =
       t.status === "watching" &&
-      (t.lastWatchedAt ?? 0) < now - 180 * DAY &&
-      (t.watchedEpisodes ?? 0) < 0.5 * (t.totalEpisodes ?? Infinity);
+      t.lastWatchedAt !== undefined && t.lastWatchedAt < now - 180 * DAY &&
+      t.watchedEpisodes !== undefined && t.totalEpisodes !== undefined &&
+      t.watchedEpisodes < 0.5 * t.totalEpisodes;
     const base =
-      t.rating !== undefined
-        ? Math.min(1, Math.max(0.2, (t.rating - 4) / 6))
+      rating !== undefined
+        ? Math.min(1, Math.max(0.2, (rating - 4) / 6))
         : abandoned
           ? 0.12
           : { completed: 0.5, watching: 0.55, hold: 0.25, plantowatch: 0.3 }[t.status];
     // Imported history ages slowly, so what you watch in Krida this month still leads.
     const when = t.lastWatchedAt ?? t.addedAt;
     const age = when ? Math.max(0.3, decay(when, IMPORTED_HALF_LIFE_DAYS)) : 0.4;
-    put(t.id, t.type, 0.8 * base * age, t.status !== "plantowatch", (t.rating ?? 0) >= 9);
+    put(t.id, t.type, 0.8 * base * age, t.status !== "plantowatch", (rating ?? 0) >= 9);
   }
   // Your own ratings in Krida are the strongest signal, and they fade only slowly.
   const dislikedIds: { id: string; type: Kind }[] = [];
   for (const f of feedback) {
+    if (f.value === null) continue;
     exclude.add(f.id);
     if (f.value === "down") {
       dislikedIds.push({ id: f.id, type: f.type });
@@ -251,7 +255,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     put(f.id, f.type, (f.value === "love" ? 1.1 : 0.75) * Math.max(0.5, decay(f.at, 180)), true, f.value === "love");
   }
   for (const t of tracked)
-    if (!thumbed.has(t.id) && (t.status === "dropped" || (t.rating !== undefined && t.rating <= 4)))
+    if (!thumbed.has(t.id) && (t.status === "dropped" || (!cleared.has(t.id) && t.rating !== undefined && t.rating <= 4)))
       dislikedIds.push({ id: t.id, type: t.type });
   const disliked = (await mapLimit(dislikedIds.slice(0, 15), 8, (d) => featuresFor(ctx, d.id, d.type))).filter(
     (x): x is CatalogItem => x !== null,

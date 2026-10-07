@@ -104,6 +104,7 @@ export default defineSchema({
     failedAttempts: v.number(),
     lockedUntil: v.optional(v.number()),
     prefs: prefsValidator,
+    recsJobId: v.optional(v.id("_scheduled_functions")),
   }),
 
   // Catalog rows (AIOStreams catalogs, Cinemeta popular and genre rows), refreshed on a schedule so
@@ -156,7 +157,8 @@ export default defineSchema({
     profileId: v.id("profiles"),
     id: v.string(),
     type: v.union(v.literal("movie"), v.literal("series")),
-    value: v.union(v.literal("down"), v.literal("up"), v.literal("love")),
+    // A cleared thumb keeps its timestamp so an older import cannot restore it.
+    value: v.union(v.literal("down"), v.literal("up"), v.literal("love"), v.null()),
     name: v.string(),
     poster: v.optional(v.string()),
     at: v.number(),
@@ -183,6 +185,7 @@ export default defineSchema({
     connectedAt: v.number(),
     // When the outbox is due to be sent next (a send is scheduled for then).
     flushAt: v.optional(v.number()),
+    flushJobId: v.optional(v.id("_scheduled_functions")),
     // Simkl said "slow down" (429): nothing is sent or fetched before this.
     backoffUntil: v.optional(v.number()),
     // Requests made today (UTC), to stay well inside the user's shared daily allowance.
@@ -208,6 +211,8 @@ export default defineSchema({
     at: v.number(),
     attempts: v.number(),
     nextAt: v.number(),
+    // A sender has taken a snapshot. Further edits must get a new row id.
+    inFlight: v.optional(v.boolean()),
   })
     .index("by_profile", ["profileId", "nextAt"])
     .index("by_key", ["profileId", "key"]),
@@ -367,6 +372,8 @@ export default defineSchema({
   }).index("by_lastActive", ["lastActiveAt"]),
 
   roomMembers: defineTable({
+    // Kept for membership records written by the former party cleanup job.
+    swept: v.optional(v.boolean()),
     roomId: v.id("rooms"),
     profileId: v.id("profiles"),
     joinedAt: v.number(),
