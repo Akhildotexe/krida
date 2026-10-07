@@ -16,6 +16,15 @@ export const mediaValidator = v.object({
   year: v.optional(v.string()),
 });
 
+export const queueItemValidator = v.object({
+  id: v.string(),
+  media: mediaValidator,
+  addedBy: v.id("profiles"),
+  addedAt: v.number(),
+});
+
+export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
+
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
   resolution: v.optional(v.string()),
@@ -100,6 +109,13 @@ export default defineSchema({
     videoCodec: v.optional(v.string()),
     size: v.optional(v.number()),
     osHash: v.optional(v.string()),
+    intro: v.optional(introValidator),
+    recap: v.optional(introValidator),
+    outro: v.optional(introValidator),
+    // What it was prepared for, so a queued title or the next episode can start instantly.
+    videoId: v.optional(v.string()),
+    sourceIndex: v.optional(v.number()),
+    source: v.optional(sourceSummaryValidator),
     audios: v.array(
       v.object({
         language: v.optional(v.string()),
@@ -109,12 +125,18 @@ export default defineSchema({
       }),
     ),
     createdAt: v.number(),
-  }),
+  }).index("by_videoId", ["videoId", "createdAt"]),
 
   rooms: defineTable({
     hostId: v.id("profiles"),
-    media: mediaValidator,
+    // "solo": someone pressed Play. "party": a shared space that outlives any one title.
+    kind: v.optional(v.union(v.literal("solo"), v.literal("party"))),
+    // Empty while a party is still picking what to watch.
+    media: v.optional(mediaValidator),
+    queue: v.optional(v.array(queueItemValidator)),
+    requestedBy: v.optional(v.id("profiles")),
     status: v.union(
+      v.literal("idle"),
       v.literal("choosing"),
       v.literal("preparing"),
       v.literal("ready"),
@@ -146,6 +168,8 @@ export default defineSchema({
     lastSeenAt: v.number(),
     buffering: v.boolean(),
     position: v.number(),
+    // In the player right now, as opposed to browsing elsewhere in the app.
+    watching: v.optional(v.boolean()),
     left: v.boolean(),
   })
     .index("by_room", ["roomId"])
@@ -170,7 +194,7 @@ export default defineSchema({
   messages: defineTable({
     roomId: v.id("rooms"),
     profileId: v.id("profiles"),
-    kind: v.union(v.literal("chat"), v.literal("reaction")),
+    kind: v.union(v.literal("chat"), v.literal("reaction"), v.literal("event")),
     body: v.string(),
     createdAt: v.number(),
   }).index("by_room", ["roomId", "createdAt"]),

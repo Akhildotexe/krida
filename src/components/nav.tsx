@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import {
+  ArrowLeftIcon,
   BooksIcon,
+  PopcornIcon,
   GearSixIcon,
   HouseIcon,
   MagnifyingGlassIcon,
@@ -9,7 +11,10 @@ import {
   UserSwitchIcon,
 } from "@phosphor-icons/react";
 import { useSession } from "../lib/session";
-import { Avatar, cx } from "./ui";
+import { useParty } from "../lib/party";
+import { canGoBack } from "../party/shared";
+import { usePartyEntry } from "./partybar";
+import { Avatar, cx, IconButton } from "./ui";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
@@ -45,9 +50,12 @@ export function TopNav() {
         <div aria-hidden className="pointer-events-none absolute inset-0 -bottom-8 bg-linear-to-b from-page/80 to-transparent" />
       )}
       <nav className="relative flex h-16 items-center gap-8 px-4 md:px-12">
-        <Link to="/" className="rounded-control text-title" aria-label="Krida home">
-          <Wordmark />
-        </Link>
+        <div className="flex items-center gap-2">
+          <BackButton />
+          <Link to="/" className="rounded-control text-title" aria-label="Krida home">
+            <Wordmark />
+          </Link>
+        </div>
         <ul className="hidden items-center gap-1 md:flex">
           {links.map((l) => (
             <li key={l.to}>
@@ -70,12 +78,42 @@ export function TopNav() {
               </NavLink>
             </li>
           ))}
+          <li>
+            <PartyLink />
+          </li>
         </ul>
         <div className="ml-auto flex items-center gap-2">
           <ProfileMenu />
         </div>
       </nav>
     </header>
+  );
+}
+
+/** Detail pages get a way back to wherever you came from. */
+function BackButton() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const topLevel = ["/", "/search", "/library", "/settings"].includes(pathname);
+  if (topLevel) return null;
+  return (
+    <IconButton label="Back" className="-ml-2" onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
+      <ArrowLeftIcon />
+    </IconButton>
+  );
+}
+
+function PartyLink() {
+  const party = useParty();
+  const enter = usePartyEntry();
+  return (
+    <button
+      onClick={enter}
+      className="relative flex h-9 items-center gap-2 rounded-full px-3 text-body font-medium text-fg-muted hover:text-fg"
+    >
+      {party && <span aria-hidden className="size-1.5 rounded-full bg-success" />}
+      {party ? "Your party" : "Watch party"}
+    </button>
   );
 }
 
@@ -174,36 +212,69 @@ function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children
 
 export function BottomNav() {
   const { me } = useSession();
-  const items = [...links, { to: "/settings", label: "You", icon: GearSixIcon, end: false }];
+  const party = useParty();
+  const enter = usePartyEntry();
+  const tab = "flex h-14 flex-col items-center justify-center gap-1 text-caption font-medium";
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-page/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
-      <ul className="grid grid-cols-4">
-        {items.map((l) => (
+      <ul className="grid grid-cols-5">
+        {links.slice(0, 2).map((l) => (
           <li key={l.to}>
-            <NavLink
-              to={l.to}
-              end={l.end}
-              className={({ isActive }) =>
-                cx(
-                  "flex h-14 flex-col items-center justify-center gap-1 text-caption font-medium",
-                  isActive ? "text-fg" : "text-fg-faint",
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  {l.to === "/settings" && me ? (
-                    <Avatar name={me.name} hue={me.hue} size={22} className={isActive ? "ring-2 ring-accent" : ""} />
-                  ) : (
-                    <l.icon size={22} weight={isActive ? "fill" : "regular"} />
-                  )}
-                  {l.label}
-                </>
-              )}
-            </NavLink>
+            <BottomLink to={l.to} end={l.end} label={l.label} icon={l.icon} />
           </li>
         ))}
+        <li>
+          <button onClick={enter} className={cx(tab, "w-full", party ? "text-fg" : "text-fg-faint")}>
+            <span className="relative">
+              <PopcornIcon size={22} weight={party ? "fill" : "regular"} />
+              {party && <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-success ring-2 ring-page" />}
+            </span>
+            Party
+          </button>
+        </li>
+        <li>
+          <BottomLink to="/library" end={false} label="Library" icon={BooksIcon} />
+        </li>
+        <li>
+          <NavLink to="/settings" className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-faint")}>
+            {({ isActive }) => (
+              <>
+                {me && <Avatar name={me.name} hue={me.hue} size={22} className={isActive ? "ring-2 ring-accent" : ""} />}
+                You
+              </>
+            )}
+          </NavLink>
+        </li>
       </ul>
     </nav>
+  );
+}
+
+function BottomLink({
+  to,
+  end,
+  label,
+  icon: Icon,
+}: {
+  to: string;
+  end: boolean;
+  label: string;
+  icon: typeof HouseIcon;
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cx("flex h-14 flex-col items-center justify-center gap-1 text-caption font-medium", isActive ? "text-fg" : "text-fg-faint")
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon size={22} weight={isActive ? "fill" : "regular"} />
+          {label}
+        </>
+      )}
+    </NavLink>
   );
 }

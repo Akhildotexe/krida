@@ -8,6 +8,7 @@ import { useAuthed } from "../lib/session";
 import { playInvite } from "../lib/sound";
 import { episodeLabel } from "../lib/format";
 import { Avatar, Button } from "./ui";
+import { PopcornIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
 
 /**
@@ -35,9 +36,12 @@ export function InviteListener() {
       if (shown.current.has(invite._id)) continue;
       shown.current.add(invite._id);
       playInvite();
-      const what = invite.media.episodeTitle
-        ? `${invite.media.name} · ${episodeLabel(invite.media.season, invite.media.episode)}`
-        : invite.media.name;
+      const media = invite.media;
+      const what = !media
+        ? "Nothing picked yet, choose together"
+        : media.episodeTitle
+          ? `${media.name} · ${episodeLabel(media.season, media.episode)}`
+          : media.name;
       const join = async (inviteId: Id<"invites">, roomId: Id<"rooms">) => {
         toast.dismiss(inviteId);
         await respond({ token, inviteId, accept: true }).catch(() => {});
@@ -46,16 +50,22 @@ export function InviteListener() {
       toast.custom(
         () => (
           <div className="flex w-[min(380px,calc(100vw-32px))] gap-3 rounded-card bg-overlay p-3 shadow-overlay">
-            <Art
-              src={invite.media.poster}
-              alt=""
-              fallbackTitle={invite.media.name}
-              className="aspect-2/3 w-14 shrink-0 rounded-[8px] img-outline"
-            />
+            {media ? (
+              <Art
+                src={media.poster}
+                alt=""
+                fallbackTitle={media.name}
+                className="aspect-2/3 w-14 shrink-0 rounded-[8px] img-outline"
+              />
+            ) : (
+              <span className="grid aspect-2/3 w-14 shrink-0 place-items-center rounded-[8px] bg-white/6 text-[24px] text-accent">
+                <PopcornIcon weight="fill" />
+              </span>
+            )}
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center gap-2">
                 <Avatar name={invite.from.name} hue={invite.from.hue} size={20} />
-                <p className="truncate text-body font-medium text-fg">{invite.from.name} invited you</p>
+                <p className="truncate text-body font-medium text-fg">{invite.from.name} invited you to a party</p>
               </div>
               <p className="truncate text-body text-fg-muted" title={what}>
                 {what}

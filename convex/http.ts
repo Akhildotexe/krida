@@ -40,7 +40,7 @@ http.route({
     let { res, base } = await fetchPlaylist(stream.domain, stream.presignedToken);
     if (!res.ok) {
       // TorBox stream sessions expire. Start a fresh one for the same file and try once more.
-      const fresh = await createStream(stream.torrentId, stream.fileId);
+      const { chapterIntro: _unused, ...fresh } = await createStream(stream.torrentId, stream.fileId);
       await ctx.runMutation(internal.engine.patchStream, {
         streamId,
         presignedToken: fresh.presignedToken,

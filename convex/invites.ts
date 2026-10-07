@@ -17,6 +17,8 @@ export const send = mutation({
       .withIndex("by_to_status", (q) => q.eq("toId", toId).eq("status", "pending"))
       .collect();
     for (const i of pending) if (i.fromId === me._id) await ctx.db.patch(i._id, { status: "cancelled" });
+    // Inviting someone into a room you were watching alone makes it a party.
+    if (room.kind !== "party") await ctx.db.patch(roomId, { kind: "party" });
     await ctx.db.insert("invites", { roomId, fromId: me._id, toId, status: "pending", createdAt: Date.now() });
   },
 });
@@ -35,7 +37,14 @@ export const mine = query({
       const room = await ctx.db.get(i.roomId);
       const from = await ctx.db.get(i.fromId);
       if (!room || room.closedAt || !from) continue;
-      out.push({ _id: i._id, roomId: i.roomId, createdAt: i.createdAt, media: room.media, from: publicProfile(from) });
+      out.push({
+        _id: i._id,
+        roomId: i.roomId,
+        createdAt: i.createdAt,
+        media: room.media,
+        playing: room.status === "ready" || room.status === "preparing",
+        from: publicProfile(from),
+      });
     }
     return out.sort((a, b) => b.createdAt - a.createdAt);
   },

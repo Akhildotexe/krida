@@ -67,15 +67,27 @@ export function useRoomSync({
     return p.position + (Date.now() + offset.current - p.anchorAt) / 1000;
   }, []);
 
+  const blocked = useRef(false);
   const apply = useCallback(
     (p: Playback) => {
       if (!video || !enabled) return;
+      // Before the stream has loaded, seeking and playing are silently dropped: wait for it.
+      if (video.readyState < HTMLMediaElement.HAVE_METADATA) {
+        video.addEventListener("loadedmetadata", () => applyRef.current(pb.current), { once: true });
+        return;
+      }
       const target = expected(p);
       if (Number.isFinite(target) && Math.abs(video.currentTime - target) > 1) video.currentTime = target;
-      if (p.playing && video.paused) {
-        video.play().catch((err: DOMException) => {
-          if (err.name === "NotAllowedError") onAutoplayBlocked();
-        });
+      if (p.playing && video.paused && !video.ended) {
+        video.play().then(
+          () => (blocked.current = false),
+          (err: DOMException) => {
+            if (err.name === "NotAllowedError") {
+              blocked.current = true;
+              onAutoplayBlocked();
+            }
+          },
+        );
       } else if (!p.playing && !video.paused) {
         video.pause();
       }
@@ -83,6 +95,8 @@ export function useRoomSync({
     },
     [video, enabled, expected, onAutoplayBlocked],
   );
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
 
   // Apply every new room state.
   useEffect(() => {
@@ -101,6 +115,11 @@ export function useRoomSync({
     if (!video || !enabled) return;
     const id = window.setInterval(() => {
       const p = pb.current;
+      // The party is playing but we aren't (a missed play, or we just came back): catch up.
+      if (p.playing && video.paused && !video.ended && !blocked.current && video.readyState >= 2) {
+        apply(p);
+        return;
+      }
       if (!p.playing || video.paused || video.seeking || video.readyState < 3) {
         if (video.playbackRate !== 1) video.playbackRate = 1;
         return;
@@ -116,10 +135,10 @@ export function useRoomSync({
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [video, enabled, expected]);
+  }, [video, enabled, expected, apply]);
 
   const send = useCallback(
-    (action: "play" | "pause" | "seek", playing: boolean, position: number) => {
+    (action: "play" | "pause" | "seek" | "wait" | "resume", playing: boolean, position: number) => {
       pendingLocal.current = pb.current.seq + 1;
       void control({ token, roomId, playing, position, action }).catch(() => {
         pendingLocal.current = 0;

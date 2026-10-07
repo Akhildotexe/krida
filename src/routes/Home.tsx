@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import {
   BookmarkSimpleIcon,
   MagnifyingGlassIcon,
   PlayIcon,
+  PopcornIcon,
   SparkleIcon,
   UsersThreeIcon,
   XIcon,
@@ -19,17 +20,12 @@ import { mediaFor, usePlay, type Media } from "../lib/play";
 import { Art, PosterCard } from "../components/artwork";
 import { Rail } from "../components/rail";
 import { Avatar, Button, ButtonLink, cx, IconButton } from "../components/ui";
+import { useOpenStartParty } from "../components/partybar";
+import { useParty } from "../lib/party";
+import { useNow } from "../party/shared";
 
 type ProgressRow = Doc<"progress">;
 
-function useNow(every: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(id);
-  }, [every]);
-  return now;
-}
 
 export function Home() {
   const { token } = useAuthed();
@@ -44,6 +40,7 @@ export function Home() {
     .filter((r) => r.members.length > 0);
   const hero = continueRows?.[0];
   const loading = continueRows === undefined || myList === undefined;
+  const party = useParty();
 
   return (
     <main className="flex flex-col gap-12 pb-16">
@@ -56,6 +53,8 @@ export function Home() {
           ))}
         </section>
       )}
+
+      {party === null && liveRooms.length === 0 && !loading && <PartyPromo />}
 
       {continueRows && continueRows.length > 0 && (
         <Rail title="Continue watching" itemWidth="w-[72vw] sm:w-[300px] lg:w-[340px]">
@@ -313,21 +312,37 @@ function ContinueCard({ row }: { row: ProgressRow }) {
 function LiveCard({
   room,
 }: {
-  room: { _id: string; media: Media; members: { _id: string; name: string; hue: number }[]; playing: boolean };
+  room: {
+    _id: string;
+    kind: "solo" | "party";
+    media?: Media;
+    members: { _id: string; name: string; hue: number }[];
+    playing: boolean;
+  };
 }) {
   const navigate = useNavigate();
   const names = room.members.map((m) => m.name).join(" and ");
-  const what = room.media.episodeTitle
-    ? `${room.media.name} · ${episodeLabel(room.media.season, room.media.episode)}`
-    : room.media.name;
+  const plural = room.members.length > 1;
+  const media = room.media;
+  const what = !media
+    ? "Picking something to watch"
+    : media.episodeTitle
+      ? `${media.name} · ${episodeLabel(media.season, media.episode)}`
+      : media.name;
   return (
     <div className="flex items-center gap-4 rounded-card bg-surface p-3 shadow-raised">
-      <Art
-        src={room.media.background ?? art.background(room.media.imdbId)}
-        alt=""
-        fallbackTitle={room.media.name}
-        className="aspect-video w-28 shrink-0 rounded-[8px] img-outline"
-      />
+      {media ? (
+        <Art
+          src={media.background ?? art.background(media.imdbId)}
+          alt=""
+          fallbackTitle={media.name}
+          className="aspect-video w-28 shrink-0 rounded-[8px] img-outline"
+        />
+      ) : (
+        <span className="grid aspect-video w-28 shrink-0 place-items-center rounded-[8px] bg-white/6 text-[28px] text-accent">
+          <PopcornIcon weight="fill" />
+        </span>
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="relative flex size-2">
@@ -335,7 +350,7 @@ function LiveCard({
             <span className="relative size-2 rounded-full bg-success" />
           </span>
           <p className="truncate text-body font-medium">
-            {names} {room.members.length === 1 ? "is" : "are"} watching
+            {names} {plural ? "are" : "is"} {room.kind === "party" ? "in a party" : "watching"}
           </p>
         </div>
         <p className="truncate text-body text-fg-muted" title={what}>
@@ -351,6 +366,27 @@ function LiveCard({
         Join
       </Button>
     </div>
+  );
+}
+
+/** How you start watching together when nobody has yet. */
+function PartyPromo() {
+  const openStartParty = useOpenStartParty();
+  return (
+    <section className="px-4 md:px-12">
+      <div className="flex flex-wrap items-center gap-4 rounded-card bg-surface p-4 shadow-raised">
+        <span className="grid size-12 shrink-0 place-items-center rounded-full bg-accent/15 text-[24px] text-accent">
+          <PopcornIcon weight="fill" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-body font-medium">Watch party</p>
+          <p className="text-body text-fg-muted">Pick together, switch titles whenever you like, and line up what’s next.</p>
+        </div>
+        <Button variant="primary" icon={<UsersThreeIcon weight="bold" />} onClick={() => openStartParty()}>
+          Start a party
+        </Button>
+      </div>
+    </section>
   );
 }
 

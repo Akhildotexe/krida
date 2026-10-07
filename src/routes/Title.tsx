@@ -15,12 +15,14 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Meta, type Video } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
-import { mediaFor, usePlay, type Media } from "../lib/play";
+import { mediaFor, usePlay, useQueueAdd, type Media } from "../lib/play";
+import { useParty } from "../lib/party";
+import { useOpenStartParty } from "../components/partybar";
+import { QueueButton } from "../party/Finder";
 import { Art } from "../components/artwork";
-import { Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
+import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
 import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
-import { WatchTogetherSheet } from "../components/together";
 
 type ProgressItem = {
   videoId: string;
@@ -82,8 +84,16 @@ function TitleView({ meta }: { meta: Meta }) {
   const toggle = useMutation(api.library.toggle);
   const [optimisticSaved, setOptimisticSaved] = useState<boolean | null>(null);
   const [sourcesFor, setSourcesFor] = useState<Media | null>(null);
-  const [togetherFor, setTogetherFor] = useState<{ media: Media; startAt?: number } | null>(null);
   const [starting, setStarting] = useState(false);
+  const party = useParty();
+  const openStartParty = useOpenStartParty();
+  const queueAdd = useQueueAdd();
+  // What this page has lined up in the party, so its buttons can say so.
+  const [queued, setQueued] = useState<Set<string>>(new Set());
+  const addToQueue = async (media: Media) => {
+    setQueued((q) => new Set(q).add(media.videoId));
+    await queueAdd(media);
+  };
 
   useEffect(() => {
     setOptimisticSaved(null);
@@ -98,7 +108,7 @@ function TitleView({ meta }: { meta: Meta }) {
   const genres = meta.genres ?? meta.genre ?? [];
   const facts = [year, meta.runtime, ...genres.slice(0, 3)].filter(Boolean);
 
-  const playLabel =
+  const baseLabel =
     meta.type === "movie"
       ? target.row
         ? "Resume"
@@ -108,6 +118,8 @@ function TitleView({ meta }: { meta: Meta }) {
         : progress && progress.length > 0
           ? `Play ${episodeLabel(target.video?.season, target.video?.episode)}`
           : "Play S1 E1";
+  const playLabel = party ? `${baseLabel} in party` : baseLabel;
+  const partyNames = party?.members.filter((m) => !m.isMe).map((m) => m.name) ?? [];
 
   return (
     <main className="pb-16">
@@ -154,6 +166,18 @@ function TitleView({ meta }: { meta: Meta }) {
               </span>
             </div>
           )}
+          {party && (
+            <p className="mt-2 flex items-center gap-2 text-body text-fg-muted">
+              <span className="flex -space-x-1.5">
+                {party.members.slice(0, 3).map((m) => (
+                  <Avatar key={m._id} name={m.name} hue={m.hue} size={20} ring />
+                ))}
+              </span>
+              {partyNames.length
+                ? `You’re in a party with ${partyNames.join(" and ")}. Play switches it for everyone.`
+                : "You’re in a party. Play puts this on there."}
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <Button
               variant="primary"
@@ -168,13 +192,18 @@ function TitleView({ meta }: { meta: Meta }) {
             >
               {playLabel}
             </Button>
-            <Button
-              size="lg"
-              icon={<UsersThreeIcon weight="bold" />}
-              onClick={() => setTogetherFor({ media: targetMedia, startAt })}
-            >
-              Watch together
-            </Button>
+            {party ? (
+              <QueueButton
+                size="lg"
+                withLabel
+                queued={queued.has(targetMedia.videoId)}
+                onQueue={() => void addToQueue(targetMedia)}
+              />
+            ) : (
+              <Button size="lg" icon={<UsersThreeIcon weight="bold" />} onClick={() => openStartParty(targetMedia, startAt)}>
+                Watch together
+              </Button>
+            )}
             <SaveButton
               saved={isSaved}
               onToggle={() => {
@@ -207,7 +236,9 @@ function TitleView({ meta }: { meta: Meta }) {
           initialSeason={target.video?.season}
           onPlay={(video, row) => play(mediaFor(meta, video), { startAt: row && !row.finished ? row.position : 0 })}
           onSources={(video) => setSourcesFor(mediaFor(meta, video))}
-          onTogether={(video) => setTogetherFor({ media: mediaFor(meta, video) })}
+          inParty={!!party}
+          queued={queued}
+          onTogether={(video) => (party ? void addToQueue(mediaFor(meta, video)) : openStartParty(mediaFor(meta, video)))}
         />
       )}
 
@@ -219,14 +250,6 @@ function TitleView({ meta }: { meta: Meta }) {
           setSourcesFor(null);
           const row = progress?.find((p) => p.videoId === media.videoId);
           void play(media, { sourceIndex: index, startAt: row && !row.finished ? row.position : 0 });
-        }}
-      />
-      <WatchTogetherSheet
-        media={togetherFor?.media ?? null}
-        onClose={() => setTogetherFor(null)}
-        onStart={async (inviteIds) => {
-          const t = togetherFor!;
-          await play(t.media, { inviteIds, startAt: t.startAt });
         }}
       />
     </main>
@@ -267,6 +290,8 @@ function Episodes({
   onPlay,
   onSources,
   onTogether,
+  inParty,
+  queued,
 }: {
   meta: Meta;
   progress: ProgressItem[] | undefined;
@@ -274,6 +299,8 @@ function Episodes({
   onPlay: (video: Video, row?: ProgressItem) => void;
   onSources: (video: Video) => void;
   onTogether: (video: Video) => void;
+  inParty: boolean;
+  queued: Set<string>;
 }) {
   const seasons = useMemo(() => {
     const set = new Set((meta.videos ?? []).map((v) => v.season));
@@ -333,6 +360,8 @@ function Episodes({
             onPlay={() => onPlay(v, byVideo.get(v.id))}
             onSources={() => onSources(v)}
             onTogether={() => onTogether(v)}
+            inParty={inParty}
+            queued={queued.has(v.id)}
           />
         ))}
       </ol>
@@ -347,6 +376,8 @@ function EpisodeRow({
   onPlay,
   onSources,
   onTogether,
+  inParty,
+  queued,
 }: {
   video: Video;
   row?: ProgressItem;
@@ -354,6 +385,8 @@ function EpisodeRow({
   onPlay: () => void;
   onSources: () => void;
   onTogether: () => void;
+  inParty: boolean;
+  queued: boolean;
 }) {
   const upcoming = video.released ? new Date(video.released).getTime() > Date.now() : false;
   const released = video.released
@@ -403,9 +436,13 @@ function EpisodeRow({
           </p>
           {!upcoming && (
             <div className="-my-1 -mr-1 flex shrink-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-              <IconButton label={`Watch ${episodeLabel(video.season, video.episode)} together`} size="sm" onClick={onTogether}>
-                <UsersThreeIcon />
-              </IconButton>
+              {inParty ? (
+                <QueueButton queued={queued} onQueue={onTogether} />
+              ) : (
+                <IconButton label={`Watch ${episodeLabel(video.season, video.episode)} together`} size="sm" onClick={onTogether}>
+                  <UsersThreeIcon />
+                </IconButton>
+              )}
               <IconButton label={`Sources for ${episodeLabel(video.season, video.episode)}`} size="sm" onClick={onSources}>
                 <ListIcon />
               </IconButton>

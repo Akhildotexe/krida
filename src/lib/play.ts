@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "./session";
+import { useParty } from "./party";
 import type { Meta, Video } from "./cinemeta";
 import { episodeTitle } from "./cinemeta";
 
@@ -44,31 +45,70 @@ export function errorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-/** Start watching: every playback happens in a room, so a friend can join at any point. */
+/**
+ * Start watching. Inside a party, Play switches what the party is watching; outside one, it opens a
+ * room just for you (which a friend can still join).
+ */
 export function usePlay() {
   const { token } = useAuthed();
+  const party = useParty();
   const navigate = useNavigate();
   const create = useMutation(api.rooms.create);
-  const invite = useMutation(api.invites.send);
+  const playNow = useMutation(api.rooms.playNow);
 
   return useCallback(
-    async (
-      media: Media,
-      options: { startAt?: number; sourceIndex?: number; inviteIds?: Id<"profiles">[] } = {},
-    ) => {
+    async (media: Media, options: { startAt?: number; sourceIndex?: number } = {}) => {
+      const startAt = options.startAt && options.startAt > 5 ? options.startAt : 0;
       try {
-        const roomId = await create({
-          token,
-          media,
-          startAt: options.startAt && options.startAt > 5 ? options.startAt : 0,
-          sourceIndex: options.sourceIndex,
-        });
-        for (const toId of options.inviteIds ?? []) await invite({ token, roomId, toId });
-        navigate(`/watch/${roomId}`);
+        if (party) {
+          await playNow({ token, roomId: party._id, media, startAt, sourceIndex: options.sourceIndex });
+          navigate(`/watch/${party._id}`);
+        } else {
+          const roomId = await create({ token, media, startAt, sourceIndex: options.sourceIndex });
+          navigate(`/watch/${roomId}`);
+        }
       } catch (error) {
         toast.error(errorMessage(error, "Couldn't start playback. Try again."));
       }
     },
-    [token, create, invite, navigate],
+    [token, party, create, playNow, navigate],
+  );
+}
+
+/** Start a watch party, empty or with something already picked, and invite people to it. */
+export function useStartParty() {
+  const { token } = useAuthed();
+  const navigate = useNavigate();
+  const createParty = useMutation(api.rooms.createParty);
+  return useCallback(
+    async (inviteIds: Id<"profiles">[], media?: Media, startAt?: number) => {
+      try {
+        const roomId = await createParty({ token, inviteIds, media, startAt: startAt && startAt > 5 ? startAt : 0 });
+        navigate(`/watch/${roomId}`);
+      } catch (error) {
+        toast.error(errorMessage(error, "Couldn't start the party. Try again."));
+      }
+    },
+    [token, createParty, navigate],
+  );
+}
+
+/** Add to the party's Up next. Resolves to false if it was already there. */
+export function useQueueAdd() {
+  const { token } = useAuthed();
+  const party = useParty();
+  const add = useMutation(api.rooms.queueAdd);
+  return useCallback(
+    async (media: Media, roomId?: Id<"rooms">) => {
+      const target = roomId ?? party?._id;
+      if (!target) return false;
+      try {
+        return await add({ token, roomId: target, media });
+      } catch (error) {
+        toast.error(errorMessage(error, "Couldn't add that to Up next"));
+        return false;
+      }
+    },
+    [token, party, add],
   );
 }

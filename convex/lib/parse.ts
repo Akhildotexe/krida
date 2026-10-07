@@ -10,6 +10,7 @@ export type SourceInfo = {
   seeders?: number;
   languages: string[];
   size?: number;
+  bitrate?: number;
   filename?: string;
   indexer?: string;
 };
@@ -78,6 +79,8 @@ export function parseSource(
     if (m) bytes = Number(m[1]) * { TB: 1e12, GB: 1e9, MB: 1e6 }[m[2].toUpperCase() as "TB" | "GB" | "MB"];
   }
 
+  const bitrate = Number(/([\d.]+)\s*Mbps/i.exec(text)?.[1]) || undefined;
+
   const firstLine = name.split("\n")[0] ?? name;
   const addon =
     firstLine
@@ -99,6 +102,7 @@ export function parseSource(
     seeders,
     languages,
     size: bytes,
+    bitrate,
     filename,
     indexer,
   };

@@ -125,7 +125,14 @@ export async function createStream(torrentId: number, fileId: number) {
   );
   const meta = data.metadata ?? {};
   const video = meta.video ?? {};
+  const intro = data.intro_information;
+  // TorBox guesses intros several ways; only the one read from the file's own chapter marks is reliable.
+  const chapterIntro =
+    intro && typeof intro.end_time === "number" && intro.end_time > 0 && /chapter/i.test(String(intro.title ?? ""))
+      ? { start: Number(intro.start_time) || 0, end: Number(intro.end_time), source: "chapters" }
+      : undefined;
   return {
+    chapterIntro,
     presignedToken: String(data.presigned_token),
     domain: String(data.domain),
     hash: data.hash ? String(data.hash) : undefined,
@@ -142,6 +149,38 @@ export async function createStream(torrentId: number, fileId: number) {
       channels: typeof a.channels === "number" ? a.channels : undefined,
     })),
   };
+}
+
+type Segment = { start: number; end: number; source: string };
+
+function segment(raw: any, maxLength: number): Segment | undefined {
+  const start = Number(raw?.start_sec);
+  const end = Number(raw?.end_sec);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > maxLength) return undefined;
+  return { start, end, source: "introdb" };
+}
+
+/**
+ * Crowd-verified intro, recap and outro (credits) times from introdb.app, for an episode or a movie.
+ * Missing parts are simply undefined.
+ */
+export async function fetchSegments(imdbId: string, season?: number, episode?: number) {
+  const params =
+    season !== undefined && episode !== undefined
+      ? `imdb_id=${encodeURIComponent(imdbId)}&season=${season}&episode=${episode}`
+      : `imdb_id=${encodeURIComponent(imdbId)}&is_movie=true`;
+  try {
+    const res = await fetch(`https://api.introdb.app/segments?${params}`);
+    if (!res.ok) return {};
+    const body = await res.json();
+    return {
+      intro: segment(body.intro, 600),
+      recap: segment(body.recap, 600),
+      outro: segment(body.outro, 1800),
+    };
+  } catch {
+    return {};
+  }
 }
 
 export function playlistUrl(domain: string, presignedToken: string, audio: number) {

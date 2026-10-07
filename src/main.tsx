@@ -16,6 +16,8 @@ import { Settings } from "./routes/Settings";
 import { NotFound } from "./routes/NotFound";
 import { BottomNav, TopNav } from "./components/nav";
 import { InviteListener } from "./components/invites";
+import { PartyBar, PartyUIProvider } from "./components/partybar";
+import { PartyProvider, useParty } from "./lib/party";
 import { Spinner } from "./components/ui";
 
 // The player (and hls.js) loads only when someone starts watching.
@@ -43,24 +45,35 @@ function Gate() {
     );
   if (me === null) return <ProfileGate />;
   return (
-    <>
-      <InviteListener />
-      <Outlet />
-    </>
+    <PartyProvider>
+      <PartyUIProvider>
+        <InviteListener />
+        <Outlet />
+      </PartyUIProvider>
+    </PartyProvider>
   );
 }
 
 function Shell() {
   const { pathname } = useLocation();
+  const party = useParty();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
   return (
     <>
       <TopNav />
-      <div className="pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
+      {/* Leave room for the party bar so it never covers the end of a page. */}
+      <div
+        className={
+          party
+            ? "pb-[calc(56px+env(safe-area-inset-bottom)+80px)] md:pb-24"
+            : "pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0"
+        }
+      >
         <Outlet />
       </div>
+      <PartyBar />
       <BottomNav />
     </>
   );
