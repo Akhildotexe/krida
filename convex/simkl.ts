@@ -756,6 +756,15 @@ export async function listChangePending(ctx: QueryCtx, profileId: Id<"profiles">
 export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: Op, item: OutItem) {
   const c = await connectionFor(ctx, profileId);
   if (!c || !c.writeBack || !c.scope.includes("media:write")) return;
+  // UI items can carry artwork. Only tracker fields belong in the outbox.
+  item = {
+    id: item.id, type: item.type, name: item.name,
+    ...(item.year !== undefined ? { year: item.year } : {}),
+    ...(item.season !== undefined ? { season: item.season } : {}),
+    ...(item.episode !== undefined ? { episode: item.episode } : {}),
+    ...(item.rating !== undefined ? { rating: item.rating } : {}),
+    ...(item.status !== undefined ? { status: item.status } : {}),
+  };
   const key =
     op === "watched"
       ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}`

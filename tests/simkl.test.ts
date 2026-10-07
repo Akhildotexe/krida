@@ -247,6 +247,77 @@ describe("ratings", () => {
 });
 
 describe("exact and scoped ratings", () => {
+  test.each([
+    ["whole anime score and Done", { rating: 10, state: "completed" }],
+    ["season score", { rating: 5, season: 1 }],
+    ["episode score", { rating: 8, season: 1, episode: 3 }],
+    ["Watching status", { state: "watching" }],
+  ] as const)("a poster-bearing %s saves with Simkl connected", async (_label, change) => {
+    const { t, tracked, rows } = await fixture();
+    const item = { id: "kitsu:1376", type: "series" as const, name: "Death Note", poster: "https://example.com/death-note.webp" };
+    if ("state" in change && change.state === "watching") await tracked({ ...item, watched: "1:1-37" });
+    await t.mutation(api.ratings.save, { token, item, ...change });
+    const pending = await rows();
+    expect(pending.length).toBeGreaterThan(0);
+    for (const row of pending) {
+      expect(row.item).toMatchObject({ id: item.id, type: item.type, name: item.name });
+      expect(row.item).not.toHaveProperty("poster");
+    }
+    expect(await t.run(async (ctx) => await ctx.db.query("viewing").first())).toMatchObject({ poster: item.poster });
+    const details = await t.query(api.ratings.details, { token, id: item.id });
+    if ("season" in change) expect(details.parts).toMatchObject([{ season: change.season, rating: change.rating }]);
+    else if ("rating" in change) expect(details.rating).toBe(change.rating);
+    if ("state" in change) expect(details.state).toBe(change.state);
+  });
+
+  test("a movie poster remains local while its exact score and watch event are queued", async () => {
+    const { t, rows } = await fixture();
+    const item = { ...movie, poster: "https://example.com/movie.webp" };
+    await t.mutation(api.ratings.save, { token, item, rating: 10 });
+    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 10 } }, { op: "watched" }]);
+    for (const row of await rows()) expect(row.item).not.toHaveProperty("poster");
+    expect(await t.run(async (ctx) => await ctx.db.query("feedback").first())).toMatchObject({ rating: 10, poster: item.poster });
+  });
+
+  test("Death Note's poster-bearing 10/10 and Done reach the sender with valid anime payloads", async () => {
+    const { t, profileId, rows } = await fixture();
+    const item = { id: "kitsu:1376", type: "series" as const, name: "Death Note", poster: "https://example.com/death-note.webp" };
+    await t.mutation(api.ratings.save, { token, item, rating: 10, state: "completed" });
+    vi.setSystemTime(now + 50_000);
+    const bodies: unknown[] = [];
+    let started!: () => void;
+    const firstRequest = new Promise<void>((resolve) => { started = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string)); started(); return Response.json({});
+    }));
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await firstRequest;
+    await vi.advanceTimersByTimeAsync(1_300);
+    await flush;
+    expect(bodies).toMatchObject([
+      { shows: [{ title: "Death Note", ids: { kitsu: 1376 }, status: "completed" }] },
+      { shows: [{ title: "Death Note", ids: { kitsu: 1376 }, rating: 10 }] },
+    ]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("poster-bearing re-ratings and clears replace queued scores without losing zero", async () => {
+    const { t, tracked, rows } = await fixture();
+    const item = { ...movie, poster: "https://example.com/movie.webp" };
+    await tracked();
+    for (const rating of [8, 10, null]) await t.mutation(api.ratings.save, { token, item, rating });
+    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 0 } }]);
+    expect((await rows())[0].item).not.toHaveProperty("poster");
+    expect(await t.query(api.ratings.details, { token, id: item.id })).toMatchObject({ rating: null });
+  });
+
+  test("legacy clients can queue a poster-bearing rating", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.feedback.set, { token, item: { ...movie, poster: "https://example.com/movie.webp" }, value: "love" });
+    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 9 } }]);
+    expect((await rows())[0].item).not.toHaveProperty("poster");
+  });
+
   test.each([1, 5, 8, 10])("a new movie keeps the exact score %i and becomes watched", async (rating) => {
     const { t, rows } = await fixture();
     await t.mutation(api.ratings.save, { token, item: movie, rating });

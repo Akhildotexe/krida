@@ -21,3 +21,14 @@ Simkl can reject individual titles in a successful HTTP response. The sender now
 - Earlier live provider check: the scheduled outbox sent 7/10 for the already-watched K.G.F. Chapter 1; provider readback confirmed it. Removal was sent, the provider returned a null rating, and the outbox drained. Its original unrated state was restored. Numeric/part/status cases above use controlled HTTP; they are not claimed as fresh writes to the user's live account.
 
 The final release deploys the compatible backend before the frontend. The app's two production profiles are not used as browser test fixtures.
+
+## Follow-up: Death Note save failure
+
+The production logs confirmed that `ratings:save` rolled back for Death Note (`kitsu:1376`): the UI item's `poster` field was spread into `syncOutbox.item`, whose validator deliberately excludes artwork. The earlier browser profile had no Simkl connection, so `enqueue` returned before writing that item. The previous tests used items without posters and missed this connected-account path.
+
+`enqueue` now copies only the accepted tracker fields before inserting or replacing a queued item. Artwork remains in the local rating and viewing rows. No schema expansion is needed, and current clients remain compatible.
+
+- PASS: 64 automated tests. Eight added checks cover poster-bearing movie/anime/season/episode/status saves, legacy clients, re-rating and zero-valued clears, plus Death Note's completion and exact score through the HTTP sender. The five initial poster-bearing save tests reproduced the production error before the fix.
+- PASS: backend and test TypeScript checks, focused lint, and 12 party/source integration checks.
+- PASS: the actual Death Note page saved 10/10 with Done in the T3 browser, then reopened with the same score and status after a full reload. It used a disposable dev profile with a fake connected Simkl account and an exhausted daily budget to prevent external HTTP. Outbox readback showed separate valid `rate` and `watched` items with no `poster` field. This proves saving and queueing; external provider acceptance for this title was tested with controlled HTTP.
+- Deployed the compatible backend fix to `prod:marvelous-hare-564`. The failed production attempts had rolled back and need to be retried by the user.
