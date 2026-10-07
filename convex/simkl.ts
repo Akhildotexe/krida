@@ -324,6 +324,8 @@ const trackedFields = {
   rating: v.optional(v.number()),
   watchedEpisodes: v.optional(v.number()),
   totalEpisodes: v.optional(v.number()),
+  nextSeason: v.optional(v.number()),
+  nextEpisode: v.optional(v.number()),
   lastWatchedAt: v.optional(v.number()),
   addedAt: v.optional(v.number()),
 };
@@ -556,6 +558,7 @@ export const forTitle = query({
       rating: row.rating ?? null,
       watchedEpisodes: row.watchedEpisodes ?? null,
       totalEpisodes: row.totalEpisodes ?? null,
+      next: row.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
     };
   },
 });

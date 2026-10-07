@@ -127,6 +127,8 @@ export type SimklEntry = {
   rating?: number;
   watchedEpisodes?: number;
   totalEpisodes?: number;
+  nextSeason?: number;
+  nextEpisode?: number;
   lastWatchedAt?: number;
   addedAt?: number;
 };
@@ -141,6 +143,15 @@ const int = (value: unknown) => {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number.parseInt(value, 10) : NaN;
   return Number.isFinite(n) && n > 0 ? n : undefined;
 };
+
+/** "S02E05" (or "E05" for anime, which Simkl numbers as one season). */
+function nextUp(value: unknown, anime: boolean) {
+  if (typeof value !== "string") return {};
+  const m = /^(?:S(\d+))?E(\d+)$/i.exec(value.trim());
+  if (!m) return {};
+  const season = m[1] ? Number(m[1]) : anime ? 1 : undefined;
+  return season === undefined ? {} : { nextSeason: season, nextEpisode: Number(m[2]) };
+}
 
 export function parseLibrary(body: any): SimklEntry[] {
   const out: SimklEntry[] = [];
@@ -166,6 +177,7 @@ export function parseLibrary(body: any): SimklEntry[] {
         rating: int(row.user_rating),
         watchedEpisodes: int(row.watched_episodes_count),
         totalEpisodes: int(row.total_episodes_count),
+        ...(row.status === "watching" || row.status === "hold" ? nextUp(row.next_to_watch, anime) : {}),
         lastWatchedAt: time(row.last_watched_at),
         addedAt: time(row.added_to_watchlist_at),
       });

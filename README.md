@@ -1,5 +1,7 @@
 # Krida
 
+Agents: read [AGENTS.md](AGENTS.md) first.
+
 A private streaming site for two profiles. Search any movie or show, play it in the browser through TorBox, and watch
 together with play, pause and seeking in sync.
 
@@ -36,8 +38,8 @@ npx convex env set --prod TORBOX_API_KEY …
 
 ## Recommendations
 
-Seeds are what a profile watched in Krida (recent and finished count most), saved, and its Simkl library (ratings
-count most; old history ages slowly). Candidates come from the catalog rows plus TMDB's recommendations for the top
+Seeds are what a profile watched in Krida (recent and finished count most), saved, rated (Not for me / I like this /
+Love this) and its Simkl library (ratings count most; old history ages slowly). Candidates come from the catalog rows plus TMDB's recommendations for the top
 seeds. Each is scored on resemblance (genres, cast, director, writer), how strongly the seeds' fans liked it (TMDB),
 quality (MDBList score) and popularity, then diversified. Watched, dropped and low-rated titles are left out.
 Simkl syncs when the app opens (at most hourly) using `/sync/activities`, never on a timer.

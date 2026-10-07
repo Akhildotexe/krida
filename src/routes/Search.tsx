@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ClockCounterClockwiseIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
-import { searchAll, useAsync } from "../lib/cinemeta";
+import { art, searchAll, useAsync } from "../lib/cinemeta";
 import { Art, PosterCard, StatusBadge } from "../components/artwork";
 import { Rail } from "../components/rail";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
@@ -13,7 +13,25 @@ import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui"
 const RECENT_KEY = "krida.recentSearches";
 type Filter = "all" | "movie" | "series";
 type Found = FunctionReturnType<typeof api.titles.search>;
+type Browsed = FunctionReturnType<typeof api.titles.browse>;
 type Result = Found["results"][number];
+
+const GENRES = [
+  "Action",
+  "Comedy",
+  "Drama",
+  "Sci-Fi",
+  "Thriller",
+  "Horror",
+  "Romance",
+  "Crime",
+  "Fantasy",
+  "Mystery",
+  "Animation",
+  "Anime",
+  "Documentary",
+  "Family",
+];
 
 function useRecent() {
   const [recent, setRecent] = useState<string[]>(() => {
@@ -34,42 +52,53 @@ function useRecent() {
   };
 }
 
-// Going back to a search is instant.
-const searchCache = new Map<string, Promise<Found>>();
+// Going back to a search or a genre is instant.
+const cache = new Map<string, Promise<unknown>>();
+function remember<T>(key: string, load: () => Promise<T>): Promise<T> {
+  let hit = cache.get(key) as Promise<T> | undefined;
+  if (!hit) {
+    hit = load();
+    cache.set(key, hit);
+    hit.catch(() => cache.delete(key));
+  }
+  return hit;
+}
 
-/** TMDB search through Krida's server (it knows people and forgives typos); Cinemeta if that fails. */
+/** Search through Krida's server (TMDB, Cinemeta, Kitsu); straight to Cinemeta if the server can't answer. */
 function useSearch(query: string) {
   const { token } = useAuthed();
   const run = useAction(api.titles.search);
-  const key = query.length >= 2 ? `tmdb:${query.toLowerCase()}` : null;
-  return useAsync<Found>(key, () => {
-    let hit = searchCache.get(key!);
-    if (!hit) {
-      hit = run({ token, q: query })
+  const key = query.length >= 2 ? `search:${query.toLowerCase()}` : null;
+  return useAsync<Found>(key, () =>
+    remember(key!, () =>
+      run({ token, q: query })
         .then((found) => {
-          if (found.results.length === 0 && !found.person) throw new Error("empty");
+          if (found.results.length === 0 && !found.person && !found.genre && found.anime.length === 0) throw new Error("empty");
           return found;
         })
         .catch(async () => ({
-          results: (await searchAll(query)).map((m) => ({
-            id: m.id,
-            type: m.type,
-            name: m.name,
-            poster: m.poster,
-            year: m.releaseInfo,
-          })),
+          results: (await searchAll(query)).map((m) => ({ id: m.id, type: m.type, name: m.name, poster: m.poster, year: m.releaseInfo })),
           person: null,
-        }));
-      searchCache.set(key!, hit);
-      hit.catch(() => searchCache.delete(key!));
-    }
-    return hit;
-  });
+          anime: [],
+          genre: null,
+        })),
+    ),
+  );
+}
+
+function useBrowse(genre: string | null, type: Filter) {
+  const { token } = useAuthed();
+  const run = useAction(api.titles.browse);
+  const key = genre ? `browse:${genre}:${type}` : null;
+  return useAsync<Browsed>(key, () =>
+    remember(key!, () => run({ token, genre: genre!, type: type === "all" ? undefined : type })),
+  );
 }
 
 export function Search() {
   const [params, setParams] = useSearchParams();
   const urlQuery = params.get("q") ?? "";
+  const genre = params.get("genre");
   const [input, setInput] = useState(urlQuery);
   const [filter, setFilter] = useState<Filter>("all");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -79,23 +108,23 @@ export function Search() {
   useEffect(() => {
     const q = input.trim();
     const t = setTimeout(() => {
-      if (q !== urlQuery) setParams(q ? { q } : {}, { replace: true });
+      if (q !== urlQuery) setParams(q ? { q } : genre ? { genre } : {}, { replace: true });
     }, 300);
     return () => clearTimeout(t);
-  }, [input, urlQuery, setParams]);
+  }, [input, urlQuery, genre, setParams]);
 
   useEffect(() => {
-    if (!urlQuery) inputRef.current?.focus();
+    if (!urlQuery && !genre) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const query = urlQuery.trim();
   const found = useSearch(query);
   const results = found.data?.results;
-  const person = found.data?.person ?? null;
 
   useEffect(() => {
-    if (query && ((results?.length ?? 0) > 0 || person)) add(query);
+    const d = found.data;
+    if (query && d && (d.results.length > 0 || d.person || d.genre || d.anime.length)) add(query);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found.data]);
 
@@ -124,8 +153,8 @@ export function Search() {
           ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Movies, shows and people"
-          aria-label="Search movies, shows and people"
+          placeholder="Movies, shows, people, genres"
+          aria-label="Search movies, shows, people and genres"
           enterKeyHint="search"
           autoComplete="off"
           spellCheck={false}
@@ -146,98 +175,42 @@ export function Search() {
         )}
       </form>
 
-      {query.length >= 2 && (results?.length ?? 0) > 0 && (
-        <Segmented
-          label="Filter results"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: "All", count: results!.length },
-            { value: "movie", label: "Movies", count: counts.movie },
-            { value: "series", label: "Shows", count: counts.series },
-          ]}
-        />
-      )}
-
       {query.length < 2 ? (
-        recent.length > 0 ? (
-          <section className="flex max-w-2xl flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-body font-medium text-fg-muted">Recent searches</h2>
-              <Button variant="ghost" className="h-8 px-3" onClick={clear}>
-                Clear
-              </Button>
-            </div>
-            <ul className="flex flex-col">
-              {recent.map((r) => (
-                <li key={r}>
-                  <button
-                    onClick={() => setInput(r)}
-                    className="flex h-11 w-full items-center gap-3 rounded-control px-3 text-left text-subhead text-fg-muted hover:bg-white/6 hover:text-fg"
-                  >
-                    <ClockCounterClockwiseIcon size={18} className="shrink-0 text-fg-faint" />
-                    <span className="truncate">{r}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : (
-          <EmptyState
-            icon={<MagnifyingGlassIcon />}
-            title="Search for any movie, show or person"
-            description="Type a title, or an actor or director to see what they’re known for."
-          />
-        )
-      ) : found.error ? (
-        <EmptyState
-          title="Search isn’t answering"
-          description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
-          action={<Button onClick={() => setParams({ q: query })}>Try again</Button>}
-        />
-      ) : found.loading ? (
-        <ResultsSkeleton />
-      ) : filtered.length === 0 && !person ? (
-        <EmptyState
-          title={`No results for “${query}”`}
-          description={
-            filter !== "all" && (results?.length ?? 0) > 0
-              ? `There are ${results!.length} results in other types.`
-              : "Check the spelling, or try fewer words."
-          }
-          action={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all results</Button> : undefined}
-        />
+        <Browse genre={genre} onGenre={(g) => setParams(g ? { genre: g } : {}, { replace: false })} recent={recent} onRecent={setInput} onClearRecent={clear} />
       ) : (
         <>
-          {person && filter === "all" && (
-            <div className="-mx-4 md:-mx-12">
-              <Rail
-                title={
-                  <span className="flex items-center gap-3">
-                    <Art
-                      src={person.photo}
-                      alt=""
-                      className="size-10 shrink-0 rounded-full img-outline"
-                      imgClassName="object-[center_20%]"
-                    />
-                    <span className="min-w-0">
-                      <span className="block truncate">{person.name}</span>
-                      <span className="block text-body font-normal text-fg-muted">{person.role}</span>
-                    </span>
-                  </span>
-                }
-              >
-                {person.titles.map((m) => (
-                  <ResultCard key={m.id} item={m} />
-                ))}
-              </Rail>
-            </div>
+          {(results?.length ?? 0) > 0 && (
+            <Segmented
+              label="Filter results"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "All", count: results!.length },
+                { value: "movie", label: "Movies", count: counts.movie },
+                { value: "series", label: "Shows", count: counts.series },
+              ]}
+            />
           )}
-          {filtered.length > 0 && (
-            <section className="flex flex-col gap-3">
-              {person && filter === "all" && <h2 className="text-title font-semibold">Titles</h2>}
-              <ResultsGrid items={filtered} />
-            </section>
+          {found.error ? (
+            <EmptyState
+              title="Search isn’t answering"
+              description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
+              action={<Button onClick={() => setParams({ q: query })}>Try again</Button>}
+            />
+          ) : found.loading || !found.data ? (
+            <ResultsSkeleton />
+          ) : filtered.length === 0 && !found.data.person && !found.data.genre && found.data.anime.length === 0 ? (
+            <EmptyState
+              title={`No results for “${query}”`}
+              description={
+                filter !== "all" && (results?.length ?? 0) > 0
+                  ? `There are ${results!.length} results in other types.`
+                  : "Check the spelling, or try fewer words."
+              }
+              action={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all results</Button> : undefined}
+            />
+          ) : (
+            <Found data={found.data} filtered={filtered} filter={filter} />
           )}
         </>
       )}
@@ -245,16 +218,186 @@ export function Search() {
   );
 }
 
+/** Search results: the genre and the person you meant first, anime seasons, then every title. */
+function Found({ data, filtered, filter }: { data: Found; filtered: Result[]; filter: Filter }) {
+  const { person, genre, anime } = data;
+  const all = filter === "all";
+  return (
+    <>
+      {genre && all && (
+        <FullBleed>
+          <Rail title={genre.title}>
+            {genre.results.map((m) => (
+              <ResultCard key={m.id} item={m} />
+            ))}
+          </Rail>
+        </FullBleed>
+      )}
+      {person && all && (
+        <FullBleed>
+          <Rail
+            title={
+              <span className="flex items-center gap-3">
+                <Art src={person.photo} alt="" className="size-10 shrink-0 rounded-full img-outline" imgClassName="object-[center_20%]" />
+                <span className="min-w-0">
+                  <span className="block truncate">{person.name}</span>
+                  <span className="block text-body font-normal text-fg-muted">{person.role}</span>
+                </span>
+              </span>
+            }
+          >
+            {person.titles.map((m) => (
+              <ResultCard key={m.id} item={m} />
+            ))}
+          </Rail>
+        </FullBleed>
+      )}
+      {anime.length > 0 && all && (
+        <FullBleed>
+          <Rail title="Anime">
+            {anime.map((m) => (
+              <ResultCard key={m.id} item={m} />
+            ))}
+          </Rail>
+        </FullBleed>
+      )}
+      {filtered.length > 0 && (
+        <section className="flex flex-col gap-3">
+          {all && (person || genre || anime.length > 0) && <h2 className="text-title font-semibold">Titles</h2>}
+          <ResultsGrid items={filtered} />
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Nothing typed: genres to browse, recent searches, and what's trending. */
+function Browse({
+  genre,
+  onGenre,
+  recent,
+  onRecent,
+  onClearRecent,
+}: {
+  genre: string | null;
+  onGenre: (genre: string | null) => void;
+  recent: string[];
+  onRecent: (q: string) => void;
+  onClearRecent: () => void;
+}) {
+  const { token } = useAuthed();
+  const [type, setType] = useState<Filter>("all");
+  const browsed = useBrowse(genre, genre === "Anime" ? "all" : type);
+  const home = useQuery(api.catalogs.home, genre ? "skip" : { token });
+  const trending = (home?.rows ?? []).filter((r) => r.key.startsWith("tmdb:trending:"));
+
+  return (
+    <>
+      <div role="list" aria-label="Browse by genre" className="flex flex-wrap gap-2">
+        {GENRES.map((g) => {
+          const on = g === genre;
+          return (
+            <button
+              key={g}
+              role="listitem"
+              aria-pressed={on}
+              onClick={() => onGenre(on ? null : g)}
+              className={cx(
+                "h-9 rounded-full px-4 text-body font-medium",
+                on ? "bg-fg text-page" : "bg-white/8 text-fg-muted hover:bg-white/12 hover:text-fg",
+              )}
+            >
+              {g}
+            </button>
+          );
+        })}
+      </div>
+
+      {genre ? (
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-title font-semibold">{browsed.data?.title ?? genre}</h2>
+            {genre !== "Anime" && (
+              <Segmented
+                label="Movies or shows"
+                value={type}
+                onChange={setType}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "movie", label: "Movies" },
+                  { value: "series", label: "Shows" },
+                ]}
+              />
+            )}
+          </div>
+          {browsed.error ? (
+            <EmptyState title="Couldn’t load this genre" description="TMDB didn’t answer. Try again in a moment." />
+          ) : !browsed.data ? (
+            <ResultsSkeleton />
+          ) : browsed.data.results.length === 0 ? (
+            <EmptyState title={`Nothing in ${genre} for that type`} description="Try All, or another genre." />
+          ) : (
+            <ResultsGrid items={browsed.data.results} />
+          )}
+        </section>
+      ) : (
+        <>
+          {recent.length > 0 && (
+            <section className="flex max-w-2xl flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-body font-medium text-fg-muted">Recent searches</h2>
+                <Button variant="ghost" className="h-8 px-3" onClick={onClearRecent}>
+                  Clear
+                </Button>
+              </div>
+              <ul className="flex flex-col">
+                {recent.map((r) => (
+                  <li key={r}>
+                    <button
+                      onClick={() => onRecent(r)}
+                      className="flex h-11 w-full items-center gap-3 rounded-control px-3 text-left text-subhead text-fg-muted hover:bg-white/6 hover:text-fg"
+                    >
+                      <ClockCounterClockwiseIcon size={18} className="shrink-0 text-fg-faint" />
+                      <span className="truncate">{r}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {trending.map((row) => (
+            <FullBleed key={row.key}>
+              <Rail title={row.title}>
+                {row.items.map((item) => (
+                  <PosterCard
+                    key={item.id}
+                    to={`/title/${item.type}/${item.id}`}
+                    poster={item.poster ?? art.poster(item.id)}
+                    title={item.name}
+                    subtitle={item.year}
+                  />
+                ))}
+              </Rail>
+            </FullBleed>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Rails bring their own page padding. */
+const FullBleed = ({ children }: { children: React.ReactNode }) => <div className="-mx-4 md:-mx-12">{children}</div>;
+
 const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
 
 function ResultCard({ item: m }: { item: Result }) {
-  const kind = m.type === "movie" ? "Movie" : "Show";
   return (
     <PosterCard
       to={`/title/${m.type}/${m.id}`}
       poster={m.poster}
       title={m.name}
-      subtitle={[m.year, kind].filter(Boolean).join(" · ")}
+      subtitle={[m.year, m.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ")}
       badge={m.status ? <StatusBadge status={m.status} /> : undefined}
       progress={m.progress}
     />

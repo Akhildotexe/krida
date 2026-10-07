@@ -14,6 +14,7 @@ export function Sheet({
   children,
   footer,
   variant = "side",
+  wide = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +23,8 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   variant?: "side" | "center";
+  /** Centered sheets that hold a grid get more room. */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mounted, setMounted] = useState(open);
@@ -70,7 +73,10 @@ export function Sheet({
           "inset-x-0 top-auto bottom-0 max-h-[88dvh] w-full max-w-none rounded-t-sheet translate-y-6 data-shown:translate-y-0 " +
             "md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:max-h-dvh md:w-[460px] md:rounded-none md:rounded-l-sheet md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
         variant === "center" &&
-          "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] max-w-[420px] rounded-sheet scale-95 data-shown:scale-100",
+          cx(
+            "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] rounded-sheet scale-95 data-shown:scale-100",
+            wide ? "max-w-[760px]" : "max-w-[420px]",
+          ),
       )}
     >
       <div className="flex items-start gap-3 px-6 pt-6 pb-4">

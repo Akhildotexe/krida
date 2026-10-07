@@ -29,7 +29,7 @@ const COLLAB_SEEDS = 12;
 type Kind = "movie" | "series";
 type Seed = { item: CatalogItem; weight: number; seen: boolean };
 type RecItem = typeof recItemValidator.type;
-type Taste = { seeds: Seed[]; exclude: Set<string> };
+type Taste = { seeds: Seed[]; exclude: Set<string>; disliked: CatalogItem[] };
 type Similar = Map<string, { id: string; type: Kind }[]>;
 type Quality = (x: CatalogItem) => number;
 
@@ -152,10 +152,11 @@ type History = {
     lastWatchedAt?: number;
     addedAt?: number;
   }[];
+  feedback: { id: string; type: Kind; value: "down" | "up" | "love"; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
-  const { progress, library, tracked }: History = await ctx.runQuery(internal.recs.history, { profileId });
+  const { progress, library, tracked, feedback }: History = await ctx.runQuery(internal.recs.history, { profileId });
   const now = Date.now();
   const decay = (t: number, halfLife: number) => Math.pow(0.5, (now - t) / DAY / halfLife);
   const weights = new Map<string, { type: Kind; weight: number; seen: boolean }>();
@@ -187,6 +188,23 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     const age = when ? Math.max(0.3, decay(when, IMPORTED_HALF_LIFE_DAYS)) : 0.4;
     put(t.id, t.type, 0.8 * base * age, t.status !== "plantowatch");
   }
+  // Your own ratings in Krida are the strongest signal, and they fade only slowly.
+  const dislikedIds: { id: string; type: Kind }[] = [];
+  for (const f of feedback) {
+    exclude.add(f.id);
+    if (f.value === "down") {
+      dislikedIds.push({ id: f.id, type: f.type });
+      weights.delete(f.id);
+      continue;
+    }
+    put(f.id, f.type, (f.value === "love" ? 1.1 : 0.75) * Math.max(0.5, decay(f.at, 180)), true);
+  }
+  for (const t of tracked)
+    if (t.status === "dropped" || (t.rating !== undefined && t.rating <= 4)) dislikedIds.push({ id: t.id, type: t.type });
+  const disliked = (await mapLimit(dislikedIds.slice(0, 15), 8, (d) => featuresFor(ctx, d.id, d.type))).filter(
+    (x): x is CatalogItem => x !== null,
+  );
+
   const top = [...weights.entries()].sort((a, b) => b[1].weight - a[1].weight).slice(0, MAX_SEEDS);
   const items = await mapLimit(top, 8, ([id, s]) => featuresFor(ctx, id, s.type));
   const seeds: Seed[] = [];
@@ -194,7 +212,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     const item = items[i];
     if (item) seeds.push({ item, weight: s.weight, seen: s.seen });
   });
-  return { seeds, exclude };
+  return { seeds, exclude, disliked };
 }
 
 /** Genres, cast and crew for a watched title, from cache or its addon. */
@@ -251,7 +269,13 @@ function buildRows(
   others: { name: string; taste: Taste }[],
   quality: Quality,
 ): BuiltRow[] {
-  const { seeds, exclude } = taste;
+  const { seeds, exclude, disliked } = taste;
+  // Close to something you turned down: pushed down the list, not hidden.
+  const penalty = (c: CatalogItem) => {
+    if (disliked.length === 0) return 0;
+    const worst = Math.max(...disliked.map((d) => similarity(d, c)));
+    return worst > 0.35 ? 0.3 * worst : 0;
+  };
   const seedIds = new Set(seeds.map((s) => s.item.id));
   const fresh = pool.filter((c) => !seedIds.has(c.id) && !exclude.has(c.id));
   const pops = fresh.map((c) => Math.log1p(c.popularity ?? 0));
@@ -294,7 +318,11 @@ function buildRows(
       const a = affinity(item, seeds);
       const c = collab.get(item.id);
       const score =
-        0.45 * a.value * 2.2 + 0.3 * (c?.value ?? 0) + 0.15 * quality(item) + 0.1 * (popularity.get(item.id) ?? 0);
+        0.45 * a.value * 2.2 +
+        0.3 * (c?.value ?? 0) +
+        0.15 * quality(item) +
+        0.1 * (popularity.get(item.id) ?? 0) -
+        penalty(item);
       return { item, a, c, score };
     })
     .sort((x, y) => y.score - x.score);
@@ -330,7 +358,7 @@ function buildRows(
       .filter((c) => !topPickIds.has(c.id))
       .map((item) => ({ item, sim: similarity(s.item, item), fan: fans.get(item.id) ?? 0 }))
       .filter((r) => r.sim > 0.18 || r.fan > 0)
-      .map((r) => ({ ...r, score: 0.5 * r.fan + 0.35 * r.sim + 0.15 * quality(r.item) }))
+      .map((r) => ({ ...r, score: 0.5 * r.fan + 0.35 * r.sim + 0.15 * quality(r.item) - penalty(r.item) }))
       .sort((a, b) => b.score - a.score);
     const items = diversify(ranked, 20, 0.85).map((r) => toRec(r.item));
     if (items.length < 6) continue;
@@ -381,7 +409,12 @@ export const history = internalQuery({
       .query("tracked")
       .withIndex("by_profile", (q) => q.eq("profileId", profileId).eq("source", "simkl"))
       .collect();
+    const feedback = await ctx.db
+      .query("feedback")
+      .withIndex("by_profile", (q) => q.eq("profileId", profileId))
+      .collect();
     return {
+      feedback: feedback.map((f) => ({ id: f.id, type: f.type, value: f.value, at: f.at })),
       progress: progress.map((p) => ({
         imdbId: p.media.imdbId,
         type: p.media.type,

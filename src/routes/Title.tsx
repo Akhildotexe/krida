@@ -26,6 +26,7 @@ import { Rail } from "../components/rail";
 import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
 import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
+import { RateButton } from "../components/taste";
 
 type ProgressItem = {
   videoId: string;
@@ -61,8 +62,11 @@ export function Title() {
   return <TitleView key={meta.data.id} meta={meta.data} />;
 }
 
-/** What "Play" should do for this title right now. */
-function playTarget(meta: Meta, progress: ProgressItem[] | undefined) {
+/**
+ * What "Play" should do for this title right now: resume here, the next episode here, or (for a show
+ * you were watching elsewhere) the episode Simkl says comes next.
+ */
+function playTarget(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {
   if (meta.type === "movie") {
     const row = progress?.[0];
     if (row && !row.finished && row.position > 60) return { video: undefined, row };
@@ -75,6 +79,9 @@ function playTarget(meta: Meta, progress: ProgressItem[] | undefined) {
     if (current && !latest.finished) return { video: current, row: latest };
     const next = nextEpisode(meta, latest.videoId);
     if (next) return { video: next, row: undefined };
+  } else if (simklNext) {
+    const next = episodes.find((v) => v.season === simklNext.season && v.episode === simklNext.episode);
+    if (next && !(next.released && new Date(next.released).getTime() > Date.now())) return { video: next, row: undefined };
   }
   return { video: episodes[0], row: undefined };
 }
@@ -104,7 +111,8 @@ function TitleView({ meta }: { meta: Meta }) {
   }, [saved]);
   const isSaved = optimisticSaved ?? saved ?? false;
 
-  const target = useMemo(() => playTarget(meta, progress), [meta, progress]);
+  const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
+  const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
   const targetMedia = mediaFor(meta, target.video);
   const startAt = target.row && !target.row.finished ? target.row.position : 0;
 
@@ -119,8 +127,8 @@ function TitleView({ meta }: { meta: Meta }) {
         : "Play"
       : target.row
         ? `Resume ${episodeLabel(target.video?.season, target.video?.episode)}`
-        : progress && progress.length > 0
-          ? `Play ${episodeLabel(target.video?.season, target.video?.episode)}`
+        : target.video
+          ? `Play ${episodeLabel(target.video.season, target.video.episode)}`
           : "Play S1 E1";
   const playLabel = party ? `${baseLabel} in party` : baseLabel;
   const partyNames = party?.members.filter((m) => !m.isMe).map((m) => m.name) ?? [];
@@ -221,6 +229,7 @@ function TitleView({ meta }: { meta: Meta }) {
                 }).catch(() => setOptimisticSaved(null));
               }}
             />
+            <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
             <IconButton label="Choose a source" size="lg" tone="glass" onClick={() => setSourcesFor(targetMedia)}>
               <ListIcon />
             </IconButton>

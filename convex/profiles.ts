@@ -167,3 +167,44 @@ export const resetPassword = internalMutation({
     });
   },
 });
+
+/** Adds one more profile (from the CLI). */
+export const add = internalMutation({
+  args: { name: v.string(), hue: v.number(), password: v.string() },
+  handler: async (ctx, { name, hue, password }) => {
+    const all = await ctx.db.query("profiles").collect();
+    if (all.some((p) => p.name === name)) throw new Error("A profile with that name exists");
+    const salt = randomHex(16);
+    return await ctx.db.insert("profiles", {
+      name,
+      hue,
+      salt,
+      passwordHash: await hashPassword(password, salt),
+      order: Math.max(-1, ...all.map((p) => p.order)) + 1,
+      failedAttempts: 0,
+      prefs: { audioLang: "eng", subLang: undefined, sounds: true },
+    });
+  },
+});
+
+/** Removes a profile and everything that belongs only to it (from the CLI). */
+export const remove = internalMutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
+    if (!profile) throw new Error("No such profile");
+    const id = profile._id;
+    const owned = [
+      ...(await ctx.db.query("sessions").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("library").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+      ...(await ctx.db.query("roomMembers").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ];
+    for (const doc of owned) await ctx.db.delete(doc._id);
+    await ctx.db.delete(id);
+  },
+});

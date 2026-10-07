@@ -151,6 +151,19 @@ export default defineSchema({
     .index("by_imdb", ["imdbId"])
     .index("by_tmdb", ["tmdbType", "tmdbId"]),
 
+  // What a profile told Krida about a title: not for me, I like this, love this.
+  feedback: defineTable({
+    profileId: v.id("profiles"),
+    id: v.string(),
+    type: v.union(v.literal("movie"), v.literal("series")),
+    value: v.union(v.literal("down"), v.literal("up"), v.literal("love")),
+    name: v.string(),
+    poster: v.optional(v.string()),
+    at: v.number(),
+  })
+    .index("by_profile", ["profileId", "at"])
+    .index("by_profile_id", ["profileId", "id"]),
+
   // A profile's own tracker account. Tokens never leave the server.
   connections: defineTable({
     profileId: v.id("profiles"),
@@ -194,6 +207,9 @@ export default defineSchema({
     rating: v.optional(v.number()),
     watchedEpisodes: v.optional(v.number()),
     totalEpisodes: v.optional(v.number()),
+    // The episode Simkl says comes next for a show in progress.
+    nextSeason: v.optional(v.number()),
+    nextEpisode: v.optional(v.number()),
     lastWatchedAt: v.optional(v.number()),
     addedAt: v.optional(v.number()),
   })

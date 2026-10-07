@@ -12,6 +12,7 @@ import type * as admin from "../admin.js";
 import type * as catalogs from "../catalogs.js";
 import type * as crons from "../crons.js";
 import type * as engine from "../engine.js";
+import type * as feedback from "../feedback.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as lib_auth from "../lib/auth.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   catalogs: typeof catalogs;
   crons: typeof crons;
   engine: typeof engine;
+  feedback: typeof feedback;
   http: typeof http;
   invites: typeof invites;
   "lib/auth": typeof lib_auth;

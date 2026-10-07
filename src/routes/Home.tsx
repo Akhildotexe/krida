@@ -18,14 +18,18 @@ import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { useOpenStartParty } from "../components/partybar";
 import { useParty } from "../lib/party";
 import { useNow } from "../party/shared";
+import { MakeItYours, StarterSheet } from "../components/taste";
 
 type ProgressRow = Doc<"progress">;
 type HomeData = FunctionReturnType<typeof api.catalogs.home>;
 type RowItem = HomeData["rows"][number]["items"][number];
 
 export function Home() {
-  const { token } = useAuthed();
+  const { token, me } = useAuthed();
   const home = useQuery(api.catalogs.home, { token });
+  const dismissKey = `krida.makeItYours.${me._id}`;
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
+  const [rating, setRating] = useState(false);
   const continueRows = useQuery(api.progress.continueWatching, { token });
   const myList = useQuery(api.library.list, { token });
   const live = useQuery(api.rooms.live, { token });
@@ -126,7 +130,18 @@ export function Home() {
           ))}
         </section>
       )}
-      {party === null && liveRooms.length === 0 && home && <PartyPromo />}
+      {home?.coldStart && !dismissed ? (
+        <MakeItYours
+          onRate={() => setRating(true)}
+          onDismiss={() => {
+            localStorage.setItem(dismissKey, "1");
+            setDismissed(true);
+          }}
+        />
+      ) : (
+        party === null && liveRooms.length === 0 && home && <PartyPromo />
+      )}
+      <StarterSheet open={rating} onClose={() => setRating(false)} />
 
       {home === undefined ? (
         <RowsSkeleton />

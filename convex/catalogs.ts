@@ -110,18 +110,16 @@ async function entries(): Promise<Entry[]> {
 }
 
 /** TMDB's trending titles this week, in Krida's terms (IMDb ids, Cinemeta genre names). */
-async function tmdbTrending(ctx: ActionCtx, type: "movie" | "series"): Promise<CatalogItem[]> {
-  const t: TmdbType = type === "movie" ? "movie" : "tv";
-  const pages = await Promise.all([1, 2].map((page) => tmdb<{ results: TmdbItem[] }>(`/trending/${t}/week`, { page })));
-  const results = pages.flatMap((p) => p.results).filter((r) => r.poster_path);
-  const ids = await imdbForTmdb(ctx, results.map((r) => ({ tmdbId: r.id, tmdbType: t })));
+/** TMDB results in Krida's terms (IMDb ids, Cinemeta genre names); ones without an IMDb id are dropped. */
+async function fromTmdb(ctx: ActionCtx, results: { r: TmdbItem; t: TmdbType }[]): Promise<CatalogItem[]> {
+  const ids = await imdbForTmdb(ctx, results.map(({ r, t }) => ({ tmdbId: r.id, tmdbType: t })));
   const out: CatalogItem[] = [];
-  for (const r of results) {
+  for (const { r, t } of results) {
     const id = ids.get(`${t}:${r.id}`);
-    if (!id || out.some((o) => o.id === id)) continue;
+    if (!id || !r.poster_path || out.some((o) => o.id === id)) continue;
     out.push({
       id,
-      type,
+      type: t === "movie" ? "movie" : "series",
       name: r.title ?? r.name ?? "Untitled",
       poster: tmdbImage(r.poster_path, "w500"),
       background: tmdbImage(r.backdrop_path, "w1280"),
@@ -136,6 +134,44 @@ async function tmdbTrending(ctx: ActionCtx, type: "movie" | "series"): Promise<C
     });
   }
   return out;
+}
+
+/** TMDB's trending titles this week. */
+async function tmdbTrending(ctx: ActionCtx, type: "movie" | "series"): Promise<CatalogItem[]> {
+  const t: TmdbType = type === "movie" ? "movie" : "tv";
+  const pages = await Promise.all([1, 2].map((page) => tmdb<{ results: TmdbItem[] }>(`/trending/${t}/week`, { page })));
+  return await fromTmdb(ctx, pages.flatMap((p) => p.results.map((r) => ({ r, t }))));
+}
+
+/**
+ * For a new profile to rate: the titles most people have seen (most votes on TMDB), a few from each
+ * genre so every rating says something different about taste.
+ */
+async function tmdbStarter(ctx: ActionCtx): Promise<CatalogItem[]> {
+  const genres: { t: TmdbType; id: number; take: number }[] = [
+    ...[28, 35, 18, 878, 80, 16, 27, 10749, 53, 14, 12, 10751].map((id) => ({ t: "movie" as const, id, take: 3 })),
+    ...[10759, 35, 18, 10765, 80, 16, 9648].map((id) => ({ t: "tv" as const, id, take: 2 })),
+  ];
+  const lists = await Promise.all(
+    genres.map(async ({ t, id, take }) => {
+      const body = await tmdb<{ results: TmdbItem[] }>(`/discover/${t}`, {
+        with_genres: id,
+        sort_by: "vote_count.desc",
+        include_adult: "false",
+      }).catch(() => ({ results: [] as TmdbItem[] }));
+      return body.results.slice(0, take + 2).map((r) => ({ r, t }));
+    }),
+  );
+  const mixed: { r: TmdbItem; t: TmdbType }[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < 5; i++)
+    for (const list of lists) {
+      const x = list[i];
+      if (!x || seen.has(`${x.t}:${x.r.id}`)) continue;
+      seen.add(`${x.t}:${x.r.id}`);
+      mixed.push(x);
+    }
+  return (await fromTmdb(ctx, mixed)).slice(0, 40);
 }
 
 export const refresh = internalAction({
@@ -156,6 +192,20 @@ export const refresh = internalAction({
       } catch (error) {
         console.warn(`tmdb trending ${type} failed`, error instanceof Error ? error.message : error);
       }
+    }
+    try {
+      const items = await tmdbStarter(ctx);
+      if (items.length)
+        await ctx.runMutation(internal.catalogs.put, {
+          key: "tmdb:starter",
+          title: "Titles to rate",
+          type: "movie",
+          source: "starter",
+          url: "",
+          items,
+        });
+    } catch (error) {
+      console.warn("tmdb starter failed", error instanceof Error ? error.message : error);
     }
     const all = await entries();
     for (let i = 0; i < all.length; i += 6) {
@@ -370,7 +420,20 @@ export const home = query({
       if (items.length) friends.push({ key: `friend:${other._id}`, title: `${other.name} has been watching`, style: "poster" as const, items: items.slice(0, 20), profile: publicProfile(other) });
     }
 
-    return { rows, friends, hidden: me.prefs.hiddenRows ?? [], order: me.prefs.rowOrder ?? [], empty: cached.length === 0 };
+    // Nothing to go on yet (no history, ratings or Simkl): Home invites this profile to change that.
+    const simkl = await ctx.db
+      .query("connections")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl"))
+      .first();
+    const personal = recs.some((r) => r.kind === "picks" && r.title === "Top picks for you");
+    return {
+      rows,
+      friends,
+      hidden: me.prefs.hiddenRows ?? [],
+      order: me.prefs.rowOrder ?? [],
+      empty: cached.length === 0,
+      coldStart: !personal && !simkl,
+    };
   },
 });
 
