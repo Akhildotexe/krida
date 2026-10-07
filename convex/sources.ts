@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { fetchSources, SourceError, type RawSource } from "./lib/providers";
-import { parseSource } from "./lib/parse";
+import { contextFor, rankSources } from "./lib/rank";
 
 const FRESH_MS = 20 * 60 * 1000;
 
@@ -61,15 +61,30 @@ export const list = action({
     token: v.string(),
     type: v.union(v.literal("movie"), v.literal("series")),
     videoId: v.string(),
+    name: v.optional(v.string()),
+    season: v.optional(v.number()),
+    episode: v.optional(v.number()),
     refresh: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, type, videoId, refresh }) => {
+  handler: async (ctx, { token, type, videoId, name, season, episode, refresh }) => {
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
-      const items = await loadSources(ctx, type, videoId, { force: refresh });
+      const [items, prefs] = await Promise.all([
+        loadSources(ctx, type, videoId, { force: refresh }),
+        ctx.runQuery(internal.profiles.prefsOf, { profileId }),
+      ]);
+      const base = contextFor(type, videoId);
+      const { options, pick } = rankSources(items, {
+        ...base,
+        name,
+        season: season ?? base.season,
+        episode: episode ?? base.episode,
+        audioLang: prefs?.audioLang,
+        subLang: prefs?.subLang,
+      });
       // Only display fields leave the server; the playback URLs carry account credentials.
-      return items.map((s, index) => ({ index, ...parseSource(s.name, s.description, s.filename, s.size) }));
+      return { options, pick: pick?.index ?? null };
     } catch (error) {
       console.error("sources.list failed", error);
       const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";
