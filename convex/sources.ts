@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { fetchSources, SourceError, type RawSource } from "./lib/providers";
+import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
 
 const FRESH_MS = 20 * 60 * 1000;
@@ -56,7 +57,7 @@ export async function loadSources(
   return items;
 }
 
-export const list = action({
+export const listRanked = action({
   args: {
     token: v.string(),
     type: v.union(v.literal("movie"), v.literal("series")),
@@ -85,6 +86,32 @@ export const list = action({
       });
       // Only display fields leave the server; the playback URLs carry account credentials.
       return { options, pick: pick?.index ?? null };
+    } catch (error) {
+      console.error("sources.list failed", error);
+      const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";
+      throw new ConvexError({ code: "SOURCES", message });
+    }
+  },
+});
+
+// Keep the array response for tabs opened before the ranked picker.
+export const list = action({
+  args: {
+    token: v.string(),
+    type: v.union(v.literal("movie"), v.literal("series")),
+    videoId: v.string(),
+    refresh: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { token, type, videoId, refresh }) => {
+    const profileId = await ctx.runQuery(internal.profiles.validate, { token });
+    if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
+    try {
+      const items = await loadSources(ctx, type, videoId, { force: refresh });
+      // Only display fields leave the server; the playback URLs carry account credentials.
+      return items.map((s, index) => {
+        const { path: _path, ...info } = parseSource(s.name, s.description, s.filename, s.size);
+        return { index, ...info };
+      });
     } catch (error) {
       console.error("sources.list failed", error);
       const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";

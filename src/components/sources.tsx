@@ -17,7 +17,7 @@ import { errorMessage, type Media } from "../lib/play";
 import { Sheet } from "./sheet";
 import { Button, cx, EmptyState, Segmented, Spinner } from "./ui";
 
-type SourceList = FunctionReturnType<typeof api.sources.list>;
+type SourceList = FunctionReturnType<typeof api.sources.listRanked>;
 export type SourceOption = SourceList["options"][number];
 export type SourcesState = { key?: string; data?: SourceList; error?: string; loading: boolean };
 
@@ -33,7 +33,7 @@ export function SourcesSheet({
   currentIndex?: number;
 }) {
   const { token } = useAuthed();
-  const list = useAction(api.sources.list);
+  const list = useAction(api.sources.listRanked);
   const [state, setState] = useState<SourcesState>({ loading: false });
   const key = media ? `${media.type}:${media.videoId}` : undefined;
 

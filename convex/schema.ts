@@ -88,6 +88,25 @@ export const queueItemValidator = v.object({
   addedAt: v.number(),
 });
 
+/** Something on the lobby's table: who suggested it, and who's in for it. */
+export const suggestionValidator = v.object({
+  id: v.string(),
+  media: mediaValidator,
+  by: v.id("profiles"),
+  inIds: v.array(v.id("profiles")),
+  createdAt: v.number(),
+});
+
+/** Asking the people watching to switch titles, instead of yanking the picture away from them. */
+export const switchRequestValidator = v.object({
+  id: v.string(),
+  media: mediaValidator,
+  startAt: v.number(),
+  by: v.id("profiles"),
+  createdAt: v.number(),
+  declinedBy: v.optional(v.id("profiles")),
+});
+
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
 
 export const sourceSummaryValidator = v.object({
@@ -342,7 +361,16 @@ export default defineSchema({
     kind: v.optional(v.union(v.literal("solo"), v.literal("party"))),
     // Empty while a party is still picking what to watch.
     media: v.optional(mediaValidator),
+    // Legacy multi-item Up next. Replaced by `next`; kept so older rooms still validate.
     queue: v.optional(v.array(queueItemValidator)),
+    // "Watch after this": the one thing lined up after the current title.
+    next: v.optional(queueItemValidator),
+    suggestions: v.optional(v.array(suggestionValidator)),
+    // Everyone present is in for a suggestion: it starts at `at` (server time) unless someone cancels.
+    starting: v.optional(v.object({ suggestionId: v.string(), at: v.number() })),
+    switchRequest: v.optional(switchRequestValidator),
+    // Autoplay is off after this video, for everyone.
+    stopAfter: v.optional(v.object({ by: v.id("profiles"), videoId: v.string() })),
     requestedBy: v.optional(v.id("profiles")),
     status: v.union(
       v.literal("idle"),
@@ -382,6 +410,9 @@ export default defineSchema({
     // In the player right now, as opposed to browsing elsewhere in the app.
     watching: v.optional(v.boolean()),
     left: v.boolean(),
+    // Set when the sweep counted them as gone (not when they pressed Leave): their next heartbeat
+    // puts them back.
+    swept: v.optional(v.boolean()),
   })
     .index("by_room", ["roomId"])
     .index("by_room_profile", ["roomId", "profileId"])
@@ -396,6 +427,7 @@ export default defineSchema({
       v.literal("accepted"),
       v.literal("declined"),
       v.literal("cancelled"),
+      v.literal("expired"),
     ),
     createdAt: v.number(),
   })
