@@ -16,7 +16,7 @@ type RateItem = FunctionArgs<typeof api.feedback.set>["item"];
 const PAGE_SIZE = 200;
 const MineContext = createContext<{
   saved: Set<string>;
-  ratings: Map<string, Rating>;
+  ratings: Map<string, Rating | null>;
   savedReady: boolean;
   ratingsReady: boolean;
 } | null>(null);
@@ -95,7 +95,7 @@ export function useRate() {
     for (const result of store.getAllQueries(api.feedback.mine)) {
       if (result.args.token !== token || !result.value) continue;
       const page = result.value.page.filter((r) => r.id !== item.id);
-      if (value && result.args.source === "krida" && result.args.paginationOpts.cursor === null)
+      if (result.args.source === "krida" && result.args.paginationOpts.cursor === null)
         page.push({ id: item.id, value });
       store.setQuery(api.feedback.mine, result.args, { ...result.value, page });
     }
