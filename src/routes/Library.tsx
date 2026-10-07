@@ -1,50 +1,43 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import { BookmarkSimpleIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, PlayCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art } from "../lib/cinemeta";
-import { episodeLabel } from "../lib/format";
 import { PosterCard, TypeBadge } from "../components/artwork";
 import { ButtonLink, EmptyState, Segmented, Spinner } from "../components/ui";
 
-type Tab = "list" | "history";
+type Tab = "list" | "watching" | "watched";
 type Kind = "all" | "movie" | "series";
 
+const EMPTY: Record<Tab, { icon: React.ReactNode; title: string; description: string }> = {
+  list: {
+    icon: <BookmarkSimpleIcon />,
+    title: "Nothing saved yet",
+    description: "Tap + on any title to keep it here for later. Your Simkl watchlist shows up here too once it’s connected.",
+  },
+  watching: {
+    icon: <PlayCircleIcon />,
+    title: "Nothing in progress",
+    description: "Shows and movies you’ve started, here or on Simkl, wait here with where you left off.",
+  },
+  watched: {
+    icon: <CheckCircleIcon />,
+    title: "Nothing watched yet",
+    description: "What you finish here, and everything you’ve marked watched on Simkl, collects here.",
+  },
+};
+
+/** My list, what you're in the middle of, and what you've watched, from Krida and Simkl together. */
 export function Library() {
   const { token } = useAuthed();
-  const list = useQuery(api.library.list, { token });
-  const history = useQuery(api.progress.history, { token });
+  const data = useQuery(api.library.overview, { token });
   const [tab, setTab] = useState<Tab>("list");
   const [kind, setKind] = useState<Kind>("all");
 
-  const items =
-    tab === "list"
-      ? (list ?? []).map((i) => ({
-          key: i._id,
-          type: i.type,
-          imdbId: i.imdbId,
-          name: i.name,
-          poster: i.poster,
-          subtitle: i.year,
-          progress: undefined as number | undefined,
-        }))
-      : (history ?? []).map((r) => ({
-          key: r._id,
-          type: r.media.type,
-          imdbId: r.media.imdbId,
-          name: r.media.name,
-          poster: r.media.poster,
-          subtitle:
-            r.media.type === "series"
-              ? `${episodeLabel(r.media.season, r.media.episode)}${r.finished ? " · Watched" : ""}`
-              : r.finished
-                ? "Watched"
-                : r.media.year,
-          progress: r.finished ? undefined : r.position / r.duration,
-        }));
+  const items = data?.[tab] ?? [];
   const shown = items.filter((i) => kind === "all" || i.type === kind);
-  const loading = tab === "list" ? list === undefined : history === undefined;
+  const label = { list: "My list", watching: "Watching", watched: "Watched" }[tab];
 
   return (
     <main className="flex flex-col gap-6 px-4 pt-20 pb-16 md:px-12 md:pt-24">
@@ -55,8 +48,9 @@ export function Library() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "list", label: "My list", count: list?.length },
-            { value: "history", label: "History", count: history?.length },
+            { value: "list", label: "My list", count: data?.list.length },
+            { value: "watching", label: "Watching", count: data?.watching.length },
+            { value: "watched", label: "Watched", count: data?.watched.length },
           ]}
         />
         <Segmented
@@ -71,7 +65,7 @@ export function Library() {
         />
       </div>
 
-      {loading ? (
+      {data === undefined ? (
         <div className="grid h-64 place-items-center">
           <Spinner className="text-fg-faint" />
         </div>
@@ -79,36 +73,32 @@ export function Library() {
         items.length > 0 ? (
           <EmptyState
             title={`No ${kind === "movie" ? "movies" : "shows"} here`}
-            description={`Everything in ${tab === "list" ? "My list" : "History"} is the other type.`}
-          />
-        ) : tab === "list" ? (
-          <EmptyState
-            icon={<BookmarkSimpleIcon />}
-            title="Nothing saved yet"
-            description="Tap + on any title to keep it here for later."
-            action={
-              <ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>
-                Find something
-              </ButtonLink>
-            }
+            description={`Everything in ${label} is the other type.`}
           />
         ) : (
           <EmptyState
-            icon={<ClockCounterClockwiseIcon />}
-            title="No history yet"
-            description="What you watch shows up here, with where you left off."
+            icon={EMPTY[tab].icon}
+            title={EMPTY[tab].title}
+            description={EMPTY[tab].description}
+            action={
+              tab === "list" ? (
+                <ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>
+                  Find something
+                </ButtonLink>
+              ) : undefined
+            }
           />
         )
       ) : (
         <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7">
           {shown.map((i, n) => (
-            <li key={i.key} className="rise-in" style={{ ["--i" as string]: Math.min(n, 10) }}>
+            <li key={i.id} className="rise-in" style={{ ["--i" as string]: Math.min(n, 10) }}>
               <PosterCard
-                to={`/title/${i.type}/${i.imdbId}`}
-                poster={i.poster ?? art.poster(i.imdbId)}
+                to={`/title/${i.type}/${i.id}`}
+                poster={i.poster ?? art.poster(i.id)}
                 title={i.name}
-                subtitle={i.subtitle}
-                progress={i.progress}
+                subtitle={i.note}
+                progress={"progress" in i ? i.progress : undefined}
                 badge={kind === "all" ? <TypeBadge type={i.type} /> : undefined}
               />
             </li>

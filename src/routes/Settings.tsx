@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, SignOutIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
 import { LANGUAGE_CHOICES } from "../lib/format";
@@ -9,8 +9,17 @@ import { errorMessage } from "../lib/play";
 import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { allRowsInOrder } from "../lib/homeRows";
 import { simklRedirectUri } from "./ConnectSimkl";
+import { StarterSheet } from "../components/taste";
 
-const HUES = [28, 60, 145, 205, 255, 300, 340];
+const HUES: { hue: number; name: string }[] = [
+  { hue: 28, name: "Orange" },
+  { hue: 60, name: "Amber" },
+  { hue: 145, name: "Green" },
+  { hue: 205, name: "Teal" },
+  { hue: 255, name: "Blue" },
+  { hue: 300, name: "Violet" },
+  { hue: 340, name: "Pink" },
+];
 
 export function Settings() {
   const { token, me } = useAuthed();
@@ -29,7 +38,7 @@ export function Settings() {
         <Avatar name={me.name} hue={me.hue} size={64} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-display font-semibold">{me.name}</h1>
-          <p className="text-body text-fg-muted">Your profile, playback and password</p>
+          <p className="text-body text-fg-muted">Your profile, taste, playback and home screen</p>
         </div>
       </div>
 
@@ -37,12 +46,12 @@ export function Settings() {
         <NameField key={me.name} />
         <Field label="Color">
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profile color">
-            {HUES.map((h) => (
+            {HUES.map(({ hue: h, name }) => (
               <button
                 key={h}
                 role="radio"
                 aria-checked={me.hue === h}
-                aria-label={`Hue ${h}`}
+                aria-label={name}
                 onClick={() => void update({ token, hue: h })}
                 className={cx(
                   "press size-9 rounded-full ring-offset-2 ring-offset-page",
@@ -53,6 +62,11 @@ export function Settings() {
             ))}
           </div>
         </Field>
+      </Section>
+
+      <Section id="connections" title="Your taste">
+        <SimklConnection />
+        <Ratings />
       </Section>
 
       <Section title="Playback">
@@ -82,10 +96,6 @@ export function Settings() {
             onChange={(sounds) => void update({ token, prefs: { ...me.prefs, sounds } })}
           />
         </label>
-      </Section>
-
-      <Section id="connections" title="Connections">
-        <SimklConnection />
       </Section>
 
       <Section title="Home rows">
@@ -149,8 +159,8 @@ function SimklConnection() {
         <div className="flex flex-col gap-1">
           <p className="text-body font-medium">Simkl</p>
           <p className="max-w-[56ch] text-body text-fg-muted">
-            Brings in what you’ve watched, rated and plan to watch, so your picks start from your real taste. What you
-            finish in Krida is marked watched on Simkl.
+            Brings in what you’ve watched, rated and plan to watch. Your picks start from your real taste, and your Simkl
+            watchlist shows up in My list.
           </p>
         </div>
         <Button variant="primary" loading={connecting} onClick={() => void connect()}>
@@ -200,11 +210,11 @@ function SimklConnection() {
       </div>
       <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
         <span>
-          <span className="block text-body font-medium">Mark watched on Simkl</span>
+          <span className="block text-body font-medium">Keep Simkl up to date</span>
           <span className="block text-body text-fg-muted">
             {status.canWrite
-              ? "When you finish a movie or an episode here, it goes into your Simkl history."
-              : "Simkl only allowed reading. Connect again to let Krida mark things watched."}
+              ? "What you finish here is marked watched, and what you add to My list joins your Simkl watchlist."
+              : "Simkl only allowed reading. Connect again to let Krida update it."}
           </span>
         </span>
         <Toggle
@@ -233,6 +243,7 @@ function HomeRows() {
   const { token, me } = useAuthed();
   const home = useQuery(api.catalogs.home, { token });
   const update = useMutation(api.profiles.update);
+  const [all, setAll] = useState(false);
   if (!home)
     return (
       <div className="grid h-24 place-items-center">
@@ -257,39 +268,81 @@ function HomeRows() {
     keys.splice(i + by, 0, k);
     save({ rowOrder: keys });
   };
+  const FOLD = 8;
+  const visible = all ? rows : rows.slice(0, FOLD);
   return (
     <div className="flex flex-col gap-2">
       <p className="text-body text-fg-muted">
         Picks and “Because you watched” update as you watch. Hidden rows stay hidden; new rows appear at the end.
       </p>
       <ul className="-mx-2 flex flex-col">
-        {rows.map((r, i) => (
-          <li key={r.key} className="flex min-h-12 items-center gap-2 rounded-control px-2 hover:bg-white/4">
-            <span className={cx("min-w-0 flex-1 truncate text-body", hidden.has(r.key) ? "text-fg-faint" : "text-fg")}>
-              {r.title}
-            </span>
-            <IconButton size="sm" label={`Move ${r.title} up`} disabled={i === 0} onClick={() => move(i, -1)}>
-              <ArrowUpIcon />
-            </IconButton>
-            <IconButton size="sm" label={`Move ${r.title} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
-              <ArrowDownIcon />
-            </IconButton>
-            <Toggle
-              checked={!hidden.has(r.key)}
-              onChange={(show) =>
-                save({ hiddenRows: show ? home.hidden.filter((k) => k !== r.key) : [...home.hidden, r.key] })
-              }
-            />
-          </li>
-        ))}
+        {visible.map((r, i) => {
+          const off = hidden.has(r.key);
+          return (
+            <li key={r.key} className="flex min-h-12 items-center gap-1 rounded-control px-2 hover:bg-white/4">
+              <span className={cx("min-w-0 flex-1 truncate text-body", off ? "text-fg-faint line-through decoration-fg-faint/60" : "text-fg")}>
+                {r.title}
+              </span>
+              <IconButton size="sm" label={`Move ${r.title} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+                <ArrowUpIcon />
+              </IconButton>
+              <IconButton size="sm" label={`Move ${r.title} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+                <ArrowDownIcon />
+              </IconButton>
+              <IconButton
+                size="sm"
+                label={off ? `Show ${r.title}` : `Hide ${r.title}`}
+                aria-pressed={off}
+                onClick={() => save({ hiddenRows: off ? home.hidden.filter((k) => k !== r.key) : [...home.hidden, r.key] })}
+              >
+                {off ? <EyeSlashIcon /> : <EyeIcon />}
+              </IconButton>
+            </li>
+          );
+        })}
       </ul>
-      {(home.hidden.length > 0 || home.order.length > 0) && (
-        <div>
-          <Button variant="ghost" className="-ml-3" onClick={() => save({ hiddenRows: [], rowOrder: [] })}>
+      <div className="flex flex-wrap gap-2">
+        {rows.length > FOLD && (
+          <Button variant="ghost" className="-ml-3" onClick={() => setAll((a) => !a)}>
+            {all ? "Show fewer" : `Show all ${rows.length} rows`}
+          </Button>
+        )}
+        {(home.hidden.length > 0 || home.order.length > 0) && (
+          <Button variant="ghost" className={cx(rows.length <= FOLD && "-ml-3")} onClick={() => save({ hiddenRows: [], rowOrder: [] })}>
             Reset to the default rows
           </Button>
-        </div>
-      )}
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Your own ratings: how many, and a way to rate more. */
+function Ratings() {
+  const { token } = useAuthed();
+  const summary = useQuery(api.feedback.summary, { token });
+  const [open, setOpen] = useState(false);
+  const total = summary ? summary.love + summary.up + summary.down : 0;
+  return (
+    <div className="flex items-start gap-4 border-t border-line pt-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="text-body font-medium">Your ratings</p>
+        <p className="text-body text-fg-muted tabular-nums">
+          {summary === undefined
+            ? "\u00a0"
+            : total === 0
+              ? "Rate titles you’ve seen and your picks lean toward them. Use the thumbs on any title page."
+              : [
+                  summary.love && `${summary.love} loved`,
+                  summary.up && `${summary.up} liked`,
+                  summary.down && `${summary.down} not for you`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+        </p>
+      </div>
+      <Button onClick={() => setOpen(true)}>{total === 0 ? "Rate a few" : "Rate more"}</Button>
+      <StarterSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }
@@ -331,7 +384,7 @@ function Field({
 }
 
 const inputClass =
-  "h-12 w-full rounded-control bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint outline-none ring-1 ring-line ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "h-12 w-full rounded-control bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint outline-none ring-1 ring-line ring-inset focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 function NameField() {
   const { token, me } = useAuthed();

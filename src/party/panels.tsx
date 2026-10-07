@@ -480,7 +480,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             placeholder="Message"
             aria-label="Message"
             maxLength={500}
-            className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent"
+            className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
           />
           <IconButton type="submit" label="Send" className="bg-accent text-on-accent hover:bg-accent-hover">
             <PaperPlaneRightIcon weight="fill" />

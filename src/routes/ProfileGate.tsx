@@ -125,7 +125,7 @@ function PasswordStep({
             aria-describedby="password-error"
             className={cx(
               "h-12 min-w-0 flex-1 rounded-full bg-white/8 px-5 text-subhead text-fg placeholder:text-fg-faint",
-              "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
               error && "outline-2 outline-danger/70",
             )}
           />

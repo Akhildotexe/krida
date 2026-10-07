@@ -81,3 +81,20 @@ export const starter = query({
     return { items, rated: rated.size };
   },
 });
+
+/** How many titles this profile has rated, for Settings. */
+export const summary = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    const rows = await ctx.db
+      .query("feedback")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
+      .collect();
+    return {
+      love: rows.filter((r) => r.value === "love").length,
+      up: rows.filter((r) => r.value === "up").length,
+      down: rows.filter((r) => r.value === "down").length,
+    };
+  },
+});

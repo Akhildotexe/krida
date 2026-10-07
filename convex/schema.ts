@@ -199,6 +199,8 @@ export default defineSchema({
     externalId: v.number(),
     // The id Krida opens it with: "tt…" or "kitsu:…".
     id: v.string(),
+    // Its IMDb id when that differs (anime opened by Kitsu id), for TMDB suggestions and duplicates.
+    imdb: v.optional(v.string()),
     type: v.union(v.literal("movie"), v.literal("series")),
     name: v.string(),
     poster: v.optional(v.string()),
@@ -234,6 +236,8 @@ export default defineSchema({
     poster: v.optional(v.string()),
     year: v.optional(v.string()),
     addedAt: v.number(),
+    // Came in from the profile's Simkl watchlist (and leaves My list when it leaves that watchlist).
+    source: v.optional(v.literal("simkl")),
   })
     .index("by_profile", ["profileId", "addedAt"])
     .index("by_profile_imdb", ["profileId", "imdbId"]),

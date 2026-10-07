@@ -35,6 +35,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` |
 | Ratings ("Not for me / I like this / Love this") | `convex/feedback.ts`, `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
+| Library (My list incl. the Simkl watchlist, Watching, Watched) | `convex/library.ts` (`overview`, `fromSimkl`), `src/routes/Library.tsx` |
 | Title page | `src/routes/Title.tsx` |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 
@@ -54,7 +55,8 @@ Candidates are the cached catalog rows plus TMDB's recommendations for the top s
 - quality (MDBList score)
 - popularity
 
-Picks are then diversified (MMR) so a row isn't ten versions of one thing. Rows: Top picks, Because you watched (×2),
+Picks are then diversified (MMR) and limited to one title per franchise, so a row isn't ten versions of one thing
+or three recap films of a show you've seen. Anime seeds (Kitsu ids) use their IMDb id from Simkl for TMDB. Rows: Top picks, Because you watched (×2),
 For you and <friend>, and taste-based genre rows. Home also shows Still watching and the Simkl watchlist, TMDB
 trending, and the AIOStreams catalogs.
 
@@ -102,6 +104,8 @@ git push origin main                 # frontend to prod (Vercel)
 npx convex run --prod catalogs:refresh     # rebuild catalog rows now (also recomputes picks)
 npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
 npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
+npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
+npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens
 ```
 
 End-to-end checks (Chrome via playwright-core) take the base URL and profile passwords as arguments:

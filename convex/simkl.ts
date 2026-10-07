@@ -316,6 +316,7 @@ export const knownIds = internalQuery({
 const trackedFields = {
   externalId: v.number(),
   id: v.string(),
+  imdb: v.optional(v.string()),
   type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(),
   poster: v.optional(v.string()),
@@ -360,6 +361,12 @@ export const removeMissing = internalMutation({
       if (!keepSet.has(r.externalId)) {
         await ctx.db.delete(r._id);
         removed++;
+        // Gone from Simkl: also gone from My list, if that's where it came from.
+        const listed = await ctx.db
+          .query("library")
+          .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", r.id))
+          .first();
+        if (listed?.source === "simkl") await ctx.db.delete(listed._id);
       }
     return removed;
   },
@@ -399,12 +406,22 @@ async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEn
   const resolved = await mapLimit(entries, 6, async (e) => {
     const id = idFor.get(e.simklId) ?? (await resolveId(e));
     if (!id) return null;
-    const { simklId, anime: _anime, imdb: _imdb, kitsu: _kitsu, mal: _mal, ...rest } = e;
-    return { externalId: simklId, id, ...rest };
+    const { simklId, anime: _anime, imdb, kitsu: _kitsu, mal: _mal, ...rest } = e;
+    return { externalId: simklId, id, imdb: imdb && imdb !== id ? imdb : undefined, ...rest };
   });
   const rows = resolved.filter((r): r is NonNullable<typeof r> => r !== null);
-  for (let i = 0; i < rows.length; i += 200)
-    await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: rows.slice(i, i + 200) });
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200);
+    await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: chunk });
+    // The Simkl watchlist is part of My list.
+    await ctx.runMutation(internal.library.fromSimkl, {
+      profileId,
+      planned: chunk
+        .filter((r) => r.status === "plantowatch")
+        .map((r) => ({ id: r.id, type: r.type, name: r.name, poster: r.id.startsWith("tt") ? undefined : r.poster, year: r.year, addedAt: r.addedAt })),
+      notPlanned: chunk.filter((r) => r.status !== "plantowatch").map((r) => r.id),
+    });
+  }
   return rows.length;
 }
 
@@ -441,7 +458,7 @@ export const sync = internalAction({
         // First import: the whole library, one type at a time as Simkl asks.
         const entries: SimklEntry[] = [];
         for (const type of ["shows", "movies", "anime"])
-          entries.push(...parseLibrary(await simkl<any>(`/sync/all-items/${type}`, token)));
+          entries.push(...parseLibrary(await simkl<any>(`/sync/all-items/${type}`, token, { params: { language: "en" } })));
         await store(ctx, profileId, entries);
         await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep: entries.map((e) => e.simklId) });
         changed = true;
@@ -450,11 +467,11 @@ export const sync = internalAction({
         const blocks = ["tv_shows", "anime", "movies"];
         const moved = (key: string) => blocks.some((b) => activities?.[b]?.[key] !== prev?.[b]?.[key]);
         if (["watching", "plantowatch", "hold", "completed", "dropped"].some(moved)) {
-          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/all-items", token, { params: { date_from: from } })));
+          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/all-items", token, { params: { date_from: from, language: "en" } })));
           changed = true;
         }
         if (moved("rated_at")) {
-          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/ratings", token, { params: { date_from: from } })));
+          await store(ctx, profileId, parseLibrary(await simkl<any>("/sync/ratings", token, { params: { date_from: from, language: "en" } })));
           changed = true;
         }
         if (moved("removed_from_list")) {
@@ -488,6 +505,15 @@ export const sync = internalAction({
   },
 });
 
+/** Start the next sync from scratch: a full import (used after changing what an import keeps). */
+export const resetImport = internalMutation({
+  args: { profileId: v.id("profiles") },
+  handler: async (ctx, { profileId }) => {
+    const c = await connectionFor(ctx, profileId);
+    if (c) await ctx.db.patch(c._id, { snapshot: undefined, syncing: undefined });
+  },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Writing back
 
@@ -508,6 +534,34 @@ function historyBody(media: typeof mediaValidator.type) {
     shows: [{ title: media.name, year, ids, seasons: [{ number: media.season, episodes: [{ number: media.episode, watched_at }] }] }],
   };
 }
+
+/** Saved to My list in Krida: put it on the Simkl watchlist too. */
+export const addToWatchlist = internalAction({
+  args: {
+    profileId: v.id("profiles"),
+    item: v.object({
+      id: v.string(),
+      type: v.union(v.literal("movie"), v.literal("series")),
+      name: v.string(),
+      year: v.optional(v.string()),
+    }),
+  },
+  handler: async (ctx, { profileId, item }) => {
+    const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
+    if (!conn || !conn.writeBack || conn.needsReconnect || !conn.scope.includes("media:write")) return;
+    const kitsu = item.id.startsWith("kitsu:") ? Number(item.id.slice(6)) : undefined;
+    const ids = kitsu ? { kitsu } : item.id.startsWith("tt") ? { imdb: item.id } : null;
+    if (!ids) return;
+    const year = item.year ? Number.parseInt(item.year, 10) || undefined : undefined;
+    const entry = { title: item.name, year, ids, to: "plantowatch" };
+    const body = item.type === "movie" && !kitsu ? { movies: [entry] } : { shows: [entry] };
+    try {
+      await simkl("/sync/add-to-list", await freshToken(ctx, conn), { method: "POST", body });
+    } catch (error) {
+      console.warn("simkl add to watchlist failed", error instanceof Error ? error.message : error);
+    }
+  },
+});
 
 export const markWatched = internalAction({
   args: { profileId: v.id("profiles"), media: mediaValidator },
@@ -560,5 +614,18 @@ export const forTitle = query({
       totalEpisodes: row.totalEpisodes ?? null,
       next: row.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
     };
+  },
+});
+
+/** Debugging aid (CLI only): a few raw rows of one Simkl bucket, without any tokens. */
+export const inspect = internalAction({
+  args: { profileId: v.id("profiles"), path: v.string(), params: v.optional(v.record(v.string(), v.string())) },
+  handler: async (ctx, { profileId, path, params }) => {
+    const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
+    if (!conn) return null;
+    const body = await simkl<any>(path, await freshToken(ctx, conn), { params: params ?? {} });
+    const out: Record<string, unknown> = {};
+    for (const [k, list] of Object.entries(body ?? {})) out[k] = Array.isArray(list) ? { count: list.length, sample: list.slice(0, 2) } : list;
+    return out;
   },
 });

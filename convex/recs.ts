@@ -27,9 +27,11 @@ const MAX_SEEDS = 30;
 const COLLAB_SEEDS = 12;
 
 type Kind = "movie" | "series";
-type Seed = { item: CatalogItem; weight: number; seen: boolean };
+// loved: you loved it in Krida or rated it 9 or 10 on Simkl.
+type Seed = { item: CatalogItem; weight: number; seen: boolean; loved?: boolean };
 type RecItem = typeof recItemValidator.type;
-type Taste = { seeds: Seed[]; exclude: Set<string>; disliked: CatalogItem[] };
+// aliases: a seed's IMDb id when Krida knows it by another (anime by Kitsu id), for TMDB lookups.
+type Taste = { seeds: Seed[]; exclude: Set<string>; disliked: CatalogItem[]; aliases: Map<string, string> };
 type Similar = Map<string, { id: string; type: Kind }[]>;
 type Quality = (x: CatalogItem) => number;
 
@@ -45,6 +47,25 @@ const overlap = (a: string[], b: string[]) => {
   return Math.min(1, b.filter((x) => sa.has(x)).length / 2);
 };
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
+/** "Attack on Titan the Movie: The Last Attack" and "Attack on Titan: Crimson Bow and Arrow" are one franchise. */
+const franchise = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9: ]+/g, " ")
+    .split(/:| the movie| movie | season \d| part \d| \d+(?:st|nd|rd|th) season/)[0]
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** One title per franchise, so a row isn't three recap films of the same show. */
+function onePerFranchise<T extends { item: CatalogItem }>(ranked: T[], taken = new Set<string>()) {
+  return ranked.filter((r) => {
+    const key = franchise(r.item.name);
+    if (!key || taken.has(key)) return false;
+    taken.add(key);
+    return true;
+  });
+}
 
 /** How alike two titles are, 0–1. Animation vs live action matters more than any one genre. */
 function similarity(a: CatalogItem, b: CatalogItem) {
@@ -106,8 +127,11 @@ export const computeAll = internalAction({
     for (const p of profiles) {
       const taste = await tasteFor(ctx, p._id);
       tastes.set(p._id, taste);
-      const collabSeeds = taste.seeds.filter((s) => s.item.id.startsWith("tt")).slice(0, COLLAB_SEEDS);
-      const similar = await similarFor(ctx, collabSeeds.map((s) => ({ id: s.item.id, type: s.item.type })));
+      const collabSeeds = taste.seeds
+        .map((s) => ({ id: taste.aliases.get(s.item.id) ?? s.item.id, type: s.item.type }))
+        .filter((s) => s.id.startsWith("tt"))
+        .slice(0, COLLAB_SEEDS);
+      const similar = await similarFor(ctx, collabSeeds);
       similars.set(p._id, similar);
       for (const item of await featuresForMany(ctx, [...similar.values()].flat(), basePool)) extra.set(item.id, item);
     }
@@ -146,6 +170,8 @@ type History = {
   library: { imdbId: string; type: Kind; addedAt: number }[];
   tracked: {
     id: string;
+    imdb?: string;
+    name: string;
     type: Kind;
     status: "watching" | "plantowatch" | "hold" | "completed" | "dropped";
     rating?: number;
@@ -159,11 +185,16 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   const { progress, library, tracked, feedback }: History = await ctx.runQuery(internal.recs.history, { profileId });
   const now = Date.now();
   const decay = (t: number, halfLife: number) => Math.pow(0.5, (now - t) / DAY / halfLife);
-  const weights = new Map<string, { type: Kind; weight: number; seen: boolean }>();
-  const put = (id: string, type: Kind, weight: number, seen: boolean) => {
+  const weights = new Map<string, { type: Kind; weight: number; seen: boolean; loved: boolean }>();
+  const put = (id: string, type: Kind, weight: number, seen: boolean, loved = false) => {
     const current = weights.get(id);
     // A show counts once, at the strength of its best signal.
-    weights.set(id, { type, weight: Math.max(current?.weight ?? 0, weight), seen: seen || !!current?.seen });
+    weights.set(id, {
+      type,
+      weight: Math.max(current?.weight ?? 0, weight),
+      seen: seen || !!current?.seen,
+      loved: loved || !!current?.loved,
+    });
   };
   const exclude = new Set<string>();
   for (const p of progress) {
@@ -175,8 +206,15 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     put(l.imdbId, l.type, 0.5 * decay(l.addedAt, HALF_LIFE_DAYS), false);
     exclude.add(l.imdbId);
   }
+  const aliases = new Map<string, string>();
+  const names = new Map(tracked.map((t) => [t.id, t.name]));
   for (const t of tracked) {
     exclude.add(t.id);
+    if (t.imdb) {
+      // The same show by its IMDb id (TMDB suggests it that way) counts as seen too.
+      exclude.add(t.imdb);
+      aliases.set(t.id, t.imdb);
+    }
     // Dropped, or rated 4 or lower: never a seed.
     if (t.status === "dropped" || (t.rating !== undefined && t.rating <= 4)) continue;
     const base =
@@ -186,7 +224,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     // Imported history ages slowly, so what you watch in Krida this month still leads.
     const when = t.lastWatchedAt ?? t.addedAt;
     const age = when ? Math.max(0.3, decay(when, IMPORTED_HALF_LIFE_DAYS)) : 0.4;
-    put(t.id, t.type, 0.8 * base * age, t.status !== "plantowatch");
+    put(t.id, t.type, 0.8 * base * age, t.status !== "plantowatch", (t.rating ?? 0) >= 9);
   }
   // Your own ratings in Krida are the strongest signal, and they fade only slowly.
   const dislikedIds: { id: string; type: Kind }[] = [];
@@ -197,7 +235,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
       weights.delete(f.id);
       continue;
     }
-    put(f.id, f.type, (f.value === "love" ? 1.1 : 0.75) * Math.max(0.5, decay(f.at, 180)), true);
+    put(f.id, f.type, (f.value === "love" ? 1.1 : 0.75) * Math.max(0.5, decay(f.at, 180)), true, f.value === "love");
   }
   for (const t of tracked)
     if (t.status === "dropped" || (t.rating !== undefined && t.rating <= 4)) dislikedIds.push({ id: t.id, type: t.type });
@@ -210,9 +248,10 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   const seeds: Seed[] = [];
   top.forEach(([, s], i) => {
     const item = items[i];
-    if (item) seeds.push({ item, weight: s.weight, seen: s.seen });
+    // Simkl's English title beats Kitsu's romaji one in "Because you watched…".
+    if (item) seeds.push({ item: { ...item, name: names.get(item.id) ?? item.name }, weight: s.weight, seen: s.seen, loved: s.loved });
   });
-  return { seeds, exclude, disliked };
+  return { seeds, exclude, disliked, aliases };
 }
 
 /** Genres, cast and crew for a watched title, from cache or its addon. */
@@ -242,10 +281,10 @@ type BuiltRow = {
 };
 
 /** How strongly your seeds' fans point at each title, 0–1, and which seed points hardest. */
-function collabScores(seeds: Seed[], similar: Similar) {
+function collabScores(seeds: Seed[], similar: Similar, aliases: Map<string, string>) {
   const acc = new Map<string, { value: number; best: Seed; bestValue: number }>();
   for (const s of seeds) {
-    (similar.get(s.item.id) ?? []).forEach((c, rank) => {
+    (similar.get(aliases.get(s.item.id) ?? s.item.id) ?? []).forEach((c, rank) => {
       const value = s.weight * (1 - rank / 25);
       const cur = acc.get(c.id);
       if (!cur) acc.set(c.id, { value, best: s, bestValue: value });
@@ -269,7 +308,7 @@ function buildRows(
   others: { name: string; taste: Taste }[],
   quality: Quality,
 ): BuiltRow[] {
-  const { seeds, exclude, disliked } = taste;
+  const { seeds, exclude, disliked, aliases } = taste;
   // Close to something you turned down: pushed down the list, not hidden.
   const penalty = (c: CatalogItem) => {
     if (disliked.length === 0) return 0;
@@ -311,7 +350,7 @@ function buildRows(
     rows.push({ kind: "picks", title: "Top picks to start with", items: diversify(ranked, 24).map((r) => toRec(r.item)) });
     return rows;
   }
-  const collab = collabScores(seeds, similar);
+  const collab = collabScores(seeds, similar, aliases);
   const maxSeed = Math.max(...seeds.map((s) => s.weight));
   const scored = fresh
     .map((item) => {
@@ -326,7 +365,9 @@ function buildRows(
       return { item, a, c, score };
     })
     .sort((x, y) => y.score - x.score);
-  const picks = diversify(scored, 24);
+  // Not more of something you've already watched (recap films, spin-offs): those belong in "Because".
+  const watchedFranchises = new Set(seeds.filter((s) => s.seen).map((s) => franchise(s.item.name)));
+  const picks = diversify(onePerFranchise(scored, watchedFranchises), 24);
   const reasonUses = new Map<string, number>();
   rows.push({
     kind: "picks",
@@ -351,22 +392,37 @@ function buildRows(
   // somewhere different (a show and its movie would give the same row twice). What the seed's fans
   // also liked leads; resemblance fills in.
   const becauseRows: Set<string>[] = [];
-  for (const s of seeds.filter((x) => x.seen)) {
-    if (becauseRows.length >= 2) break;
-    const fans = new Map((similar.get(s.item.id) ?? []).map((f, i) => [f.id, 1 - i / 25]));
+  const usedFranchises = new Set<string>();
+  const strong = seeds.filter((x) => x.seen);
+  // Loved titles that carry real weight get a row before plainly watched ones.
+  const ordered = [
+    ...strong.filter((x) => x.loved && x.weight > 0.35 * maxSeed),
+    ...strong.filter((x) => !(x.loved && x.weight > 0.35 * maxSeed)),
+  ];
+  for (const s of ordered) {
+    if (becauseRows.length >= 3) break;
+    const key = franchise(s.item.name);
+    if (usedFranchises.has(key)) continue;
+    const fans = new Map((similar.get(aliases.get(s.item.id) ?? s.item.id) ?? []).map((f, i) => [f.id, 1 - i / 25]));
     const ranked = fresh
       .filter((c) => !topPickIds.has(c.id))
       .map((item) => ({ item, sim: similarity(s.item, item), fan: fans.get(item.id) ?? 0 }))
       .filter((r) => r.sim > 0.18 || r.fan > 0)
       .map((r) => ({ ...r, score: 0.5 * r.fan + 0.35 * r.sim + 0.15 * quality(r.item) - penalty(r.item) }))
       .sort((a, b) => b.score - a.score);
-    const items = diversify(ranked, 20, 0.85).map((r) => toRec(r.item));
+    const items = diversify(onePerFranchise(ranked), 20, 0.85).map((r) => toRec(r.item));
     if (items.length < 6) continue;
     const ids = new Set(items.map((i) => i.id));
     const repeats = becauseRows.some((prev) => items.filter((i) => prev.has(i.id)).length > items.length * 0.4);
     if (repeats) continue;
     becauseRows.push(ids);
-    rows.push({ kind: "because", title: `Because you watched ${s.item.name}`, seedId: s.item.id, items });
+    usedFranchises.add(key);
+    rows.push({
+      kind: "because",
+      title: `${s.loved ? "Because you loved" : "Because you watched"} ${s.item.name}`,
+      seedId: s.item.id,
+      items,
+    });
   }
 
   // For you two: where both people's taste agrees, and neither has seen it.
@@ -380,7 +436,7 @@ function buildRows(
         return { item, score: 0.75 * Math.sqrt(mine * theirs) * 2.2 + 0.25 * quality(item) };
       })
       .sort((a, b) => b.score - a.score);
-    const items = diversify(ranked, 20).map((r) => toRec(r.item));
+    const items = diversify(onePerFranchise(ranked), 20).map((r) => toRec(r.item));
     if (items.length >= 6) rows.push({ kind: "together", title: `For you and ${other.name}`, items });
   }
   return rows;
@@ -426,6 +482,8 @@ export const history = internalQuery({
       library: library.map((l) => ({ imdbId: l.imdbId, type: l.type, addedAt: l.addedAt })),
       tracked: tracked.map((t) => ({
         id: t.id,
+        imdb: t.imdb,
+        name: t.name,
         type: t.type,
         status: t.status,
         rating: t.rating,
