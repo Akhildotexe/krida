@@ -203,9 +203,11 @@ function buildRows(seeds: Seed[], pool: CatalogItem[], others: { name: string; s
   });
   const topPickIds = new Set(picks.slice(0, 8).map((p) => p.item.id));
 
-  // Because you watched: the two strongest recent things you actually watched.
-  const watched = seeds.filter((s) => s.seen).slice(0, 2);
-  for (const s of watched) {
+  // Because you watched: the two strongest recent things you actually watched, as long as they lead
+  // somewhere different (a show and its movie would give the same row twice).
+  const becauseRows: Set<string>[] = [];
+  for (const s of seeds.filter((x) => x.seen)) {
+    if (becauseRows.length >= 2) break;
     const ranked = fresh
       .filter((c) => !topPickIds.has(c.id))
       .map((item) => ({ item, sim: similarity(s.item, item) }))
@@ -213,7 +215,12 @@ function buildRows(seeds: Seed[], pool: CatalogItem[], others: { name: string; s
       .map((r) => ({ ...r, score: 0.75 * r.sim + 0.25 * quality(r.item) }))
       .sort((a, b) => b.score - a.score);
     const items = diversify(ranked, 20, 0.85).map((r) => toRec(r.item));
-    if (items.length >= 6) rows.push({ kind: "because", title: `Because you watched ${s.item.name}`, seedId: s.item.id, items });
+    if (items.length < 6) continue;
+    const ids = new Set(items.map((i) => i.id));
+    const repeats = becauseRows.some((prev) => items.filter((i) => prev.has(i.id)).length > items.length * 0.4);
+    if (repeats) continue;
+    becauseRows.push(ids);
+    rows.push({ kind: "because", title: `Because you watched ${s.item.name}`, seedId: s.item.id, items });
   }
 
   // For you two: where both people's taste agrees, and neither has seen it.
