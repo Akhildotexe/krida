@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -352,22 +352,46 @@ const VOTE_FLOOR = {
   tv: { popular: [100, 5], best: [400, 20], new: [15, 2] },
 } as const;
 
+const searchCursorValidator = v.object({ movie: v.union(v.number(), v.null()), tv: v.union(v.number(), v.null()), multi: v.union(v.number(), v.null()) });
+type SearchCursor = Infer<typeof searchCursorValidator>;
+type SearchPage = { results: SearchResult[]; nextCursor: SearchCursor | null };
+const searchResultValidator = v.object({
+  id: v.string(), type: v.union(v.literal("movie"), v.literal("series")), name: v.string(),
+  poster: v.optional(v.string()), year: v.optional(v.string()), rating: v.optional(v.number()), overview: v.optional(v.string()),
+  status: v.optional(v.union(v.literal("watched"), v.literal("watching"), v.literal("saved"), v.literal("planned"), v.literal("dropped"))),
+  progress: v.optional(v.number()),
+});
+const searchPageValidator = v.object({ results: v.array(searchResultValidator), nextCursor: v.union(searchCursorValidator, v.null()) });
+const cursorOrEnd = (cursor: SearchCursor) => Object.values(cursor).some((page) => page !== null) ? cursor : null;
+
+/** Keep the cursor on a failed batch; never skip a page that did not answer. */
+async function tmdbPages(path: string, params: Record<string, string | number | undefined>, start = 1) {
+  if (!Number.isInteger(start) || start < 1 || start > 500) throw new Error("Invalid search page");
+  type Page = { results: TmdbItem[]; total_pages: number };
+  const first = await tmdb<Page>(path, { ...params, page: start });
+  const last = Math.min(first.total_pages, 500);
+  const second = start < last ? await tmdb<Page>(path, { ...params, page: start + 1 }) : null;
+  const through = second ? start + 1 : start;
+  return { results: [...first.results, ...(second?.results ?? [])], nextPage: through < last ? through + 1 : null };
+}
+
 /**
  * Popular, well-rated titles for a set of tags (TMDB discover), movies and shows alternating. Anime on
  * its own comes from Kitsu, a season per entry; with other tags it is Japanese animation on TMDB.
  */
-async function discover(ctx: ActionCtx, tags: Tags): Promise<SearchResult[]> {
+async function discover(ctx: ActionCtx, tags: Tags, cursor?: SearchCursor): Promise<SearchPage> {
   const animeOnly = tags.genres.length === 1 && tags.genres[0] === "Anime" && !tags.language && !tags.years && !tags.sort;
   if (animeOnly) {
     const [popular, rated] = await Promise.all([kitsuCatalog("kitsu-anime-popular"), kitsuCatalog("kitsu-anime-rating")]);
     const seen = new Set<string>();
-    return [...popular, ...rated]
+    const results = [...popular, ...rated]
       .filter((r) => {
         if (seen.has(r.id) || (tags.type && r.type !== tags.type)) return false;
         seen.add(r.id);
         return true;
       })
       .slice(0, 40);
+    return { results, nextCursor: null };
   }
   const language = tags.language ?? (tags.genres.includes("Anime") ? "ja" : undefined);
   const regional = !!language && language !== "en";
@@ -376,38 +400,34 @@ async function discover(ctx: ActionCtx, tags: Tags): Promise<SearchResult[]> {
   const recent = new Date(Date.now() - 540 * DAY).toISOString().slice(0, 10);
   // A genre TMDB has no TV id for (horror, thriller, romance) means movies only.
   const kinds = (["movie", "tv"] as const).filter(
-    (t) => tags.genres.every((g) => TMDB_GENRE[g]?.[t]) && (!tags.type || kindOf(t) === tags.type),
+    (t) => tags.genres.every((g) => TMDB_GENRE[g]?.[t]) && (!tags.type || kindOf(t) === tags.type) && (!cursor || cursor[t] !== null),
   );
+  const next: SearchCursor = { movie: null, tv: null, multi: null };
   const lists = await Promise.all(
     kinds.map(async (t) => {
       const date = t === "movie" ? "primary_release_date" : "first_air_date";
-      const pages = await Promise.allSettled(
-        [1, 2].map((page) =>
-          tmdb<{ results: TmdbItem[] }>(`/discover/${t}`, {
-            with_genres: [...new Set(tags.genres.map((g) => TMDB_GENRE[g][t]))].join(",") || undefined,
-            with_original_language: language,
-            sort_by: sort === "best" ? "vote_average.desc" : "popularity.desc",
-            "vote_count.gte": VOTE_FLOOR[t][sort][regional ? 1 : 0],
-            "vote_average.gte": sort === "best" ? 7 : sort === "new" ? undefined : 6,
-            [`${date}.gte`]: tags.years ? `${tags.years.from}-01-01` : sort === "new" ? recent : undefined,
-            [`${date}.lte`]: tags.years ? `${tags.years.to}-12-31` : sort === "new" ? today : undefined,
-            include_adult: "false",
-            page,
-          }),
-        ),
-      );
-      const answered = pages.filter((p) => p.status === "fulfilled");
-      if (!answered.length) throw new Error("TMDB discovery is unavailable");
-      return answered.flatMap((p) => p.value.results).filter((x) => x.poster_path).map((x) => ({ x, t }));
+      const page = await tmdbPages(`/discover/${t}`, {
+        with_genres: [...new Set(tags.genres.map((g) => TMDB_GENRE[g][t]))].join(",") || undefined,
+        with_original_language: language,
+        sort_by: sort === "best" ? "vote_average.desc" : "popularity.desc",
+        "vote_count.gte": VOTE_FLOOR[t][sort][regional ? 1 : 0],
+        "vote_average.gte": sort === "best" ? 7 : sort === "new" ? undefined : 6,
+        [`${date}.gte`]: tags.years ? `${tags.years.from}-01-01` : sort === "new" ? recent : undefined,
+        [`${date}.lte`]: tags.years ? `${tags.years.to}-12-31` : sort === "new" ? today : undefined,
+        include_adult: "false",
+      }, cursor?.[t] ?? 1);
+      next[t] = page.nextPage;
+      return page.results.filter((x) => x.poster_path).map((x) => ({ x, t }));
     }),
   );
   const mixed: { x: TmdbItem; t: TmdbType }[] = [];
-  for (let i = 0; i < 40 && mixed.length < 48; i++) for (const list of lists) if (list[i]) mixed.push(list[i]);
+  for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) mixed.push(list[i]);
   const map = await imdbForTmdb(ctx, mixed.map(({ x, t }) => ({ tmdbId: x.id, tmdbType: t })));
-  return mixed.flatMap(({ x, t }) => {
+  const results = mixed.flatMap(({ x, t }) => {
     const id = map.get(`${t}:${x.id}`);
     return id ? [toResult(x, kindOf(t), id)] : [];
   });
+  return { results, nextCursor: cursorOrEnd(next) };
 }
 
 /** A genre chip on the Search page before tags. Kept for the frontend that's live. */
@@ -417,7 +437,7 @@ export const browse = action({
     const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) return { title: "", results: [] };
     const tags: Tags = { genres: [genre], type };
-    const results = await discover(ctx, tags);
+    const { results } = await discover(ctx, tags);
     const status: Record<string, { status?: SearchResult["status"]; progress?: number }> = await ctx.runQuery(
       internal.titles.statusFor,
       { profileId, ids: results.map((r) => r.id) },
@@ -435,7 +455,52 @@ type SearchOut = {
   /** What a tag query ("telugu comedy") found. Named before tags, when it was one genre. */
   genre: { title: string; results: SearchResult[] } | null;
   tags?: Tags | null;
+  nextCursor?: SearchCursor | null;
 };
+
+const searchOutValidator = v.object({
+  results: v.array(searchResultValidator),
+  person: v.union(v.object({ id: v.number(), name: v.string(), role: v.string(), photo: v.optional(v.string()), titles: v.array(searchResultValidator) }), v.null()),
+  anime: v.array(searchResultValidator),
+  genre: v.union(v.object({ title: v.string(), results: v.array(searchResultValidator) }), v.null()),
+  tags: v.optional(v.union(v.object({
+    language: v.optional(v.string()), genres: v.array(v.string()), type: v.optional(v.union(v.literal("movie"), v.literal("series"))),
+    years: v.optional(v.object({ from: v.number(), to: v.number() })), sort: v.optional(v.union(v.literal("best"), v.literal("new"))),
+  }), v.null())),
+  nextCursor: v.optional(v.union(searchCursorValidator, v.null())),
+});
+
+/** Subsequent batches use the same filters as the opening search, without repeating its extra rails. */
+export const searchPage = action({
+  args: { token: v.string(), q: v.string(), cursor: searchCursorValidator },
+  returns: searchPageValidator,
+  handler: async (ctx, { token, q, cursor }): Promise<SearchPage> => {
+    const profileId = await ctx.runQuery(internal.profiles.validate, { token });
+    if (!profileId) throw new Error("Sign in to keep searching");
+    const query = q.trim().slice(0, 100);
+    if (query.length < 2) return { results: [], nextCursor: null };
+    const tags = parseTags(query);
+    let batch: SearchPage;
+    if (tags) batch = await discover(ctx, tags, cursor);
+    else {
+      if (cursor.multi === null) return { results: [], nextCursor: null };
+      const page = await tmdbPages("/search/multi", { query, include_adult: "false" }, cursor.multi);
+      const titles = page.results.filter((x) =>
+        (x.media_type === "movie" || x.media_type === "tv") && x.poster_path && ((x.vote_count ?? 0) >= 10 || (x.popularity ?? 0) >= 8));
+      const ids = await imdbForTmdb(ctx, titles.map((x) => ({ tmdbId: x.id, tmdbType: x.media_type as TmdbType })));
+      batch = {
+        results: titles.flatMap((x) => {
+          const t = x.media_type as TmdbType;
+          const id = ids.get(`${t}:${x.id}`);
+          return id ? [toResult(x, kindOf(t), id)] : [];
+        }),
+        nextCursor: cursorOrEnd({ movie: null, tv: null, multi: page.nextPage }),
+      };
+    }
+    const status = await ctx.runQuery(internal.titles.statusFor, { profileId, ids: batch.results.map((r) => r.id) });
+    return { ...batch, results: batch.results.map((r) => ({ ...r, ...status[r.id] })) };
+  },
+});
 
 /**
  * Search through TMDB: it ranks by relevance and popularity and finds people, so "nolan" brings up
@@ -444,6 +509,7 @@ type SearchOut = {
  */
 export const search = action({
   args: { token: v.string(), q: v.string() },
+  returns: searchOutValidator,
   handler: async (ctx, { token, q }): Promise<SearchOut> => {
     const empty: SearchOut = { results: [], person: null, anime: [], genre: null };
     const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
@@ -452,19 +518,14 @@ export const search = action({
     if (query.length < 2) return empty;
     const tags = parseTags(query);
 
-    const [pages, fuzzy, anime, genreResults] = await Promise.all([
-      Promise.all(
-        [1, 2].map((page) =>
-          tmdb<{ results: TmdbItem[] }>("/search/multi", { query, include_adult: "false", page }).catch(() => ({
-            results: [] as TmdbItem[],
-          })),
-        ),
-      ),
+    const [primary, fuzzy, anime, discovery] = await Promise.all([
+      tmdbPages("/search/multi", { query, include_adult: "false" }).catch(() => ({ results: [] as TmdbItem[], nextPage: null })),
       cinemetaSearch(query),
       tags ? Promise.resolve([]) : kitsuSearch(query),
-      tags ? discover(ctx, tags) : Promise.resolve([]),
+      tags ? discover(ctx, tags) : Promise.resolve({ results: [], nextCursor: null }),
     ]);
-    const all = pages.flatMap((p) => p.results);
+    const genreResults = discovery.results;
+    const all = primary.results;
     const titles = all.filter(
       (x) =>
         (x.media_type === "movie" || x.media_type === "tv") &&
@@ -527,7 +588,7 @@ export const search = action({
     // TMDB leads; Cinemeta's fuzzier matching fills in, and leads when TMDB found little (a typo).
     const fromTmdb = titles.map((x) => map(x, x.media_type as TmdbType));
     const named = tags ? fuzzy.filter((r) => sameName(r.name, query)) : fuzzy;
-    const results = dedupe(fromTmdb.length >= 3 || tags ? [...fromTmdb, ...named] : [...named, ...fromTmdb]).slice(0, 36);
+    const results = dedupe(fromTmdb.length >= 3 || tags ? [...fromTmdb, ...named] : [...named, ...fromTmdb]);
     if (person) person.titles = dedupe(credits.map((c) => map(c.item, c.tmdbType)));
     if (person && person.titles.length < 3) person = null;
     // Their films already have a row; the grid below shows everything else.
@@ -548,6 +609,7 @@ export const search = action({
       anime: anime.length >= 2 ? anime.map(withStatus) : [],
       genre: tags && genreResults.length ? { title: tagsTitle(tags), results: genreResults.map(withStatus) } : null,
       tags,
+      nextCursor: tags ? discovery.nextCursor : cursorOrEnd({ movie: null, tv: null, multi: primary.nextPage }),
     };
   },
 });
