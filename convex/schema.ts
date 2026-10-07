@@ -406,8 +406,6 @@ export default defineSchema({
   }).index("by_lastActive", ["lastActiveAt"]),
 
   roomMembers: defineTable({
-    // Kept for membership records written by the former party cleanup job.
-    swept: v.optional(v.boolean()),
     roomId: v.id("rooms"),
     profileId: v.id("profiles"),
     joinedAt: v.number(),
