@@ -33,7 +33,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts` |
 | Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` |
-| Ratings ("Not for me / I like this / Love this") | `convex/feedback.ts`, `src/components/taste.tsx` |
+| Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
 | Library (My list incl. the Simkl watchlist, Watching, Watched) | `convex/library.ts` (`overview`, `fromSimkl`), `src/routes/Library.tsx` |
 | Title page | `src/routes/Title.tsx` |
@@ -92,15 +92,19 @@ All of it lives in `convex/simkl.ts`.
     `/sync/history/remove`), at least 1.2 s apart (Simkl allows one write a second).
   - Opposite list changes before sending cancel out.
   - Failures retry with exponential backoff; a change is dropped after 8 attempts or if Simkl rejects it (4xx).
-- **Ratings.** A thumb and a Simkl rating are one rating, and the newest wins.
-  - Simkl → thumb: 9–10 is Love, 6–8 Like, 1–4 Not for me; 5 shows no thumb.
-  - Thumb → Simkl: Love = 9, Like = 7, Not for me = 3 (op `rate`, sent with `/sync/ratings`). Love/Like can
-    introduce a new title: Simkl marks new movies watched and adds new shows as watching, without inventing episodes.
-    Not for me on an unseen title stays local. All sends require write-back to be enabled.
-  - A Simkl rating already in the same band is kept, so your 10 stays a 10. Clearing a thumb clears the rating.
-    A local clear keeps a null feedback row and timestamp until a newer Simkl change supersedes it.
+- **Ratings.** The picker saves exact integer scores from 1 to 10. Whole-title scores sync with Simkl, newest wins.
+  - `feedback.rating` stores the exact score; `feedback.value` remains a legacy band for old clients.
+    Existing thumbs migrate on read to 3, 7, or 9; imported exact scores keep their original number, including 5.
+  - Saving a movie score records it in Watched locally and queues a watch event if it was not already completed.
+  - Show rating is separate from show status. Watching preserves episode progress. Explicit Done sends a
+    whole-show completion. Season/episode scores live in `partRatings`; the selected watched part syncs to Simkl.
+  - Rewatching lives in `viewing` and preserves canonical watched episodes. Krida does not send Simkl rewatch
+    sessions, which need PRO/VIP, an opt-in and session ids.
+  - Clearing a score keeps watch history and a null timestamp tombstone. All sends require write-back enabled.
   - Ratings-only deltas patch ratings and dates without replacing episode counts or watch progress.
   - The starter sheet leads with watched-but-unrated Simkl titles.
+    It freezes the opening batch until dismissal so saving cannot shift or remove cards under the pointer.
+  - A Simkl `not_found` response leaves a visible per-title warning; a 2xx response alone is not proof of acceptance.
 - **Scheduling.** All send runs are booked through `book()` (one booking at a time). Queries that need the time
   take it as an argument, because Convex caches query results and a query that reads `Date.now()` can answer stale.
   - The sender claims an immutable batch before HTTP. Editing a claimed row creates a new row, so an old
@@ -159,6 +163,8 @@ npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities
 End-to-end checks (Chrome via playwright-core) take the base URL and profile passwords as arguments:
 
 - `scripts/shots-personal.mjs`: new profile, ratings, personal picks, genre and anime search, switching profiles.
+- `scripts/e2e-ratings.mjs`: exact scores, reported title, independent parts, stable Settings cards, Watched and
+  mobile persistence. Requires a disposable `Ratings-QA-*` dev profile and `KRIDA_QA_PASSWORD`; local URLs only.
 - `scripts/shots-integrations.mjs`: search, title ratings, Simkl connect.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
 

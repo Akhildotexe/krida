@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
 import { normalize, type CatalogItem } from "./catalogs";
 import { ensureRatings, similarFor } from "./titles";
+import { scoreOf } from "./lib/ratings";
 import { mapLimit } from "./lib/tmdb";
 import type { Ratings } from "./lib/mdblist";
 import { catalogItemValidator, recItemValidator } from "./schema";
@@ -180,11 +181,12 @@ type History = {
     lastWatchedAt?: number;
     addedAt?: number;
   }[];
-  feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; at: number }[];
+  feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; rating?: number | null; at: number }[];
+  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed"; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
-  const { progress, library, tracked, feedback }: History = await ctx.runQuery(internal.recs.history, { profileId });
+  const { progress, library, tracked, feedback, viewing }: History = await ctx.runQuery(internal.recs.history, { profileId });
   const now = Date.now();
   const decay = (t: number, halfLife: number) => Math.pow(0.5, (now - t) / DAY / halfLife);
   const weights = new Map<string, { type: Kind; weight: number; seen: boolean; loved: boolean }>();
@@ -209,10 +211,14 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     exclude.add(l.imdbId);
   }
   const aliases = new Map<string, string>();
-  const names = new Map(tracked.map((t) => [t.id, t.name]));
+  const names = new Map([...tracked, ...viewing].map((t) => [t.id, t.name]));
   // Thumbs (set here, or following a Simkl rating) speak for a title; the Simkl rating is the fallback.
-  const thumbed = new Set(feedback.filter((f) => f.value !== null).map((f) => f.id));
-  const cleared = new Set(feedback.filter((f) => f.value === null).map((f) => f.id));
+  const thumbed = new Set(feedback.filter((f) => scoreOf(f) !== null).map((f) => f.id));
+  const cleared = new Set(feedback.filter((f) => scoreOf(f) === null).map((f) => f.id));
+  for (const row of viewing) {
+    exclude.add(row.id);
+    if (!thumbed.has(row.id)) put(row.id, row.type, 0.5 * decay(row.at, IMPORTED_HALF_LIFE_DAYS), true);
+  }
   for (const t of tracked) {
     exclude.add(t.id);
     if (t.imdb) {
@@ -245,14 +251,15 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   // Your own ratings in Krida are the strongest signal, and they fade only slowly.
   const dislikedIds: { id: string; type: Kind }[] = [];
   for (const f of feedback) {
-    if (f.value === null) continue;
+    const rating = scoreOf(f);
+    if (rating === null) continue;
     exclude.add(f.id);
-    if (f.value === "down") {
+    if (rating <= 4) {
       dislikedIds.push({ id: f.id, type: f.type });
       weights.delete(f.id);
       continue;
     }
-    put(f.id, f.type, (f.value === "love" ? 1.1 : 0.75) * Math.max(0.5, decay(f.at, 180)), true, f.value === "love");
+    put(f.id, f.type, (0.25 + 0.85 * (rating - 5) / 5) * Math.max(0.5, decay(f.at, 180)), true, rating >= 9);
   }
   for (const t of tracked)
     if (!thumbed.has(t.id) && (t.status === "dropped" || (!cleared.has(t.id) && t.rating !== undefined && t.rating <= 4)))
@@ -487,8 +494,10 @@ export const history = internalQuery({
       .query("feedback")
       .withIndex("by_profile", (q) => q.eq("profileId", profileId))
       .collect();
+    const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", profileId)).collect();
     return {
-      feedback: feedback.map((f) => ({ id: f.id, type: f.type, value: f.value, at: f.at })),
+      viewing: viewing.map((row) => ({ id: row.id, type: row.type, name: row.name, state: row.state, at: row.at })),
+      feedback: feedback.map((f) => ({ id: f.id, type: f.type, value: f.value, rating: f.rating, at: f.at })),
       progress: progress.map((p) => ({
         imdbId: p.media.imdbId,
         type: p.media.type,

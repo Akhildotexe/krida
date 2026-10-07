@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { cx, IconButton } from "./ui";
 
@@ -27,6 +27,8 @@ export function Sheet({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
 
@@ -56,6 +58,8 @@ export function Sheet({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       data-shown={shown || undefined}
       onCancel={(e) => {
         e.preventDefault();
@@ -81,8 +85,8 @@ export function Sheet({
     >
       <div className="flex items-start gap-3 px-6 pt-6 pb-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-title font-semibold">{title}</h2>
-          {description && <div className="mt-1 text-body text-fg-muted">{description}</div>}
+          <h2 id={titleId} className="text-title font-semibold">{title}</h2>
+          {description && <div id={descriptionId} className="mt-1 text-body text-fg-muted">{description}</div>}
         </div>
         <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2">
           <XIcon />

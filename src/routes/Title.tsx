@@ -528,8 +528,8 @@ type TitleInfo = FunctionReturnType<typeof api.titles.info>;
 const infoCache = new Map<string, TitleInfo>();
 
 const SIMKL_STATUS = {
-  completed: "Watched on Simkl",
-  watching: "Watching on Simkl",
+  completed: "Watched",
+  watching: "Watching",
   hold: "On hold on Simkl",
   dropped: "Dropped on Simkl",
   plantowatch: "On your Simkl watchlist",
@@ -566,7 +566,7 @@ function Ratings({ meta }: { meta: Meta }) {
   if (r?.metacritic) parts.push({ label: "Metacritic", value: String(r.metacritic) });
   if (r?.letterboxd) parts.push({ label: "Letterboxd", value: r.letterboxd.toFixed(1) });
   if (r?.mal) parts.push({ label: "MyAnimeList", value: r.mal.toFixed(1) });
-  const status = simkl ? SIMKL_STATUS[simkl.status] : null;
+  const status = simkl?.rewatching ? "Rewatching" : simkl ? SIMKL_STATUS[simkl.status] : null;
   const reserve = meta.id.startsWith("tt") && info === undefined;
   if (!parts.length && !status && !info?.certification && !reserve) return null;
   return (

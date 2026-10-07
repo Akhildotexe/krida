@@ -345,12 +345,10 @@ function Ratings() {
   const { token } = useAuthed();
   const summary = useQuery(api.feedback.summary, { token });
   const [open, setOpen] = useState(false);
-  const total = summary ? summary.love + summary.up + summary.down : 0;
+  const total = summary?.rated ?? 0;
   const parts = summary
     ? [
-        summary.love && `${summary.love} loved`,
-        summary.up && `${summary.up} liked`,
-        summary.down && `${summary.down} not for you`,
+        total && `${total} rated in Krida`,
         summary.onSimkl && `${summary.onSimkl} rated on Simkl`,
       ].filter(Boolean)
     : [];
@@ -366,8 +364,8 @@ function Ratings() {
               : parts.join(" · ")}
         </p>
         <p className="text-body text-fg-faint">
-          Thumbs and Simkl ratings stay in sync. Like or Love adds a new movie as watched and a new show as watching.
-          Not for me stays here for titles you haven’t watched. Turn on Keep Simkl up to date to send changes.
+          Rate from 1 to 10. Whole-title scores and watched progress sync to Simkl when Keep Simkl up to date is on.
+          Season and episode scores stay in Krida. Rating a movie marks it watched.
         </p>
       </div>
       <Button onClick={() => setOpen(true)}>{total === 0 && !summary?.onSimkl ? "Rate a few" : "Rate more"}</Button>

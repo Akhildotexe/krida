@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireProfile } from "./lib/auth";
 import { rateOnSimkl, thumbFor } from "./simkl";
+import { scoreOf } from "./lib/ratings";
 
 /**
  * A profile's own ratings, Netflix-style: Not for me, I like this, Love this. They're the strongest
@@ -60,7 +61,7 @@ export const mine = query({
     source: v.union(v.literal("krida"), v.literal("simkl")),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(v.object({ id: v.string(), value: valueValidator })),
+  returns: paginationResultValidator(v.object({ id: v.string(), value: v.union(valueValidator, v.null()) })),
   handler: async (ctx, { token, source, paginationOpts }) => {
     const me = await requireProfile(ctx, token);
     if (source === "simkl") {
@@ -117,7 +118,7 @@ export const starter = query({
           .query("feedback")
           .withIndex("by_profile", (q) => q.eq("profileId", me._id))
           .collect()
-      ).map((f) => [f.id, f.value]),
+      ).map((f) => [f.id, f]),
     );
     // What you've watched (Simkl) but never rated, most recent first; then titles most people have
     // seen, a few from each genre (built with the catalogs).
@@ -128,7 +129,7 @@ export const starter = query({
         .collect()
     )
       .filter((t) => (t.status === "completed" || t.status === "watching") &&
-        (rated.has(t.id) ? rated.get(t.id) === null : t.rating === undefined))
+        (rated.has(t.id) ? scoreOf(rated.get(t.id)!) === null : t.rating === undefined))
       .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
       .slice(0, 32)
       .map((t) => ({
@@ -138,6 +139,7 @@ export const starter = query({
         poster: t.id.startsWith("tt") ? undefined : t.poster,
         year: t.year,
         value: null,
+        rating: null,
       }));
     const doc = await ctx.db
       .query("catalogCache")
@@ -146,9 +148,10 @@ export const starter = query({
     const seen = new Set(history.map((h) => h.id));
     const popular = (doc?.items ?? [])
       .filter((x) => !seen.has(x.id))
-      .map((x) => ({ id: x.id, type: x.type, name: x.name, poster: x.poster, year: x.year, value: rated.get(x.id) ?? null }));
+      .map((x) => ({ id: x.id, type: x.type, name: x.name, poster: x.poster, year: x.year,
+        value: rated.get(x.id)?.value ?? null, rating: rated.has(x.id) ? scoreOf(rated.get(x.id)!) : null }));
     const items = [...history, ...popular].slice(0, 48);
-    return { items, rated: [...rated.values()].filter((value) => value !== null).length, fromHistory: history.length };
+    return { items, rated: [...rated.values()].filter((row) => scoreOf(row) !== null).length, fromHistory: history.length };
   },
 });
 
@@ -169,6 +172,7 @@ export const summary = query({
     ).filter((t) => t.rating !== undefined).length;
     return {
       onSimkl,
+      rated: rows.filter((r) => scoreOf(r) !== null).length,
       love: rows.filter((r) => r.value === "love").length,
       up: rows.filter((r) => r.value === "up").length,
       down: rows.filter((r) => r.value === "down").length,

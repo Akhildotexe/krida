@@ -31,6 +31,7 @@ import {
 } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
 import { mediaValidator, trackedStatusValidator } from "./schema";
+import { scoreOf } from "./lib/ratings";
 
 /**
  * Simkl, per profile, kept in step both ways.
@@ -429,7 +430,7 @@ async function thumbFromSimkl(
   if (thumb && e.rating !== undefined && !e.ratedAt) return;
   const value = thumbFor(e.rating);
   if (thumb && thumb.value === value) {
-    if (e.ratedAt && e.ratedAt > thumb.at) await ctx.db.patch(thumb._id, { at: e.ratedAt });
+    await ctx.db.patch(thumb._id, { rating: e.rating ?? null, ...(e.ratedAt && e.ratedAt > thumb.at ? { at: e.ratedAt } : {}) });
     return;
   }
   if (thumb) await ctx.db.delete(thumb._id);
@@ -439,6 +440,7 @@ async function thumbFromSimkl(
       id: e.id,
       type: e.type,
       value,
+      rating: e.rating,
       name: e.name,
       poster: e.poster,
       at: e.ratedAt ?? Date.now(),
@@ -721,7 +723,7 @@ export const resetImport = internalMutation({
 // ---------------------------------------------------------------------------------------------
 // Krida → Simkl: an outbox, sent in batches
 
-type Op = "watched" | "plan" | "unplan" | "rate";
+type Op = "watched" | "plan" | "unplan" | "rate" | "status";
 type OutItem = {
   id: string;
   type: "movie" | "series";
@@ -730,6 +732,7 @@ type OutItem = {
   season?: number;
   episode?: number;
   rating?: number;
+  status?: "watching" | "completed";
 };
 
 const listKey = (id: string) => `list:${id}`;
@@ -756,18 +759,18 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
   const key =
     op === "watched"
       ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}`
-      : op === "rate"
+      : op === "status" ? `status:${item.id}` : op === "rate"
         ? `rate:${item.id}`
         : listKey(item.id);
   const existing = await pending(ctx, profileId, key);
   // A newer rating for the same title replaces the one waiting.
-  if (existing && op === "rate" && !existing.inFlight) {
+  if (existing && (op === "rate" || op === "status") && !existing.inFlight) {
     await ctx.db.patch(existing._id, { item, at: Date.now() });
     await book(ctx, profileId);
     return;
   }
   if (existing) {
-    if (existing.op === op && op !== "rate") return;
+    if (existing.op === op && op !== "rate" && op !== "status") return;
     // Saved then unsaved (or the reverse) before it was sent: nothing to tell Simkl.
     await ctx.db.delete(existing._id);
     if (!existing.inFlight) {
@@ -845,10 +848,10 @@ export const claimDue = internalMutation({
   args: { profileId: v.id("profiles"), now: v.number(), expectedConnectedAt: v.optional(v.number()) },
   returns: v.array(v.object({
     _id: v.id("syncOutbox"), _creationTime: v.number(), profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
     key: v.string(), item: v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
       name: v.string(), year: v.optional(v.string()), season: v.optional(v.number()),
-      episode: v.optional(v.number()), rating: v.optional(v.number()) }),
+      episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(v.union(v.literal("watching"), v.literal("completed"))) }),
     at: v.number(), attempts: v.number(), nextAt: v.number(), inFlight: v.optional(v.boolean()),
   })),
   handler: async (ctx, { profileId, now, expectedConnectedAt }) => {
@@ -868,16 +871,26 @@ export const settle = internalMutation({
     profileId: v.id("profiles"),
     sent: v.array(v.id("syncOutbox")),
     retry: v.array(v.id("syncOutbox")),
+    rejected: v.optional(v.array(v.id("syncOutbox"))),
     // Retry no sooner than this (a 429), else back off by attempts.
     notBefore: v.optional(v.number()),
   },
-  handler: async (ctx, { profileId, sent, retry, notBefore }) => {
+  handler: async (ctx, { profileId, sent, retry, rejected, notBefore }) => {
+    const rejectedIds = new Set(rejected ?? []);
     for (const id of sent) {
       const op = await ctx.db.get(id);
       if (!op) continue;
+      const error = rejectedIds.has(id) ? "Simkl couldn't match this title. Your changes are saved in Krida." : undefined;
+      if (op.op === "rate") {
+        const row = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
+        if (row) await ctx.db.patch(row._id, { syncError: error });
+      } else if (op.op === "watched" || op.op === "status") {
+        const row = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
+        if (row) await ctx.db.patch(row._id, { syncError: error });
+      }
       await ctx.db.delete(id);
       // On the Simkl watchlist now: My list keeps it in step from here on.
-      if (op.op === "plan") {
+      if (op.op === "plan" && !error) {
         const row = await ctx.db
           .query("library")
           .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", op.item.id))
@@ -910,7 +923,7 @@ const bucket = (item: OutItem) => (item.type === "movie" && !item.id.startsWith(
 /** /sync/history: movies, and episodes grouped per show and season. */
 function historyBody(ops: Doc<"syncOutbox">[]) {
   const movies: object[] = [];
-  const shows = new Map<string, { title: string; year?: number; ids: object; seasons: Map<number, object[]>; flat: object[] }>();
+  const shows = new Map<string, { title: string; year?: number; ids: object; seasons: Map<number, object[] | null>; flat: object[]; full: boolean }>();
   for (const { item, at } of ops) {
     const ids = idsFor(item.id);
     if (!ids) continue;
@@ -919,12 +932,17 @@ function historyBody(ops: Doc<"syncOutbox">[]) {
       movies.push({ title: item.name, year: yearOf(item.year), ids, watched_at });
       continue;
     }
-    const show = shows.get(item.id) ?? { title: item.name, year: yearOf(item.year), ids, seasons: new Map<number, object[]>(), flat: [] as object[] };
+    const show = shows.get(item.id) ?? { title: item.name, year: yearOf(item.year), ids, seasons: new Map<number, object[] | null>(), flat: [] as object[], full: false };
     shows.set(item.id, show);
-    if (item.episode === undefined) continue;
+    if (item.episode === undefined) {
+      if (item.status === "completed" && item.season === undefined) show.full = true;
+      else if (item.season !== undefined) show.seasons.set(item.season, null);
+      continue;
+    }
     // Kitsu numbers each entry's episodes from 1, which is how Simkl numbers anime too.
     if (item.id.startsWith("kitsu:")) show.flat.push({ number: item.episode, watched_at });
     else {
+      if (show.seasons.get(item.season ?? 1) === null) continue;
       const list = show.seasons.get(item.season ?? 1) ?? [];
       list.push({ number: item.episode, watched_at });
       show.seasons.set(item.season ?? 1, list);
@@ -932,10 +950,12 @@ function historyBody(ops: Doc<"syncOutbox">[]) {
   }
   return {
     movies,
-    shows: [...shows.values()].map(({ seasons, flat, ...show }) => ({
+    shows: [...shows.values()].map(({ seasons, flat, full, ...show }) => ({
       ...show,
-      ...(flat.length ? { episodes: flat } : {}),
-      ...(seasons.size ? { seasons: [...seasons.entries()].map(([number, episodes]) => ({ number, episodes })) } : {}),
+      ...(full ? { status: "completed" } : {
+        ...(flat.length ? { episodes: flat } : {}),
+        ...(seasons.size ? { seasons: [...seasons.entries()].map(([number, episodes]) => ({ number, ...(episodes ? { episodes } : {}) })) } : {}),
+      }),
     })),
   };
 }
@@ -972,6 +992,9 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
   const of = (op: Op) => ops.filter((o) => o.op === op);
   if (of("watched").length) groups.push({ ops: of("watched"), path: "/sync/history", body: historyBody(of("watched")) });
   if (of("plan").length) groups.push({ ops: of("plan"), path: "/sync/add-to-list", body: listBody(of("plan"), { to: "plantowatch" }) });
+  if (of("status").length) groups.push({ ops: of("status"), path: "/sync/add-to-list", body: {
+    movies: [], shows: of("status").map(({ item }) => ({ title: item.name, ids: idsFor(item.id), to: item.status })),
+  } });
   // Only titles that were on the watchlist and never watched get here, so nothing watched is lost.
   if (of("unplan").length) groups.push({ ops: of("unplan"), path: "/sync/history/remove", body: listBody(of("unplan")) });
   const rated = of("rate").filter((o) => (o.item.rating ?? 0) > 0);
@@ -982,12 +1005,17 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
     if (i > 0) await pause(1_200);
     const ids = group.ops.map((o) => o._id);
     try {
-      await call(group.path, { method: "POST", body: group.body });
-      await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [] });
+      const response = await call<{ not_found?: Record<string, unknown[]> }>(group.path, { method: "POST", body: group.body });
+      const notFound = Object.values(response?.not_found ?? {}).flat();
+      const rejected = group.ops.filter(({ item }) => notFound.some((entry) => {
+        const row = entry as { ids?: { imdb?: string; kitsu?: number }; title?: string };
+        return row.ids?.imdb === item.id || (row.ids?.kitsu !== undefined && `kitsu:${row.ids.kitsu}` === item.id) || row.title === item.name;
+      })).map((op) => op._id);
+      await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [], rejected });
     } catch (error) {
       if (error instanceof SimklRejectedError) {
         // Simkl won't take these as they are; retrying the same request can't help.
-        await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [] });
+        await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [], rejected: ids });
         continue;
       }
       const rest = groups.slice(i).flatMap((g) => g.ops.map((o) => o._id));
@@ -1073,15 +1101,18 @@ export const forTitle = query({
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
     const row = (await trackedFor(ctx, me._id, [id])).get(id);
-    if (!row) return null;
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
+    const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
+    if (!row && !viewing) return null;
     return {
-      status: row.status,
-      rating: row.rating ?? null,
-      watchedEpisodes: row.watchedEpisodes ?? null,
-      totalEpisodes: row.totalEpisodes ?? null,
-      next: row.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
+      status: viewing ? viewing.state === "completed" ? "completed" as const : "watching" as const : row!.status,
+      rewatching: viewing?.state === "rewatching",
+      rating: feedback ? scoreOf(feedback) : row?.rating ?? null,
+      watchedEpisodes: row?.watchedEpisodes ?? null,
+      totalEpisodes: row?.totalEpisodes ?? null,
+      next: row?.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
       // Episodes watched anywhere Simkl knows about, as "season:episode".
-      watched: expandEpisodes(row.watched),
+      watched: expandEpisodes(row?.watched),
     };
   },
 });
@@ -1110,7 +1141,7 @@ export const inspect = internalAction({
 export const queue = internalMutation({
   args: {
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
     item: v.object({
       id: v.string(),
       type: v.union(v.literal("movie"), v.literal("series")),
@@ -1119,6 +1150,7 @@ export const queue = internalMutation({
       season: v.optional(v.number()),
       episode: v.optional(v.number()),
       rating: v.optional(v.number()),
+      status: v.optional(v.union(v.literal("watching"), v.literal("completed"))),
     }),
   },
   handler: async (ctx, { profileId, op, item }) => await enqueue(ctx, profileId, op, item),

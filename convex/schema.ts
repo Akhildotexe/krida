@@ -108,6 +108,7 @@ export const switchRequestValidator = v.object({
 });
 
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
+export const viewingStateValidator = v.union(v.literal("watching"), v.literal("rewatching"), v.literal("completed"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
@@ -182,12 +183,25 @@ export default defineSchema({
     type: v.union(v.literal("movie"), v.literal("series")),
     // A cleared thumb keeps its timestamp so an older import cannot restore it.
     value: v.union(v.literal("down"), v.literal("up"), v.literal("love"), v.null()),
+    rating: v.optional(v.union(v.number(), v.null())),
+    syncError: v.optional(v.string()),
     name: v.string(),
     poster: v.optional(v.string()),
     at: v.number(),
   })
     .index("by_profile", ["profileId", "at"])
     .index("by_profile_id", ["profileId", "id"]),
+
+  partRatings: defineTable({
+    profileId: v.id("profiles"), id: v.string(), season: v.number(), episode: v.optional(v.number()),
+    rating: v.union(v.number(), v.null()), at: v.number(),
+  }).index("by_profile", ["profileId"]).index("by_title", ["profileId", "id"])
+    .index("by_part", ["profileId", "id", "season", "episode"]),
+
+  viewing: defineTable({
+    profileId: v.id("profiles"), id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+    name: v.string(), poster: v.optional(v.string()), state: viewingStateValidator, at: v.number(), syncError: v.optional(v.string()),
+  }).index("by_profile", ["profileId"]).index("by_title", ["profileId", "id"]),
 
   // A profile's own tracker account. Tokens never leave the server.
   connections: defineTable({
@@ -218,7 +232,7 @@ export default defineSchema({
   // Changes made in Krida waiting to go to Simkl, batched and retried with backoff.
   syncOutbox: defineTable({
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate")),
+    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
     // Coalescing key: one pending change per episode or per watchlist entry.
     key: v.string(),
     item: v.object({
@@ -230,6 +244,7 @@ export default defineSchema({
       episode: v.optional(v.number()),
       // For "rate": 1–10, or 0 to clear the rating.
       rating: v.optional(v.number()),
+      status: v.optional(v.union(v.literal("watching"), v.literal("completed"))),
     }),
     at: v.number(),
     attempts: v.number(),

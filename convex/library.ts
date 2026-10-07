@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { scoreOf } from "./lib/ratings";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
@@ -250,6 +251,21 @@ export const overview = query({
       else if (t.status === "completed") watched.set(t.id, { ...base, note: t.rating ? `You rated it ${t.rating}/10` : t.year });
     }
     const byRecent = (a: Entry, b: Entry) => b.at - a.at;
+    const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect();
+    for (const view of viewing) {
+      const current = watching.get(view.id) ?? watched.get(view.id);
+      if (current && current.at > view.at) continue;
+      const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", view.id)).first();
+      const rating = feedback ? scoreOf(feedback) : tracked.find((t) => t.id === view.id)?.rating;
+      const base = { id: view.id, type: view.type, name: view.name, poster: view.poster, at: view.at };
+      if (view.state === "completed") {
+        watching.delete(view.id);
+        watched.set(view.id, { ...base, note: rating ? `You rated it ${rating}/10` : "Watched" });
+      } else {
+        watched.delete(view.id);
+        watching.set(view.id, { ...watching.get(view.id), ...base, note: view.state === "rewatching" ? "Rewatching" : "Watching" });
+      }
+    }
     return {
       list: list.map((l) => ({
         id: l.imdbId,

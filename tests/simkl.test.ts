@@ -188,6 +188,140 @@ describe("ratings", () => {
     expect(history.feedback).toMatchObject([{ value: null }]);
     expect(await t.query(api.feedback.summary, { token })).toMatchObject({ love: 0, up: 0, down: 0 });
     expect(await t.query(api.feedback.starter, { token })).toMatchObject({ rated: 0, fromHistory: 1 });
+    expect(await t.query(api.feedback.mine, { token, source: "krida", paginationOpts: { cursor: null, numItems: 200 } }))
+      .toMatchObject({ page: [{ id: movie.id, value: null }] });
+  });
+});
+
+describe("exact and scoped ratings", () => {
+  test.each([1, 5, 8, 10])("a new movie keeps the exact score %i and becomes watched", async (rating) => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating });
+    expect(await rows()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ op: "rate", item: expect.objectContaining({ rating }) }),
+      expect.objectContaining({ op: "watched" }),
+    ]));
+    expect(await t.query(api.ratings.details, { token, id: movie.id })).toMatchObject({ rating, state: "completed" });
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watched: [{ id: movie.id }] });
+  });
+
+  test.each([0, 11, 7.5, -1])("invalid score %i leaves no changes", async (rating) => {
+    const { t, rows } = await fixture();
+    await expect(t.mutation(api.ratings.save, { token, item: movie, rating })).rejects.toThrow();
+    expect(await rows()).toEqual([]);
+    expect(await t.run(async (ctx) => await ctx.db.query("feedback").collect())).toEqual([]);
+  });
+
+  test("5/10 is a real score in pagination and rating counts", async () => {
+    const { t } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 5 });
+    expect(await t.query(api.ratings.mine, { token, source: "krida", paginationOpts: { cursor: null, numItems: 200 } }))
+      .toMatchObject({ page: [{ id: movie.id, rating: 5 }] });
+    expect(await t.query(api.feedback.summary, { token })).toMatchObject({ rated: 1 });
+  });
+
+  test("an exact re-rating within the same thumb band sends the new score", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ rating: 8 });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 6 });
+    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 6 } }]);
+  });
+
+  test("clearing an exact score retains the watched movie", async () => {
+    const { t } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
+    expect(await t.query(api.ratings.details, { token, id: movie.id })).toMatchObject({ rating: null });
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watched: [{ id: movie.id }] });
+  });
+
+  test("show, season and episode scores stay independent", async () => {
+    const { t, rows } = await fixture();
+    const item = { ...movie, type: "series" as const };
+    await t.mutation(api.ratings.save, { token, item, rating: 8 });
+    await t.mutation(api.ratings.save, { token, item, season: 2, rating: 6 });
+    await t.mutation(api.ratings.save, { token, item, season: 2, episode: 3, rating: 10 });
+    expect(await t.query(api.ratings.details, { token, id: movie.id })).toMatchObject({ rating: 8, parts: [
+      { season: 2, rating: 6 }, { season: 2, episode: 3, rating: 10 },
+    ] });
+    expect((await rows()).filter((r) => r.op === "rate")).toMatchObject([{ item: { rating: 8 } }]);
+    expect((await rows()).filter((r) => r.op === "watched")).toHaveLength(2);
+  });
+
+  test("rating a show preserves existing watched episodes", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ type: "series", status: "watching", watched: "1:1-3", watchedEpisodes: 3 });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, rating: 8 });
+    expect((await rows()).some((r) => r.op === "watched")).toBe(false);
+    expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toMatchObject({ watched: ["1:1", "1:2", "1:3"] });
+  });
+
+  test("Rewatching preserves completed history and sends no rewatch API request", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ type: "series", watched: "1:1-10" });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, state: "rewatching", season: 1, episode: 1, rating: 8 });
+    expect(await rows()).toEqual([]);
+    expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toMatchObject({ rewatching: true, watched: expect.arrayContaining(["1:10"]) });
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watching: [{ note: "Rewatching" }] });
+  });
+
+  test("Done explicitly sends a whole-show completion and marks it watched locally", async () => {
+    const { t, rows } = await fixture();
+    const item = { ...movie, type: "series" as const };
+    await t.mutation(api.ratings.save, { token, item, state: "completed" });
+    expect(await rows()).toMatchObject([{ op: "watched", item: { status: "completed" } }]);
+    vi.setSystemTime(now + 50_000);
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string)); return Response.json({});
+    }));
+    await t.action(internal.simkl.flush, { profileId: (await rows())[0].profileId });
+    expect(bodies).toMatchObject([{ shows: [{ status: "completed" }] }]);
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watched: [{ id: movie.id }] });
+  });
+
+  test("a whole-season watch body does not invent a single episode or complete the show", async () => {
+    const { t, profileId } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, season: 2, rating: 8 });
+    vi.setSystemTime(now + 50_000);
+    let body: any;
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => { body = JSON.parse(init.body as string); return Response.json({}); }));
+    await t.action(internal.simkl.flush, { profileId });
+    expect(body.shows[0].seasons).toEqual([{ number: 2 }]);
+    expect(body.shows[0].status).toBeUndefined();
+  });
+
+  test("a newer external score keeps the exact value rather than its band", async () => {
+    const { t, profileId, connectionId } = await fixture();
+    await t.run(async (ctx) => await ctx.db.patch(connectionId, { writeBack: false }));
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
+      { ...movie, externalId: 123, status: "completed", rating: 6, ratedAt: now + 1000 },
+    ] });
+    expect(await t.query(api.ratings.details, { token, id: movie.id })).toMatchObject({ rating: 6 });
+  });
+
+  test("a 2xx partial rejection is reported without discarding another accepted score", async () => {
+    const { t, profileId, tracked, rows } = await fixture();
+    await tracked();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
+    const second = { ...movie, id: "tt1375666", name: "Inception" };
+    await t.mutation(api.ratings.save, { token, item: second, rating: 9 });
+    vi.setSystemTime(now + 50_000);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ not_found: { movies: [{ ids: { imdb: movie.id } }] } })));
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await vi.advanceTimersByTimeAsync(1300);
+    await flush;
+    expect(await rows()).toEqual([]);
+    expect(await t.query(api.ratings.details, { token, id: movie.id })).toMatchObject({ rating: 8, syncError: expect.stringContaining("couldn't match") });
+    expect((await t.query(api.ratings.details, { token, id: second.id })).syncError).toBeUndefined();
+  });
+
+  test("scoped ratings require a real profile session", async () => {
+    const { t, rows } = await fixture();
+    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 8 })).rejects.toThrow();
+    expect(await rows()).toEqual([]);
+    await expect(t.query(api.ratings.details, { token: "invalid", id: movie.id })).rejects.toThrow();
   });
 });
 

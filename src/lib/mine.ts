@@ -3,7 +3,6 @@ import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
-import type { Rating } from "../components/taste";
 import { useAuthed } from "./session";
 
 /*
@@ -11,12 +10,13 @@ import { useAuthed } from "./session";
  */
 
 type SaveItem = FunctionArgs<typeof api.library.toggle>["item"];
-type RateItem = FunctionArgs<typeof api.feedback.set>["item"];
+type RateItem = FunctionArgs<typeof api.ratings.save>["item"];
+export type RatingChange = Omit<FunctionArgs<typeof api.ratings.save>, "token" | "item">;
 
 const PAGE_SIZE = 200;
 const MineContext = createContext<{
   saved: Set<string>;
-  ratings: Map<string, Rating>;
+  ratings: Map<string, number | null>;
   savedReady: boolean;
   ratingsReady: boolean;
 } | null>(null);
@@ -31,15 +31,15 @@ function useLoadAll({ status, loadMore }: { status: string; loadMore: (count: nu
 export function MineProvider({ children }: { children: ReactNode }) {
   const { token } = useAuthed();
   const saved = usePaginatedQuery(api.library.savedIds, { token }, { initialNumItems: PAGE_SIZE });
-  const thumbs = usePaginatedQuery(api.feedback.mine, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
-  const imported = usePaginatedQuery(api.feedback.mine, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
+  const thumbs = usePaginatedQuery(api.ratings.mine, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
+  const imported = usePaginatedQuery(api.ratings.mine, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
   const savedReady = useLoadAll(saved);
   const thumbsReady = useLoadAll(thumbs);
   const importedReady = useLoadAll(imported);
   const value = useMemo(() => ({
     saved: new Set(saved.results),
     // Same precedence as feedback.forTitle: an explicit Krida thumb wins.
-    ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.value])),
+    ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.rating])),
     savedReady,
     ratingsReady: thumbsReady && importedReady,
   }), [saved.results, thumbs.results, imported.results, savedReady, thumbsReady, importedReady]);
@@ -57,7 +57,7 @@ export function useSaved(id: string): boolean | undefined {
   return mine.saved.has(id) ? true : mine.savedReady ? false : undefined;
 }
 
-export function useRating(id: string): Rating | null | undefined {
+export function useRating(id: string): number | null | undefined {
   const mine = useMine();
   return mine.ratingsReady ? mine.ratings.get(id) ?? null : undefined;
 }
@@ -91,17 +91,18 @@ export function useSetSaved() {
 
 export function useRate() {
   const { token } = useAuthed();
-  const set = useMutation(api.feedback.set).withOptimisticUpdate((store, { token, item, value }) => {
-    for (const result of store.getAllQueries(api.feedback.mine)) {
+  const set = useMutation(api.ratings.save).withOptimisticUpdate((store, { token, item, rating, season }) => {
+    if (season !== undefined || rating === undefined) return;
+    for (const result of store.getAllQueries(api.ratings.mine)) {
       if (result.args.token !== token || !result.value) continue;
       const page = result.value.page.filter((r) => r.id !== item.id);
-      if (value && result.args.source === "krida" && result.args.paginationOpts.cursor === null)
-        page.push({ id: item.id, value });
-      store.setQuery(api.feedback.mine, result.args, { ...result.value, page });
+      if (result.args.source === "krida" && result.args.paginationOpts.cursor === null)
+        page.push({ id: item.id, rating });
+      store.setQuery(api.ratings.mine, result.args, { ...result.value, page });
     }
-    if (store.getQuery(api.feedback.forTitle, { token, id: item.id }) !== undefined)
-      store.setQuery(api.feedback.forTitle, { token, id: item.id }, value);
+    const details = store.getQuery(api.ratings.details, { token, id: item.id });
+    if (details) store.setQuery(api.ratings.details, { token, id: item.id }, { ...details, rating });
   });
-  return (item: RateItem, value: Rating | null) =>
-    void set({ token, item, value }).catch(() => toast.error(`Couldn’t save your rating for ${item.name}`));
+  // Leave errors to the open editor, where they remain visible and can be retried.
+  return (item: RateItem, change: RatingChange) => set({ token, item, ...change });
 }

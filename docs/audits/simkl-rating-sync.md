@@ -29,4 +29,4 @@ Like and Love now send a rating even when Simkl has no entry for the title. Simk
 
 The browser smoke check reached both profile buttons with HTTP 200 and no console errors. The isolated browser has no signed-in profile, so authenticated UI behavior is not claimed from that check. Provider status behavior is documented by [Simkl's rating API](https://github.com/SIMKL/API/blob/master/apiary.apib).
 
-Live provider verification and release results are recorded below after completion.
+The live scheduled sender wrote 7/10 for the already-watched K.G.F. Chapter 1 and the provider returned that rating. Removal then returned its score to null and the outbox drained. The frontend deployment succeeded and its served asset contained the updated copy. The later exact-score picker supersedes the thumb UI; see [its report](ratings-picker.md).

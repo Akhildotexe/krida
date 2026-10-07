@@ -75,9 +75,10 @@ export function CardActions({ item, undo }: { item: CardItem; undo?: boolean }) 
       <RateMenu
         size="sm"
         align="end"
+        item={item}
         value={rating ?? null}
         loading={rating === undefined}
-        onChange={(value) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, value)}
+        onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)}
       />
     </>
   );
