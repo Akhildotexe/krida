@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import Hls from "hls.js";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
+  CheckIcon,
   ClockClockwiseIcon,
   ClockCounterClockwiseIcon,
   ClosedCaptioningIcon,
   CornersInIcon,
   CornersOutIcon,
+  FastForwardIcon,
   FilmStripIcon,
   PauseIcon,
   PlayIcon,
@@ -25,7 +27,7 @@ import type { Media } from "../lib/play";
 import { useRoomSync, type Playback } from "../player/sync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
 import { Art } from "../components/artwork";
-import { Button, cx, IconButton, Spinner } from "../components/ui";
+import { Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { MenuRow, Popover, Seekbar, SubtitleMenu, Volume } from "./controls";
 import { ReactionLayer } from "./panels";
 import { mediaLabel, SITE, type Member, type RoomData } from "./shared";
@@ -33,9 +35,32 @@ import { mediaLabel, SITE, type Member, type RoomData } from "./shared";
 // ---------------------------------------------------------------------------------------------
 // The player
 
-type Menu = "audio" | "subs" | null;
+type Menu = "audio" | "subs" | "auto" | null;
 
 export type NextUp = { media: Media; queueItemId?: string; thumbnail?: string };
+
+type AutoKey = "skipIntro" | "skipRecap" | "autoNext";
+const AUTO_ROWS: { key: AutoKey; label: string }[] = [
+  { key: "skipIntro", label: "Skip intros" },
+  { key: "skipRecap", label: "Skip recaps" },
+  { key: "autoNext", label: "Play next episode" },
+];
+/** Parts that skip themselves. Credits never do: films have scenes after them, and episodes get Up next. */
+const AUTO_SKIPS = [
+  { part: "intro", setting: "skipIntro" },
+  { part: "recap", setting: "skipRecap" },
+] as const;
+type SkipPart = (typeof AUTO_SKIPS)[number]["part"];
+/** Shorter "intros" are usually bad data. */
+const MIN_AUTO_SKIP = 5;
+/** How long "Skipped intro" offers Watch it. A toast with a button gets time to read and reach. */
+const RECEIPT_SECONDS = 8;
+/** Titles in a row that may start on their own before asking whether anyone's still there. */
+const STILL_WATCHING_AFTER = 3;
+
+function joinNames(names: string[]) {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
 
 export function Player({
   room,
@@ -263,12 +288,12 @@ export function Player({
   }, [video, sync]);
 
   const seekTo = useCallback(
-    (t: number) => {
+    (t: number, action: "seek" | "skip" = "seek") => {
       if (!video) return;
       const target = Math.max(0, Math.min(t, (duration || Infinity) - 1));
       video.currentTime = target;
       setTime(target);
-      sync.send("seek", !video.paused, target);
+      sync.send(action, !video.paused, target);
     },
     [video, duration, sync],
   );
@@ -279,13 +304,13 @@ export function Player({
   const inIntro = within(stream.intro);
   const inRecap = within(stream.recap);
   const inOutro = within(stream.outro);
-  const skip: { label: string; to: number } | null = inIntro
-    ? { label: "Skip intro", to: stream.intro!.end }
+  const skip: { label: string; to: number; part: SkipPart | "outro" } | null = inIntro
+    ? { label: "Skip intro", to: stream.intro!.end, part: "intro" }
     : inRecap
-      ? { label: "Skip recap", to: stream.recap!.end }
+      ? { label: "Skip recap", to: stream.recap!.end, part: "recap" }
       : // With something up next, the credits get the Up next card instead.
         inOutro && !nextUp
-        ? { label: "Skip credits", to: stream.outro!.end }
+        ? { label: "Skip credits", to: stream.outro!.end, part: "outro" }
         : null;
   const skipIntro = useCallback(() => {
     if (skip) seekTo(skip.to);
@@ -357,6 +382,24 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [video, cues, subOffset]);
 
+  // ----- automatic playback: your own switches, or in a party everyone's. A skip or moving on
+  // changes things for everyone, so it happens only when everyone watching has it on.
+  const updateProfile = useMutation(api.profiles.update);
+  const others = online.filter((x) => !x.isMe && x.watching);
+  const mine = (key: AutoKey) => me.prefs[key] !== false;
+  const allOn = (key: AutoKey) => mine(key) && others.every((x) => x.auto[key]);
+  const setMine = (key: AutoKey, on: boolean) => void updateProfile({ token, prefs: { ...me.prefs, [key]: on } });
+  /** "On for both of you", or "On for you · off for Sam". */
+  const whoHasIt = (key: AutoKey) => {
+    const on = [...(mine(key) ? ["you"] : []), ...others.filter((x) => x.auto[key]).map((x) => x.name)];
+    const off = [...(mine(key) ? [] : ["you"]), ...others.filter((x) => !x.auto[key]).map((x) => x.name)];
+    const everyone = others.length === 1 ? "both of you" : "everyone";
+    if (off.length === 0) return `On for ${everyone}`;
+    if (on.length === 0) return `Off for ${everyone}`;
+    return `On for ${joinNames(on)} · off for ${joinNames(off)}`;
+  };
+  const autoNextOn = allOn("autoNext");
+
   // ----- up next: the queue first, then the next episode
   const playNext = useCallback(() => {
     if (!nextUp) return;
@@ -376,20 +419,24 @@ export function Player({
   const remaining = duration - time;
   // Credits start the countdown when we know where they are; otherwise the very end does.
   const atCredits = ended || inOutro;
-  const showUpNext = !!nextUp && duration > 0 && (atCredits || (!stream.outro && remaining < 40));
+  const [cancelled, setCancelled] = useState(false);
+  // After a few titles started on their own, ask before starting another.
+  const stillWatching =
+    atCredits && !!nextUp && autoNextOn && !cancelled && room.autoStreak >= STILL_WATCHING_AFTER;
+  const showUpNext =
+    !!nextUp && duration > 0 && !stillWatching && (atCredits || (!stream.outro && remaining < 40));
 
   // Count down and move on together. Every client counts; the server takes the first request.
   const [countdown, setCountdown] = useState<number | null>(null);
-  const [cancelled, setCancelled] = useState(false);
   useEffect(() => {
-    if (!atCredits || !nextUp || cancelled) {
+    if (!atCredits || !nextUp || cancelled || !autoNextOn || stillWatching) {
       setCountdown(null);
       return;
     }
     setCountdown(10);
     const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
     return () => clearInterval(id);
-  }, [atCredits, nextUp?.media.videoId, cancelled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [atCredits, nextUp?.media.videoId, cancelled, autoNextOn, stillWatching]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (countdown !== 0 || !nextUp) return;
     save();
@@ -399,6 +446,7 @@ export function Player({
       fromVideoId: m.videoId,
       media: nextUp.media,
       queueItemId: nextUp.queueItemId,
+      auto: true,
     });
   }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -445,12 +493,13 @@ export function Player({
       else if (key === "c") setSubPick(subId ? null : (subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null));
       else if (key === "escape") setMenu(null);
       else if (key === "s" && skip) skipIntro();
+      else if (key === "a") setMenu(menu === "auto" ? null : "auto");
       else return;
       wake();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro]);
+  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro, menu]);
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
 
@@ -481,6 +530,67 @@ export function Player({
       return () => clearTimeout(t);
     }
   }, [iLead, video, room.playback.seq, holdFor.length, waitingForOthers]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ----- auto-skip. Only playback running into an intro or recap skips it (opening an episode inside
+  // one counts); a seek into one never does. The leader seeks once, for everyone.
+  const lastTick = useRef<number | null>(null);
+  const declined = useRef(new Set<SkipPart>());
+  useEffect(() => {
+    if (!video || video.paused) return;
+    const prev = lastTick.current;
+    lastTick.current = time;
+    if (prev !== null && Math.abs(time - prev) > 2) return;
+    if (!iLead || waitingForOthers) return;
+    for (const { part, setting } of AUTO_SKIPS) {
+      const seg = stream[part];
+      if (!seg || seg.end - seg.start < MIN_AUTO_SKIP || declined.current.has(part) || !allOn(setting)) continue;
+      if ((prev === null || prev < seg.start) && time >= seg.start && time < seg.end - 1) {
+        // Just before the end, so a part that starts right where this one ends is run into, not jumped to.
+        lastTick.current = seg.end - 0.01;
+        seekTo(seg.end, "skip");
+        return;
+      }
+    }
+  }, [time]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Everyone sees what was skipped, with a moment to bring it back.
+  const [receipt, setReceipt] = useState<{ part: SkipPart; seq: number } | null>(null);
+  // Hovering holds the timer. Keyed to one receipt, so a hover that never got its pointerleave can't hold the next.
+  const [heldSeq, setHeldSeq] = useState<number | null>(null);
+  useEffect(() => {
+    const p = room.playback;
+    if (p.action !== "skip" || Date.now() - p.anchorAt > RECEIPT_SECONDS * 1000) return;
+    const hit = AUTO_SKIPS.find(({ part }) => stream[part] && Math.abs(stream[part]!.end - p.position) < 1.5);
+    if (hit) setReceipt({ part: hit.part, seq: p.seq });
+  }, [room.playback.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const watchSkipped = () => {
+    if (!receipt) return;
+    declined.current.add(receipt.part);
+    const seg = stream[receipt.part];
+    setReceipt(null);
+    if (seg) seekTo(seg.start);
+  };
+  // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
+  const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
+  const keepers = skipSetting && mine(skipSetting) ? others.filter((x) => !x.auto[skipSetting]) : [];
+  const keepersNote =
+    keepers.length > 0 && skip
+      ? `${joinNames(keepers.map((x) => x.name))} ${keepers.length === 1 ? "keeps" : "keep"} ${skip.part}s on`
+      : null;
+
+  const reduceMotion = useReducedMotion();
+  const marks = useMemo(
+    () => [stream.recap, stream.intro, stream.outro].filter((x): x is NonNullable<typeof x> => !!x),
+    [stream.recap, stream.intro, stream.outro],
+  );
+  const nextIsEpisode = !!nextUp && nextUp.media.type === "series" && nextUp.media.imdbId === m.imdbId;
+  const doneForTonight = () => {
+    if (video && !video.paused) {
+      video.pause();
+      sync.send("pause", false, video.currentTime);
+    }
+    onExit();
+  };
 
   return (
     <div
@@ -612,23 +722,95 @@ export function Player({
         )}
       </AnimatePresence>
 
-      {/* Skip buttons stay visible on their own, even with the controls hidden. */}
+      {/* Skip buttons, and what was skipped, stay visible on their own, even with the controls hidden. */}
+      <div
+        className={cx(
+          "pointer-events-none absolute right-4 flex flex-col items-end gap-2 transition-[bottom] duration-200 md:right-6",
+          visible ? "bottom-32" : "bottom-8",
+          panelOpen && "md:right-[412px]",
+        )}
+      >
+        <AnimatePresence>
+          {receipt && !menu && (
+            <motion.div
+              key={`receipt-${receipt.seq}`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              onPointerEnter={() => setHeldSeq(receipt.seq)}
+              onPointerLeave={() => setHeldSeq(null)}
+              className="pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-control bg-black/65 pr-1.5 pl-4 text-white ring-1 ring-white/25 backdrop-blur-md ring-inset"
+              role="status"
+            >
+              <CheckIcon weight="bold" className="text-accent" />
+              <span className="ml-1.5 text-body font-medium">Skipped {receipt.part}</span>
+              <span aria-hidden className="mr-1 ml-2.5 h-5 w-px bg-white/20" />
+              <button
+                onClick={watchSkipped}
+                className="press h-9 rounded-[7px] px-3 text-body font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                Watch it
+              </button>
+              {/* The time left to undo. It is also the timer, so with reduced motion it runs unseen. */}
+              <span
+                aria-hidden
+                onAnimationEnd={() => setReceipt(null)}
+                className={cx("absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/45", reduceMotion && "opacity-0")}
+                style={{
+                  animation: `hero-progress ${RECEIPT_SECONDS}s linear reverse forwards`,
+                  animationPlayState: heldSeq === receipt.seq ? "paused" : "running",
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {skip && !menu && (
+            <motion.div
+              key={skip.label}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              className="pointer-events-auto flex flex-col items-end gap-2"
+            >
+              {keepersNote && (
+                <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-caption text-white/75 backdrop-blur-md">
+                  {keepersNote}
+                </span>
+              )}
+              <Button variant="overlay" size="lg" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
+                {skip.label}
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* After a few in a row started on their own */}
       <AnimatePresence>
-        {skip && !menu && (
+        {stillWatching && nextUp && (
           <motion.div
-            key={skip.label}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-            className={cx(
-              "absolute right-4 transition-[bottom] duration-200 md:right-6",
-              visible ? "bottom-32" : "bottom-8",
-              panelOpen && "md:right-[412px]",
-            )}
+            className="absolute inset-0 grid place-items-center bg-black/55 px-6"
+            role="dialog"
+            aria-label="Still watching?"
           >
-            <Button variant="overlay" size="lg" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
-              {skip.label}
-            </Button>
+            <div className="flex max-w-md flex-col items-center gap-1.5 text-center">
+              <p className="font-display text-title font-semibold">Still watching?</p>
+              <p className="text-body text-fg-muted">
+                {room.autoStreak} in a row started on their own. Up next: {mediaLabel(nextUp.media)}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
+                <Button variant="primary" size="lg" icon={<PlayIcon weight="fill" />} onClick={playNext} autoFocus>
+                  {nextIsEpisode ? "Play next episode" : "Play next"}
+                </Button>
+                <Button variant="ghost" size="lg" onClick={doneForTonight}>
+                  Done for tonight
+                </Button>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -652,7 +834,12 @@ export function Player({
             />
             <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">
+                <p
+                  className={cx(
+                    "text-caption font-semibold tracking-[0.08em] uppercase",
+                    countdown !== null ? "text-accent" : "text-fg-muted",
+                  )}
+                >
                   {countdown !== null ? (
                     <>
                       Up next in <span className="tabular-nums">{Math.max(countdown, 0)}</span>
@@ -666,7 +853,21 @@ export function Player({
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button variant="primary" className="h-8 px-3" icon={<SkipForwardIcon weight="fill" />} onClick={playNext}>
+                <Button
+                  variant="primary"
+                  className="relative isolate h-8 overflow-hidden px-3"
+                  icon={<SkipForwardIcon weight="fill" />}
+                  onClick={playNext}
+                >
+                  {/* The countdown fills the button, so it's felt without reading the number. */}
+                  {countdown !== null && !reduceMotion && (
+                    <span
+                      key={nextUp.media.videoId}
+                      aria-hidden
+                      className="absolute inset-0 -z-10 origin-left bg-accent-hover"
+                      style={{ animation: "hero-progress 10s linear forwards" }}
+                    />
+                  )}
                   Play now
                 </Button>
                 {countdown !== null && (
@@ -688,7 +889,7 @@ export function Player({
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
-        <Seekbar time={time} duration={duration} buffered={buffered} onSeek={seekTo} />
+        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} onSeek={(t) => seekTo(t)} />
         <div className="flex items-center gap-1">
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} size="lg" onClick={togglePlay}>
             {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -709,6 +910,38 @@ export function Player({
                 <SkipForwardIcon />
               </IconButton>
             )}
+            <div className="relative">
+              <IconButton
+                label="Automatic (A)"
+                aria-expanded={menu === "auto"}
+                onClick={() => setMenu(menu === "auto" ? null : "auto")}
+              >
+                <FastForwardIcon />
+              </IconButton>
+              {menu === "auto" && (
+                <Popover title="Automatic" onClose={() => setMenu(null)}>
+                  {AUTO_ROWS.map(({ key, label }) => (
+                    <label
+                      key={key}
+                      className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[8px] px-3 py-2 hover:bg-white/8"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-body">{label}</span>
+                        {others.length > 0 && (
+                          <span className="block truncate text-caption text-fg-muted">{whoHasIt(key)}</span>
+                        )}
+                      </span>
+                      <Toggle checked={mine(key)} onChange={(on) => setMine(key, on)} />
+                    </label>
+                  ))}
+                  {others.length > 0 && (
+                    <p className="mt-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint">
+                      In a party, Krida only skips or moves on when everyone has it on.
+                    </p>
+                  )}
+                </Popover>
+              )}
+            </div>
             <div className="relative">
               <IconButton
                 label="Subtitles (C)"

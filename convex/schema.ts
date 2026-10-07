@@ -25,6 +25,10 @@ export const prefsValidator = v.object({
   // Home rows this profile hid, and its own order for them (row keys).
   hiddenRows: v.optional(v.array(v.string())),
   rowOrder: v.optional(v.array(v.string())),
+  // Automatic playback. Unset means on.
+  skipIntro: v.optional(v.boolean()),
+  skipRecap: v.optional(v.boolean()),
+  autoNext: v.optional(v.boolean()),
 });
 
 /** A title as catalogs and the recommender see it: display fields plus the features used to compare. */
@@ -317,6 +321,8 @@ export default defineSchema({
     source: v.optional(sourceSummaryValidator),
     sourceIndex: v.optional(v.number()),
     jobId: v.optional(v.number()),
+    // Titles that started on their own in a row, with nobody pausing, seeking or chatting in between.
+    autoStreak: v.optional(v.number()),
     playback: v.object({
       playing: v.boolean(),
       position: v.number(),
