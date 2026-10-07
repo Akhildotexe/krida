@@ -63,10 +63,32 @@ npm run dev           # http://localhost:5173
 
 ## Deploy
 
-```sh
-npx convex deploy     # backend
-vercel --prod         # frontend (VITE_CONVEX_URL and VITE_CONVEX_SITE_URL point at the prod deployment)
-```
+Vercel runs `node scripts/vercel-build.mjs` for both production and previews. Tests run first. Convex then builds the
+frontend with the selected backend URL and deploys the functions before Vercel publishes the frontend. Merging a PR
+into `main` updates both production deployments. A failed test, build, or backend push fails the Vercel deployment.
+
+`CONVEX_DEPLOY_KEY` is scoped separately in Vercel: the production key targets `marvelous-hare-564`, while the preview
+key creates an isolated Convex deployment for each branch. Preview builds cannot use a production key. The HLS
+proxy URL is derived from the selected backend so playback also stays on that deployment.
+
+Convex preview defaults contain the provider settings, `KRIDA_PREVIEW=true`, and `KRIDA_PREVIEW_PASSWORD`.
+`preview:seed` creates **Preview one** and **Preview two** on a fresh preview. Their shared password is in the ignored
+local `.env.preview.local`. Previews have separate accounts and data; they do not import either friend's history or
+Simkl tokens. Simkl connection requires a registered redirect URL, so its production-only callback does not work
+on arbitrary preview domains. Subsequent builds of a branch preserve its preview data until Convex expires it.
+Setup also runs after a retried preview build, so a failed first build cannot leave the preview without profiles.
+
+For a manual backend release, run `npx convex deploy -y`. Keep backend changes compatible with the frontend that's
+already live.
+
+## Worktrees
+
+The Krida T3 project has a **Copy local environment** script that runs when it creates a worktree. It copies the
+main checkout's ignored `.env.local` if the new worktree has none. Existing worktree settings are preserved.
+Provider secrets remain in Convex; production deploy keys are not copied into local development configuration.
+
+Convex's [Vercel guide](https://docs.convex.dev/production/hosting/vercel) describes the deployment flow and
+[preview deployments](https://docs.convex.dev/production/multiple-deployments) describe their data isolation and expiry.
 
 ## Checks
 
