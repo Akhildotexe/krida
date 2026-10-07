@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { CheckIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
 /** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
@@ -93,6 +94,26 @@ export function PosterCard({
         {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
       </div>
     </Link>
+  );
+}
+
+export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped";
+
+const STATUS_LABEL: Record<TitleStatus, string> = {
+  watched: "Watched",
+  watching: "Watching",
+  saved: "In My list",
+  planned: "Plan to watch",
+  dropped: "Dropped",
+};
+
+/** Where you stand with a title (from Krida or Simkl), on its poster. */
+export function StatusBadge({ status }: { status: TitleStatus }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+      {status === "watched" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
+      {STATUS_LABEL[status]}
+    </span>
   );
 }
 

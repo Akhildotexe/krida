@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { useAction } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { ClockCounterClockwiseIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { searchAll, useAsync, type MetaPreview } from "../lib/cinemeta";
-import { PosterCard, TypeBadge } from "../components/artwork";
+import { api } from "../../convex/_generated/api";
+import { useAuthed } from "../lib/session";
+import { searchAll, useAsync } from "../lib/cinemeta";
+import { Art, PosterCard, StatusBadge } from "../components/artwork";
+import { Rail } from "../components/rail";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 
 const RECENT_KEY = "krida.recentSearches";
 type Filter = "all" | "movie" | "series";
+type Found = FunctionReturnType<typeof api.titles.search>;
+type Result = Found["results"][number];
 
 function useRecent() {
   const [recent, setRecent] = useState<string[]>(() => {
@@ -27,6 +34,39 @@ function useRecent() {
   };
 }
 
+// Going back to a search is instant.
+const searchCache = new Map<string, Promise<Found>>();
+
+/** TMDB search through Krida's server (it knows people and forgives typos); Cinemeta if that fails. */
+function useSearch(query: string) {
+  const { token } = useAuthed();
+  const run = useAction(api.titles.search);
+  const key = query.length >= 2 ? `tmdb:${query.toLowerCase()}` : null;
+  return useAsync<Found>(key, () => {
+    let hit = searchCache.get(key!);
+    if (!hit) {
+      hit = run({ token, q: query })
+        .then((found) => {
+          if (found.results.length === 0 && !found.person) throw new Error("empty");
+          return found;
+        })
+        .catch(async () => ({
+          results: (await searchAll(query)).map((m) => ({
+            id: m.id,
+            type: m.type,
+            name: m.name,
+            poster: m.poster,
+            year: m.releaseInfo,
+          })),
+          person: null,
+        }));
+      searchCache.set(key!, hit);
+      hit.catch(() => searchCache.delete(key!));
+    }
+    return hit;
+  });
+}
+
 export function Search() {
   const [params, setParams] = useSearchParams();
   const urlQuery = params.get("q") ?? "";
@@ -40,7 +80,7 @@ export function Search() {
     const q = input.trim();
     const t = setTimeout(() => {
       if (q !== urlQuery) setParams(q ? { q } : {}, { replace: true });
-    }, 250);
+    }, 300);
     return () => clearTimeout(t);
   }, [input, urlQuery, setParams]);
 
@@ -50,23 +90,22 @@ export function Search() {
   }, []);
 
   const query = urlQuery.trim();
-  const results = useAsync(query.length >= 2 ? `search:${query.toLowerCase()}` : null, () => searchAll(query));
+  const found = useSearch(query);
+  const results = found.data?.results;
+  const person = found.data?.person ?? null;
 
   useEffect(() => {
-    if (results.data && results.data.length > 0 && query) add(query);
+    if (query && ((results?.length ?? 0) > 0 || person)) add(query);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results.data]);
+  }, [found.data]);
 
-  const filtered = useMemo(
-    () => (results.data ?? []).filter((m) => filter === "all" || m.type === filter),
-    [results.data, filter],
-  );
+  const filtered = useMemo(() => (results ?? []).filter((m) => filter === "all" || m.type === filter), [results, filter]);
   const counts = useMemo(
     () => ({
-      movie: (results.data ?? []).filter((m) => m.type === "movie").length,
-      series: (results.data ?? []).filter((m) => m.type === "series").length,
+      movie: (results ?? []).filter((m) => m.type === "movie").length,
+      series: (results ?? []).filter((m) => m.type === "series").length,
     }),
-    [results.data],
+    [results],
   );
 
   return (
@@ -85,8 +124,8 @@ export function Search() {
           ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Movies and shows"
-          aria-label="Search movies and shows"
+          placeholder="Movies, shows and people"
+          aria-label="Search movies, shows and people"
           enterKeyHint="search"
           autoComplete="off"
           spellCheck={false}
@@ -107,13 +146,13 @@ export function Search() {
         )}
       </form>
 
-      {query.length >= 2 && (results.data?.length ?? 0) > 0 && (
+      {query.length >= 2 && (results?.length ?? 0) > 0 && (
         <Segmented
           label="Filter results"
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: "All", count: results.data!.length },
+            { value: "all", label: "All", count: results!.length },
             { value: "movie", label: "Movies", count: counts.movie },
             { value: "series", label: "Shows", count: counts.series },
           ]}
@@ -146,30 +185,61 @@ export function Search() {
         ) : (
           <EmptyState
             icon={<MagnifyingGlassIcon />}
-            title="Search for any movie or show"
-            description="Type a title. Results come from Cinemeta, the same catalog Stremio uses."
+            title="Search for any movie, show or person"
+            description="Type a title, or an actor or director to see what they’re known for."
           />
         )
-      ) : results.error ? (
+      ) : found.error ? (
         <EmptyState
           title="Search isn’t answering"
-          description="Cinemeta didn’t respond. Check your connection and try again."
+          description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
           action={<Button onClick={() => setParams({ q: query })}>Try again</Button>}
         />
-      ) : results.loading ? (
+      ) : found.loading ? (
         <ResultsSkeleton />
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 && !person ? (
         <EmptyState
           title={`No results for “${query}”`}
           description={
-            filter !== "all" && (results.data?.length ?? 0) > 0
-              ? `There are ${results.data!.length} results in other types.`
+            filter !== "all" && (results?.length ?? 0) > 0
+              ? `There are ${results!.length} results in other types.`
               : "Check the spelling, or try fewer words."
           }
           action={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all results</Button> : undefined}
         />
       ) : (
-        <ResultsGrid items={filtered} />
+        <>
+          {person && filter === "all" && (
+            <div className="-mx-4 md:-mx-12">
+              <Rail
+                title={
+                  <span className="flex items-center gap-3">
+                    <Art
+                      src={person.photo}
+                      alt=""
+                      className="size-10 shrink-0 rounded-full img-outline"
+                      imgClassName="object-[center_20%]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate">{person.name}</span>
+                      <span className="block text-body font-normal text-fg-muted">{person.role}</span>
+                    </span>
+                  </span>
+                }
+              >
+                {person.titles.map((m) => (
+                  <ResultCard key={m.id} item={m} />
+                ))}
+              </Rail>
+            </div>
+          )}
+          {filtered.length > 0 && (
+            <section className="flex flex-col gap-3">
+              {person && filter === "all" && <h2 className="text-title font-semibold">Titles</h2>}
+              <ResultsGrid items={filtered} />
+            </section>
+          )}
+        </>
       )}
     </main>
   );
@@ -177,18 +247,26 @@ export function Search() {
 
 const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
 
-function ResultsGrid({ items }: { items: MetaPreview[] }) {
+function ResultCard({ item: m }: { item: Result }) {
+  const kind = m.type === "movie" ? "Movie" : "Show";
+  return (
+    <PosterCard
+      to={`/title/${m.type}/${m.id}`}
+      poster={m.poster}
+      title={m.name}
+      subtitle={[m.year, kind].filter(Boolean).join(" · ")}
+      badge={m.status ? <StatusBadge status={m.status} /> : undefined}
+      progress={m.progress}
+    />
+  );
+}
+
+function ResultsGrid({ items }: { items: Result[] }) {
   return (
     <ul className={grid}>
       {items.map((m, i) => (
         <li key={`${m.type}:${m.id}`} className="rise-in" style={{ ["--i" as string]: Math.min(i, 10) }}>
-          <PosterCard
-            to={`/title/${m.type}/${m.id}`}
-            poster={m.poster}
-            title={m.name}
-            subtitle={m.releaseInfo}
-            badge={<TypeBadge type={m.type} />}
-          />
+          <ResultCard item={m} />
         </li>
       ))}
     </ul>

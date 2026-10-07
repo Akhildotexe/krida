@@ -25,6 +25,14 @@ export const save = mutation({
     if (!existing || (finished && !existing.finished)) {
       await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
     }
+    // Finished here: mark it watched on Simkl too, if this profile connected it.
+    if (finished && !existing?.finished) {
+      const simkl = await ctx.db
+        .query("connections")
+        .withIndex("by_profile", (q) => q.eq("profileId", profile._id).eq("provider", "simkl"))
+        .first();
+      if (simkl?.writeBack) await ctx.scheduler.runAfter(0, internal.simkl.markWatched, { profileId: profile._id, media });
+    }
   },
 });
 

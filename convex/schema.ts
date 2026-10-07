@@ -59,6 +59,24 @@ export const recItemValidator = v.object({
   reason: v.optional(v.string()),
 });
 
+export const ratingsValidator = v.object({
+  score: v.optional(v.number()),
+  imdb: v.optional(v.number()),
+  tomatoes: v.optional(v.number()),
+  popcorn: v.optional(v.number()),
+  metacritic: v.optional(v.number()),
+  letterboxd: v.optional(v.number()),
+  mal: v.optional(v.number()),
+});
+
+export const trackedStatusValidator = v.union(
+  v.literal("watching"),
+  v.literal("plantowatch"),
+  v.literal("hold"),
+  v.literal("completed"),
+  v.literal("dropped"),
+);
+
 export const queueItemValidator = v.object({
   id: v.string(),
   media: mediaValidator,
@@ -116,6 +134,73 @@ export default defineSchema({
     order: v.number(),
     computedAt: v.number(),
   }).index("by_profile", ["profileId", "order"]),
+
+  // Ratings and ids for a title from MDBList and TMDB, and the titles TMDB says its fans also liked.
+  titleInfo: defineTable({
+    imdbId: v.string(),
+    tmdbId: v.optional(v.number()),
+    tmdbType: v.optional(v.union(v.literal("movie"), v.literal("tv"))),
+    ratings: v.optional(ratingsValidator),
+    certification: v.optional(v.string()),
+    trailer: v.optional(v.string()),
+    ratedAt: v.optional(v.number()),
+    // IMDb ids, best first.
+    similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
+    similarAt: v.optional(v.number()),
+  })
+    .index("by_imdb", ["imdbId"])
+    .index("by_tmdb", ["tmdbType", "tmdbId"]),
+
+  // A profile's own tracker account. Tokens never leave the server.
+  connections: defineTable({
+    profileId: v.id("profiles"),
+    provider: v.literal("simkl"),
+    accessToken: v.string(),
+    refreshToken: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    scope: v.string(),
+    account: v.optional(v.object({ name: v.string(), avatar: v.optional(v.string()) })),
+    // The last /sync/activities response, so each sync fetches only what changed.
+    snapshot: v.optional(v.string()),
+    syncing: v.optional(v.number()),
+    lastSyncAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    needsReconnect: v.optional(v.boolean()),
+    writeBack: v.boolean(),
+    connectedAt: v.number(),
+  }).index("by_profile", ["profileId", "provider"]),
+
+  oauthStates: defineTable({
+    state: v.string(),
+    profileId: v.id("profiles"),
+    provider: v.literal("simkl"),
+    verifier: v.string(),
+    redirectUri: v.string(),
+    createdAt: v.number(),
+  }).index("by_state", ["state"]),
+
+  // Titles from a profile's tracker: what they finished, are watching, dropped, rated or plan to watch.
+  tracked: defineTable({
+    profileId: v.id("profiles"),
+    source: v.literal("simkl"),
+    externalId: v.number(),
+    // The id Krida opens it with: "tt…" or "kitsu:…".
+    id: v.string(),
+    type: v.union(v.literal("movie"), v.literal("series")),
+    name: v.string(),
+    poster: v.optional(v.string()),
+    year: v.optional(v.string()),
+    status: trackedStatusValidator,
+    rating: v.optional(v.number()),
+    watchedEpisodes: v.optional(v.number()),
+    totalEpisodes: v.optional(v.number()),
+    lastWatchedAt: v.optional(v.number()),
+    addedAt: v.optional(v.number()),
+  })
+    .index("by_profile", ["profileId", "source"])
+    .index("by_profile_id", ["profileId", "id"])
+    .index("by_status", ["profileId", "status"])
+    .index("by_profile_external", ["profileId", "source", "externalId"]),
 
   sessions: defineTable({
     profileId: v.id("profiles"),

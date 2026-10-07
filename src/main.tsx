@@ -1,7 +1,8 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Outlet, Route, Routes, useLocation } from "react-router";
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ConvexProvider, ConvexReactClient, useMutation } from "convex/react";
+import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
 import { Toaster } from "sonner";
 import "./styles.css";
@@ -13,6 +14,7 @@ import { Search } from "./routes/Search";
 import { Title } from "./routes/Title";
 import { Library } from "./routes/Library";
 import { Settings } from "./routes/Settings";
+import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
 import { BottomNav, TopNav } from "./components/nav";
 import { InviteListener } from "./components/invites";
@@ -35,6 +37,12 @@ function Gate() {
   useEffect(() => {
     setSoundsEnabled(me?.prefs.sounds ?? true);
   }, [me?.prefs.sounds]);
+  // Opening Krida catches up with Simkl (at most hourly; the server decides).
+  const touchSimkl = useMutation(api.simkl.touch);
+  const signedIn = !!me;
+  useEffect(() => {
+    if (token && signedIn) void touchSimkl({ token }).catch(() => {});
+  }, [token, signedIn, touchSimkl]);
 
   if (!token) return <ProfileGate />;
   if (me === undefined)
@@ -101,6 +109,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="title/:type/:id" element={<Title />} />
                   <Route path="library" element={<Library />} />
                   <Route path="settings" element={<Settings />} />
+                  <Route path="connect/simkl" element={<ConnectSimkl />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Route>

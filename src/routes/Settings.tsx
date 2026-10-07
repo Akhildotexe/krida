@@ -8,6 +8,7 @@ import { LANGUAGE_CHOICES } from "../lib/format";
 import { errorMessage } from "../lib/play";
 import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { allRowsInOrder } from "../lib/homeRows";
+import { simklRedirectUri } from "./ConnectSimkl";
 
 const HUES = [28, 60, 145, 205, 255, 300, 340];
 
@@ -15,6 +16,12 @@ export function Settings() {
   const { token, me } = useAuthed();
   const { signOut } = useSession();
   const update = useMutation(api.profiles.update);
+  // Back from Simkl: land on the connection, not the top of the page.
+  useEffect(() => {
+    if (location.hash !== "#connections") return;
+    const t = setTimeout(() => document.getElementById("connections")?.scrollIntoView({ block: "start" }), 50);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-12 px-4 pt-20 pb-16 md:pt-24">
@@ -77,6 +84,10 @@ export function Settings() {
         </label>
       </Section>
 
+      <Section id="connections" title="Connections">
+        <SimklConnection />
+      </Section>
+
       <Section title="Home rows">
         <HomeRows />
       </Section>
@@ -91,6 +102,129 @@ export function Settings() {
         </Button>
       </div>
     </main>
+  );
+}
+
+const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+function ago(at: number) {
+  const minutes = Math.round((Date.now() - at) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** This profile's Simkl account: connect, see what came in, keep it in sync, or let it go. */
+function SimklConnection() {
+  const { token } = useAuthed();
+  const status = useQuery(api.simkl.status, { token });
+  const start = useMutation(api.simkl.start);
+  const syncNow = useMutation(api.simkl.syncNow);
+  const setWriteBack = useMutation(api.simkl.setWriteBack);
+  const disconnect = useMutation(api.simkl.disconnect);
+  const [connecting, setConnecting] = useState(false);
+
+  const connect = async () => {
+    setConnecting(true);
+    try {
+      window.location.assign(await start({ token, redirectUri: simklRedirectUri() }));
+    } catch (err) {
+      setConnecting(false);
+      toast.error(errorMessage(err, "Couldn’t start connecting Simkl. Try again."));
+    }
+  };
+
+  if (status === undefined)
+    return (
+      <div className="grid h-24 place-items-center">
+        <Spinner className="text-fg-faint" />
+      </div>
+    );
+
+  if (status === null)
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <div className="flex flex-col gap-1">
+          <p className="text-body font-medium">Simkl</p>
+          <p className="max-w-[56ch] text-body text-fg-muted">
+            Brings in what you’ve watched, rated and plan to watch, so your picks start from your real taste. What you
+            finish in Krida is marked watched on Simkl.
+          </p>
+        </div>
+        <Button variant="primary" loading={connecting} onClick={() => void connect()}>
+          Connect Simkl
+        </Button>
+      </div>
+    );
+
+  const state = status.syncing
+    ? status.imported
+      ? "Syncing…"
+      : "Importing your library…"
+    : status.lastSyncAt
+      ? `Synced ${ago(status.lastSyncAt)}`
+      : "Waiting to import";
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-start gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-body font-medium">
+            Simkl{status.account ? <span className="font-normal text-fg-muted"> · {status.account.name}</span> : null}
+          </p>
+          <p className="flex items-center gap-2 text-body text-fg-muted" aria-live="polite">
+            {status.syncing && <Spinner className="size-4 text-fg-faint" />}
+            {state}
+          </p>
+          {status.titles > 0 && (
+            <p className="text-body text-fg-faint tabular-nums">
+              {[
+                count(status.watched, "watched", "watched"),
+                count(status.rated, "rated", "rated"),
+                count(status.planned, "on your watchlist", "on your watchlist"),
+              ].join(" · ")}
+            </p>
+          )}
+          {status.lastError && <p className="text-body text-danger">{status.lastError}</p>}
+        </div>
+        {status.needsReconnect ? (
+          <Button variant="primary" loading={connecting} onClick={() => void connect()}>
+            Connect again
+          </Button>
+        ) : (
+          <Button loading={status.syncing} onClick={() => void syncNow({ token })}>
+            Sync now
+          </Button>
+        )}
+      </div>
+      <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
+        <span>
+          <span className="block text-body font-medium">Mark watched on Simkl</span>
+          <span className="block text-body text-fg-muted">
+            {status.canWrite
+              ? "When you finish a movie or an episode here, it goes into your Simkl history."
+              : "Simkl only allowed reading. Connect again to let Krida mark things watched."}
+          </span>
+        </span>
+        <Toggle
+          checked={status.writeBack && status.canWrite}
+          onChange={(writeBack) => void setWriteBack({ token, writeBack })}
+        />
+      </label>
+      <div>
+        <Button
+          variant="ghost"
+          className="-ml-3"
+          onClick={async () => {
+            await disconnect({ token });
+            toast("Simkl disconnected. Your Simkl account still has everything.");
+          }}
+        >
+          Disconnect Simkl
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -160,9 +294,9 @@ function HomeRows() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-4">
+    <section id={id} className="flex scroll-mt-24 flex-col gap-4">
       <h2 className="text-caption font-semibold tracking-[0.08em] text-fg-faint uppercase">{title}</h2>
       <div className="flex flex-col gap-6 rounded-sheet bg-surface p-6 shadow-raised">{children}</div>
     </section>

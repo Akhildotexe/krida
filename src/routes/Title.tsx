@@ -154,6 +154,7 @@ function TitleView({ meta }: { meta: Meta }) {
               </span>
             ))}
           </div>
+          <Ratings meta={meta} />
           {meta.description && (
             <Description text={meta.description} />
           )}
@@ -532,6 +533,73 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
 }
 
 type RecItem = FunctionReturnType<typeof api.recs.moreLikeThis>[number];
+type TitleInfo = FunctionReturnType<typeof api.titles.info>;
+const infoCache = new Map<string, TitleInfo>();
+
+const SIMKL_STATUS = {
+  completed: "Watched on Simkl",
+  watching: "Watching on Simkl",
+  hold: "On hold on Simkl",
+  dropped: "Dropped on Simkl",
+  plantowatch: "On your Simkl watchlist",
+} as const;
+
+/**
+ * Critics and audiences in one line (MDBList), then where you stand on Simkl. The line keeps its
+ * height while ratings load, so the description and buttons below don't jump.
+ */
+function Ratings({ meta }: { meta: Meta }) {
+  const { token } = useAuthed();
+  const load = useAction(api.titles.info);
+  const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
+  const [info, setInfo] = useState<TitleInfo | undefined>(() => infoCache.get(meta.id));
+  useEffect(() => {
+    if (infoCache.has(meta.id) || !meta.id.startsWith("tt")) return;
+    let alive = true;
+    load({ token, type: meta.type, id: meta.id }).then(
+      (r) => {
+        infoCache.set(meta.id, r);
+        if (alive) setInfo(r);
+      },
+      () => alive && setInfo(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [meta.id, meta.type, token, load]);
+
+  const r = info?.ratings;
+  const parts: { label: string; value: string }[] = [];
+  if (r?.tomatoes) parts.push({ label: "Rotten Tomatoes", value: `${r.tomatoes}%` });
+  if (r?.popcorn) parts.push({ label: "Audience", value: `${r.popcorn}%` });
+  if (r?.metacritic) parts.push({ label: "Metacritic", value: String(r.metacritic) });
+  if (r?.letterboxd) parts.push({ label: "Letterboxd", value: r.letterboxd.toFixed(1) });
+  if (r?.mal) parts.push({ label: "MyAnimeList", value: r.mal.toFixed(1) });
+  const status = simkl ? SIMKL_STATUS[simkl.status] : null;
+  const reserve = meta.id.startsWith("tt") && info === undefined;
+  if (!parts.length && !status && !info?.certification && !reserve) return null;
+  return (
+    <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 text-body text-fg-muted">
+      {info?.certification && (
+        <span className="rounded-[4px] px-1.5 text-caption font-medium text-fg-muted ring-1 ring-fg-faint ring-inset">
+          {info.certification}
+        </span>
+      )}
+      {parts.map((p) => (
+        <span key={p.label}>
+          <span className="font-medium text-fg tabular-nums">{p.value}</span> {p.label}
+        </span>
+      ))}
+      {status && (
+        <span className="inline-flex items-center gap-1.5">
+          {simkl!.status === "completed" && <CheckCircleIcon weight="fill" className="text-fg-faint" />}
+          {status}
+          {simkl!.rating !== null && <span className="text-fg-faint">· you rated it {simkl!.rating}/10</span>}
+        </span>
+      )}
+    </div>
+  );
+}
 const similarCache = new Map<string, RecItem[]>();
 
 /** Long synopses (anime especially) clamp to four lines, with a way to read the rest. */

@@ -1,9 +1,11 @@
 import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { publicProfile, requireProfile } from "./lib/auth";
 import { aioManifestBase } from "./lib/providers";
+import { genreNames, tmdb, tmdbImage, yearOf, type TmdbItem, type TmdbType } from "./lib/tmdb";
+import { imdbForTmdb } from "./titles";
 import { catalogItemValidator } from "./schema";
 
 export type CatalogItem = Doc<"catalogCache">["items"][number];
@@ -107,9 +109,54 @@ async function entries(): Promise<Entry[]> {
   return out;
 }
 
+/** TMDB's trending titles this week, in Krida's terms (IMDb ids, Cinemeta genre names). */
+async function tmdbTrending(ctx: ActionCtx, type: "movie" | "series"): Promise<CatalogItem[]> {
+  const t: TmdbType = type === "movie" ? "movie" : "tv";
+  const pages = await Promise.all([1, 2].map((page) => tmdb<{ results: TmdbItem[] }>(`/trending/${t}/week`, { page })));
+  const results = pages.flatMap((p) => p.results).filter((r) => r.poster_path);
+  const ids = await imdbForTmdb(ctx, results.map((r) => ({ tmdbId: r.id, tmdbType: t })));
+  const out: CatalogItem[] = [];
+  for (const r of results) {
+    const id = ids.get(`${t}:${r.id}`);
+    if (!id || out.some((o) => o.id === id)) continue;
+    out.push({
+      id,
+      type,
+      name: r.title ?? r.name ?? "Untitled",
+      poster: tmdbImage(r.poster_path, "w500"),
+      background: tmdbImage(r.backdrop_path, "w1280"),
+      year: yearOf(r),
+      description: r.overview ? r.overview.slice(0, 280) : undefined,
+      rating: r.vote_average && (r.vote_count ?? 0) >= 20 ? Math.round(r.vote_average * 10) / 10 : undefined,
+      popularity: r.popularity,
+      genres: genreNames(r.genre_ids),
+      cast: [],
+      director: [],
+      writer: [],
+    });
+  }
+  return out;
+}
+
 export const refresh = internalAction({
   args: {},
   handler: async (ctx) => {
+    for (const type of ["movie", "series"] as const) {
+      try {
+        const items = await tmdbTrending(ctx, type);
+        if (items.length)
+          await ctx.runMutation(internal.catalogs.put, {
+            key: `tmdb:trending:${type}`,
+            title: type === "movie" ? "Trending movies this week" : "Trending shows this week",
+            type,
+            source: "tmdb",
+            url: "",
+            items,
+          });
+      } catch (error) {
+        console.warn(`tmdb trending ${type} failed`, error instanceof Error ? error.message : error);
+      }
+    }
     const all = await entries();
     for (let i = 0; i < all.length; i += 6) {
       await Promise.all(
@@ -230,8 +277,51 @@ export const home = query({
         items: r.items,
       });
     }
+    // From Simkl: shows you're partway through elsewhere, and your plan-to-watch list.
+    const tracked = async (status: "watching" | "plantowatch") =>
+      await ctx.db
+        .query("tracked")
+        .withIndex("by_status", (q) => q.eq("profileId", me._id).eq("status", status))
+        .take(300);
+    const trackedItem = (t: Doc<"tracked">, reason?: string) => ({
+      id: t.id,
+      type: t.type,
+      name: t.name,
+      // IMDb titles use the same artwork as every other row; anime brings Simkl's.
+      poster: t.id.startsWith("tt") ? undefined : t.poster,
+      year: t.year,
+      genres: [] as string[],
+      reason,
+    });
+    const started = new Set<string>();
+    for (const p of await ctx.db
+      .query("progress")
+      .withIndex("by_profile_updated", (q) => q.eq("profileId", me._id))
+      .order("desc")
+      .take(200))
+      started.add(p.media.imdbId);
+    const watching = (await tracked("watching"))
+      .filter((t) => !started.has(t.id) && t.type === "series")
+      .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
+      .slice(0, 24);
+    if (watching.length >= 2)
+      rows.push({
+        key: "simkl:watching",
+        title: "Still watching",
+        style: "poster",
+        items: watching.map((t) =>
+          trackedItem(t, t.watchedEpisodes && t.totalEpisodes ? `${t.watchedEpisodes} of ${t.totalEpisodes} episodes` : t.year),
+        ),
+      });
+    const planned = (await tracked("plantowatch"))
+      .filter((t) => !started.has(t.id))
+      .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))
+      .slice(0, 24);
+    if (planned.length >= 2)
+      rows.push({ key: "simkl:planned", title: "On your Simkl watchlist", style: "poster", items: planned.map((t) => trackedItem(t)) });
+
     for (const c of cached) {
-      if (c.source !== "aio" && c.source !== "anime") continue;
+      if (c.source !== "aio" && c.source !== "anime" && c.source !== "tmdb") continue;
       const top10 = /top ?10/i.test(c.title);
       rows.push({
         key: c.key,

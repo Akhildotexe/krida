@@ -5,7 +5,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 const TORBOX = "https://api.torbox.app/v1/api";
 
-function env(name: string) {
+export function env(name: string) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing ${name} on the Convex deployment`);
   return value;

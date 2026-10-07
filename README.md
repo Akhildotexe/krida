@@ -5,7 +5,10 @@ together with play, pause and seeking in sync.
 
 - **Frontend:** Vite + React + Tailwind v4, deployed on Vercel.
 - **Backend:** Convex (profiles and sessions, library, progress, rooms, invites, chat, and the stream pipeline).
-- **Catalog:** Cinemeta (search and metadata). Subtitles: the OpenSubtitles Stremio addon.
+- **Catalog:** Cinemeta and Kitsu (metadata), TMDB (search, people, trending, "fans also liked"), MDBList (ratings).
+  Subtitles: the OpenSubtitles Stremio addon.
+- **Tracking:** each profile can connect its own Simkl account (Settings → Connections). Krida imports the library
+  (watched, watching, dropped, ratings, plan to watch) into recommendations and marks what you finish as watched.
 - **Sources:** your AIOStreams config (cached TorBox results).
 - **Playback:** TorBox web streaming (HLS). Convex serves only the playlist, so the TorBox key never reaches the
   browser; video segments load straight from TorBox's CDN.
@@ -22,11 +25,22 @@ together with play, pause and seeking in sync.
 
 ## Secrets (Convex environment, never in the repo)
 
-`TORBOX_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`
+`TORBOX_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`, `TMDB_API_KEY`, `MDBLIST_API_KEY`,
+`SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`. Simkl tokens live in the `connections` table and never reach the browser.
+The Simkl app's redirect URLs must be exactly `https://krida-tv.vercel.app/connect/simkl` and
+`http://localhost/connect/simkl`.
 
 ```sh
 npx convex env set --prod TORBOX_API_KEY …
 ```
+
+## Recommendations
+
+Seeds are what a profile watched in Krida (recent and finished count most), saved, and its Simkl library (ratings
+count most; old history ages slowly). Candidates come from the catalog rows plus TMDB's recommendations for the top
+seeds. Each is scored on resemblance (genres, cast, director, writer), how strongly the seeds' fans liked it (TMDB),
+quality (MDBList score) and popularity, then diversified. Watched, dropped and low-rated titles are left out.
+Simkl syncs when the app opens (at most hourly) using `/sync/activities`, never on a timer.
 
 ## Profiles
 
