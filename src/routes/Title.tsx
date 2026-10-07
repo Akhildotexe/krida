@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircleIcon,
@@ -20,7 +21,8 @@ import { useParty } from "../lib/party";
 import { useOpenStartParty } from "../components/partybar";
 import { QueueButton } from "../party/Finder";
 import { playAdd } from "../lib/sound";
-import { Art } from "../components/artwork";
+import { Art, PosterCard } from "../components/artwork";
+import { Rail } from "../components/rail";
 import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
 import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
@@ -137,7 +139,7 @@ function TitleView({ meta }: { meta: Meta }) {
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
 
         <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12">
-          <TitleArt imdbId={meta.id} name={meta.name} size="page" />
+          <TitleArt imdbId={meta.id} name={meta.name} logo={meta.logo} size="page" />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-fg-muted">
             {meta.imdbRating && (
               <span className="inline-flex items-center gap-1 font-medium text-fg">
@@ -153,7 +155,7 @@ function TitleView({ meta }: { meta: Meta }) {
             ))}
           </div>
           {meta.description && (
-            <p className="line-clamp-4 max-w-[60ch] text-subhead text-fg-muted md:line-clamp-none">{meta.description}</p>
+            <Description text={meta.description} />
           )}
           {target.row && (
             <div className="flex max-w-sm items-center gap-3">
@@ -244,6 +246,8 @@ function TitleView({ meta }: { meta: Meta }) {
         />
       )}
 
+      <MoreLikeThis meta={meta} />
+
       <SourcesSheet
         media={sourcesFor}
         onClose={() => setSourcesFor(null)}
@@ -316,7 +320,18 @@ function Episodes({
   }, [initialSeason]);
 
   const byVideo = useMemo(() => new Map((progress ?? []).map((p) => [p.videoId, p])), [progress]);
-  const episodes = (meta.videos ?? []).filter((v) => v.season === season);
+  const inSeason = (meta.videos ?? []).filter((v) => v.season === season);
+  // Long-running anime can have a thousand episodes in one season: show them fifty at a time.
+  const PAGE = 50;
+  const ranges = Math.ceil(inSeason.length / PAGE);
+  const latest = progress?.find((p) => inSeason.some((v) => v.id === p.videoId));
+  const [range, setRange] = useState(() =>
+    latest ? Math.floor(Math.max(0, inSeason.findIndex((v) => v.id === latest.videoId)) / PAGE) : 0,
+  );
+  useEffect(() => {
+    if (range >= ranges) setRange(0);
+  }, [season, range, ranges]);
+  const episodes = ranges > 1 ? inSeason.slice(range * PAGE, range * PAGE + PAGE) : inSeason;
 
   if (seasons.length === 0)
     return <EmptyState title="No episodes listed yet" description="Cinemeta has no episode list for this show." />;
@@ -352,6 +367,28 @@ function Episodes({
           })}
         </div>
       </div>
+      {ranges > 1 && (
+        <div role="tablist" aria-label="Episode ranges" className="-mt-1 flex gap-1 overflow-x-auto scrollbar-none">
+          {Array.from({ length: ranges }).map((_, i) => {
+            const first = inSeason[i * PAGE]?.episode;
+            const last = inSeason[Math.min(inSeason.length, (i + 1) * PAGE) - 1]?.episode;
+            return (
+              <button
+                key={i}
+                role="tab"
+                aria-selected={i === range}
+                onClick={() => setRange(i)}
+                className={cx(
+                  "h-8 shrink-0 rounded-full px-3 text-body font-medium tabular-nums",
+                  i === range ? "bg-white/15 text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+                )}
+              >
+                {first}–{last}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <ol className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
         {episodes.map((v) => (
           <EpisodeRow
@@ -454,5 +491,61 @@ function EpisodeRow({
         {overview && <p className="line-clamp-2 text-body text-fg-muted">{overview}</p>}
       </div>
     </li>
+  );
+}
+
+/** The closest titles to this one, scored the same way as your picks. */
+function MoreLikeThis({ meta }: { meta: Meta }) {
+  const { token } = useAuthed();
+  const find = useAction(api.recs.moreLikeThis);
+  const [items, setItems] = useState<RecItem[] | null>(() => similarCache.get(meta.id) ?? null);
+  useEffect(() => {
+    if (similarCache.has(meta.id)) return;
+    let alive = true;
+    find({ token, type: meta.type, id: meta.id }).then(
+      (r) => {
+        similarCache.set(meta.id, r);
+        if (alive) setItems(r);
+      },
+      () => alive && setItems([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [meta.id, meta.type, token, find]);
+  if (!items || items.length < 4) return null;
+  return (
+    <div className="mt-12">
+      <Rail title="More like this">
+        {items.map((item) => (
+          <PosterCard
+            key={item.id}
+            to={`/title/${item.type}/${item.id}`}
+            poster={item.poster ?? art.poster(item.id)}
+            title={item.name}
+            subtitle={item.year}
+          />
+        ))}
+      </Rail>
+    </div>
+  );
+}
+
+type RecItem = FunctionReturnType<typeof api.recs.moreLikeThis>[number];
+const similarCache = new Map<string, RecItem[]>();
+
+/** Long synopses (anime especially) clamp to four lines, with a way to read the rest. */
+function Description({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 320;
+  return (
+    <div className="flex max-w-[60ch] flex-col items-start gap-1">
+      <p className={cx("text-subhead text-fg-muted", !open && "line-clamp-4")}>{text}</p>
+      {long && (
+        <button onClick={() => setOpen((o) => !o)} className="-ml-1 rounded-full px-1 text-body font-medium text-fg hover:underline">
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </div>
   );
 }

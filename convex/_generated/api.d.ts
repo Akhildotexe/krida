@@ -9,6 +9,8 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as catalogs from "../catalogs.js";
+import type * as crons from "../crons.js";
 import type * as engine from "../engine.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
@@ -19,6 +21,7 @@ import type * as library from "../library.js";
 import type * as messages from "../messages.js";
 import type * as profiles from "../profiles.js";
 import type * as progress from "../progress.js";
+import type * as recs from "../recs.js";
 import type * as rooms from "../rooms.js";
 import type * as sources from "../sources.js";
 
@@ -30,6 +33,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  catalogs: typeof catalogs;
+  crons: typeof crons;
   engine: typeof engine;
   http: typeof http;
   invites: typeof invites;
@@ -40,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   profiles: typeof profiles;
   progress: typeof progress;
+  recs: typeof recs;
   rooms: typeof rooms;
   sources: typeof sources;
 }>;

@@ -22,6 +22,7 @@ export type Media = {
   background?: string;
   logo?: string;
   year?: string;
+  ref?: { imdbId: string; season?: number; episode?: number };
 };
 
 export function mediaFor(meta: Meta, video?: Video): Media {
@@ -33,6 +34,7 @@ export function mediaFor(meta: Meta, video?: Video): Media {
     episode: video?.episode,
     name: meta.name,
     episodeTitle: video ? episodeTitle(video) : undefined,
+    ref: video?.imdb_id ? { imdbId: video.imdb_id, season: video.imdbSeason, episode: video.imdbEpisode } : undefined,
     poster: meta.poster,
     background: meta.background,
     logo: meta.logo,

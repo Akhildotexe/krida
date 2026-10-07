@@ -1,0 +1,10 @@
+import { ConvexHttpClient } from "convex/browser";
+import { anyApi } from "convex/server";
+const [url, name, pw] = process.argv.slice(2);
+const c = new ConvexHttpClient(url);
+const profiles = await c.query(anyApi.profiles.list, {});
+const { token } = await c.mutation(anyApi.profiles.signIn, { profileId: profiles.find((p) => p.name === name)._id, password: pw });
+const home = await c.query(anyApi.catalogs.home, { token });
+for (const r of home.rows) console.log(`[${r.style}] ${r.title} (${r.key}): ` + r.items.slice(0, 8).map((i) => i.name + (i.reason ? ` {${i.reason}}` : "")).join(" | "));
+for (const f of home.friends) console.log(`[friend] ${f.title}: ` + f.items.slice(0, 6).map((i) => i.name).join(" | "));
+await c.mutation(anyApi.profiles.signOut, { token });

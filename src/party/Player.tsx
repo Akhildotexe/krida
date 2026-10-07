@@ -305,7 +305,13 @@ export function Player({
   }, []);
 
   // ----- subtitles
-  const subs = useSubtitleOptions(m.type, m.videoId, stream.osHash, stream.size);
+  // Subtitles are indexed by IMDb; anime episodes look them up through their IMDb mapping.
+  const subtitleId = m.ref
+    ? m.ref.season !== undefined && m.ref.episode !== undefined
+      ? `${m.ref.imdbId}:${m.ref.season}:${m.ref.episode}`
+      : m.ref.imdbId
+    : m.videoId;
+  const subs = useSubtitleOptions(m.type, subtitleId, stream.osHash, stream.size);
   const [subPick, setSubPick] = useState<string | null | undefined>(undefined); // undefined = automatic
   const [subOffset, setSubOffset] = useState(0);
   const autoSub = useMemo(

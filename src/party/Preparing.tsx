@@ -37,7 +37,7 @@ export function Preparing({
       {topBar}
       <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-24 text-center">
         <div className="flex max-w-xl flex-col items-center gap-3">
-          <TitleArt imdbId={m.imdbId} name={m.name} size="page" />
+          <TitleArt imdbId={m.imdbId} name={m.name} logo={m.logo} size="page" />
           {(m.episodeTitle || pickedBy) && (
             <p className="text-subhead text-fg-muted">
               {m.episodeTitle && `${episodeLabel(m.season, m.episode)} · ${m.episodeTitle}`}

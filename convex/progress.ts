@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
+import { internal } from "./_generated/api";
 import { mediaValidator } from "./schema";
 
 const FINISHED_RATIO = 0.93;
@@ -20,6 +21,10 @@ export const save = mutation({
     const row = { media, position, duration, finished, hidden: false, updatedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, row);
     else await ctx.db.insert("progress", { profileId: profile._id, ...row });
+    // Starting or finishing something changes what we'd recommend.
+    if (!existing || (finished && !existing.finished)) {
+      await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
+    }
   },
 });
 

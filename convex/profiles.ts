@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { prefsValidator } from "./schema";
 import {
   hashPassword,
   profileFromToken,
@@ -79,7 +80,7 @@ export const update = mutation({
     name: v.optional(v.string()),
     hue: v.optional(v.number()),
     prefs: v.optional(
-      v.object({ audioLang: v.string(), subLang: v.optional(v.string()), sounds: v.boolean() }),
+      prefsValidator,
     ),
   },
   handler: async (ctx, { token, name, hue, prefs }) => {

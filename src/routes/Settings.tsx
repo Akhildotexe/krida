@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { SignOutIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
 import { LANGUAGE_CHOICES } from "../lib/format";
 import { errorMessage } from "../lib/play";
-import { Avatar, Button, cx } from "../components/ui";
+import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
+import { allRowsInOrder } from "../lib/homeRows";
 
 const HUES = [28, 60, 145, 205, 255, 300, 340];
 
@@ -76,6 +77,10 @@ export function Settings() {
         </label>
       </Section>
 
+      <Section title="Home rows">
+        <HomeRows />
+      </Section>
+
       <Section title="Password">
         <PasswordForm />
       </Section>
@@ -86,6 +91,72 @@ export function Settings() {
         </Button>
       </div>
     </main>
+  );
+}
+
+/** Which rows Home shows for this profile, and in what order. */
+function HomeRows() {
+  const { token, me } = useAuthed();
+  const home = useQuery(api.catalogs.home, { token });
+  const update = useMutation(api.profiles.update);
+  if (!home)
+    return (
+      <div className="grid h-24 place-items-center">
+        <Spinner className="text-fg-faint" />
+      </div>
+    );
+  const rows = allRowsInOrder(
+    [
+      { key: "continue", title: "Continue watching" },
+      { key: "mylist", title: "My list" },
+      ...home.rows.map((r) => ({ key: r.key, title: r.title })),
+      ...home.friends.map((r) => ({ key: r.key, title: r.title })),
+    ],
+    home.order,
+  );
+  const hidden = new Set(home.hidden);
+  const save = (patch: { hiddenRows?: string[]; rowOrder?: string[] }) =>
+    void update({ token, prefs: { ...me.prefs, ...patch } });
+  const move = (i: number, by: number) => {
+    const keys = rows.map((r) => r.key);
+    const [k] = keys.splice(i, 1);
+    keys.splice(i + by, 0, k);
+    save({ rowOrder: keys });
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-body text-fg-muted">
+        Picks and “Because you watched” update as you watch. Hidden rows stay hidden; new rows appear at the end.
+      </p>
+      <ul className="-mx-2 flex flex-col">
+        {rows.map((r, i) => (
+          <li key={r.key} className="flex min-h-12 items-center gap-2 rounded-control px-2 hover:bg-white/4">
+            <span className={cx("min-w-0 flex-1 truncate text-body", hidden.has(r.key) ? "text-fg-faint" : "text-fg")}>
+              {r.title}
+            </span>
+            <IconButton size="sm" label={`Move ${r.title} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+              <ArrowUpIcon />
+            </IconButton>
+            <IconButton size="sm" label={`Move ${r.title} down`} disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+              <ArrowDownIcon />
+            </IconButton>
+            <Toggle
+              checked={!hidden.has(r.key)}
+              onChange={(show) =>
+                save({ hiddenRows: show ? home.hidden.filter((k) => k !== r.key) : [...home.hidden, r.key] })
+              }
+            />
+          </li>
+        ))}
+      </ul>
+      {(home.hidden.length > 0 || home.order.length > 0) && (
+        <div>
+          <Button variant="ghost" className="-ml-3" onClick={() => save({ hiddenRows: [], rowOrder: [] })}>
+            Reset to the default rows
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

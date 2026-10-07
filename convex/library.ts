@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
+import { internal } from "./_generated/api";
 
 export const list = query({
   args: { token: v.string() },
@@ -49,5 +50,6 @@ export const toggle = mutation({
       await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: Date.now() });
     }
     if (!saved) for (const r of rows) await ctx.db.delete(r._id);
+    if (saved !== rows.length > 0) await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
   },
 });

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 const BASE = "https://v3-cinemeta.strem.io";
+/** Anime from the AniList rows uses Kitsu ids; this public addon has their details and episodes. */
+const KITSU = "https://anime-kitsu.strem.fun";
 
 export type MediaType = "movie" | "series";
 
@@ -26,6 +28,10 @@ export type Video = {
   thumbnail?: string;
   overview?: string;
   description?: string;
+  /** Anime episodes map back to IMDb, which IntroDB and subtitles understand. */
+  imdb_id?: string;
+  imdbSeason?: number;
+  imdbEpisode?: number;
 };
 
 export type Meta = MetaPreview & {
@@ -81,7 +87,8 @@ export async function searchAll(query: string) {
 
 export function getMeta(type: MediaType, id: string) {
   return cached(`meta:${type}:${id}`, async () => {
-    const body = await getJson<{ meta?: Meta }>(`${BASE}/meta/${type}/${id}.json`);
+    const base = id.startsWith("kitsu:") ? KITSU : BASE;
+    const body = await getJson<{ meta?: Meta }>(`${base}/meta/${type}/${encodeURIComponent(id)}.json`);
     if (!body.meta) throw new Error("Not found");
     const meta = { ...body.meta, type };
     meta.videos = (meta.videos ?? [])
@@ -95,11 +102,14 @@ export function peekMeta(type: MediaType, id: string) {
   return cache.get(`meta:${type}:${id}`) as Promise<Meta> | undefined;
 }
 
+/** Metahub artwork by IMDb id. Other ids (anime) bring their own artwork, so these are undefined. */
+const metahub = (kind: string, id: string) =>
+  id.startsWith("tt") ? `https://images.metahub.space/${kind}/${id}/img` : undefined;
 export const art = {
-  poster: (id: string) => `https://images.metahub.space/poster/medium/${id}/img`,
-  background: (id: string) => `https://images.metahub.space/background/medium/${id}/img`,
-  backgroundLarge: (id: string) => `https://images.metahub.space/background/large/${id}/img`,
-  logo: (id: string) => `https://images.metahub.space/logo/medium/${id}/img`,
+  poster: (id: string) => metahub("poster/medium", id),
+  background: (id: string) => metahub("background/medium", id),
+  backgroundLarge: (id: string) => metahub("background/large", id),
+  logo: (id: string) => metahub("logo/medium", id),
 };
 
 export function episodeTitle(v: Video) {

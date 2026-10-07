@@ -19,7 +19,7 @@ export class SourceError extends Error {}
 
 let cachedEncryptedPassword: string | undefined;
 
-async function aioManifestBase() {
+export async function aioManifestBase() {
   const base = env("AIOSTREAMS_URL").replace(/\/$/, "");
   const uuid = env("AIOSTREAMS_UUID");
   if (!cachedEncryptedPassword) {

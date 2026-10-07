@@ -34,6 +34,13 @@ function autoCandidates(items: RawSource[]) {
 
 class Superseded extends Error {}
 
+/** Skip times by IMDb id; anime episodes use the IMDb episode they map to. */
+function segmentsFor(media: Media) {
+  if (media.ref) return fetchSegments(media.ref.imdbId, media.ref.season, media.ref.episode);
+  if (!media.imdbId.startsWith("tt")) return Promise.resolve({} as Awaited<ReturnType<typeof fetchSegments>>);
+  return media.type === "series" ? fetchSegments(media.imdbId, media.season, media.episode) : fetchSegments(media.imdbId);
+}
+
 /**
  * Find sources, hand one to TorBox, and start TorBox's browser stream. Tries the given source, or the
  * best few automatically. `step` reports progress and throws Superseded if nobody wants this anymore.
@@ -46,10 +53,7 @@ async function buildStream(
 ): Promise<Id<"streams">> {
   await step("Finding sources…");
   const items = await loadSources(ctx, media.type, media.videoId);
-  const segmentsLookup =
-    media.type === "series"
-      ? fetchSegments(media.imdbId, media.season, media.episode)
-      : fetchSegments(media.imdbId);
+  const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
   const candidates = index !== undefined ? [index] : autoCandidates(items);
 
@@ -119,11 +123,7 @@ export const prepare = internalAction({
       if (warm) {
         console.log(`prepared ${media.videoId} from a warm stream`);
         // Skip times may have been added to IntroDB since this was prepared.
-        const segments = await fetchSegments(
-          media.imdbId,
-          media.type === "series" ? media.season : undefined,
-          media.type === "series" ? media.episode : undefined,
-        );
+        const segments = await segmentsFor(media);
         await ctx.runMutation(internal.engine.patchSegments, {
           streamId,
           intro: segments.intro ?? warm.intro,

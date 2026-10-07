@@ -14,6 +14,49 @@ export const mediaValidator = v.object({
   background: v.optional(v.string()),
   logo: v.optional(v.string()),
   year: v.optional(v.string()),
+  // For anime (Kitsu ids): the same episode on IMDb, which IntroDB and subtitles understand.
+  ref: v.optional(v.object({ imdbId: v.string(), season: v.optional(v.number()), episode: v.optional(v.number()) })),
+});
+
+export const prefsValidator = v.object({
+  audioLang: v.string(),
+  subLang: v.optional(v.string()),
+  sounds: v.boolean(),
+  // Home rows this profile hid, and its own order for them (row keys).
+  hiddenRows: v.optional(v.array(v.string())),
+  rowOrder: v.optional(v.array(v.string())),
+});
+
+/** A title as catalogs and the recommender see it: display fields plus the features used to compare. */
+export const catalogItemValidator = v.object({
+  id: v.string(),
+  type: v.union(v.literal("movie"), v.literal("series")),
+  name: v.string(),
+  poster: v.optional(v.string()),
+  background: v.optional(v.string()),
+  logo: v.optional(v.string()),
+  year: v.optional(v.string()),
+  description: v.optional(v.string()),
+  rating: v.optional(v.number()),
+  popularity: v.optional(v.number()),
+  genres: v.array(v.string()),
+  cast: v.array(v.string()),
+  director: v.array(v.string()),
+  writer: v.array(v.string()),
+});
+
+export const recItemValidator = v.object({
+  id: v.string(),
+  type: v.union(v.literal("movie"), v.literal("series")),
+  name: v.string(),
+  poster: v.optional(v.string()),
+  background: v.optional(v.string()),
+  logo: v.optional(v.string()),
+  year: v.optional(v.string()),
+  description: v.optional(v.string()),
+  rating: v.optional(v.number()),
+  genres: v.array(v.string()),
+  reason: v.optional(v.string()),
 });
 
 export const queueItemValidator = v.object({
@@ -42,12 +85,37 @@ export default defineSchema({
     order: v.number(),
     failedAttempts: v.number(),
     lockedUntil: v.optional(v.number()),
-    prefs: v.object({
-      audioLang: v.string(),
-      subLang: v.optional(v.string()),
-      sounds: v.boolean(),
-    }),
+    prefs: prefsValidator,
   }),
+
+  // Catalog rows (AIOStreams catalogs, Cinemeta popular and genre rows), refreshed on a schedule so
+  // the home screen reads them instantly.
+  catalogCache: defineTable({
+    key: v.string(),
+    title: v.string(),
+    type: v.union(v.literal("movie"), v.literal("series")),
+    source: v.string(),
+    items: v.array(catalogItemValidator),
+    fetchedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  // Features for titles someone watched, to compare candidates against.
+  metaCache: defineTable({
+    item: catalogItemValidator,
+    fetchedAt: v.number(),
+  }).index("by_item_id", ["item.id"]),
+
+  // Recommendation rows per profile, recomputed when what they watch changes.
+  recs: defineTable({
+    profileId: v.id("profiles"),
+    kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
+    title: v.string(),
+    seedId: v.optional(v.string()),
+    genres: v.optional(v.array(v.string())),
+    items: v.array(recItemValidator),
+    order: v.number(),
+    computedAt: v.number(),
+  }).index("by_profile", ["profileId", "order"]),
 
   sessions: defineTable({
     profileId: v.id("profiles"),

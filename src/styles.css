@@ -262,3 +262,13 @@
     0 1px 2px oklch(0 0 0 / 0.9);
   font-weight: 500;
 }
+
+/* Hero rotation: the active indicator fills over the slide's time, then the slide advances. */
+@keyframes hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
