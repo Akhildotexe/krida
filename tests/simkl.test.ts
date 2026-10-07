@@ -38,6 +38,17 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("ratings", () => {
+  test("the support readback selects the requested title without returning connection credentials", async () => {
+    const { t, profileId } = await fixture();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ movies: [
+      { movie: { ids: { imdb: "tt0000001" } }, user_rating: 9 },
+      { movie: { ids: { imdb: movie.id } }, user_rating: 7 },
+    ] })));
+    const result = await t.action(internal.simkl.inspect, { profileId, path: "/sync/ratings", id: movie.id });
+    expect(result).toMatchObject({ movies: { count: 2, sample: [{ user_rating: 7 }] } });
+    expect(JSON.stringify(result)).not.toContain("fake-token");
+  });
+
   test("rating several titles books one recommendation refresh", async () => {
     const { t, profileId } = await fixture();
     for (let i = 0; i < 10; i++) {

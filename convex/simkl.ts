@@ -1088,13 +1088,20 @@ export const forTitle = query({
 
 /** Debugging aid (CLI only): a few raw rows of one Simkl bucket, without any tokens. */
 export const inspect = internalAction({
-  args: { profileId: v.id("profiles"), path: v.string(), params: v.optional(v.record(v.string(), v.string())) },
-  handler: async (ctx, { profileId, path, params }) => {
+  args: { profileId: v.id("profiles"), path: v.string(), params: v.optional(v.record(v.string(), v.string())), id: v.optional(v.string()) },
+  handler: async (ctx, { profileId, path, params, id }) => {
     const conn: Doc<"connections"> | null = await ctx.runQuery(internal.simkl.connection, { profileId });
     if (!conn) return null;
     const body = await simkl<any>(path, await freshToken(ctx, conn), { params: params ?? {} });
     const out: Record<string, unknown> = {};
-    for (const [k, list] of Object.entries(body ?? {})) out[k] = Array.isArray(list) ? { count: list.length, sample: list.slice(0, 2) } : list;
+    for (const [k, list] of Object.entries(body ?? {})) {
+      if (!Array.isArray(list)) { out[k] = list; continue; }
+      const matching = id ? list.filter((row) => {
+        const ids = (row?.movie ?? row?.show ?? row?.anime)?.ids;
+        return ids?.imdb === id || (ids?.kitsu !== undefined && `kitsu:${ids.kitsu}` === id);
+      }) : list;
+      out[k] = { count: list.length, sample: matching.slice(0, 2) };
+    }
     return out;
   },
 });
