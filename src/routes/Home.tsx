@@ -13,6 +13,7 @@ import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, usePlay, type Media } from "../lib/play";
 import { orderRows } from "../lib/homeRows";
 import { Art, PosterCard } from "../components/artwork";
+import { CardActions } from "../components/actions";
 import { Rail } from "../components/rail";
 import { Button, cx, IconButton } from "../components/ui";
 import { MakeItYours, StarterSheet } from "../components/taste";
@@ -75,6 +76,12 @@ export function Home() {
                 poster={item.poster ?? art.poster(item.imdbId)}
                 title={item.name}
                 subtitle={item.year}
+                actions={
+                  <CardActions
+                    undo
+                    item={{ id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year }}
+                  />
+                }
               />
             ))}
           </Rail>
@@ -99,6 +106,7 @@ export function Home() {
                   poster={item.poster ?? art.poster(item.id)}
                   title={item.name}
                   subtitle={item.reason ?? item.year}
+                  actions={<CardActions item={item} />}
                 />
               ))}
             </Rail>

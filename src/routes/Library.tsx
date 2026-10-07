@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art } from "../lib/cinemeta";
 import { PosterCard, TypeBadge } from "../components/artwork";
+import { CardActions } from "../components/actions";
 import { ButtonLink, EmptyState, Segmented, Spinner } from "../components/ui";
 
 type Tab = "list" | "watching" | "watched";
@@ -100,6 +101,7 @@ export function Library() {
                 subtitle={i.note}
                 progress={"progress" in i ? i.progress : undefined}
                 badge={kind === "all" ? <TypeBadge type={i.type} /> : undefined}
+                actions={<CardActions item={i} undo={tab === "list"} />}
               />
             </li>
           ))}

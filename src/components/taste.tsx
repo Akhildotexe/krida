@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { HeartIcon, SparkleIcon, ThumbsDownIcon, ThumbsUpIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
+import { useRate } from "../lib/mine";
 import { art } from "../lib/cinemeta";
 import { Art } from "./artwork";
 import { Sheet } from "./sheet";
@@ -51,24 +52,44 @@ export function RatePills({
   );
 }
 
-/**
- * The rate control on a title page: one button showing your rating, which opens the three choices.
- * Rating is occasional, so the choices stay tucked away until asked for.
- */
+/** The rate control on a title page. */
 export function RateButton({ item }: { item: Item }) {
   const { token } = useAuthed();
   const saved = useQuery(api.feedback.forTitle, { token, id: item.id });
-  const set = useMutation(api.feedback.set);
-  const [optimistic, setOptimistic] = useState<Rating | null | undefined>(undefined);
+  const rate = useRate();
+  return <RateMenu value={saved ?? null} loading={saved === undefined} onChange={(value) => rate(item, value)} />;
+}
+
+/**
+ * One button showing your rating, which opens the three choices above it. Rating is occasional, so
+ * the choices stay tucked away until asked for. `end` lines them up with the button's right edge,
+ * for buttons in a corner.
+ */
+export function RateMenu({
+  value,
+  onChange,
+  size = "lg",
+  align = "center",
+  loading = false,
+}: {
+  value: Rating | null;
+  onChange: (next: Rating | null) => void;
+  size?: "sm" | "lg";
+  align?: "center" | "end";
+  loading?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const value = optimistic !== undefined ? optimistic : (saved ?? null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => setOptimistic(undefined), [saved]);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
@@ -80,13 +101,22 @@ export function RateButton({ item }: { item: Item }) {
   const current = CHOICES.find((c) => c.value === value);
   const Icon = current?.icon ?? ThumbsUpIcon;
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <IconButton
+        ref={trigger}
         label={current ? `Your rating: ${current.label}. Change it` : "Rate this"}
-        size="lg"
+        size={size}
         tone="glass"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        aria-busy={loading}
+        aria-disabled={loading}
+        onClick={() => !loading && setOpen((o) => !o)}
       >
         <Icon weight={current ? "fill" : "regular"} className={cx(current && value !== "down" && "text-accent")} />
       </IconButton>
@@ -97,15 +127,19 @@ export function RateButton({ item }: { item: Item }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.1 } }}
             transition={{ type: "spring", duration: 0.25, bounce: 0 }}
-            style={{ transformOrigin: "bottom center" }}
-            className="absolute bottom-[calc(100%+8px)] left-1/2 z-20 -translate-x-1/2 rounded-full bg-raised p-1 shadow-overlay"
+            style={{ transformOrigin: align === "end" ? "bottom right" : "bottom center" }}
+            className={cx(
+              "absolute bottom-[calc(100%+8px)] z-20 rounded-full bg-raised p-1 shadow-overlay",
+              align === "end" ? "-right-1" : "left-1/2 -translate-x-1/2",
+            )}
           >
             <RatePills
+              size={size === "sm" ? "sm" : "md"}
               value={value}
               onChange={(next) => {
-                setOptimistic(next);
                 setOpen(false);
-                void set({ token, item, value: next }).catch(() => setOptimistic(undefined));
+                trigger.current?.focus();
+                onChange(next);
               }}
             />
           </motion.div>

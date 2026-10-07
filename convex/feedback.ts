@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireProfile } from "./lib/auth";
@@ -49,6 +50,37 @@ export const set = mutation({
       await ctx.db.patch(me._id, { recsJobId });
     }
     return null;
+  },
+});
+
+/** Paged once per browsing session; Krida thumbs take precedence over the Simkl fallback. */
+export const mine = query({
+  args: {
+    token: v.string(),
+    source: v.union(v.literal("krida"), v.literal("simkl")),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(v.object({ id: v.string(), value: valueValidator })),
+  handler: async (ctx, { token, source, paginationOpts }) => {
+    const me = await requireProfile(ctx, token);
+    if (source === "simkl") {
+      const result = await ctx.db
+        .query("tracked")
+        .withIndex("by_profile", (q) => q.eq("profileId", me._id))
+        .paginate(paginationOpts);
+      return {
+        ...result,
+        page: result.page.flatMap<{ id: string; value: "down" | "up" | "love" }>((t) => {
+          const value = thumbFor(t.rating);
+          return value === "down" || value === "up" || value === "love" ? [{ id: t.id, value }] : [];
+        }),
+      };
+    }
+    const rows = await ctx.db
+      .query("feedback")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
+      .paginate(paginationOpts);
+    return { ...rows, page: rows.page.map((r) => ({ id: r.id, value: r.value })) };
   },
 });
 
