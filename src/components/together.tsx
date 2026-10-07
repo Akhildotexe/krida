@@ -1,0 +1,119 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "convex/react";
+import { CheckIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { useAuthed } from "../lib/session";
+import { art } from "../lib/cinemeta";
+import { episodeLabel } from "../lib/format";
+import type { Media } from "../lib/play";
+import { Sheet } from "./sheet";
+import { Art } from "./artwork";
+import { Avatar, Button, cx } from "./ui";
+
+export function WatchTogetherSheet({
+  media,
+  onClose,
+  onStart,
+}: {
+  media: Media | null;
+  onClose: () => void;
+  onStart: (inviteIds: Id<"profiles">[]) => Promise<void>;
+}) {
+  const { me } = useAuthed();
+  const profiles = useQuery(api.profiles.list);
+  const others = (profiles ?? []).filter((p) => p._id !== me._id);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (media) setPicked(new Set(others.map((o) => o._id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media?.videoId, profiles?.length]);
+
+  const names = others.filter((o) => picked.has(o._id)).map((o) => o.name);
+  const label = names.length ? `Start and invite ${names.join(" and ")}` : "Start without inviting";
+
+  return (
+    <Sheet
+      open={!!media}
+      onClose={onClose}
+      variant="center"
+      title="Watch together"
+      description="You both get the same stream, and play, pause and seeking stay in sync."
+      footer={
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          loading={busy}
+          icon={<UsersThreeIcon weight="bold" />}
+          onClick={async () => {
+            setBusy(true);
+            await onStart(others.filter((o) => picked.has(o._id)).map((o) => o._id));
+            setBusy(false);
+            onClose();
+          }}
+        >
+          {label}
+        </Button>
+      }
+    >
+      {media && (
+        <div className="flex flex-col gap-6">
+          <div className="flex items-center gap-3 rounded-card bg-white/4 p-2">
+            <Art
+              src={media.background ?? art.background(media.imdbId)}
+              alt=""
+              fallbackTitle={media.name}
+              className="aspect-video w-24 shrink-0 rounded-[8px] img-outline"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-body font-medium">{media.name}</p>
+              <p className="truncate text-caption text-fg-faint">
+                {media.episodeTitle ? `${episodeLabel(media.season, media.episode)} · ${media.episodeTitle}` : media.year}
+              </p>
+            </div>
+          </div>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-body font-medium text-fg-muted">Invite</legend>
+            {others.length === 0 && <p className="text-body text-fg-faint">There’s nobody else to invite yet.</p>}
+            {others.map((o) => {
+              const on = picked.has(o._id);
+              return (
+                <label
+                  key={o._id}
+                  className="flex h-14 cursor-pointer items-center gap-3 rounded-control px-2 hover:bg-white/6 has-focus-visible:outline-2 has-focus-visible:outline-accent"
+                >
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={on}
+                    onChange={() =>
+                      setPicked((s) => {
+                        const n = new Set(s);
+                        if (n.has(o._id)) n.delete(o._id);
+                        else n.add(o._id);
+                        return n;
+                      })
+                    }
+                  />
+                  <Avatar name={o.name} hue={o.hue} size={36} />
+                  <span className="flex-1 text-subhead">{o.name}</span>
+                  <span
+                    className={cx(
+                      "grid size-6 place-items-center rounded-full text-[14px]",
+                      on ? "bg-accent text-on-accent" : "ring-1 ring-fg-faint ring-inset",
+                    )}
+                  >
+                    {on && <CheckIcon weight="bold" />}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        </div>
+      )}
+    </Sheet>
+  );
+}

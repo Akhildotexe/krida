@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
+import { ArrowRightIcon, ArrowLeftIcon } from "@phosphor-icons/react";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { useSession } from "../lib/session";
+import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
+import { Wordmark } from "../components/nav";
+
+export function ProfileGate() {
+  const profiles = useQuery(api.profiles.list);
+  const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
+  const profile = profiles?.find((p) => p._id === selected);
+
+  return (
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16">
+      <Glow hue={profile?.hue ?? 60} />
+      <div className="relative flex w-full max-w-md flex-col items-center gap-12">
+        <Wordmark className="text-display" />
+        {profiles === undefined ? (
+          <Spinner className="text-fg-faint" />
+        ) : profile ? (
+          <PasswordStep key={profile._id} profile={profile} onBack={() => setSelected(null)} />
+        ) : (
+          <div className="flex flex-col items-center gap-8">
+            <h1 className="text-title font-medium text-fg-muted">Who’s watching?</h1>
+            <ul className="flex flex-wrap justify-center gap-8">
+              {profiles.map((p, i) => (
+                <li key={p._id} className="rise-in" style={{ ["--i" as string]: i }}>
+                  <button
+                    onClick={() => setSelected(p._id)}
+                    className="group press flex flex-col items-center gap-3 rounded-sheet p-2"
+                  >
+                    <Avatar
+                      name={p.name}
+                      hue={p.hue}
+                      size={112}
+                      className="ring-0 ring-fg/80 ring-offset-4 ring-offset-page group-hover:ring-2"
+                    />
+                    <span className="text-subhead text-fg-muted group-hover:text-fg">{p.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {profiles.length === 0 && (
+              <p className="max-w-[40ch] text-center text-body text-fg-muted">
+                No profiles yet. They are created from the server with <code>profiles:seed</code>.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function PasswordStep({
+  profile,
+  onBack,
+}: {
+  profile: { _id: Id<"profiles">; name: string; hue: number };
+  onBack: () => void;
+}) {
+  const { setToken } = useSession();
+  const signIn = useMutation(api.profiles.signIn);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!password) {
+      setError("Enter your password");
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signIn({ profileId: profile._id, password });
+      if (result.ok) setToken(result.token);
+      else {
+        setError(result.message);
+        setPassword("");
+        input.current?.focus();
+      }
+    } catch (err) {
+      setError(err instanceof ConvexError ? (err.data as { message: string }).message : "Couldn't sign in. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="rise-in flex w-full flex-col items-center gap-6">
+      <div className="flex flex-col items-center gap-3">
+        <Avatar name={profile.name} hue={profile.hue} size={96} />
+        <h1 className="text-title font-semibold">{profile.name}</h1>
+      </div>
+      <div className="flex w-full max-w-xs flex-col gap-2">
+        <label htmlFor="password" className="sr-only">
+          Password
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            ref={input}
+            id="password"
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="Password"
+            aria-invalid={!!error}
+            aria-describedby="password-error"
+            className={cx(
+              "h-12 min-w-0 flex-1 rounded-full bg-white/8 px-5 text-subhead text-fg placeholder:text-fg-faint",
+              "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              error && "outline-2 outline-danger/70",
+            )}
+          />
+          <IconButton
+            type="submit"
+            label="Sign in"
+            size="lg"
+            className="bg-accent text-on-accent hover:bg-accent-hover"
+            aria-busy={busy || undefined}
+          >
+            {busy ? <Spinner /> : <ArrowRightIcon weight="bold" />}
+          </IconButton>
+        </div>
+        <p id="password-error" role="alert" className="h-5 px-5 text-body text-danger">
+          {error}
+        </p>
+      </div>
+      <Button type="button" variant="ghost" icon={<ArrowLeftIcon />} onClick={onBack}>
+        Switch profile
+      </Button>
+    </form>
+  );
+}
+
+/** A soft wash of the profile's color behind the gate. */
+function Glow({ hue }: { hue: number }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 transition-[background] duration-500"
+      style={{
+        background: `radial-gradient(60% 50% at 50% 0%, oklch(0.4 0.08 ${hue} / 0.35), transparent 70%)`,
+      }}
+    />
+  );
+}

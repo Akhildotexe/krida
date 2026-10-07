@@ -1,0 +1,87 @@
+import { useEffect, useRef } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { useAuthed } from "../lib/session";
+import { playInvite } from "../lib/sound";
+import { episodeLabel } from "../lib/format";
+import { Avatar, Button } from "./ui";
+import { Art } from "./artwork";
+
+/**
+ * Invites come from somewhere else, so they are one of the few things that earn a toast. It stays
+ * until answered, and a quiet chime plays if sounds are on.
+ */
+export function InviteListener() {
+  const { token } = useAuthed();
+  const invites = useQuery(api.invites.mine, { token });
+  const respond = useMutation(api.invites.respond);
+  const navigate = useNavigate();
+  const shown = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!invites) return;
+    const live = new Set(invites.map((i) => i._id as string));
+    // Dismiss toasts for invites that were answered elsewhere or expired.
+    for (const id of shown.current) {
+      if (!live.has(id)) {
+        toast.dismiss(id);
+        shown.current.delete(id);
+      }
+    }
+    for (const invite of invites) {
+      if (shown.current.has(invite._id)) continue;
+      shown.current.add(invite._id);
+      playInvite();
+      const what = invite.media.episodeTitle
+        ? `${invite.media.name} · ${episodeLabel(invite.media.season, invite.media.episode)}`
+        : invite.media.name;
+      const join = async (inviteId: Id<"invites">, roomId: Id<"rooms">) => {
+        toast.dismiss(inviteId);
+        await respond({ token, inviteId, accept: true }).catch(() => {});
+        navigate(`/watch/${roomId}`);
+      };
+      toast.custom(
+        () => (
+          <div className="flex w-[min(380px,calc(100vw-32px))] gap-3 rounded-card bg-overlay p-3 shadow-overlay">
+            <Art
+              src={invite.media.poster}
+              alt=""
+              fallbackTitle={invite.media.name}
+              className="aspect-2/3 w-14 shrink-0 rounded-[8px] img-outline"
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <Avatar name={invite.from.name} hue={invite.from.hue} size={20} />
+                <p className="truncate text-body font-medium text-fg">{invite.from.name} invited you</p>
+              </div>
+              <p className="truncate text-body text-fg-muted" title={what}>
+                {what}
+              </p>
+              <div className="mt-2 flex gap-2">
+                <Button variant="primary" className="h-8 px-3" onClick={() => join(invite._id, invite.roomId)}>
+                  Join
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-8 px-3"
+                  onClick={() => {
+                    toast.dismiss(invite._id);
+                    void respond({ token, inviteId: invite._id, accept: false });
+                  }}
+                >
+                  Not now
+                </Button>
+              </div>
+            </div>
+          </div>
+        ),
+        { id: invite._id, duration: Infinity },
+      );
+    }
+  }, [invites, navigate, respond, token]);
+
+  return null;
+}

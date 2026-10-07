@@ -1,0 +1,32 @@
+# Krida — product feel
+
+**Who:** two friends (Kausthubh and one friend). Each has a profile with a password. They know the app well after a week.
+
+**How often:** a few evenings a week, one long session at a time (an episode or a film, 30–180 min). Most time is spent in
+the player; browsing is short and goal-directed ("put on Dune", "next episode").
+
+**State of mind:** relaxed, social, a little impatient between "I want to watch X" and the picture starting.
+
+**Three words:** cinematic, calm, together.
+
+## Dials
+
+- **Density: comfortable.** Big artwork, generous gaps, 44px touch targets. Lists of sources are the one dense place
+  (people scan them), so rows there are compact but still 48px tall.
+- **Pace: instant for frequent, animated for rare.** Hover, tabs, player controls: instant or ≤150ms. Opening a title,
+  the source sheet, joining a party: 200–300ms with `--ease-snappy`. Exits are half as long.
+- **Tone: quiet, artwork leads.** Neutrals tinted warm (hue 60, chroma ≤0.012). One accent (marigold) only for the
+  primary action (Play) and the current selection. Status colors only for status.
+
+## Novelty budget
+
+Spent on two rare moments only: an invite arriving (soft two-note chime + toast that stays until answered) and both
+people landing in the same room (a short "you're watching together" moment). Everything else stays out of the way.
+
+## Rules
+
+- Dark only. It is a cinema app; the page is `oklch(0.145 …)`, never #000, and surfaces get lighter as they rise.
+- Artwork has fixed aspect ratios (posters 2:3, backdrops 16:9) and a 10% inset outline; missing art has a designed
+  fallback, never a grey hole.
+- Every wait over 1s says what it is doing ("Finding sources…", "Adding to TorBox…", "Starting stream…").
+- Secrets (TorBox key, AIOStreams credentials, playback URLs) never reach the browser.

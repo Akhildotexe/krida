@@ -1,0 +1,285 @@
+import { useEffect, useState } from "react";
+import { useMutation } from "convex/react";
+import { toast } from "sonner";
+import { SignOutIcon } from "@phosphor-icons/react";
+import { api } from "../../convex/_generated/api";
+import { useAuthed, useSession } from "../lib/session";
+import { LANGUAGE_CHOICES } from "../lib/format";
+import { errorMessage } from "../lib/play";
+import { Avatar, Button, cx } from "../components/ui";
+
+const HUES = [28, 60, 145, 205, 255, 300, 340];
+
+export function Settings() {
+  const { token, me } = useAuthed();
+  const { signOut } = useSession();
+  const update = useMutation(api.profiles.update);
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-col gap-12 px-4 pt-20 pb-16 md:pt-24">
+      <div className="flex items-center gap-4">
+        <Avatar name={me.name} hue={me.hue} size={64} />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-display font-semibold">{me.name}</h1>
+          <p className="text-body text-fg-muted">Your profile, playback and password</p>
+        </div>
+      </div>
+
+      <Section title="Profile">
+        <NameField key={me.name} />
+        <Field label="Color">
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profile color">
+            {HUES.map((h) => (
+              <button
+                key={h}
+                role="radio"
+                aria-checked={me.hue === h}
+                aria-label={`Hue ${h}`}
+                onClick={() => void update({ token, hue: h })}
+                className={cx(
+                  "press size-9 rounded-full ring-offset-2 ring-offset-page",
+                  me.hue === h ? "ring-2 ring-fg" : "hover:ring-2 hover:ring-fg-faint",
+                )}
+                style={{ background: `linear-gradient(140deg in oklch, oklch(0.72 0.13 ${h}), oklch(0.5 0.14 ${h + 30}))` }}
+              />
+            ))}
+          </div>
+        </Field>
+      </Section>
+
+      <Section title="Playback">
+        <Field label="Audio language" htmlFor="audioLang" hint="Picked automatically when a file has it.">
+          <Select
+            id="audioLang"
+            value={me.prefs.audioLang}
+            onChange={(v) => void update({ token, prefs: { ...me.prefs, audioLang: v } })}
+            options={LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))}
+          />
+        </Field>
+        <Field label="Subtitles" htmlFor="subLang" hint="Turned on automatically in this language.">
+          <Select
+            id="subLang"
+            value={me.prefs.subLang ?? ""}
+            onChange={(v) => void update({ token, prefs: { ...me.prefs, subLang: v || undefined } })}
+            options={[{ value: "", label: "Off" }, ...LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))]}
+          />
+        </Field>
+        <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
+          <span>
+            <span className="block text-body font-medium">Sounds</span>
+            <span className="block text-body text-fg-muted">A quiet chime when you’re invited or someone joins</span>
+          </span>
+          <Toggle
+            checked={me.prefs.sounds}
+            onChange={(sounds) => void update({ token, prefs: { ...me.prefs, sounds } })}
+          />
+        </label>
+      </Section>
+
+      <Section title="Password">
+        <PasswordForm />
+      </Section>
+
+      <div>
+        <Button variant="danger" icon={<SignOutIcon />} onClick={() => void signOut()}>
+          Sign out of {me.name}
+        </Button>
+      </div>
+    </main>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className="text-caption font-semibold tracking-[0.08em] text-fg-faint uppercase">{title}</h2>
+      <div className="flex flex-col gap-6 rounded-sheet bg-surface p-6 shadow-raised">{children}</div>
+    </section>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  error?: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={htmlFor} className="text-body font-medium">
+        {label}
+      </label>
+      {children}
+      {/* Fields that can fail keep their error line reserved, so nothing below jumps. */}
+      {(hint || error !== undefined) && (
+        <p className={cx("min-h-5 text-body", error ? "text-danger" : "text-fg-faint")}>{error || hint}</p>
+      )}
+    </div>
+  );
+}
+
+const inputClass =
+  "h-12 w-full rounded-control bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint outline-none ring-1 ring-line ring-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+function NameField() {
+  const { token, me } = useAuthed();
+  const update = useMutation(api.profiles.update);
+  const [name, setName] = useState(me.name);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dirty = name.trim() !== me.name;
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!dirty) return;
+        setSaving(true);
+        try {
+          await update({ token, name });
+          setError(null);
+        } catch (err) {
+          setError(errorMessage(err, "Couldn't save the name"));
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <Field label="Name" htmlFor="name" error={error ?? undefined}>
+        <div className="flex gap-2">
+          <input
+            id="name"
+            value={name}
+            maxLength={24}
+            autoComplete="nickname"
+            onChange={(e) => setName(e.target.value)}
+            className={inputClass}
+          />
+          {dirty && (
+            <Button type="submit" variant="primary" className="h-12" loading={saving}>
+              Save
+            </Button>
+          )}
+        </div>
+      </Field>
+    </form>
+  );
+}
+
+function PasswordForm() {
+  const { token } = useAuthed();
+  const change = useMutation(api.profiles.changePassword);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [errors, setErrors] = useState<{ current?: string; next?: string }>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setErrors({});
+  }, [current, next]);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!current) return setErrors({ current: "Enter your current password" });
+        if (next.length < 6) return setErrors({ next: "Use at least 6 characters" });
+        setSaving(true);
+        try {
+          const result = await change({ token, current, next });
+          if (result.ok) {
+            setCurrent("");
+            setNext("");
+            toast("Password changed. Other devices were signed out.");
+          } else setErrors({ [result.field]: result.message });
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <input type="text" autoComplete="username" className="hidden" readOnly value="" aria-hidden tabIndex={-1} />
+      <Field label="Current password" htmlFor="current" error={errors.current ?? null}>
+        <input
+          id="current"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          className={inputClass}
+        />
+      </Field>
+      <Field label="New password" htmlFor="next" error={errors.next ?? null}>
+        <input
+          id="next"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          className={inputClass}
+        />
+      </Field>
+      <div>
+        <Button type="submit" loading={saving}>
+          Change password
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Select({
+  id,
+  value,
+  onChange,
+  options,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={cx(inputClass, "appearance-auto")}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer absolute inset-0 cursor-pointer opacity-0"
+      />
+      <span
+        aria-hidden
+        className={cx(
+          "h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+          checked ? "bg-accent" : "bg-white/15",
+        )}
+      />
+      <span
+        aria-hidden
+        className={cx(
+          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-200 ease-snappy",
+          checked && "translate-x-5",
+        )}
+      />
+    </span>
+  );
+}

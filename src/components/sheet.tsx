@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { XIcon } from "@phosphor-icons/react";
+import { cx, IconButton } from "./ui";
+
+/**
+ * A modal panel on <dialog>: focus moves in and returns to the trigger, the page behind is inert,
+ * Escape and the backdrop close it. Bottom sheet on phones, side panel from 768px.
+ */
+export function Sheet({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  variant = "side",
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  variant?: "side" | "center";
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    setShown(false);
+    const t = setTimeout(() => {
+      ref.current?.close();
+      setMounted(false);
+    }, 140);
+    return () => clearTimeout(t);
+  }, [open]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!mounted || !open || !el) return;
+    if (!el.open) el.showModal();
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, [mounted, open]);
+
+  if (!mounted) return null;
+
+  return (
+    <dialog
+      ref={ref}
+      data-shown={shown || undefined}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+      className={cx(
+        "fixed m-0 flex flex-col overflow-hidden bg-raised p-0 text-fg shadow-overlay",
+        "backdrop:bg-black/60 backdrop:transition-opacity backdrop:duration-200",
+        "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
+        "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
+        variant === "side" &&
+          "inset-x-0 top-auto bottom-0 max-h-[88dvh] w-full max-w-none rounded-t-sheet translate-y-6 data-shown:translate-y-0 " +
+            "md:inset-y-0 md:right-0 md:left-auto md:h-dvh md:max-h-dvh md:w-[460px] md:rounded-none md:rounded-l-sheet md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
+        variant === "center" &&
+          "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] max-w-[420px] rounded-sheet scale-95 data-shown:scale-100",
+      )}
+    >
+      <div className="flex items-start gap-3 px-6 pt-6 pb-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-title font-semibold">{title}</h2>
+          {description && <div className="mt-1 text-body text-fg-muted">{description}</div>}
+        </div>
+        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2">
+          <XIcon />
+        </IconButton>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">{children}</div>
+      {footer && <div className="border-t border-line px-6 py-4">{footer}</div>}
+    </dialog>
+  );
+}

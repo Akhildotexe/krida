@@ -1,0 +1,105 @@
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { cx } from "./ui";
+
+/** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
+export function Art({
+  src,
+  alt,
+  fallbackTitle,
+  className,
+  imgClassName,
+  eager,
+}: {
+  src?: string;
+  alt: string;
+  fallbackTitle?: string;
+  className?: string;
+  imgClassName?: string;
+  eager?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const showImage = src && !failed;
+  // Callers may position the frame themselves (a full-bleed backdrop); don't fight their classes.
+  const positioned = /(^|\s)(absolute|fixed)(\s|$)/.test(className ?? "");
+  const painted = /(^|\s)bg-/.test(className ?? "");
+  return (
+    <div className={cx(!positioned && "relative", "overflow-hidden", !painted && "bg-surface", className)}>
+      {showImage && (
+        <img
+          src={src}
+          alt={alt}
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={cx(
+            "absolute inset-0 size-full object-cover transition-opacity duration-300",
+            loaded ? "opacity-100" : "opacity-0",
+            imgClassName,
+          )}
+        />
+      )}
+      {!showImage && fallbackTitle && (
+        <div className="absolute inset-0 grid place-items-center bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))] p-3">
+          <span className="line-clamp-4 text-center font-display text-subhead text-fg-muted">{fallbackTitle}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PosterCard({
+  to,
+  poster,
+  title,
+  subtitle,
+  badge,
+  progress,
+  style,
+  className,
+}: {
+  to: string;
+  poster?: string;
+  title: string;
+  subtitle?: string;
+  badge?: ReactNode;
+  progress?: number;
+  style?: React.CSSProperties;
+  className?: string;
+}) {
+  return (
+    <Link to={to} className={cx("group press-soft flex min-w-0 flex-col gap-2 rounded-card outline-offset-4", className)} style={style}>
+      <div className="relative">
+        <Art
+          src={poster}
+          alt=""
+          fallbackTitle={title}
+          className="aspect-2/3 w-full rounded-card img-outline group-hover:brightness-110"
+        />
+        {badge && <div className="absolute top-2 left-2">{badge}</div>}
+        {progress !== undefined && progress > 0 && (
+          <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
+            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+          </div>
+        )}
+      </div>
+      <div className="min-w-0 px-0.5">
+        <p className="truncate text-body font-medium text-fg" title={title}>
+          {title}
+        </p>
+        {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+      </div>
+    </Link>
+  );
+}
+
+export function TypeBadge({ type }: { type: "movie" | "series" }) {
+  return (
+    <span className="rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-fg-muted backdrop-blur-md">
+      {type === "movie" ? "Movie" : "Show"}
+    </span>
+  );
+}
