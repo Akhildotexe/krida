@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import Hls from "hls.js";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -13,7 +13,10 @@ import {
   FilmStripIcon,
   PauseIcon,
   PlayIcon,
+  SignOutIcon,
   SkipForwardIcon,
+  SmileyIcon,
+  SquaresFourIcon,
   TranslateIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
@@ -25,34 +28,37 @@ import type { Media } from "../lib/play";
 import { useRoomSync, type Playback } from "../player/sync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
 import { Art } from "../components/artwork";
-import { Button, cx, IconButton, Spinner } from "../components/ui";
+import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { MenuRow, Popover, Seekbar, SubtitleMenu, Volume } from "./controls";
-import { ReactionLayer } from "./panels";
-import { mediaLabel, SITE, type Member, type RoomData } from "./shared";
+import { REACTIONS, ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
+import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "./shared";
 
 // ---------------------------------------------------------------------------------------------
 // The player
 
-type Menu = "audio" | "subs" | null;
-
-export type NextUp = { media: Media; queueItemId?: string; thumbnail?: string };
+type Menu = "audio" | "subs" | "react" | null;
 
 export function Player({
   room,
   online,
   panelOpen,
   topBarButtons,
-  nextUp,
+  upNext,
+  stoppedNext,
   onExit,
   onSources,
+  onOpenParty,
 }: {
   room: RoomData;
   online: Member[];
   panelOpen: boolean;
   topBarButtons: ReactNode;
-  nextUp?: NextUp;
+  upNext: UpNext;
+  /** What would have played if nobody had stopped autoplay, for "Play it anyway". */
+  stoppedNext?: Media;
   onExit: () => void;
   onSources: () => void;
+  onOpenParty: () => void;
 }) {
   const { token, me } = useAuthed();
   const stream = room.stream!;
@@ -61,8 +67,13 @@ export function Player({
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
   const advance = useMutation(api.rooms.advance);
-  const queuePlay = useMutation(api.rooms.queuePlay);
+  const requestSwitch = useMutation(api.rooms.requestSwitch);
+  const setStopAfter = useMutation(api.rooms.setStopAfter);
+  const stopParty = useMutation(api.rooms.stop);
+  const leave = useMutation(api.rooms.leave);
+  const sendMessage = useMutation(api.messages.send);
   const m = room.media!;
+  const nextUp = upNext.kind === "next" || upNext.kind === "episode" ? upNext : undefined;
 
   // ----- audio track: the profile's language when the file has it
   const preferredAudio = useMemo(() => {
@@ -283,8 +294,8 @@ export function Player({
     ? { label: "Skip intro", to: stream.intro!.end }
     : inRecap
       ? { label: "Skip recap", to: stream.recap!.end }
-      : // With something up next, the credits get the Up next card instead.
-        inOutro && !nextUp
+      : // With something up next (or a stop), the credits get their own card instead.
+        inOutro && !nextUp && upNext.kind !== "stopped"
         ? { label: "Skip credits", to: stream.outro!.end }
         : null;
   const skipIntro = useCallback(() => {
@@ -357,53 +368,99 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [video, cues, subOffset]);
 
-  // ----- up next: the queue first, then the next episode
+  // ----- up next: what someone lined up, then the next episode. One decision for the whole room.
+  // Skipping ahead mid-title is a switch, so it asks anyone else watching first.
   const playNext = useCallback(() => {
     if (!nextUp) return;
     save();
-    if (nextUp.queueItemId) void queuePlay({ token, roomId: room._id, itemId: nextUp.queueItemId });
-    else void advance({ token, roomId: room._id, fromVideoId: m.videoId, media: nextUp.media });
-  }, [nextUp, save, queuePlay, advance, token, room._id, m.videoId]);
-  // Warm the next episode a minute in, so moving on later starts at once. (Queued items warm on add.)
+    void requestSwitch({ token, roomId: room._id, media: nextUp.media });
+  }, [nextUp, save, requestSwitch, token, room._id]);
+  // Warm the next episode a minute in, so moving on later starts at once. (Lined-up titles warm when chosen.)
   const warmNext = useMutation(api.rooms.warm);
   const warmed = useRef<string | null>(null);
   useEffect(() => {
-    if (!nextUp || nextUp.queueItemId || time < 60 || warmed.current === nextUp.media.videoId) return;
-    warmed.current = nextUp.media.videoId;
-    void warmNext({ token, media: nextUp.media }).catch(() => {});
-  }, [nextUp, time, token, warmNext]);
+    if (upNext.kind !== "episode" || time < 60 || warmed.current === upNext.media.videoId) return;
+    warmed.current = upNext.media.videoId;
+    void warmNext({ token, media: upNext.media }).catch(() => {});
+  }, [upNext, time, token, warmNext]);
 
   const remaining = duration - time;
-  // Credits start the countdown when we know where they are; otherwise the very end does.
-  const atCredits = ended || inOutro;
+  // Credits start the countdown when we know where they are; otherwise the very end does. Once the
+  // credits start they count as reached, so the last second of a short outro doesn't restart it.
+  const atCredits = ended || (!!stream.outro && time >= stream.outro.start);
   const showUpNext = !!nextUp && duration > 0 && (atCredits || (!stream.outro && remaining < 40));
 
-  // Count down and move on together. Every client counts; the server takes the first request.
+  // Count down and move on together. Every client counts; the server takes the first request, and
+  // "Stop here" turns autoplay off for the room, which ends everyone's countdown.
   const [countdown, setCountdown] = useState<number | null>(null);
-  const [cancelled, setCancelled] = useState(false);
   useEffect(() => {
-    if (!atCredits || !nextUp || cancelled) {
+    if (!atCredits || !nextUp) {
       setCountdown(null);
       return;
     }
     setCountdown(10);
     const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
     return () => clearInterval(id);
-  }, [atCredits, nextUp?.media.videoId, cancelled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [atCredits, nextUp?.media.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moveOn = useCallback(
+    (media: Media) => {
+      save();
+      void advance({ token, roomId: room._id, fromVideoId: m.videoId, media });
+    },
+    [save, advance, token, room._id, m.videoId],
+  );
   useEffect(() => {
-    if (countdown !== 0 || !nextUp) return;
-    save();
-    void advance({
-      token,
-      roomId: room._id,
-      fromVideoId: m.videoId,
-      media: nextUp.media,
-      queueItemId: nextUp.queueItemId,
-    });
+    if (countdown === 0 && nextUp) moveOn(nextUp.media);
   }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ----- who did what: someone else's pause, play or seek gets a short note with their name.
+  const [note, setNote] = useState<{ key: number; who: Member | undefined; text: string } | null>(null);
+  const lastSeq = useRef(room.playback.seq);
   useEffect(() => {
-    if (!atCredits) setCancelled(false);
-  }, [atCredits]);
+    const p = room.playback;
+    if (p.seq === lastSeq.current) return;
+    lastSeq.current = p.seq;
+    if (!p.by || p.by === me._id) return;
+    const text =
+      p.action === "pause" ? "paused" : p.action === "play" ? "pressed play" : p.action === "seek" ? `skipped to ${formatTime(p.position)}` : null;
+    if (text) setNote({ key: p.seq, who: room.members.find((x) => x._id === p.by), text });
+  }, [room.playback.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastStop = useRef(room.stopAfter?.by ?? null);
+  useEffect(() => {
+    const by = room.stopAfter?.by ?? null;
+    const was = lastStop.current;
+    lastStop.current = by;
+    if (!by || by === was || by === me._id) return;
+    setNote({
+      key: Date.now(),
+      who: room.members.find((x) => x._id === by),
+      text: `stopped autoplay after this${m.type === "series" ? " episode" : ""}`,
+    });
+  }, [room.stopAfter?.by]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 3000);
+    return () => clearTimeout(t);
+  }, [note]);
+
+  // ----- chat over the picture while the panel is closed
+  const [overlayOn] = useChatOverlayPref();
+  const messages = useQuery(api.messages.list, { token, roomId: room._id });
+  const serverNow = useServerNow(500);
+  const mountedAt = useRef<number | null>(null);
+  useEffect(() => {
+    mountedAt.current ??= serverNow;
+  }, [serverNow]);
+  const floating = (messages ?? [])
+    .filter(
+      (x) =>
+        x.kind === "chat" &&
+        x.profileId !== me._id &&
+        mountedAt.current !== null &&
+        x.createdAt > mountedAt.current &&
+        serverNow - x.createdAt < 6000,
+    )
+    .slice(-3);
 
   // ----- auto-hide
   const hideTimer = useRef<number | undefined>(undefined);
@@ -445,6 +502,7 @@ export function Player({
       else if (key === "c") setSubPick(subId ? null : (subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null));
       else if (key === "escape") setMenu(null);
       else if (key === "s" && skip) skipIntro();
+      else if (key === "r") setMenu((x) => (x === "react" ? null : "react"));
       else return;
       wake();
     };
@@ -593,24 +651,48 @@ export function Player({
         </div>
       )}
 
-      <AnimatePresence>
-        {waitingForOthers && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
-            exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-            className="pointer-events-none absolute top-20 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-overlay/95 px-4 py-2 text-body whitespace-nowrap shadow-overlay backdrop-blur-md"
-            role="status"
-          >
-            <Spinner className="size-3.5" />
-            {holdFor.some((x) => !x.isMe)
-              ? `Waiting for ${holdFor.filter((x) => !x.isMe).map((x) => x.name).join(" and ")} to catch up`
-              : holdFor.length
-                ? "Loading, everyone’s waiting for you…"
-                : "Starting again…"}
-          </motion.div>
+      <div
+        className={cx(
+          "pointer-events-none absolute inset-x-0 top-20 flex flex-col items-center gap-2 px-4",
+          panelOpen && "md:pr-[412px]",
         )}
-      </AnimatePresence>
+      >
+        <AnimatePresence>
+          {waitingForOthers && (
+            <motion.div
+              key="waiting"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              className="flex items-center gap-2 rounded-full bg-overlay/95 px-4 py-2 text-body whitespace-nowrap shadow-overlay backdrop-blur-md"
+              role="status"
+            >
+              <Spinner className="size-3.5" />
+              {holdFor.some((x) => !x.isMe)
+                ? `Waiting for ${holdFor.filter((x) => !x.isMe).map((x) => x.name).join(" and ")} to catch up`
+                : holdFor.length
+                  ? "Loading, everyone’s waiting for you…"
+                  : "Starting again…"}
+            </motion.div>
+          )}
+          {note && (
+            <motion.div
+              key={note.key}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+              exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              className="flex max-w-full items-center gap-2 rounded-full bg-overlay/95 py-1.5 pr-4 pl-1.5 text-body shadow-overlay backdrop-blur-md"
+              role="status"
+            >
+              {note.who && <Avatar name={note.who.name} hue={note.who.hue} size={24} />}
+              <span className="truncate">
+                <span className="font-medium">{note.who?.name ?? "Someone"}</span>{" "}
+                <span className="text-fg-muted">{note.text}</span>
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Skip buttons stay visible on their own, even with the controls hidden. */}
       <AnimatePresence>
@@ -637,6 +719,7 @@ export function Player({
       <AnimatePresence>
         {showUpNext && nextUp && !skip && (
           <motion.div
+            key="next"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
@@ -646,7 +729,7 @@ export function Player({
             )}
           >
             <Art
-              src={nextUp.thumbnail ?? nextUp.media.background ?? art.background(nextUp.media.imdbId)}
+              src={(upNext.kind === "episode" ? upNext.thumbnail : undefined) ?? nextUp.media.background ?? art.background(nextUp.media.imdbId)}
               alt=""
               className="aspect-video w-28 shrink-0 rounded-[8px] img-outline"
             />
@@ -655,7 +738,8 @@ export function Player({
                 <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">
                   {countdown !== null ? (
                     <>
-                      Up next in <span className="tabular-nums">{Math.max(countdown, 0)}</span>
+                      {upNext.kind === "episode" ? "Next episode" : "Up next"} in{" "}
+                      <span className="tabular-nums">{Math.max(countdown, 0)}</span>
                     </>
                   ) : (
                     "Up next"
@@ -666,19 +750,121 @@ export function Player({
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button variant="primary" className="h-8 px-3" icon={<SkipForwardIcon weight="fill" />} onClick={playNext}>
+                <Button
+                  variant="primary"
+                  className="h-9 px-3.5"
+                  icon={<SkipForwardIcon weight="fill" />}
+                  onClick={() => (atCredits ? moveOn(nextUp.media) : playNext())}
+                >
                   Play now
                 </Button>
-                {countdown !== null && (
-                  <Button variant="ghost" className="h-8 px-3" onClick={() => setCancelled(true)}>
-                    Cancel
-                  </Button>
-                )}
+                <Button
+                  variant="ghost"
+                  className="h-9 px-3.5"
+                  onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: m.videoId })}
+                >
+                  Stop here
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+        {atCredits && upNext.kind === "stopped" && !skip && (
+          <motion.div
+            key="stopped"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
+            exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+            className={cx(
+              "absolute right-4 bottom-32 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-card bg-overlay/95 p-4 shadow-overlay backdrop-blur-md md:right-6",
+              panelOpen && "md:right-[412px]",
+            )}
+          >
+            <div>
+              <p className="text-caption font-semibold text-fg-faint">
+                End of {m.season !== undefined ? episodeLabel(m.season, m.episode) : m.name}
+              </p>
+              <p className="text-subhead font-medium">Stopping here, like you said</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {stoppedNext && (
+                <Button className="h-9 px-3.5" onClick={() => void requestSwitch({ token, roomId: room._id, media: stoppedNext })}>
+                  Play {stoppedNext.imdbId === m.imdbId && stoppedNext.season !== undefined ? episodeLabel(stoppedNext.season, stoppedNext.episode) : stoppedNext.name} anyway
+                </Button>
+              )}
+              {room.kind === "party" && (
+                <Button variant="ghost" className="h-9 px-3.5" onClick={() => void stopParty({ token, roomId: room._id })}>
+                  Back to picking
+                </Button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* A film that ended with nothing after it: nothing autoplays, the party decides. */}
+      <AnimatePresence>
+        {ended && upNext.kind === "none" && room.kind === "party" && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] } }}
+            exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
+            className={cx("absolute inset-0 grid place-items-center bg-black/70 px-6 backdrop-blur-sm", panelOpen && "md:pr-[396px]")}
+          >
+            <div className="flex max-w-md flex-col items-center gap-5 text-center">
+              <div className="flex flex-col gap-1">
+                <p className="text-body text-fg-muted">You finished {m.name} together</p>
+                <p className="font-display text-display font-semibold">What’s next?</p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-3">
+                <Button variant="primary" icon={<SquaresFourIcon />} onClick={() => void stopParty({ token, roomId: room._id })}>
+                  Back to picking
+                </Button>
+                <Button
+                  variant="ghost"
+                  icon={<SignOutIcon />}
+                  onClick={async () => {
+                    await leave({ token, roomId: room._id, announce: true });
+                    onExit();
+                  }}
+                >
+                  Leave party
+                </Button>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Chat over the picture while the panel is closed: a glance, and a tap opens the conversation. */}
+      {overlayOn && !panelOpen && floating.length > 0 && (
+        <div
+          className={cx(
+            "absolute left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-[bottom] duration-200 ease-snappy md:left-6",
+            visible ? "bottom-32" : "bottom-8",
+          )}
+        >
+          <AnimatePresence initial={false}>
+            {floating.map((x) => {
+              const who = room.members.find((p) => p._id === x.profileId);
+              return (
+                <motion.button
+                  key={x._id}
+                  layout
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+                  exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }}
+                  onClick={onOpenParty}
+                  className="flex max-w-full items-center gap-2 rounded-full bg-overlay/90 py-1.5 pr-4 pl-1.5 text-left text-body shadow-overlay backdrop-blur-md"
+                >
+                  {who && <Avatar name={who.name} hue={who.hue} size={24} />}
+                  <span className="truncate">{x.body}</span>
+                </motion.button>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Bottom controls */}
       <div
@@ -704,6 +890,34 @@ export function Player({
             <span className="text-fg">{formatTime(time)}</span> / {formatTime(duration)}
           </span>
           <div className="ml-auto flex items-center gap-1">
+            {room.kind === "party" && (
+              <div className="relative">
+                <IconButton
+                  label="React (R)"
+                  aria-expanded={menu === "react"}
+                  onClick={() => setMenu(menu === "react" ? null : "react")}
+                  className={cx(menu === "react" && "text-accent")}
+                >
+                  <SmileyIcon weight={menu === "react" ? "fill" : "regular"} />
+                </IconButton>
+                {menu === "react" && (
+                  <Popover title="React" onClose={() => setMenu(null)}>
+                    <div className="grid grid-cols-6 gap-1 px-1 pb-1">
+                      {REACTIONS.map((r) => (
+                        <button
+                          key={r}
+                          aria-label={`React ${r}`}
+                          onClick={() => void sendMessage({ token, roomId: room._id, kind: "reaction", body: r })}
+                          className="press grid size-10 place-items-center rounded-full text-[22px] hover:bg-white/8"
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </Popover>
+                )}
+              </div>
+            )}
             {nextUp && (
               <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext}>
                 <SkipForwardIcon />
@@ -773,7 +987,7 @@ export function Player({
           </div>
         </div>
       </div>
-      <ReactionLayer room={room} />
+      <ReactionLayer room={room} className={cx(panelOpen && "md:right-[412px]")} />
     </div>
   );
 }
