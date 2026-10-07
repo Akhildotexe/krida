@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircleIcon,
   CheckIcon,
-  ListIcon,
+  FilmStripIcon,
   PlayIcon,
   PlusIcon,
   StarIcon,
@@ -240,7 +240,7 @@ function TitleView({ meta }: { meta: Meta }) {
             />
             <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
             <IconButton label="Choose a source" size="lg" tone="glass" onClick={() => setSourcesFor(targetMedia)}>
-              <ListIcon />
+              <FilmStripIcon />
             </IconButton>
           </div>
           {(meta.cast?.length || meta.director?.length) && (
@@ -514,7 +514,7 @@ function EpisodeRow({
                 </IconButton>
               )}
               <IconButton label={`Sources for ${episodeLabel(video.season, video.episode)}`} size="sm" onClick={onSources}>
-                <ListIcon />
+                <FilmStripIcon />
               </IconButton>
             </div>
           )}
