@@ -26,6 +26,7 @@ import type * as lib_tags from "../lib/tags.js";
 import type * as lib_tmdb from "../lib/tmdb.js";
 import type * as library from "../library.js";
 import type * as messages from "../messages.js";
+import type * as preview from "../preview.js";
 import type * as profiles from "../profiles.js";
 import type * as progress from "../progress.js";
 import type * as ratings from "../ratings.js";
@@ -60,6 +61,7 @@ declare const fullApi: ApiFromModules<{
   "lib/tmdb": typeof lib_tmdb;
   library: typeof library;
   messages: typeof messages;
+  preview: typeof preview;
   profiles: typeof profiles;
   progress: typeof progress;
   ratings: typeof ratings;
