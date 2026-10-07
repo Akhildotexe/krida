@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
 import { enqueue, listChangePending } from "./simkl";
@@ -56,6 +57,20 @@ export const has = query({
   },
 });
 
+/** Every id in My list, so each poster can show whether it's saved. */
+export const savedIds = query({
+  args: { token: v.string(), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(v.string()),
+  handler: async (ctx, { token, paginationOpts }) => {
+    const profile = await requireProfile(ctx, token);
+    const rows = await ctx.db
+      .query("library")
+      .withIndex("by_profile", (q) => q.eq("profileId", profile._id))
+      .paginate(paginationOpts);
+    return { ...rows, page: rows.page.map((r) => r.imdbId) };
+  },
+});
+
 export const toggle = mutation({
   args: {
     token: v.string(),
@@ -68,8 +83,11 @@ export const toggle = mutation({
     }),
     // Explicit target state, so a double click can't flip it back.
     saved: v.boolean(),
+    // Undo puts a title back where it was in My list.
+    addedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { token, item, saved }) => {
+  returns: v.union(v.number(), v.null()),
+  handler: async (ctx, { token, item, saved, addedAt }) => {
     const profile = await requireProfile(ctx, token);
     const rows = await ctx.db
       .query("library")
@@ -81,7 +99,7 @@ export const toggle = mutation({
       .first();
     const out = { id: item.imdbId, type: item.type, name: item.name, year: item.year };
     if (saved && rows.length === 0) {
-      await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: Date.now() });
+      await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
       // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…).
       if (!tracked) await enqueue(ctx, profile._id, "plan", out);
     }
@@ -92,6 +110,8 @@ export const toggle = mutation({
         await enqueue(ctx, profile._id, "unplan", out);
     }
     if (saved !== rows.length > 0) await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
+    // When it was added, for Undo.
+    return !saved && rows.length > 0 ? rows[0].addedAt : null;
   },
 });
 

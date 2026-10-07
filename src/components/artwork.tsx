@@ -52,6 +52,10 @@ export function Art({
   );
 }
 
+/**
+ * A poster that opens its title. `actions` (save, rate) sit in its corner and show on hover or keyboard
+ * focus, instantly; touch screens never see them and open the title instead.
+ */
 export function PosterCard({
   to,
   poster,
@@ -59,6 +63,7 @@ export function PosterCard({
   subtitle,
   badge,
   progress,
+  actions,
   style,
   className,
 }: {
@@ -68,32 +73,60 @@ export function PosterCard({
   subtitle?: string;
   badge?: ReactNode;
   progress?: number;
+  actions?: ReactNode;
   style?: React.CSSProperties;
   className?: string;
 }) {
+  const hasProgress = progress !== undefined && progress > 0;
+  // Pressing the poster gives under the pointer; pressing a button on it doesn't.
   return (
-    <Link to={to} className={cx("group press-soft flex min-w-0 flex-col gap-2 rounded-card outline-offset-4", className)} style={style}>
-      <div className="relative">
-        <Art
-          src={poster}
-          alt=""
-          fallbackTitle={title}
-          className="aspect-2/3 w-full rounded-card img-outline group-hover:brightness-110"
-        />
-        {badge && <div className="absolute top-2 left-2">{badge}</div>}
-        {progress !== undefined && progress > 0 && (
-          <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
-            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+    <div
+      className={cx("group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]", className)}
+      style={style}
+    >
+      <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
+        <div className="relative">
+          <Art
+            src={poster}
+            alt=""
+            fallbackTitle={title}
+            className="aspect-2/3 w-full rounded-card img-outline group-hover/card:brightness-110"
+          />
+          {badge && <div className="absolute top-2 left-2">{badge}</div>}
+          {hasProgress && (
+            <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+            </div>
+          )}
+        </div>
+        <div className="min-w-0 px-0.5">
+          <p className="truncate text-body font-medium text-fg" title={title}>
+            {title}
+          </p>
+          {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+        </div>
+      </Link>
+      {actions && (
+        // Shown while hovered, while a key has focus inside, and while one of its menus is open.
+        <div
+          className={cx(
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0",
+            "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
+          )}
+        >
+          <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
+          <div
+            className={cx(
+              "absolute right-2 flex gap-1.5",
+              hasProgress ? "bottom-5" : "bottom-2",
+              "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
+            )}
+          >
+            {actions}
           </div>
-        )}
-      </div>
-      <div className="min-w-0 px-0.5">
-        <p className="truncate text-body font-medium text-fg" title={title}>
-          {title}
-        </p>
-        {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
-      </div>
-    </Link>
+        </div>
+      )}
+    </div>
   );
 }
 

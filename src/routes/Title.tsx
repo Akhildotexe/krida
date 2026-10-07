@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   CheckCircleIcon,
-  CheckIcon,
   FilmStripIcon,
   PlayIcon,
-  PlusIcon,
   StarIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
@@ -27,6 +25,8 @@ import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../componen
 import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
+import { CardActions, SaveButton } from "../components/actions";
+import { useSetSaved } from "../lib/mine";
 
 type ProgressItem = {
   videoId: string;
@@ -99,8 +99,7 @@ function TitleView({ meta }: { meta: Meta }) {
   const play = usePlay();
   const progress = useQuery(api.progress.forTitle, { token, imdbId: meta.id });
   const saved = useQuery(api.library.has, { token, imdbId: meta.id });
-  const toggle = useMutation(api.library.toggle);
-  const [optimisticSaved, setOptimisticSaved] = useState<boolean | null>(null);
+  const setSaved = useSetSaved();
   const [sourcesFor, setSourcesFor] = useState<Media | null>(null);
   const [starting, setStarting] = useState(false);
   const party = useParty();
@@ -116,10 +115,7 @@ function TitleView({ meta }: { meta: Meta }) {
     setOptimisticNext(null);
   };
 
-  useEffect(() => {
-    setOptimisticSaved(null);
-  }, [saved]);
-  const isSaved = optimisticSaved ?? saved ?? false;
+  const isSaved = saved ?? false;
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
@@ -234,15 +230,9 @@ function TitleView({ meta }: { meta: Meta }) {
             )}
             <SaveButton
               saved={isSaved}
-              onToggle={() => {
-                const next = !isSaved;
-                setOptimisticSaved(next);
-                void toggle({
-                  token,
-                  saved: next,
-                  item: { type: meta.type, imdbId: meta.id, name: meta.name, poster: meta.poster, year },
-                }).catch(() => setOptimisticSaved(null));
-              }}
+              onToggle={() =>
+                void setSaved({ type: meta.type, imdbId: meta.id, name: meta.name, poster: meta.poster, year }, !isSaved)
+              }
             />
             <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
             <IconButton
@@ -289,33 +279,6 @@ function TitleView({ meta }: { meta: Meta }) {
         }}
       />
     </main>
-  );
-}
-
-function SaveButton({ saved, onToggle }: { saved: boolean; onToggle: () => void }) {
-  return (
-    <IconButton
-      label={saved ? "Remove from My list" : "Add to My list"}
-      size="lg"
-      tone="glass"
-      aria-pressed={saved}
-      onClick={onToggle}
-    >
-      <span className="relative grid size-6 place-items-center">
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.span
-            key={saved ? "saved" : "add"}
-            initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-            transition={{ type: "spring", duration: 0.3, bounce: 0 }}
-            className="grid place-items-center"
-          >
-            {saved ? <CheckIcon weight="bold" className="text-accent" /> : <PlusIcon weight="bold" />}
-          </motion.span>
-        </AnimatePresence>
-      </span>
-    </IconButton>
   );
 }
 
@@ -552,6 +515,7 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
             poster={item.poster ?? art.poster(item.id)}
             title={item.name}
             subtitle={item.year}
+            actions={<CardActions item={item} />}
           />
         ))}
       </Rail>
