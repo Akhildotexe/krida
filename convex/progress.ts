@@ -4,6 +4,7 @@ import { requireProfile } from "./lib/auth";
 import { internal } from "./_generated/api";
 import { mediaValidator } from "./schema";
 import { enqueue } from "./simkl";
+import { changeStatus } from "./library";
 
 const FINISHED_RATIO = 0.93;
 
@@ -22,12 +23,20 @@ export const save = mutation({
     const row = { media, position, duration, finished, hidden: false, updatedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, row);
     else await ctx.db.insert("progress", { profileId: profile._id, ...row });
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", media.imdbId)).first();
+    const rewatching = viewing?.state === "rewatching";
+    const item = { id: media.imdbId, type: media.type, name: media.name, poster: media.poster, year: media.year };
+    if (finished && media.type === "movie" && viewing && viewing.state !== "completed") {
+      if (rewatching) await ctx.db.patch(viewing._id, { state: "completed", at: Date.now(), syncedAt: undefined });
+      else await changeStatus(ctx, profile, item, "completed");
+    } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
+      await changeStatus(ctx, profile, item, "watching");
     // Starting or finishing something changes what we'd recommend.
     if (!existing || (finished && !existing.finished)) {
       await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
     }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
-    if (finished && !existing?.finished)
+    if (finished && !existing?.finished && !rewatching)
       await enqueue(ctx, profile._id, "watched", {
         id: media.imdbId,
         type: media.type,

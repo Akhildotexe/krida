@@ -6,6 +6,7 @@ import { requireProfile } from "./lib/auth";
 import { bandOf, scoreOf } from "./lib/ratings";
 import { enqueue } from "./simkl";
 import { viewingStateValidator } from "./schema";
+import { changeStatus } from "./library";
 
 const itemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()) });
@@ -20,14 +21,14 @@ export const save = mutation({
       throw new ConvexError("Choose a whole-number rating from 1 to 10.");
     if ((season !== undefined && (!Number.isInteger(season) || season < 0 || season > 1000)) ||
       (episode !== undefined && (!Number.isInteger(episode) || episode < 1 || episode > 10000 || season === undefined)) ||
-      (item.type === "movie" && (season !== undefined || state === "watching" || state === "rewatching")))
+      (item.type === "movie" && season !== undefined))
       throw new ConvexError("That season, episode or watch status is not valid for this title.");
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     const now = Date.now();
     const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
-    const priorState = viewing?.state ?? (tracked?.status === "completed" ? "completed" : "watching");
-    const nextState = item.type === "movie" ? "completed" : state ?? priorState;
+    const priorState = viewing?.state ?? tracked?.status ?? "watching";
+    const nextState = state ?? (item.type === "movie" && !viewing ? "completed" : priorState);
     if (rating !== undefined) {
       if (season !== undefined) {
         const row = await ctx.db.query("partRatings").withIndex("by_part", (q) =>
@@ -50,14 +51,12 @@ export const save = mutation({
       }
     }
     // Clearing a score never removes watch history. Status is an independent choice.
-    if (state !== undefined || rating !== undefined && rating !== null) {
-      const doc = { profileId: me._id, ...item, state: nextState, at: now };
+    if (state !== undefined) await changeStatus(ctx, me, item, state);
+    else if (rating !== undefined && rating !== null) {
+      const doc = { profileId: me._id, ...item, state: nextState, at: now,
+        ...(viewing?.syncedAt !== undefined ? { syncedAt: viewing.syncedAt } : {}) };
       if (viewing) await ctx.db.replace(viewing._id, doc);
       else await ctx.db.insert("viewing", doc);
-      if (item.type === "series" && state !== undefined && state !== priorState) {
-        if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
-        else if (state === "watching") await enqueue(ctx, me._id, "status", { ...item, status: "watching" });
-      }
     }
     const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
     if (job?.state.kind !== "pending") {
@@ -82,7 +81,7 @@ export const details = query({
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
     const sync: "disconnected" | "reconnect" | "on" | "off" = !connection ? "disconnected" : connection.needsReconnect ? "reconnect" : connection.writeBack ? "on" : "off";
     return { rating: row ? scoreOf(row) : tracked?.rating ?? null, syncError: row?.syncError ?? viewing?.syncError,
-      state: viewing?.state ?? (tracked?.status === "completed" ? "completed" : "watching") as "watching" | "rewatching" | "completed",
+      state: viewing?.state ?? tracked?.status ?? "watching",
       parts: parts.map(({ season, episode, rating }) => ({ season, episode, rating })),
       sync };
   },

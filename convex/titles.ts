@@ -237,7 +237,7 @@ export type SearchResult = {
   year?: string;
   rating?: number;
   overview?: string;
-  status?: "watched" | "watching" | "saved" | "planned" | "dropped";
+  status?: "watched" | "watching" | "saved" | "planned" | "dropped" | "hold" | "rewatching";
   progress?: number;
 };
 
@@ -358,7 +358,7 @@ type SearchPage = { results: SearchResult[]; nextCursor: SearchCursor | null };
 const searchResultValidator = v.object({
   id: v.string(), type: v.union(v.literal("movie"), v.literal("series")), name: v.string(),
   poster: v.optional(v.string()), year: v.optional(v.string()), rating: v.optional(v.number()), overview: v.optional(v.string()),
-  status: v.optional(v.union(v.literal("watched"), v.literal("watching"), v.literal("saved"), v.literal("planned"), v.literal("dropped"))),
+  status: v.optional(v.union(v.literal("watched"), v.literal("watching"), v.literal("saved"), v.literal("planned"), v.literal("dropped"), v.literal("hold"), v.literal("rewatching"))),
   progress: v.optional(v.number()),
 });
 const searchPageValidator = v.object({ results: v.array(searchResultValidator), nextCursor: v.union(searchCursorValidator, v.null()) });
@@ -632,12 +632,14 @@ export const statusFor = internalQuery({
         .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id))
         .first();
       const t = tracked.get(id);
+      const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first();
       let status: SearchResult["status"];
-      if (progress?.finished && progress.media.type === "movie") status = "watched";
+      if (local) status = local.state === "completed" ? "watched" : local.state === "plantowatch" ? "planned" : local.state;
+      else if (t?.status === "hold" || t?.status === "dropped") status = t.status;
+      else if (progress?.finished && progress.media.type === "movie") status = "watched";
       else if (progress) status = "watching";
       else if (t?.status === "completed") status = "watched";
-      else if (t?.status === "watching" || t?.status === "hold") status = "watching";
-      else if (t?.status === "dropped") status = "dropped";
+      else if (t?.status === "watching") status = "watching";
       else if (saved) status = "saved";
       else if (t?.status === "plantowatch") status = "planned";
       const fraction =

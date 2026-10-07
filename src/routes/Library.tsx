@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, PlayCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
@@ -8,14 +9,18 @@ import { PosterCard, TypeBadge } from "../components/artwork";
 import { CardActions } from "../components/actions";
 import { ButtonLink, EmptyState, Segmented, Spinner } from "../components/ui";
 
-type Tab = "list" | "watching" | "watched";
+type Tab = "all" | "list" | "watching" | "watched" | "rewatching" | "hold" | "dropped";
 type Kind = "all" | "movie" | "series";
 
 const EMPTY: Record<Tab, { icon: React.ReactNode; title: string; description: string }> = {
+  all: { icon: <BookmarkSimpleIcon />, title: "Your library starts here", description: "Use + on any title to choose a watch status, or connect Simkl in Settings to bring your history here." },
+  rewatching: { icon: <PlayCircleIcon />, title: "Nothing you're rewatching", description: "Choose Rewatching on a title to keep it here. Your original watched history is kept." },
+  hold: { icon: <PlayCircleIcon />, title: "Nothing on hold", description: "Choose On hold when you want to take a break. Your progress will be kept." },
+  dropped: { icon: <CheckCircleIcon />, title: "Nothing dropped", description: "Titles you mark Dropped, here or on Simkl, show up here." },
   list: {
     icon: <BookmarkSimpleIcon />,
     title: "Nothing saved yet",
-    description: "Tap + on any title to keep it here for later. Your Simkl watchlist shows up here too once it’s connected.",
+    description: "Choose Plan to watch from + on a title to save it for later. Your Simkl watchlist shows up here too once it’s connected.",
   },
   watching: {
     icon: <PlayCircleIcon />,
@@ -32,26 +37,35 @@ const EMPTY: Record<Tab, { icon: React.ReactNode; title: string; description: st
 /** My list, what you're in the middle of, and what you've watched, from Krida and Simkl together. */
 export function Library() {
   const { token } = useAuthed();
-  const data = useQuery(api.library.overview, { token });
-  const [tab, setTab] = useState<Tab>("list");
+  const data = useQuery(api.library.overview, { token, separateStatuses: true });
+  return <LibraryView data={data} />;
+}
+
+export function LibraryView({ data }: { data: FunctionReturnType<typeof api.library.overview> | undefined }) {
+  const [tab, setTab] = useState<Tab>("all");
   const [kind, setKind] = useState<Kind>("all");
 
-  const items = data?.[tab] ?? [];
+  const all = data ? [...new Map([data.list, data.watched, data.hold, data.dropped, data.watching, data.rewatching].flat().map((item) => [item.id, item])).values()].sort((a, b) => b.at - a.at) : [];
+  const items = tab === "all" ? all : data?.[tab] ?? [];
   const shown = items.filter((i) => kind === "all" || i.type === kind);
-  const label = { list: "My list", watching: "Watching", watched: "Watched" }[tab];
+  const label = { all: "your library", list: "My list", watching: "Watching", watched: "Watched", rewatching: "Rewatching", hold: "On hold", dropped: "Dropped" }[tab];
 
   return (
     <main className="flex flex-col gap-6 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="text-display font-semibold">Library</h1>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-3">
         <Segmented
           label="Library section"
           value={tab}
           onChange={setTab}
           options={[
+            { value: "all", label: "All", count: data ? all.length : undefined },
             { value: "list", label: "My list", count: data?.list.length },
             { value: "watching", label: "Watching", count: data?.watching.length },
             { value: "watched", label: "Watched", count: data?.watched.length },
+            { value: "rewatching", label: "Rewatching", count: data?.rewatching.length },
+            { value: "hold", label: "On hold", count: data?.hold.length },
+            { value: "dropped", label: "Dropped", count: data?.dropped.length },
           ]}
         />
         <Segmented
@@ -82,7 +96,7 @@ export function Library() {
             title={EMPTY[tab].title}
             description={EMPTY[tab].description}
             action={
-              tab === "list" ? (
+              tab === "list" || tab === "all" ? (
                 <ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>
                   Find something
                 </ButtonLink>

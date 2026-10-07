@@ -3,10 +3,11 @@ import { Link } from "react-router";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { ArrowClockwiseIcon, CheckCircleIcon, CloudCheckIcon, MagnifyingGlassIcon, PlayIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CloudCheckIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
+import { WATCH_STATUSES } from "../lib/watchStatus";
 import { art, getMeta, useAsync } from "../lib/cinemeta";
 import { Art } from "./artwork";
 import { Sheet } from "./sheet";
@@ -78,7 +79,7 @@ function RatingPoster({ item }: { item: Item }) {
 
 /** Native radios keep arrow keys, focus and selection consistent across both groups. */
 function RatingChoices<T extends string>({ label, value, options, disabled, onChange }: {
-  label: string; value: T; options: { value: T; label: string; icon?: typeof PlayIcon }[];
+  label: string; value: T; options: { value: T; label: string; icon?: typeof CheckCircleIcon }[];
   disabled: boolean; onChange: (value: T) => void;
 }) {
   const name = useId();
@@ -186,7 +187,7 @@ function RatingForm({ item, details, onClose, onSave }: {
     {item.type === "series" ? <div className="flex flex-col gap-2">
       <p className="text-body font-medium">Watch status</p>
       <RatingChoices label="Show status" value={state} disabled={saving} onChange={setState}
-        options={[{ value: "watching", label: "Watching", icon: PlayIcon }, { value: "rewatching", label: "Rewatching", icon: ArrowClockwiseIcon }, { value: "completed", label: "Done", icon: CheckCircleIcon }]} />
+        options={WATCH_STATUSES} />
       <p className="min-h-8 text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
         : state === "rewatching" ? "Keeps your original episode history. Rewatching stays in Krida."
           : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
