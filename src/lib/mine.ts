@@ -38,7 +38,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const importedReady = useLoadAll(imported);
   const value = useMemo(() => ({
     saved: new Set(saved.results),
-    // Same precedence as feedback.forTitle: an explicit Krida thumb wins.
+    // An explicit Krida score or clear overrides the imported score.
     ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.rating])),
     savedReady,
     ratingsReady: thumbsReady && importedReady,

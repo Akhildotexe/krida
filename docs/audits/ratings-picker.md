@@ -12,7 +12,7 @@ Simkl can reject individual titles in a successful HTTP response. The sender now
 
 ## Evidence
 
-- PASS: `npm test`, 46 controlled Convex checks. Covers legacy compatibility, exact numbers including 5, independent scopes, explicit show completion, local rewatch preservation, clear markers, authentication, immutable batches, retry races, budget/backoff and partial API rejection.
+- PASS: `npm test`, 56 controlled checks across backend and optimistic cache tests. Covers legacy compatibility, exact numbers including 5, independent scopes, explicit show completion, local rewatch preservation, clear markers, authentication, immutable batches, retry races, budget/backoff and partial API rejection.
 - PASS: backend and test TypeScript checks; `npm run build`.
 - PASS with existing warnings: `npx oxlint src convex tests`. Existing React warnings and the build's large-chunk warning remain outside this rating change.
 - PASS: `node scripts/check-merge-integration.mjs`, 12 controlled party/source checks.

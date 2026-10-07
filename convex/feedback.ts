@@ -61,6 +61,7 @@ export const mine = query({
     source: v.union(v.literal("krida"), v.literal("simkl")),
     paginationOpts: paginationOptsValidator,
   },
+  // A cleared local thumb still overrides an imported Simkl rating.
   returns: paginationResultValidator(v.object({ id: v.string(), value: v.union(valueValidator, v.null()) })),
   handler: async (ctx, { token, source, paginationOpts }) => {
     const me = await requireProfile(ctx, token);

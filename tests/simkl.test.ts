@@ -49,6 +49,59 @@ describe("ratings", () => {
     expect(JSON.stringify(result)).not.toContain("fake-token");
   });
 
+  test("paged local ratings retain clears and override imported thumbs", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ rating: 10, ratedAt: now - 1000 });
+    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000002" }, value: "up" });
+    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000003" }, value: "down" });
+    await t.run(async (ctx) => {
+      const otherId = await ctx.db.insert("profiles", {
+        name: "Other", hue: 200, passwordHash: "unused", salt: "unused", order: 1,
+        failedAttempts: 0, prefs: { audioLang: "en", sounds: false },
+      });
+      await ctx.db.insert("feedback", { profileId: otherId, ...movie, id: "tt0000004", value: "love", at: now });
+      expect(otherId).not.toBe(profileId);
+    });
+    const first = await t.query(api.feedback.mine, {
+      token, source: "krida", paginationOpts: { cursor: null, numItems: 1 },
+    });
+    expect(first.page).toEqual([{ id: movie.id, value: null }]);
+    expect(first.isDone).toBe(false);
+    const rest = await t.query(api.feedback.mine, {
+      token, source: "krida", paginationOpts: { cursor: first.continueCursor, numItems: 10 },
+    });
+    expect(rest.page).toEqual([{ id: "tt0000002", value: "up" }, { id: "tt0000003", value: "down" }]);
+    expect(rest.isDone).toBe(true);
+    const imported = await t.query(api.feedback.mine, {
+      token, source: "simkl", paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(imported.page).toEqual([{ id: movie.id, value: "love" }]);
+    const ratings = new Map([...imported.page, ...first.page, ...rest.page].map((r) => [r.id, r.value]));
+    expect(ratings.get(movie.id)).toBeNull();
+    expect(ratings.has("tt0000004")).toBe(false);
+    await expect(t.query(api.feedback.mine, {
+      token: "invalid", source: "krida", paginationOpts: { cursor: null, numItems: 10 },
+    })).rejects.toThrow();
+  });
+
+  test("paged imported ratings omit neutral and unrated titles without losing the cursor", async () => {
+    const { t, tracked } = await fixture();
+    await tracked({ rating: 5 });
+    await tracked({ id: "tt0000002" });
+    await tracked({ id: "tt0000003", rating: 7 });
+    const first = await t.query(api.feedback.mine, {
+      token, source: "simkl", paginationOpts: { cursor: null, numItems: 2 },
+    });
+    expect(first.page).toEqual([]);
+    expect(first.isDone).toBe(false);
+    const next = await t.query(api.feedback.mine, {
+      token, source: "simkl", paginationOpts: { cursor: first.continueCursor, numItems: 2 },
+    });
+    expect(next.page).toEqual([{ id: "tt0000003", value: "up" }]);
+    expect(next.isDone).toBe(true);
+  });
+
   test("rating several titles books one recommendation refresh", async () => {
     const { t, profileId } = await fixture();
     for (let i = 0; i < 10; i++) {
