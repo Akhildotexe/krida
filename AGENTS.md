@@ -151,6 +151,18 @@ written rows, so:
   title page on hover (`src/lib/prefetch.ts`).
 - Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.
 
+## Speed
+
+- Play is prepared before it's pressed. A title page fetches the sources its Play button would use (`sources.warm`,
+  AIOStreams only). Resting the pointer on any Play button for 300 ms prepares the whole stream, TorBox included
+  (`useWarmOnHover` → `rooms.warm`). One fetch per source list and one build per episode run at a time
+  (`sourceFetches`, `streamBuilds`); a Play that arrives meanwhile waits for it and shows its step. Source lists can
+  be hundreds of KB, so freshness and waiting read `sourceFetches`, never the list.
+- Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
+  then about two screens' width, more as they scroll. Posters become springs only when one opens.
+- `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
+  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays.
+
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
 `titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through
 `src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
@@ -164,8 +176,12 @@ Artwork: `Art` replaces a failed Metahub image (it has none for many regional fi
 - **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
-  frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the profile screen can switch to "My real account", which runs the branch's frontend against production (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
-  build the production deploy key. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
+  frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
+  profile screen can switch to "My real account", which runs the branch's frontend against production
+  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
+  build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
+  projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
+  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
   an existing file. Server provider secrets stay in Convex, not in the frontend environment.
 - **Respect API limits.**
   - Simkl: see "Simkl sync" below. Never poll on a timer, or the client id gets suspended.
@@ -210,6 +226,9 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
   pointer rests on its artwork (spring, neighbours making room, the row scrolling for a poster at its end and back),
   brushing past, resting on or clicking its buttons (opens nothing), phones. Records a
   video. Takes a disposable dev profile's name and password.
+- `scripts/e2e-home-rows.mjs`: Home's rows filling in without moving anything (desktop and phone), every card
+  reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
+  page fetching its sources once. Takes a disposable dev profile with a long My list.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
 - `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.

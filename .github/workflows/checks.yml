@@ -26,4 +26,5 @@ jobs:
       - run: npx --no-install oxlint src convex
       - run: npm test
       - run: node scripts/vercel-build.test.mjs
+      - run: node scripts/delete-convex-preview.test.mjs
       - run: node scripts/check-merge-integration.mjs

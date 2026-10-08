@@ -10,7 +10,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
 import { art, getMeta, nextEpisode, useAsync, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
-import { mediaFor, playTarget, usePlay, type Media } from "../lib/play";
+import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
 import { usePrefetchTitle } from "../lib/prefetch";
@@ -342,33 +342,47 @@ function backdropFor(s: Slide) {
   return art.backgroundLarge(id) ?? (s.kind === "resume" ? s.row.media.background : s.item.background);
 }
 
+/** What Resume plays: the same spot, or the next episode of a finished one. */
+async function resumeTarget(row: ProgressRow): Promise<{ media: Media; startAt: number }> {
+  const media = row.media as Media;
+  if (row.finished && media.type === "series") {
+    const meta = await getMeta("series", media.imdbId).catch(() => undefined);
+    const next = meta && nextEpisode(meta, media.videoId);
+    if (meta && next) return { media: mediaFor(meta, next), startAt: 0 };
+  }
+  return { media, startAt: row.finished ? 0 : row.position };
+}
+
 function useResume() {
   const play = usePlay();
   return async (row: ProgressRow) => {
-    const media = row.media as Media;
-    if (row.finished && media.type === "series") {
-      const meta = await getMeta("series", media.imdbId).catch(() => undefined);
-      const next = meta && nextEpisode(meta, media.videoId);
-      if (meta && next) return play(mediaFor(meta, next));
-    }
-    return play(media, { startAt: row.finished ? 0 : row.position });
+    const { media, startAt } = await resumeTarget(row);
+    return play(media, { startAt });
   };
 }
 
-/** Play a title from a row or the hero: the movie, or a show from its first episode. */
-function usePlayTitle() {
-  const play = usePlay();
+/** What Play means for a title in a row or the hero: where you left off, or the movie, or a show from its first episode. */
+function useTitleTarget() {
   const convex = useConvex();
   const { token } = useAuthed();
   return async (type: MediaType, id: string) => {
+    const [meta, progress, simkl] = await Promise.all([
+      getMeta(type, id),
+      convex.query(api.progress.forTitle, { token, imdbId: id }),
+      convex.query(api.simkl.forTitle, { token, id }),
+    ]);
+    const { video, row } = playTarget(meta, progress, simkl?.next);
+    return { media: mediaFor(meta, video), startAt: row && !row.finished ? row.position : 0 };
+  };
+}
+
+function usePlayTitle() {
+  const play = usePlay();
+  const target = useTitleTarget();
+  return async (type: MediaType, id: string) => {
     try {
-      const [meta, progress, simkl] = await Promise.all([
-        getMeta(type, id),
-        convex.query(api.progress.forTitle, { token, imdbId: id }),
-        convex.query(api.simkl.forTitle, { token, id }),
-      ]);
-      const { video, row } = playTarget(meta, progress, simkl?.next);
-      await play(mediaFor(meta, video), { startAt: row && !row.finished ? row.position : 0 });
+      const { media, startAt } = await target(type, id);
+      await play(media, { startAt });
     } catch {
       toast.error("Couldn't load that title. Try again.");
     }
@@ -377,6 +391,7 @@ function usePlayTitle() {
 
 function ResumeContent({ row }: { row: ProgressRow }) {
   const resume = useResume();
+  const warmPlay = useWarmOnHover(async () => (await resumeTarget(row)).media);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const m = row.media;
@@ -402,6 +417,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
           size="lg"
           loading={busy}
           icon={<PlayIcon weight="fill" />}
+          {...warmPlay}
           onClick={async () => {
             setBusy(true);
             await resume(row);
@@ -420,6 +436,8 @@ function ResumeContent({ row }: { row: ProgressRow }) {
 
 function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
   const playTitle = usePlayTitle();
+  const target = useTitleTarget();
+  const warmPlay = useWarmOnHover(async () => (await target(item.type, item.id)).media);
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const facts = [item.year, ...item.genres.slice(0, 2)].filter(Boolean);
@@ -442,6 +460,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
           size="lg"
           loading={busy}
           icon={<PlayIcon weight="fill" />}
+          {...warmPlay}
           onClick={async () => {
             setBusy(true);
             await playTitle(item.type, item.id);
@@ -610,6 +629,7 @@ function PartyAction() {
 
 function ItemPoster({ item }: { item: RowItem }) {
   const playTitle = usePlayTitle();
+  const target = useTitleTarget();
   return (
     <ExpandingPoster
       item={item}
@@ -617,6 +637,7 @@ function ItemPoster({ item }: { item: RowItem }) {
       score={scoreSource(item)}
       actions={<CardActions item={item} />}
       onPlay={() => playTitle(item.type, item.id)}
+      playMedia={async () => (await target(item.type, item.id)).media}
     />
   );
 }
@@ -765,6 +786,7 @@ function SeedTile({ seed }: { seed: Seed }) {
 
 function ContinueCard({ row }: { row: ProgressRow }) {
   const resume = useResume();
+  const warmPlay = useWarmOnHover(async () => (await resumeTarget(row)).media);
   const { token } = useAuthed();
   const setHidden = useMutation(api.progress.setHidden);
   const [busy, setBusy] = useState(false);
@@ -782,6 +804,7 @@ function ContinueCard({ row }: { row: ProgressRow }) {
   return (
     <div className="group relative">
       <button
+        {...warmPlay}
         onClick={async () => {
           setBusy(true);
           await resume(row);

@@ -831,7 +831,7 @@ export const cancelSwitch = mutation({
   },
 });
 
-/** Prepare what's likely next (the next episode) while the current one plays. */
+/** Prepare what's likely next: the next episode while the current one plays, or a title whose Play the pointer rests on. */
 export const warm = mutation({
   args: { token: v.string(), media: mediaValidator },
   handler: async (ctx, { token, media }) => {
@@ -929,7 +929,8 @@ export const setStep = internalMutation({
   handler: async (ctx, { roomId, jobId, step }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return false;
-    await ctx.db.patch(roomId, { step });
+    // A Play waiting on another build asks every poll; only a new step is worth a write.
+    if (room.step !== step) await ctx.db.patch(roomId, { step });
     return true;
   },
 });

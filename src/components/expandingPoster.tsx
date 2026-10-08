@@ -10,6 +10,7 @@ import { cx, IconButton, Spinner } from "./ui";
 import { art, getMeta, useAsync, type MediaType } from "../lib/cinemeta";
 import { trailerIds } from "../lib/trailers";
 import { usePrefetchTitle } from "../lib/prefetch";
+import { useWarmOnHover, type Media } from "../lib/play";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
 
 // Resting this long on a poster opens it; once one is open, its neighbours open almost at once. Resting means
@@ -54,12 +55,15 @@ export function ExpandingPoster({
   score,
   actions,
   onPlay,
+  playMedia,
 }: {
   item: PreviewItem;
   subtitle?: ReactNode;
   score?: ScoreSource;
   actions?: ReactNode;
   onPlay: () => Promise<void>;
+  /** What Play would play, worked out on demand so it can be prepared while the pointer rests on Play. */
+  playMedia?: () => Promise<Media | undefined>;
 }) {
   const to = `/title/${item.type}/${item.id}`;
   const enabled = useAmbientTrailers("(hover: hover) and (pointer: fine)");
@@ -84,7 +88,6 @@ export function ExpandingPoster({
   const [shown, setShown] = useState(false);
   // Many regional films and anime have no backdrop; then the poster stays, on a blurred copy of itself.
   const [backdrop, setBackdrop] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [sound, setSound] = useTrailerSound();
   useMarkPreview(open);
 
@@ -92,13 +95,18 @@ export function ExpandingPoster({
   const ids = meta.data ? trailerIds(meta.data) : [];
   const hasScores = !!score && cardScores(score).length > 0;
 
-  // The row scrolls with the growth, in proportion, so a spring's overshoot moves both together.
+  // The spring writes the width straight to the element: a motion component on every poster costs more to
+  // mount than a row of them can afford. The row scrolls with the growth, in proportion, so a spring's overshoot
+  // moves both together.
   useEffect(
     () =>
       width.on("change", (w) => {
+        const el = root.current;
+        if (!el) return;
+        el.style.width = `${w}px`;
         const { base, target, shift } = geometry.current;
-        const scroller = root.current?.closest<HTMLElement>("[data-rail]");
-        if (scroller && shift && target > base) setShift(scroller, root.current!, (shift * (w - base)) / (target - base));
+        const scroller = el.closest<HTMLElement>("[data-rail]");
+        if (scroller && shift && target > base) setShift(scroller, el, (shift * (w - base)) / (target - base));
       }),
     [width],
   );
@@ -132,7 +140,10 @@ export function ExpandingPoster({
       return;
     }
     geometry.current = { base, target, shift };
-    if (!opened.has(el)) width.set(base);
+    if (!opened.has(el)) {
+      width.set(base);
+      el.style.width = `${base}px`;
+    }
     setRest(base);
     setSized(true);
     setOpen(true);
@@ -155,6 +166,7 @@ export function ExpandingPoster({
       const scroller = el.closest<HTMLElement>("[data-rail]");
       if (scroller) setShift(scroller, el, 0);
       opened.delete(el);
+      el.style.width = "";
       setSized(false);
     });
   };
@@ -227,13 +239,12 @@ export function ExpandingPoster({
   const facts = [item.year, ...(item.genres ?? []).slice(0, 2)].filter(Boolean).join(" · ");
 
   return (
-    <motion.div
+    <div
       ref={root}
       className={cx(
         "group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]",
         POSTER_WIDTH,
       )}
-      style={sized ? { width } : undefined}
       data-preview={open ? "open" : "closed"}
       onPointerMove={onPointerMove}
       onPointerEnter={stay}
@@ -363,25 +374,34 @@ export function ExpandingPoster({
                 exit={{ ...LEAVE, width: 0, marginLeft: -6, transition: { ...CLOSE, opacity: LEAVE.transition } }}
                 transition={OPEN}
               >
-                <button
-                  aria-label={`Play ${item.name}`}
-                  title="Play"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await onPlay();
-                    setBusy(false);
-                  }}
-                  className="press grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
-                >
-                  {busy ? <Spinner /> : <PlayIcon weight="fill" className="translate-x-px" />}
-                </button>
+                <PreviewPlay name={item.name} onPlay={onPlay} media={playMedia} />
               </motion.div>
             )}
           </AnimatePresence>
         </div>
       </div>
-    </motion.div>
+    </div>
+  );
+}
+
+function PreviewPlay({ name, onPlay, media }: { name: string; onPlay: () => Promise<void>; media?: () => Promise<Media | undefined> }) {
+  const [busy, setBusy] = useState(false);
+  const warmPlay = useWarmOnHover(media);
+  return (
+    <button
+      aria-label={`Play ${name}`}
+      title="Play"
+      disabled={busy}
+      {...warmPlay}
+      onClick={async () => {
+        setBusy(true);
+        await onPlay();
+        setBusy(false);
+      }}
+      className="press grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
+    >
+      {busy ? <Spinner /> : <PlayIcon weight="fill" className="translate-x-px" />}
+    </button>
   );
 }
 

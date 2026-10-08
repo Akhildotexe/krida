@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { internal } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sourceKey } from "../convex/lib/rank";
+import { sha256 } from "../convex/lib/auth";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const videoId = "tt123:1:2";
@@ -41,13 +42,13 @@ async function fixture(audioLang = "eng", items = [item(0), item(1)]) {
       name: "Engine test", hue: 145, passwordHash: "unused", salt: "unused", order: 0,
       failedAttempts: 0, prefs: { audioLang, sounds: false },
     });
-    await ctx.db.insert("sourceLists", { key: `series:${videoId}`, items, fetchedAt: Date.now() });
     const now = Date.now();
     return await ctx.db.insert("rooms", {
       hostId: profileId, kind: "solo", media, status: "preparing", requestedBy: profileId, jobId: 1,
       playback: { playing: false, position: 0, anchorAt: now, seq: 0 }, createdAt: now, lastActiveAt: now,
     });
   });
+  await t.mutation(internal.sources.putList, { key: `series:${videoId}`, items });
   return { t, roomId };
 }
 
@@ -138,5 +139,87 @@ describe("builds in flight", () => {
     await t.action(internal.engine.warm, { media });
     expect(tried().length).toBeGreaterThan(0);
     expect(await t.run(async (ctx) => await ctx.db.query("streamBuilds").collect())).toEqual([]);
+  });
+});
+
+describe("a build under way", () => {
+  test("a Play waiting on it shows the step it has reached", async () => {
+    const { t, roomId } = await fixture("");
+    const claim = await t.mutation(internal.engine.claimBuild, { videoId, rankedFor: "" });
+    await t.mutation(internal.engine.buildStep, { claimId: claim.claimId!, step: "Adding to TorBox…" });
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await room(t, roomId))?.step).toBe("Adding to TorBox…");
+    // When the warm-up lets go without a stream, the Play builds for itself.
+    await t.mutation(internal.engine.releaseBuild, { videoId, rankedFor: "", claimId: claim.claimId! });
+    await prepare;
+    expect(tried().length).toBeGreaterThan(0);
+  });
+});
+
+describe("source lists", () => {
+  const listKey = `movie:tt999`;
+  const aio = () => fetched.filter((u) => u.includes("/stream/movie/")).length;
+  const stubAio = (status = 200) => {
+    vi.stubEnv("AIOSTREAMS_URL", "https://aio.invalid");
+    vi.stubEnv("AIOSTREAMS_UUID", "uuid");
+    vi.stubEnv("AIOSTREAMS_PASSWORD", "password");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      fetched.push(String(url));
+      if (String(url).endsWith("/api/v1/user")) return Response.json({ data: { encryptedPassword: "enc" } });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return status === 200 ? Response.json({ streams: [item(0)] }) : new Response("{}", { status });
+    });
+  };
+  const signedIn = async (t: ReturnType<typeof convexTest>) => {
+    const token = "warm-token";
+    await t.run(async (ctx) => {
+      const profileId = await ctx.db.insert("profiles", {
+        name: "Warm test", hue: 145, passwordHash: "unused", salt: "unused", order: 0, failedAttempts: 0, prefs: { audioLang: "eng", sounds: false },
+      });
+      await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: Date.now() });
+    });
+    return token;
+  };
+
+  test("are fetched once when a prefetch and a Play ask at the same time", async () => {
+    stubAio();
+    const t = convexTest(schema, modules);
+    await Promise.all([
+      t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" }),
+      t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" }),
+    ]);
+    expect(aio()).toBe(1);
+    const [list, status] = await t.run(async (ctx) => [
+      await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", listKey)).unique(),
+      await ctx.db.query("sourceFetches").withIndex("by_key", (q) => q.eq("key", listKey)).unique(),
+    ] as const);
+    expect(list?.items).toHaveLength(1);
+    expect(status?.fetchingSince).toBeUndefined();
+  });
+
+  test("a failed fetch lets go, so the next request tries again at once", async () => {
+    stubAio(503);
+    const t = convexTest(schema, modules);
+    await t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" });
+    expect(await t.mutation(internal.sources.claimList, { key: listKey })).toHaveProperty("claimedAt");
+  });
+
+  test("opening a title fetches only what isn't fresh or already on its way", async () => {
+    stubAio();
+    const t = convexTest(schema, modules);
+    const token = await signedIn(t);
+    const scheduled = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    await t.mutation(api.sources.warm, { token, type: "movie", videoId: "tt999" });
+    expect(await scheduled()).toBe(1);
+    // On its way: a second page open doesn't ask again.
+    const claim = await t.mutation(internal.sources.claimList, { key: listKey });
+    await t.mutation(api.sources.warm, { token, type: "movie", videoId: "tt999" });
+    expect(await scheduled()).toBe(1);
+    // Fresh: nor does one after it arrived.
+    await t.mutation(internal.sources.releaseList, { key: listKey, ...(claim as { claimedAt: number }) });
+    await t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" });
+    await t.mutation(api.sources.warm, { token, type: "movie", videoId: "tt999" });
+    expect(await scheduled()).toBe(1);
   });
 });

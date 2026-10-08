@@ -15,7 +15,7 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
-import { mediaFor, playTarget, usePlay, useSuggest, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
+import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
 import { parseRating, publicScores } from "../lib/scores";
 import { useOpenStartParty } from "../components/partyEntry";
@@ -121,6 +121,9 @@ function TitleView({ meta }: { meta: Meta }) {
   const watchedElsewhere = useMemo(() => new Set(simkl?.watched ?? []), [simkl?.watched]);
   const targetMedia = mediaFor(meta, target.video);
   const startAt = target.row && !target.row.finished ? target.row.position : 0;
+  // Once Play knows which episode it means.
+  useWarmSources(progress !== undefined && simkl !== undefined ? targetMedia : undefined);
+  const warmPlay = useWarmOnHover(targetMedia);
 
   const year = meta.releaseInfo ?? meta.year;
   const item = { id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year };
@@ -165,6 +168,7 @@ function TitleView({ meta }: { meta: Meta }) {
       size="lg"
       loading={starting}
       icon={<PlayIcon weight="fill" />}
+      {...warmPlay}
       onClick={async () => {
         before?.();
         setStarting(true);
@@ -505,6 +509,7 @@ function Episodes({
             key={v.id}
             video={v}
             row={byVideo.get(v.id)}
+            media={mediaFor(meta, v)}
             fallbackArt={art.background(meta.id) ?? meta.background}
             onPlay={() => onPlay(v, byVideo.get(v.id))}
             onQueue={() => onQueue(v)}
@@ -524,6 +529,7 @@ function Episodes({
 function EpisodeRow({
   video,
   row,
+  media,
   fallbackArt,
   onPlay,
   onQueue,
@@ -536,6 +542,7 @@ function EpisodeRow({
 }: {
   video: Video;
   row?: ProgressItem;
+  media: Media;
   fallbackArt?: string;
   onPlay: () => void;
   onQueue: () => void;
@@ -552,9 +559,11 @@ function EpisodeRow({
     : undefined;
   const overview = video.overview ?? video.description;
   const watched = row?.finished || (watchedElsewhere && !row);
+  const warmPlay = useWarmOnHover(upcoming ? undefined : media);
   return (
     <li className="group flex items-start gap-4 rounded-card p-2 hover:bg-white/4">
       <button
+        {...warmPlay}
         onClick={onPlay}
         disabled={upcoming}
         className="press-soft relative w-32 shrink-0 rounded-[8px] sm:w-48"

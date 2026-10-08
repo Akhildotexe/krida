@@ -18,7 +18,7 @@ const AUTO_TRIES = 4;
 const WARM_TTL_MS = 3 * 60 * 60 * 1000;
 /** A build that hasn't finished by now has died with its action; the next request builds again. */
 const BUILD_TTL_MS = 3 * 60 * 1000;
-const BUILD_POLL_MS = 1000;
+const BUILD_POLL_MS = 500;
 
 /** The same ranking the source sheet shows: Krida's pick first, then the next best distinct files, then other
  * copies of those files. Files that look like another episode are only tried when nothing else is left. */
@@ -151,11 +151,16 @@ async function sharedStream(
     if (claim.stream) return { stream: claim.stream, warm: true };
     if (claim.claimId) { claimId = claim.claimId; break; }
     if (!step) return null;
-    await step("Starting stream…");
+    // Someone else (usually a warm-up from resting on Play) is building it: show how far they've got.
+    await step(claim.step ?? "Starting stream…");
     await sleep(BUILD_POLL_MS);
   }
+  const report = async (text: string) => {
+    await step?.(text);
+    await ctx.runMutation(internal.engine.buildStep, { claimId, step: text });
+  };
   try {
-    return { stream: await buildStream(ctx, media, {}, languages, step), warm: false };
+    return { stream: await buildStream(ctx, media, {}, languages, report), warm: false };
   } finally {
     await ctx.runMutation(internal.engine.releaseBuild, { ...key, claimId });
   }
@@ -247,10 +252,18 @@ export const claimBuild = internalMutation({
       .query("streamBuilds")
       .withIndex("by_video", (q) => q.eq("videoId", videoId).eq("rankedFor", rankedFor))
       .collect();
-    if (builds.some((b) => now - b.startedAt < BUILD_TTL_MS)) return { stream: null, claimed: false, claimId: null };
+    const building = builds.find((b) => now - b.startedAt < BUILD_TTL_MS);
+    if (building) return { stream: null, claimed: false, claimId: null, step: building.step };
     for (const b of builds) await ctx.db.delete(b._id);
     const claimId = await ctx.db.insert("streamBuilds", { videoId, rankedFor, startedAt: now });
     return { stream: null, claimed: true, claimId };
+  },
+});
+
+export const buildStep = internalMutation({
+  args: { claimId: v.id("streamBuilds"), step: v.string() },
+  handler: async (ctx, { claimId, step }) => {
+    if (await ctx.db.get(claimId)) await ctx.db.patch(claimId, { step });
   },
 });
 
