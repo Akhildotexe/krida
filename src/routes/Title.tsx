@@ -515,6 +515,7 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
             poster={item.poster ?? art.poster(item.id)}
             title={item.name}
             subtitle={item.year}
+            score={item}
             actions={<CardActions item={item} />}
           />
         ))}
@@ -531,7 +532,7 @@ const SIMKL_STATUS = {
   completed: "Watched",
   watching: "Watching",
   hold: "On hold on Simkl",
-  dropped: "Dropped on Simkl",
+  dropped: "Stopped watching",
   plantowatch: "On your Simkl watchlist",
 } as const;
 

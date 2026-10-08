@@ -30,7 +30,7 @@ import {
   type SimklEntry,
 } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
-import { mediaValidator, trackedStatusValidator } from "./schema";
+import { mediaValidator, outboxStatusValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
 
 /**
@@ -732,7 +732,7 @@ type OutItem = {
   season?: number;
   episode?: number;
   rating?: number;
-  status?: "watching" | "completed";
+  status?: "watching" | "completed" | "dropped";
 };
 
 const listKey = (id: string) => `list:${id}`;
@@ -790,6 +790,15 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
   const now = Date.now();
   await ctx.db.insert("syncOutbox", { profileId, op, key, item, at: now, attempts: 0, nextAt: now + BATCH_WAIT });
   await book(ctx, profileId);
+}
+
+/** Take back a change Simkl hasn't been sent. False when it never queued or is already on its way. */
+export async function withdraw(ctx: MutationCtx, profileId: Id<"profiles">, key: string) {
+  const row = await pending(ctx, profileId, key);
+  if (!row || row.inFlight) return false;
+  await ctx.db.delete(row._id);
+  await book(ctx, profileId);
+  return true;
 }
 
 async function cancelFlush(ctx: MutationCtx, c: Doc<"connections">) {
@@ -860,7 +869,7 @@ export const claimDue = internalMutation({
     op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
     key: v.string(), item: v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
       name: v.string(), year: v.optional(v.string()), season: v.optional(v.number()),
-      episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(v.union(v.literal("watching"), v.literal("completed"))) }),
+      episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(outboxStatusValidator) }),
     at: v.number(), attempts: v.number(), nextAt: v.number(), inFlight: v.optional(v.boolean()),
   })),
   handler: async (ctx, { profileId, now, expectedConnectedAt }) => {
@@ -1114,7 +1123,7 @@ export const forTitle = query({
     const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
     if (!row && !viewing) return null;
     return {
-      status: viewing ? viewing.state === "completed" ? "completed" as const : "watching" as const : row!.status,
+      status: viewing ? viewing.state === "rewatching" ? "watching" as const : viewing.state : row!.status,
       rewatching: viewing?.state === "rewatching",
       rating: feedback ? scoreOf(feedback) : row?.rating ?? null,
       watchedEpisodes: row?.watchedEpisodes ?? null,
@@ -1159,7 +1168,7 @@ export const queue = internalMutation({
       season: v.optional(v.number()),
       episode: v.optional(v.number()),
       rating: v.optional(v.number()),
-      status: v.optional(v.union(v.literal("watching"), v.literal("completed"))),
+      status: v.optional(outboxStatusValidator),
     }),
   },
   handler: async (ctx, { profileId, op, item }) => await enqueue(ctx, profileId, op, item),

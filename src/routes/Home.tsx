@@ -13,7 +13,7 @@ import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, usePlay, type Media } from "../lib/play";
 import { orderRows } from "../lib/homeRows";
 import { Art, PosterCard } from "../components/artwork";
-import { CardActions } from "../components/actions";
+import { CardActions, StillWatchingMenu } from "../components/actions";
 import { Rail } from "../components/rail";
 import { Button, cx, IconButton } from "../components/ui";
 import { MakeItYours, StarterSheet } from "../components/taste";
@@ -106,7 +106,9 @@ export function Home() {
                   poster={item.poster ?? art.poster(item.id)}
                   title={item.name}
                   subtitle={item.reason ?? item.year}
+                  score={"rating" in item ? item : undefined}
                   actions={<CardActions item={item} />}
+                  corner={row.key === "simkl:watching" ? <StillWatchingMenu item={item} /> : undefined}
                 />
               ))}
             </Rail>

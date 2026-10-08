@@ -647,3 +647,82 @@ describe("outbox", () => {
     expect(connection?.snapshot).toBeUndefined();
   });
 });
+
+describe("saving watched titles", () => {
+  test("saving a movie rated moments ago does not put it back on the Simkl watchlist", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 9 });
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
+    expect((await rows()).map((r) => r.op).sort()).toEqual(["rate", "watched"]);
+    expect(await t.query(api.library.has, { token, imdbId: movie.id })).toBe(true);
+  });
+
+  test("saving a movie finished in Krida does not plan it; an untouched one still does", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.run(async (ctx) => await ctx.db.insert("progress", {
+      profileId, media: { imdbId: movie.id, videoId: movie.id, type: "movie", name: movie.name },
+      position: 5900, duration: 6000, finished: true, updatedAt: now,
+    }));
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: "tt0000009", name: "Untouched" }, saved: true });
+    expect(await rows()).toMatchObject([{ op: "plan", item: { id: "tt0000009" } }]);
+  });
+});
+
+describe("Still watching", () => {
+  const shows = [
+    { id: "tt0903747", name: "Breaking Bad" },
+    { id: "tt2861424", name: "Rick and Morty" },
+    { id: "tt1475582", name: "Sherlock" },
+  ].map((s) => ({ ...s, type: "series" as const }));
+  const still = async (t: Awaited<ReturnType<typeof fixture>>["t"]) =>
+    (await t.query(api.catalogs.home, { token })).rows.find((r) => r.key === "simkl:watching")?.items.map((i) => i.id) ?? [];
+  async function watching() {
+    const f = await fixture();
+    for (const [i, s] of shows.entries()) await f.tracked({ ...s, externalId: 200 + i, status: "watching", lastWatchedAt: now - i * 1000 });
+    return f;
+  }
+
+  test("I finished it leaves the row now, and Undo takes back the queued completion", async () => {
+    const { t, rows } = await watching();
+    expect(await still(t)).toEqual(shows.map((s) => s.id));
+    const previous = await t.mutation(api.ratings.moveOn, { token, item: shows[0], move: "finished" });
+    expect(await still(t)).toEqual([shows[1].id, shows[2].id]);
+    expect(await rows()).toMatchObject([{ op: "watched", item: { id: shows[0].id, status: "completed" } }]);
+    await t.mutation(api.ratings.undoMoveOn, { token, item: shows[0], move: "finished", previous });
+    expect(await rows()).toEqual([]);
+    expect(await still(t)).toEqual(shows.map((s) => s.id));
+    expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toEqual([]);
+  });
+
+  test("I stopped watching moves the show to Dropped on Simkl and out of the row", async () => {
+    const { t, rows } = await watching();
+    await t.mutation(api.ratings.moveOn, { token, item: shows[1], move: "stopped" });
+    expect(await still(t)).toEqual([shows[0].id, shows[2].id]);
+    expect((await t.query(api.ratings.details, { token, id: shows[1].id })).state).toBe("dropped");
+    vi.setSystemTime(now + 50_000);
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string)); return Response.json({});
+    }));
+    await t.action(internal.simkl.flush, { profileId: (await rows())[0].profileId });
+    expect(bodies).toMatchObject([{ shows: [{ ids: { imdb: shows[1].id }, to: "dropped" }] }]);
+  });
+
+  test("Undo after Simkl already has the change moves the show back to watching there", async () => {
+    const { t, rows } = await watching();
+    const previous = await t.mutation(api.ratings.moveOn, { token, item: shows[1], move: "stopped" });
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("syncOutbox").collect()) await ctx.db.delete(r._id); });
+    await t.mutation(api.ratings.undoMoveOn, { token, item: shows[1], move: "stopped", previous });
+    expect(await rows()).toMatchObject([{ op: "status", item: { id: shows[1].id, status: "watching" } }]);
+  });
+
+  test("Hide from this row stays in Krida", async () => {
+    const { t, rows } = await watching();
+    await t.mutation(api.ratings.moveOn, { token, item: shows[2], move: "hidden" });
+    expect(await still(t)).toEqual([shows[0].id, shows[1].id]);
+    expect(await rows()).toEqual([]);
+    await t.mutation(api.ratings.undoMoveOn, { token, item: shows[2], move: "hidden", previous: null });
+    expect(await still(t)).toEqual(shows.map((s) => s.id));
+  });
+});

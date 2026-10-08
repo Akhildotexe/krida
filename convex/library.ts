@@ -101,8 +101,13 @@ export const toggle = mutation({
     const out = { id: item.imdbId, type: item.type, name: item.name, year: item.year };
     if (saved && rows.length === 0) {
       await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
-      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…).
-      if (!tracked) await enqueue(ctx, profile._id, "plan", out);
+      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…). Watched
+      // or rated in Krida counts even before the next pull brings it back: "plan to watch" would move
+      // a watched title back to the watchlist on Simkl.
+      const known = tracked ?? await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first() ??
+        (await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("media.imdbId", item.imdbId)).collect())
+          .find((p) => p.finished);
+      if (!known) await enqueue(ctx, profile._id, "plan", out);
     }
     if (!saved && rows.length > 0) {
       for (const r of rows) await ctx.db.delete(r._id);
@@ -258,7 +263,9 @@ export const overview = query({
       const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", view.id)).first();
       const rating = feedback ? scoreOf(feedback) : tracked.find((t) => t.id === view.id)?.rating;
       const base = { id: view.id, type: view.type, name: view.name, poster: view.poster, at: view.at };
-      if (view.state === "completed") {
+      // Stopped watching: no longer in progress, and not finished either.
+      if (view.state === "dropped") watching.delete(view.id);
+      else if (view.state === "completed") {
         watching.delete(view.id);
         watched.set(view.id, { ...base, note: rating ? `You rated it ${rating}/10` : "Watched" });
       } else {

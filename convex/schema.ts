@@ -42,6 +42,8 @@ export const catalogItemValidator = v.object({
   year: v.optional(v.string()),
   description: v.optional(v.string()),
   rating: v.optional(v.number()),
+  // Where `rating` comes from when it isn't IMDb (Cinemeta), so cards can label it.
+  ratingSource: v.optional(v.literal("tmdb")),
   popularity: v.optional(v.number()),
   genres: v.array(v.string()),
   cast: v.array(v.string()),
@@ -59,6 +61,7 @@ export const recItemValidator = v.object({
   year: v.optional(v.string()),
   description: v.optional(v.string()),
   rating: v.optional(v.number()),
+  ratingSource: v.optional(v.literal("tmdb")),
   genres: v.array(v.string()),
   reason: v.optional(v.string()),
 });
@@ -108,7 +111,10 @@ export const switchRequestValidator = v.object({
 });
 
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
-export const viewingStateValidator = v.union(v.literal("watching"), v.literal("rewatching"), v.literal("completed"));
+// "dropped" is Stopped watching: the show stays in your history but leaves Still watching and your picks.
+export const viewingStateValidator = v.union(v.literal("watching"), v.literal("rewatching"), v.literal("completed"), v.literal("dropped"));
+// Where a show moves to on Simkl.
+export const outboxStatusValidator = v.union(v.literal("watching"), v.literal("completed"), v.literal("dropped"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
@@ -203,6 +209,10 @@ export default defineSchema({
     name: v.string(), poster: v.optional(v.string()), state: viewingStateValidator, at: v.number(), syncError: v.optional(v.string()),
   }).index("by_profile", ["profileId"]).index("by_title", ["profileId", "id"]),
 
+  // Titles a profile took off one Home row without telling Simkl anything (Still watching).
+  rowHidden: defineTable({ profileId: v.id("profiles"), row: v.string(), id: v.string(), at: v.number() })
+    .index("by_row", ["profileId", "row", "id"]),
+
   // A profile's own tracker account. Tokens never leave the server.
   connections: defineTable({
     profileId: v.id("profiles"),
@@ -244,7 +254,7 @@ export default defineSchema({
       episode: v.optional(v.number()),
       // For "rate": 1–10, or 0 to clear the rating.
       rating: v.optional(v.number()),
-      status: v.optional(v.union(v.literal("watching"), v.literal("completed"))),
+      status: v.optional(outboxStatusValidator),
     }),
     at: v.number(),
     attempts: v.number(),

@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { ArrowClockwiseIcon, CheckCircleIcon, CloudCheckIcon, MagnifyingGlassIcon, PlayIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckCircleIcon, CloudCheckIcon, HandPalmIcon, MagnifyingGlassIcon, PlayIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
@@ -82,7 +82,7 @@ function RatingChoices<T extends string>({ label, value, options, disabled, onCh
   disabled: boolean; onChange: (value: T) => void;
 }) {
   const name = useId();
-  return <div role="radiogroup" aria-label={label} className="@container grid grid-cols-3 gap-1 rounded-card bg-surface p-1">
+  return <div role="radiogroup" aria-label={label} className={cx("@container grid gap-1 rounded-card bg-surface p-1", options.length > 3 ? "grid-cols-4" : "grid-cols-3")}>
     {options.map((option) => <label key={option.value} className="relative block min-w-0 cursor-pointer">
       <input type="radio" name={name} value={option.value} checked={value === option.value} disabled={disabled}
         onChange={() => onChange(option.value)} className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" />
@@ -186,8 +186,10 @@ function RatingForm({ item, details, onClose, onSave }: {
     {item.type === "series" ? <div className="flex flex-col gap-2">
       <p className="text-body font-medium">Watch status</p>
       <RatingChoices label="Show status" value={state} disabled={saving} onChange={setState}
-        options={[{ value: "watching", label: "Watching", icon: PlayIcon }, { value: "rewatching", label: "Rewatching", icon: ArrowClockwiseIcon }, { value: "completed", label: "Done", icon: CheckCircleIcon }]} />
+        options={[{ value: "watching", label: "Watching", icon: PlayIcon }, { value: "rewatching", label: "Rewatching", icon: ArrowClockwiseIcon },
+          { value: "completed", label: "Done", icon: CheckCircleIcon }, { value: "dropped", label: "Stopped", icon: HandPalmIcon }]} />
       <p className="min-h-8 text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
+        : state === "dropped" ? "Keeps the episodes you watched. It leaves Still watching and stops shaping your picks."
         : state === "rewatching" ? "Keeps your original episode history. Rewatching stays in Krida."
           : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
             : `Saving a score marks this ${scope} watched.`}</p>

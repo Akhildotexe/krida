@@ -90,8 +90,8 @@ function qualityFrom(ratings: Map<string, Ratings>): Quality {
 }
 
 function toRec(item: CatalogItem, reason?: string): RecItem {
-  const { id, type, name, poster, background, logo, year, description, rating, genres } = item;
-  return { id, type, name, poster, background, logo, year, description, rating, genres, reason };
+  const { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres } = item;
+  return { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres, reason };
 }
 
 /** Greedy pick that trades a little score for variety (maximal marginal relevance). */
@@ -182,7 +182,7 @@ type History = {
     addedAt?: number;
   }[];
   feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; rating?: number | null; at: number }[];
-  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed"; at: number }[];
+  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed" | "dropped"; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
@@ -215,9 +215,11 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   // Thumbs (set here, or following a Simkl rating) speak for a title; the Simkl rating is the fallback.
   const thumbed = new Set(feedback.filter((f) => scoreOf(f) !== null).map((f) => f.id));
   const cleared = new Set(feedback.filter((f) => scoreOf(f) === null).map((f) => f.id));
+  // Stopped watching here counts like dropped on Simkl, before Simkl hears about it.
+  const stopped = new Set(viewing.filter((row) => row.state === "dropped").map((row) => row.id));
   for (const row of viewing) {
     exclude.add(row.id);
-    if (!thumbed.has(row.id)) put(row.id, row.type, 0.5 * decay(row.at, IMPORTED_HALF_LIFE_DAYS), true);
+    if (!thumbed.has(row.id) && !stopped.has(row.id)) put(row.id, row.type, 0.5 * decay(row.at, IMPORTED_HALF_LIFE_DAYS), true);
   }
   for (const t of tracked) {
     exclude.add(t.id);
@@ -229,7 +231,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     if (thumbed.has(t.id)) continue;
     const rating = cleared.has(t.id) ? undefined : t.rating;
     // Dropped, or rated 4 or lower: never a seed.
-    if (t.status === "dropped" || (rating !== undefined && rating <= 4)) continue;
+    if (t.status === "dropped" || stopped.has(t.id) || (rating !== undefined && rating <= 4)) continue;
     // Unrated: how you watched it is the signal. Finished counts; started long ago and never got
     // far reads as quietly abandoned.
     const abandoned =

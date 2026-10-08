@@ -496,6 +496,7 @@ function Trending() {
                 poster={item.poster ?? art.poster(item.id)}
                 title={item.name}
                 subtitle={item.year}
+                score={item}
                 actions={<CardActions item={item} />}
               />
             ))}
