@@ -1,18 +1,31 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
+export const POSTER_WIDTH = "w-[38vw] sm:w-[160px] lg:w-[184px]";
+
+/**
+ * A titled, horizontally scrolling row. `subtitle` says why the row is here, quietly, on the title's
+ * baseline. `hideTitle` keeps the heading for screen readers when the row's first tile says it instead.
+ */
 export function Rail({
   title,
+  subtitle,
+  hideTitle,
   action,
   children,
-  itemWidth = "w-[38vw] sm:w-[160px] lg:w-[184px]",
+  itemWidth = POSTER_WIDTH,
+  gap = "gap-3 md:gap-4",
 }: {
   title: ReactNode;
+  subtitle?: ReactNode;
+  hideTitle?: boolean;
   action?: ReactNode;
   children: ReactNode[];
   itemWidth?: string;
+  gap?: string;
 }) {
+  const headingId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
 
@@ -37,15 +50,29 @@ export function Rail({
   };
 
   return (
-    <section className="group/rail flex flex-col gap-3">
-      <div className="flex items-end justify-between gap-4 px-4 md:px-12">
-        <h2 className="text-title font-semibold">{title}</h2>
-        {action}
-      </div>
+    <section aria-labelledby={headingId} className="group/rail flex flex-col gap-3">
+      {hideTitle && !subtitle && !action ? (
+        <h2 id={headingId} className="sr-only">
+          {title}
+        </h2>
+      ) : (
+        <div className="flex items-baseline justify-between gap-4 px-4 md:px-12">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <h2 id={headingId} className={hideTitle ? "sr-only" : "text-title font-semibold"}>
+              {title}
+            </h2>
+            {subtitle && <p className="min-w-0 text-body text-fg-faint">{subtitle}</p>}
+          </div>
+          {action}
+        </div>
+      )}
       <div className="relative">
         <div
           ref={scroller}
-          className="scroll-fade-x flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 pb-1 scrollbar-none md:scroll-px-12 md:gap-4 md:px-12"
+          className={cx(
+            "scroll-fade-x flex snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain px-4 pb-1 scrollbar-none md:scroll-px-12 md:px-12",
+            gap,
+          )}
         >
           {children.map((child, i) => (
             <div key={i} className={cx("shrink-0 snap-start", itemWidth)}>

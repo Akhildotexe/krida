@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CheckIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
+import { art as artUrls } from "../lib/cinemeta";
 
 /** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
 export function Art({
@@ -72,7 +73,8 @@ export function PosterCard({
   to: string;
   poster?: string;
   title: string;
-  subtitle?: string;
+  /** A year, a reason, or a short line of facts (year · ★ 8.4). */
+  subtitle?: ReactNode;
   badge?: ReactNode;
   progress?: number;
   score?: { rating?: number; ratingSource?: "tmdb" };
@@ -167,5 +169,54 @@ export function TypeBadge({ type }: { type: "movie" | "series" }) {
     <span className="rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-fg-muted backdrop-blur-md">
       {type === "movie" ? "Movie" : "Show"}
     </span>
+  );
+}
+
+/**
+ * The title logo when one exists, set in the display face when it doesn't. It's the page's heading on hero
+ * and title pages; a card passes `as` so the page keeps one h1.
+ */
+export function TitleArt({
+  imdbId,
+  name,
+  logo,
+  size = "hero",
+  as: Heading = "h1",
+}: {
+  imdbId: string;
+  name: string;
+  logo?: string;
+  size?: "hero" | "page" | "card";
+  as?: "h1" | "h2" | "h3";
+}) {
+  const src = artUrls.logo(imdbId) ?? logo;
+  const [failed, setFailed] = useState(false);
+  if (failed || !src)
+    return (
+      <Heading
+        className={cx(
+          "font-display font-semibold text-fg",
+          size === "hero" && "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em]",
+          size === "page" && "text-hero",
+          size === "card" && "line-clamp-2 text-display",
+        )}
+      >
+        {name}
+      </Heading>
+    );
+  return (
+    <Heading className="m-0">
+      <img
+        src={src}
+        alt={name}
+        onError={() => setFailed(true)}
+        className={cx(
+          "w-auto object-contain object-left drop-shadow-[0_2px_12px_oklch(0_0_0/0.5)]",
+          size === "hero" && "max-h-[120px] max-w-[80%] md:max-h-[150px]",
+          size === "page" && "max-h-[100px] max-w-[80%] md:max-h-[140px]",
+          size === "card" && "max-h-12 max-w-[60%] md:max-h-16",
+        )}
+      />
+    </Heading>
   );
 }
