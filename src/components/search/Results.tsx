@@ -155,19 +155,39 @@ function WatchBadge({ status }: { status: WatchStatus }) {
 
 function LiveStatus({ id }: { id: string }) {
   const status = useWatchStatus(id);
-  return status ? <span className="text-fg-muted"> ? {statusLabel(status)}</span> : null;
+  return status ? <span className="text-fg-muted"> · {statusLabel(status)}</span> : null;
+}
+
+/** Plays a title from where you left off, or starts a party with it, loading what it needs first. */
+export function useStartTitle() {
+  const { token } = useAuthed();
+  const convex = useConvex();
+  const play = usePlay();
+  const openStartParty = useOpenStartParty();
+  return async (item: { id: string; type: Result["type"] }, kind: "play" | "party" = "play") => {
+    try {
+      const [loaded, currentProgress, currentSimkl] = await Promise.all([
+        getMeta(item.type, item.id),
+        convex.query(api.progress.forTitle, { token, imdbId: item.id }),
+        convex.query(api.simkl.forTitle, { token, id: item.id }),
+      ]);
+      const { video, startAt } = playPlan(loaded, currentProgress, currentSimkl?.next);
+      if (kind === "play") await play(mediaFor(loaded, video), { startAt });
+      else openStartParty(mediaFor(loaded, video), startAt);
+    } catch {
+      toast.error("Couldn't load that title. Try again.");
+    }
+  };
 }
 
 function TopResult({ item }: { item: Result }) {
   const { token, me } = useAuthed();
   const meta = useAsync(`meta:${item.type}:${item.id}`, () => getMeta(item.type, item.id));
-  const convex = useConvex();
   const progress = useQuery(api.progress.forTitle, { token, imdbId: item.id });
   const simkl = useQuery(api.simkl.forTitle, { token, id: item.id });
   const profiles = useQuery(api.profiles.list);
   const party = useParty();
-  const play = usePlay();
-  const openStartParty = useOpenStartParty();
+  const startTitle = useStartTitle();
   const [busy, setBusy] = useState<"play" | "party" | null>(null);
   const others = (profiles ?? []).filter((p) => p._id !== me._id);
   const m = meta.data;
@@ -181,18 +201,7 @@ function TopResult({ item }: { item: Result }) {
 
   const start = async (kind: "play" | "party") => {
     setBusy(kind);
-    try {
-      const [loaded, currentProgress, currentSimkl] = await Promise.all([
-        getMeta(item.type, item.id),
-        convex.query(api.progress.forTitle, { token, imdbId: item.id }),
-        convex.query(api.simkl.forTitle, { token, id: item.id }),
-      ]);
-      const { video, startAt } = playPlan(loaded, currentProgress, currentSimkl?.next);
-      if (kind === "play") await play(mediaFor(loaded, video), { startAt });
-      else openStartParty(mediaFor(loaded, video), startAt);
-    } catch {
-      toast.error("Couldn't load that title. Try again.");
-    }
+    await startTitle(item, kind);
     setBusy(null);
   };
 

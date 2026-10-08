@@ -33,7 +33,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Party reactions (meme sounds, played on every device in the party) | `src/party/soundboard.tsx`, clips in `src/party/sounds/` (trimmed, normalized to -16 LUFS) |
 | Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
 | Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
-| Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` |
+| Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the top bar on every page from 768px: suggestions with your Library first, `/` and Ctrl+K), `src/components/search/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
 | Library: collections (All, My list incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped), Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |

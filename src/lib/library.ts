@@ -19,11 +19,17 @@ export function shortDate(t: number, now = Date.now()) {
 /** Case- and accent-insensitive, so "pokemon" finds "Pokémon". */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-/** One filter for every Library view: the type chosen and what's typed in Search. */
+/** Without spaces or punctuation, so "spiderman" finds "Spider-Man". */
+const squash = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** One filter for every Library view and the nav's suggestions: the type chosen and what's typed. */
 export function libraryFilter(kind: Kind, query: string) {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  return (i: { type: "movie" | "series"; name: string }) =>
-    (kind === "all" || i.type === kind) && words.every((w) => fold(i.name).includes(w));
+  return (i: { type: "movie" | "series"; name: string }) => {
+    if (kind !== "all" && i.type !== kind) return false;
+    const name = fold(i.name);
+    return words.every((w) => name.includes(w) || (squash(w).length > 0 && squash(name).includes(squash(w))));
+  };
 }
 
 export type Sort = "recent" | "score" | "title";

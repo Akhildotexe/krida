@@ -20,6 +20,7 @@ import { Settings } from "./routes/Settings";
 import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
 import { BottomNav, TopNav } from "./components/nav";
+import { SearchDraftProvider } from "./components/search/draft";
 import { InviteListener } from "./components/invites";
 import { PartyUIProvider } from "./components/partyEntry";
 import { PartyProvider } from "./lib/party";
@@ -99,7 +100,7 @@ function Gate() {
 function Shell() {
   useScrollMemory();
   return (
-    <>
+    <SearchDraftProvider>
       <TopNav />
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. */}
       <div className="pr-(--dock-width) pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
@@ -107,7 +108,7 @@ function Shell() {
       </div>
       <PartyDock />
       <BottomNav />
-    </>
+    </SearchDraftProvider>
   );
 }
 
