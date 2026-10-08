@@ -22,10 +22,25 @@ import { BottomNav, TopNav } from "./components/nav";
 import { InviteListener } from "./components/invites";
 import { PartyUIProvider } from "./components/partyEntry";
 import { PartyProvider } from "./lib/party";
+import { PartyDock } from "./party/Dock";
 import { Spinner } from "./components/ui";
 
 // The player (and hls.js) loads only when someone starts watching.
-const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch })));
+const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
+
+/**
+ * A tab opened before a deploy still asks for the old build's chunks, which are gone, so the import
+ * fails and the page goes blank. Reload onto the new build instead, at most once a minute so a real
+ * outage can't loop.
+ */
+function reloadOntoNewBuild(error: unknown): Promise<never> {
+  const key = "krida:reloaded-for-build";
+  if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 60_000) throw error;
+  sessionStorage.setItem(key, String(Date.now()));
+  location.reload();
+  // Keep showing the loading screen until the reload takes over.
+  return new Promise(() => {});
+}
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 unlockAudioOnFirstGesture();
@@ -85,9 +100,11 @@ function Shell() {
   return (
     <>
       <TopNav />
-      <div className="pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
+      {/* The docked Party panel sets --dock-width, so the page makes room beside it. */}
+      <div className="pr-(--dock-width) pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
         <Outlet />
       </div>
+      <PartyDock />
       <BottomNav />
     </>
   );
@@ -124,7 +141,7 @@ createRoot(document.getElementById("root")!).render(
           <Toaster
             theme="dark"
             position="bottom-right"
-            offset={{ bottom: 24, right: 24 }}
+            offset={{ bottom: 24, right: "calc(24px + var(--dock-width, 0px))" }}
             mobileOffset={{ bottom: 72 }}
             toastOptions={{
               className: "bg-overlay! text-fg! shadow-overlay! border-0! rounded-card! font-sans!",

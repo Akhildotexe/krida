@@ -13,12 +13,13 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
-import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Meta, type Video } from "../lib/cinemeta";
+import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
-import { mediaFor, usePlay, useWatchAfter, type Media } from "../lib/play";
+import { mediaFor, playTarget, usePlay, useSuggest, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
 import { useOpenStartParty } from "../components/partyEntry";
-import { AfterThisButton } from "../party/Finder";
+import { AfterThisButton, SuggestIcon, usePartyRoom } from "../components/partyActions";
+import { ONLINE_MS, useNow } from "../party/shared";
 import { playAdd } from "../lib/sound";
 import { Art, PosterCard } from "../components/artwork";
 import { Rail } from "../components/rail";
@@ -30,16 +31,6 @@ import { CardActions } from "../components/actions";
 import { SaveButton, StatusButton } from "../components/watchStatus";
 import { TrailerDialog } from "../components/trailer";
 import { trailerIds } from "../lib/trailers";
-
-type ProgressItem = {
-  videoId: string;
-  season?: number;
-  episode?: number;
-  position: number;
-  duration: number;
-  finished: boolean;
-  updatedAt: number;
-};
 
 export function Title() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
@@ -65,38 +56,6 @@ export function Title() {
   return <TitleView key={meta.data.id} meta={meta.data} />;
 }
 
-/**
- * What "Play" should do for this title right now: resume here, the next episode here, or (for a show
- * you were watching elsewhere) the episode Simkl says comes next.
- */
-function playTarget(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {
-  const target = kridaTarget(meta, progress);
-  if (meta.type === "movie" || !simklNext || (target.row && !target.row.finished)) return target;
-  // Watched further somewhere else (Simkl knows): carry on from there.
-  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
-  const next = episodes.find((v) => v.season === simklNext.season && v.episode === simklNext.episode);
-  if (!next || (next.released && new Date(next.released).getTime() > Date.now())) return target;
-  const at = (v?: Video) => (v ? episodes.indexOf(v) : -1);
-  return at(next) > at(target.video) ? { video: next, row: undefined } : target;
-}
-
-function kridaTarget(meta: Meta, progress: ProgressItem[] | undefined) {
-  if (meta.type === "movie") {
-    const row = progress?.[0];
-    if (row && !row.finished && row.position > 60) return { video: undefined, row };
-    return { video: undefined, row: undefined };
-  }
-  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
-  const latest = progress?.[0];
-  if (latest) {
-    const current = episodes.find((v) => v.id === latest.videoId);
-    if (current && !latest.finished) return { video: current, row: latest };
-    const next = nextEpisode(meta, latest.videoId);
-    if (next) return { video: next, row: undefined };
-  }
-  return { video: episodes[0], row: undefined };
-}
-
 function TitleView({ meta }: { meta: Meta }) {
   const { token } = useAuthed();
   const play = usePlay();
@@ -115,7 +74,12 @@ function TitleView({ meta }: { meta: Meta }) {
     await watchAfter(media);
     setOptimisticNext(null);
   };
-
+  // While the party is picking, this page puts things on its table.
+  const room = usePartyRoom();
+  const suggest = useSuggest();
+  const now = useNow();
+  const picking = party?.status === "idle";
+  const suggestedIds = new Set(room?.suggestions.map((s) => s.media.videoId));
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const info = useTitleInfo(meta);
@@ -142,25 +106,47 @@ function TitleView({ meta }: { meta: Meta }) {
           : "Play S1 E1";
   const playLabel = party ? `${baseLabel} in party` : baseLabel;
   const partyNames = party?.members.filter((m) => !m.isMe).map((m) => m.name) ?? [];
-  const startPlaying = async () => {
-    setStarting(true);
-    await play(targetMedia, { startAt });
-    setStarting(false);
-  };
-  // The same Play on the page and under the trailer; from the trailer it closes the trailer first.
-  const playButton = (before?: () => void) => (
+  // With someone here to agree with, suggesting is the main thing; alone, playing is.
+  const pickingWith = picking
+    ? (room?.members ?? party.members).filter((m) => !m.isMe && now - m.lastSeenAt < ONLINE_MS).map((m) => m.name)
+    : [];
+  const which = meta.type === "series" && target.video ? ` ${episodeLabel(target.video.season, target.video.episode)}` : "";
+  const suggested = suggestedIds.has(targetMedia.videoId);
+  const partyLine = !party
+    ? null
+    : !picking
+      ? partyNames.length
+        ? `You’re in a party with ${partyNames.join(" and ")}. Play puts this on for everyone.`
+        : "You’re in a party. Play puts this on there."
+      : pickingWith.length
+        ? `Picking with ${pickingWith.join(" and ")}. Suggest puts it on the table, and it starts when you’re ${pickingWith.length > 1 ? "all" : "both"} in.`
+        : "You’re in a party. Suggest this for when they get here, or play it now.";
+  const playButton = (primary = true, label = playLabel, before?: () => void) => (
     <Button
-      variant="primary"
+      variant={primary ? "primary" : "secondary"}
       size="lg"
       loading={starting}
       icon={<PlayIcon weight="fill" />}
-      onClick={() => {
+      onClick={async () => {
         before?.();
-        void startPlaying();
+        setStarting(true);
+        await play(targetMedia, { startAt });
+        setStarting(false);
       }}
       className="min-w-0"
     >
-      <span className="truncate">{playLabel}</span>
+      <span className="truncate">{label}</span>
+    </Button>
+  );
+  const suggestButton = (primary: boolean) => (
+    <Button
+      variant={primary ? "primary" : "secondary"}
+      size="lg"
+      icon={<SuggestIcon done={suggested} />}
+      aria-disabled={suggested || undefined}
+      onClick={suggested ? undefined : () => void suggest(targetMedia)}
+    >
+      {suggested ? `Suggested${which}` : `Suggest${which}`}
     </Button>
   );
 
@@ -217,26 +203,36 @@ function TitleView({ meta }: { meta: Meta }) {
                   <Avatar key={m._id} name={m.name} hue={m.hue} size={20} ring />
                 ))}
               </span>
-              {partyNames.length
-                ? `You’re in a party with ${partyNames.join(" and ")}. Play puts this on for everyone.`
-                : "You’re in a party. Play puts this on there."}
+              {partyLine}
             </p>
           )}
-          {/* With a trailer, phones give Play and Trailer the first row and the icons the second. */}
+          {/* Outside picking, phones give Play and Trailer the first row and the icons the second. */}
           <div
             className={cx(
               "mt-2 gap-3",
-              trailers.length ? "grid grid-cols-[minmax(0,1fr)_auto] md:flex md:flex-wrap md:items-center" : "flex flex-wrap items-center",
+              trailers.length && !picking ? "grid grid-cols-[minmax(0,1fr)_auto] md:flex md:flex-wrap md:items-center" : "flex flex-wrap items-center",
             )}
           >
-            {playButton()}
+            {picking && pickingWith.length ? (
+              <>
+                {suggestButton(true)}
+                {playButton(false, target.row ? "Resume now" : "Play now")}
+              </>
+            ) : picking ? (
+              <>
+                {playButton()}
+                {suggestButton(false)}
+              </>
+            ) : (
+              playButton()
+            )}
             {trailers.length > 0 && (
               <Button variant="glass" size="lg" icon={<MonitorPlayIcon />} onClick={() => setTrailerOpen(true)}>
                 Trailer
               </Button>
             )}
-            <div className={cx("flex flex-wrap items-center gap-3", trailers.length ? "col-span-2 md:contents" : "contents")}>
-              {party ? (
+            <div className={cx("flex flex-wrap items-center gap-3", trailers.length && !picking ? "col-span-2 md:contents" : "contents")}>
+              {picking ? null : party ? (
                 <AfterThisButton
                   size="lg"
                   lined={nextId === targetMedia.videoId}
@@ -280,10 +276,12 @@ function TitleView({ meta }: { meta: Meta }) {
           progress={progress}
           initialSeason={target.video?.season}
           onPlay={(video, row) => play(mediaFor(meta, video), { startAt: row && !row.finished ? row.position : 0 })}
-          inParty={!!party}
+          partyMode={!party ? undefined : picking ? "picking" : "watching"}
           nextId={nextId ?? undefined}
+          suggestedIds={suggestedIds}
           watchedElsewhere={watchedElsewhere}
           onQueue={(video) => void lineUp(mediaFor(meta, video))}
+          onSuggest={(video) => void suggest(mediaFor(meta, video))}
         />
       )}
 
@@ -308,7 +306,7 @@ function TitleView({ meta }: { meta: Meta }) {
         backdrop={meta.background ?? art.background(meta.id)}
         action={
           <>
-            {playButton(() => setTrailerOpen(false))}
+            {playButton(true, playLabel, () => setTrailerOpen(false))}
             {partyNames.length > 0 && (
               <p className="text-center text-body text-fg-faint md:text-left">
                 Just for you. {partyNames.join(" and ")} won’t see it.
@@ -327,8 +325,10 @@ function Episodes({
   initialSeason,
   onPlay,
   onQueue,
-  inParty,
+  onSuggest,
+  partyMode,
   nextId,
+  suggestedIds,
   watchedElsewhere,
 }: {
   meta: Meta;
@@ -336,8 +336,10 @@ function Episodes({
   initialSeason?: number;
   onPlay: (video: Video, row?: ProgressItem) => void;
   onQueue: (video: Video) => void;
-  inParty: boolean;
+  onSuggest: (video: Video) => void;
+  partyMode?: "picking" | "watching";
   nextId?: string;
+  suggestedIds: Set<string>;
   watchedElsewhere: Set<string>;
 }) {
   const seasons = useMemo(() => {
@@ -430,8 +432,10 @@ function Episodes({
             imdbId={meta.id}
             onPlay={() => onPlay(v, byVideo.get(v.id))}
             onQueue={() => onQueue(v)}
-            inParty={inParty}
+            onSuggest={() => onSuggest(v)}
+            partyMode={partyMode}
             lined={nextId === v.id}
+            suggested={suggestedIds.has(v.id)}
             watchedElsewhere={watchedElsewhere.has(`${v.season}:${v.episode}`)}
           />
         ))}
@@ -446,8 +450,10 @@ function EpisodeRow({
   imdbId,
   onPlay,
   onQueue,
-  inParty,
+  onSuggest,
+  partyMode,
   lined,
+  suggested,
   watchedElsewhere,
 }: {
   video: Video;
@@ -455,8 +461,10 @@ function EpisodeRow({
   imdbId: string;
   onPlay: () => void;
   onQueue: () => void;
-  inParty: boolean;
+  onSuggest: () => void;
+  partyMode?: "picking" | "watching";
   lined: boolean;
+  suggested: boolean;
   watchedElsewhere: boolean;
 }) {
   const upcoming = video.released ? new Date(video.released).getTime() > Date.now() : false;
@@ -511,10 +519,28 @@ function EpisodeRow({
             {upcoming ? `Airs ${released}` : released}
             {row && !row.finished && ` · ${timeLeft(row.position, row.duration)}`}
           </p>
-          {/* Sources and starting a party live on the page's main buttons; a row only lines episodes up. */}
-          {inParty && !upcoming && (
-            <div className="-my-1 -mr-1 flex shrink-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
-              <AfterThisButton lined={lined} onLineUp={onQueue} />
+          {/* Sources and starting a party live on the page's main buttons; a row only suggests or lines up. */}
+          {partyMode && !upcoming && (
+            <div
+              className={cx(
+                "-my-1 -mr-1 flex shrink-0",
+                !(partyMode === "picking" ? suggested : lined) &&
+                  "md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100",
+              )}
+            >
+              {partyMode === "picking" ? (
+                <IconButton
+                  size="sm"
+                  label={suggested ? "On the table" : `Suggest ${episodeLabel(video.season, video.episode)}`}
+                  aria-pressed={suggested}
+                  onClick={suggested ? undefined : onSuggest}
+                  className={cx(suggested && "text-accent")}
+                >
+                  <SuggestIcon done={suggested} />
+                </IconButton>
+              ) : (
+                <AfterThisButton lined={lined} onLineUp={onQueue} />
+              )}
             </div>
           )}
         </div>
