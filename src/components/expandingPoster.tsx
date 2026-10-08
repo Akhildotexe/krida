@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
-import { animate, AnimatePresence, motion, useMotionValue } from "motion/react";
+import { AnimatePresence, motion, spring } from "motion/react";
 import { PlayIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
 import { AmbientTrailer } from "./ambientTrailer";
@@ -9,14 +10,15 @@ import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx, IconButton, Spinner } from "./ui";
 import { art, getMeta, useAsync, type MediaType } from "../lib/cinemeta";
 import { trailerIds } from "../lib/trailers";
+import { loadYouTube } from "../lib/youtube";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useWarmOnHover, type Media } from "../lib/play";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
 
 // Resting this long on a poster opens it; once one is open, its neighbours open almost at once. Resting means
 // settling on the artwork: drifting further than REST_PX starts the wait over, so travelling across a poster
-// to its buttons never opens it (hover intent; 700 ms is Radix's hover card delay, for content this rich).
-const DWELL_MS = 700;
+// to its buttons never opens it (hover intent).
+const DWELL_MS = 600;
 const REST_PX = 12;
 // Leaving keeps it open this long, so slipping off an edge and back doesn't fold the row and open it again.
 const CLOSE_DELAY_MS = 300;
@@ -24,10 +26,17 @@ const WARM_MS = 180;
 const WARM_FOR_MS = 600;
 // YouTube's player starts loading early in the rest, out of sight: its own overlay only fades about 3 s after
 // playback starts, so every moment before the poster opens is waiting the viewer doesn't see.
-const PRIME_MS = 150;
+const PRIME_MS = 100;
 // Grows with a little give and settles quietly; closing is quicker and doesn't bounce.
 const OPEN = { type: "spring", visualDuration: 0.42, bounce: 0.25 } as const;
 const CLOSE = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
+// The same springs as CSS easings ("750ms linear(…)"). The row moves by transforms on CSS transitions, which the
+// compositor runs: nothing is laid out again while they play, and a trailer loading or React rendering on the
+// main thread can't make them stutter.
+const OPEN_EASE = String(spring(OPEN.visualDuration, OPEN.bounce));
+const CLOSE_EASE = String(spring(CLOSE.visualDuration, CLOSE.bounce));
+// The window over an open poster reaches this far past its left edge, so the spring's overshoot has room.
+const SLACK = 40;
 // Buttons arriving with the preview settle from 0.9 by its right edge; leaving, they just fade, twice as fast.
 const ARRIVE = { initial: { opacity: 0, scale: 0.9 }, animate: { opacity: 1, scale: 1 } } as const;
 const LEAVE = { opacity: 0, transition: { duration: 0.1, ease: "easeIn" } } as const;
@@ -48,10 +57,15 @@ export type PreviewItem = {
  * trailer muted. The row makes room (nothing is covered), and a poster near the row's end pulls the
  * row along so it opens fully on screen. Only with a mouse, never on touch, and not when the profile
  * turned trailers off or motion is reduced; then it is a plain poster.
+ *
+ * Opening changes the layout once, to the open width, and from then on only moves things: a window
+ * over the artwork slides open (two layers moving opposite ways, so its edge moves while the artwork
+ * stays put), and the row's cards glide from where they were to where they now are.
  */
 export function ExpandingPoster({
   item,
   subtitle,
+  caption = true,
   score,
   actions,
   onPlay,
@@ -59,6 +73,8 @@ export function ExpandingPoster({
 }: {
   item: PreviewItem;
   subtitle?: ReactNode;
+  /** The name under the poster; without it, the name is there for screen readers only. */
+  caption?: boolean;
   score?: ScoreSource;
   actions?: ReactNode;
   onPlay: () => Promise<void>;
@@ -69,12 +85,15 @@ export function ExpandingPoster({
   const enabled = useAmbientTrailers("(hover: hover) and (pointer: fine)");
   const prefetch = usePrefetchTitle(to);
   const root = useRef<HTMLDivElement>(null);
-  const width = useMotionValue(0);
-  const motionRef = useRef<ReturnType<typeof animate> | null>(null);
+  // The window (its right edge is the poster's), the artwork inside it, and the buttons riding that edge.
+  const frame = useRef<HTMLDivElement>(null);
+  const artwork = useRef<HTMLDivElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
   const geometry = useRef({ base: 0, target: 0, shift: 0 });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const primer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Where the current rest began.
   const anchor = useRef<{ x: number; y: number } | null>(null);
   // Closes it now, while it's waiting out CLOSE_DELAY_MS.
@@ -83,48 +102,44 @@ export function ExpandingPoster({
   const [primed, setPrimed] = useState(false);
   const [open, setOpen] = useState(false);
   const [sized, setSized] = useState(false);
-  // The poster's resting width, while it is open or closing.
+  // The poster's resting width, and its width open. The artwork takes the open size as soon as the pointer
+  // arrives, so opening never resizes the trailer (a cross-origin frame, slow to resize) or the backdrop.
   const [rest, setRest] = useState(0);
+  const [wide, setWide] = useState(0);
   const [shown, setShown] = useState(false);
-  // Many regional films and anime have no backdrop; then the poster stays, on a blurred copy of itself.
-  const [backdrop, setBackdrop] = useState(false);
   const [sound, setSound] = useTrailerSound();
   useMarkPreview(open);
 
   const meta = useAsync(warm ? `meta:${item.type}:${item.id}` : null, () => getMeta(item.type, item.id));
   const ids = meta.data ? trailerIds(meta.data) : [];
   const hasScores = !!score && cardScores(score).length > 0;
-
-  // The spring writes the width straight to the element: a motion component on every poster costs more to
-  // mount than a row of them can afford. The row scrolls with the growth, in proportion, so a spring's overshoot
-  // moves both together.
-  useEffect(
-    () =>
-      width.on("change", (w) => {
-        const el = root.current;
-        if (!el) return;
-        el.style.width = `${w}px`;
-        const { base, target, shift } = geometry.current;
-        const scroller = el.closest<HTMLElement>("[data-rail]");
-        if (scroller && shift && target > base) setShift(scroller, el, (shift * (w - base)) / (target - base));
-      }),
-    [width],
-  );
+  const poster = item.poster ?? art.poster(item.id);
+  // Anime (Kitsu ids) brings its own backdrop, or an IMDb id whose backdrop TMDB fills in when Metahub has none.
+  const linked = meta.data?.imdb_id;
+  const backdrop = item.background ?? art.background(item.id) ?? meta.data?.background ?? (linked ? art.background(linked) : undefined);
 
   useEffect(() => {
     const el = root.current;
-    const scroller = el?.closest<HTMLElement>("[data-rail]");
     return () => {
       clearTimeout(timer.current);
       clearTimeout(primer.current);
       clearTimeout(closer.current);
+      clearTimeout(settle.current);
       if (closeNow.current) leaving.delete(closeNow.current);
-      motionRef.current?.stop();
-      if (!el) return;
-      if (scroller) setShift(scroller, el, 0);
-      opened.delete(el);
+      if (el && opened.delete(el)) snapping(el, false);
     };
   }, []);
+
+  /** Shows `w` px of the open poster from its left edge, springing there with `ease`, or at once. */
+  const reveal = (w: number, ease: string | null) => {
+    const { target } = geometry.current;
+    const parts: [HTMLElement | null, number][] = [
+      [frame.current, w - target - SLACK],
+      [artwork.current, target + SLACK - w],
+      [buttons.current, w - target],
+    ];
+    for (const [el, x] of parts) if (el) slide(el, x, ease);
+  };
 
   const expand = () => {
     // One open poster at a time: another one still waiting to close goes now.
@@ -132,23 +147,37 @@ export function ExpandingPoster({
     const el = root.current;
     const scroller = el?.closest<HTMLElement>("[data-rail]");
     if (!el || !scroller) return;
-    const base = opened.get(el) ?? el.offsetWidth;
-    const target = Math.round(((base * 3) / 2) * (16 / 9));
+    // A poster still closing is back at its resting width already; it opens again from what shows of it.
+    const closing = opened.has(el);
+    const base = el.offsetWidth;
+    const target = openWidth(base);
     const shift = shiftFor(el, scroller, target);
     if (shift === null) {
       setPrimed(false);
       return;
     }
-    geometry.current = { base, target, shift };
-    if (!opened.has(el)) {
-      width.set(base);
-      el.style.width = `${base}px`;
+    const from = closing && frame.current ? target + SLACK + translateOf(frame.current) : base;
+    clearTimeout(settle.current);
+    // Snapping goes off first, or the row would snap straight back from its shift.
+    if (!closing) {
+      opened.add(el);
+      snapping(el, true);
     }
-    setRest(base);
-    setSized(true);
-    setOpen(true);
-    opened.set(el, base);
-    motionRef.current = animate(width, target, OPEN);
+    let applied = 0;
+    glide(scroller, OPEN_EASE, () => {
+      flushSync(() => {
+        setRest(base);
+        setWide(target);
+        setSized(true);
+        setOpen(true);
+      });
+      const before = scroller.scrollLeft;
+      scroller.scrollLeft += shift;
+      applied = scroller.scrollLeft - before;
+    });
+    geometry.current = { base, target, shift: applied };
+    reveal(from, null);
+    reveal(target, OPEN_EASE);
   };
 
   const collapse = () => {
@@ -156,19 +185,26 @@ export function ExpandingPoster({
     clearTimeout(primer.current);
     setPrimed(false);
     const el = root.current;
-    if (!open || !el) return;
-    setOpen(false);
+    const scroller = el?.closest<HTMLElement>("[data-rail]");
+    if (!open || !el || !scroller) return;
     lastClosedAt = performance.now();
-    const controls = animate(width, geometry.current.base, CLOSE);
-    motionRef.current = controls;
-    void controls.then(() => {
-      if (motionRef.current !== controls) return;
-      const scroller = el.closest<HTMLElement>("[data-rail]");
-      if (scroller) setShift(scroller, el, 0);
-      opened.delete(el);
-      el.style.width = "";
-      setSized(false);
+    const { base, shift } = geometry.current;
+    // Back to its resting width at once: the artwork stays wide while the window closes over it.
+    glide(scroller, CLOSE_EASE, () => {
+      flushSync(() => setOpen(false));
+      scroller.scrollLeft -= shift;
     });
+    geometry.current.shift = 0;
+    reveal(base, CLOSE_EASE);
+    settle.current = setTimeout(() => {
+      flushSync(() => setSized(false));
+      // Off the spring too, or dropping the transforms would animate.
+      for (const part of [frame.current, artwork.current, buttons.current]) {
+        part?.style.removeProperty("transition");
+        part?.style.removeProperty("transform");
+      }
+      if (opened.delete(el)) snapping(el, false);
+    }, parseFloat(CLOSE_EASE));
   };
 
   /** Forgets the rest so far, and the trailer loading for it. */
@@ -183,7 +219,12 @@ export function ExpandingPoster({
   const onPointerMove = (e: React.PointerEvent) => {
     // Only a moving mouse counts: a poster that slides under a still pointer as the row makes room stays shut.
     if (!enabled || e.pointerType !== "mouse" || (e.movementX === 0 && e.movementY === 0)) return;
-    if (!warm) setWarm(true);
+    if (!warm) {
+      setWarm(true);
+      if (root.current) setWide(openWidth(root.current.offsetWidth));
+      // YouTube's script loads while the pointer settles, so the trailer's player starts sooner.
+      loadYouTube().catch(() => {});
+    }
     if (open) return;
     // The buttons act on the title without opening it, however long the pointer stays on them.
     if ((e.target as Element).closest("[data-card-actions]")) return cancelOpening();
@@ -245,6 +286,8 @@ export function ExpandingPoster({
         "group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]",
         POSTER_WIDTH,
       )}
+      style={sized ? { width: open ? wide : rest } : undefined}
+      data-card
       data-preview={open ? "open" : "closed"}
       onPointerMove={onPointerMove}
       onPointerEnter={stay}
@@ -252,91 +295,84 @@ export function ExpandingPoster({
       // A click anywhere on a closed poster (a button, or on the way to the title page) means it shouldn't open.
       onPointerDown={() => !open && cancelOpening()}
     >
-      <Link
-        to={to}
-        className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4"
-        {...prefetch}
-      >
-        <div
-          className={cx("relative isolate w-full overflow-hidden rounded-card bg-surface img-outline", !sized && "aspect-2/3")}
-          style={sized ? { height: restHeight } : undefined}
-        >
-          {/* Loaded while the pointer rests, so it's there when the poster opens. */}
-          {warm && (
-            <>
-              <img
-                src={item.poster ?? art.poster(item.id)}
-                alt=""
-                aria-hidden
-                className="absolute inset-0 size-full scale-125 object-cover blur-2xl brightness-[0.45] saturate-150"
-              />
-              <Art
-                src={item.background ?? art.background(item.id)}
-                alt=""
-                onLoad={() => setBackdrop(true)}
-                className="absolute inset-0 bg-transparent"
-              />
-            </>
-          )}
-          {/* The poster keeps its size and fades to show the backdrop opening around it. */}
+      <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4" {...prefetch}>
+        <div className={cx("relative w-full", !sized && "aspect-2/3")} style={sized ? { height: restHeight } : undefined}>
+          {/* The window rounds the right edge, the artwork its own left corners; only the artwork takes the pointer. */}
           <div
-            className={cx("absolute inset-y-0 left-0 transition-opacity", open && backdrop ? "opacity-0 duration-200 ease-out" : "duration-150")}
-            style={{ width: sized ? rest : "100%" }}
+            ref={frame}
+            className="pointer-events-none absolute inset-y-0 left-0 w-full overflow-hidden rounded-card"
+            style={sized ? { width: wide + SLACK } : undefined}
           >
-            <Art
-              src={item.poster ?? art.poster(item.id)}
-              titleId={item.id}
-              alt=""
-              fallbackTitle={item.name}
-              className="size-full group-hover/card:brightness-110"
-            />
-          </div>
-          {(primed || sized) && ids.length > 0 && (
-            <AmbientTrailer ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
-          )}
-          <div
-            aria-hidden
-            className={cx(
-              "absolute inset-0 bg-linear-to-t from-black/80 via-black/25 via-45% to-transparent to-70% transition-opacity",
-              open ? "opacity-100 duration-200" : "opacity-0 duration-100",
-            )}
-          />
-          {sized && (
             <div
-              // Beside the poster when there's no backdrop, clear of the buttons below.
-              style={backdrop ? undefined : { left: rest + 14, right: 14, top: 14, bottom: "auto", maxWidth: "none" }}
-              className={cx(
-                "absolute bottom-3 left-3.5 flex max-w-[58%] flex-col items-start gap-1.5 transition-[opacity,translate]",
-                open ? "translate-y-0 opacity-100 delay-100 duration-200 ease-snappy" : "translate-y-1 opacity-0 duration-100",
-              )}
+              ref={artwork}
+              className="pointer-events-auto absolute inset-y-0 left-0 isolate w-full overflow-hidden rounded-card bg-surface img-outline"
+              style={sized ? { width: wide } : undefined}
             >
-              <PreviewLogo item={item} />
-              <p className="truncate text-caption text-fg-muted">
-                {scores.map((s) => (
-                  <span key={s.key} title={s.label}>
-                    <span className="font-semibold text-fg tabular-nums">{s.value}</span> {s.short} ·{" "}
-                  </span>
-                ))}
-                {facts}
-              </p>
+              <div className="absolute inset-y-0 left-0 w-full" style={warm && wide ? { width: wide } : undefined}>
+                {warm && (
+                  <>
+                    {/* With no backdrop the poster itself fills the frame, cropped toward its top, where faces usually are. */}
+                    <img src={poster} alt="" aria-hidden decoding="async" className="absolute inset-0 size-full object-cover object-[50%_22%]" />
+                    <Art src={backdrop} alt="" className="absolute inset-0 bg-transparent" />
+                  </>
+                )}
+                {(primed || sized) && ids.length > 0 && (
+                  <AmbientTrailer ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
+                )}
+                <div
+                  aria-hidden
+                  className={cx(
+                    "absolute inset-0 bg-linear-to-t from-black/80 via-black/25 via-45% to-transparent to-70% transition-opacity",
+                    open ? "opacity-100 duration-200" : "opacity-0 duration-100",
+                  )}
+                />
+                {sized && (
+                  <div
+                    className={cx(
+                      "absolute bottom-3 left-3.5 flex max-w-[58%] flex-col items-start gap-1.5 transition-[opacity,translate]",
+                      open ? "translate-y-0 opacity-100 delay-100 duration-200 ease-snappy" : "translate-y-1 opacity-0 duration-100",
+                    )}
+                  >
+                    <PreviewLogo item={item} />
+                    <p className="truncate text-caption text-fg-muted">
+                      {scores.map((s) => (
+                        <span key={s.key} title={s.label}>
+                          <span className="font-semibold text-fg tabular-nums">{s.value}</span> {s.short} ·{" "}
+                        </span>
+                      ))}
+                      {facts}
+                    </p>
+                  </div>
+                )}
+              </div>
+              {/* The poster keeps its size and fades to show the artwork opening around it. */}
+              <div
+                className={cx("absolute inset-y-0 left-0 w-full transition-opacity", open ? "opacity-0 duration-200 ease-out" : "duration-150")}
+                style={sized ? { width: rest } : undefined}
+              >
+                <Art src={poster} titleId={item.id} alt="" fallbackTitle={item.name} className="size-full group-hover/card:brightness-110" />
+              </div>
             </div>
-          )}
+          </div>
         </div>
-        <div className="min-w-0 px-0.5">
+        <div className={cx("min-w-0 px-0.5", !caption && "sr-only")} style={sized ? { width: rest } : undefined}>
           <p className="truncate text-body font-medium text-fg" title={item.name}>
             {item.name}
           </p>
           {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
         </div>
       </Link>
-      {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open. */}
+      {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open.
+          While open it is as wide as the artwork and rides the window's edge. */}
       <div
+        ref={buttons}
+        data-hover-reveal
         className={cx(
           "pointer-events-none absolute inset-x-0 top-0 opacity-0 [@media(hover:none)]:opacity-100",
           "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           !sized && "aspect-2/3",
         )}
-        style={sized ? { height: restHeight } : undefined}
+        style={sized ? { width: wide, height: restHeight } : undefined}
       >
         {!sized && (
           <>
@@ -384,6 +420,9 @@ export function ExpandingPoster({
   );
 }
 
+/** A poster's width open: its height at 16:9. */
+const openWidth = (base: number) => Math.round(((base * 3) / 2) * (16 / 9));
+
 function PreviewPlay({ name, onPlay, media }: { name: string; onPlay: () => Promise<void>; media?: () => Promise<Media | undefined> }) {
   const [busy, setBusy] = useState(false);
   const warmPlay = useWarmOnHover(media);
@@ -425,16 +464,65 @@ function PreviewLogo({ item }: { item: PreviewItem }) {
 // ---------------------------------------------------------------------------------------------
 // The row making room
 
-/** Posters open or still closing, with their resting width, so a neighbour knows to open quickly and where it will end up. */
-const opened = new Map<HTMLElement, number>();
+/** Posters open or still closing, so a neighbour knows to open quickly. */
+const opened = new Set<HTMLElement>();
 let lastClosedAt = -Infinity;
 /** Open posters waiting out their close delay, each with what closes it now. */
 const leaving = new Set<() => void>();
 
+/** Where a transform has an element along the row right now, mid-spring included. */
+const translateOf = (el: HTMLElement) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41;
+
+/** Moves `el` to `x` along the row, springing there with `ease` (from wherever it is now), or at once. */
+function slide(el: HTMLElement, x: number, ease: string | null) {
+  el.style.transition = ease ? `transform ${ease}` : "none";
+  el.style.transform = `translateX(${x}px)`;
+  // Applied now, so a spring set next starts from here.
+  if (!ease) void getComputedStyle(el).transform;
+}
+
+/**
+ * Changes the row's layout with `change`, then lets each card glide from where it was to its new place
+ * (FLIP): one layout, then transforms only. Cards the change didn't move carry on with their own spring.
+ */
+function glide(scroller: HTMLElement, ease: string, change: () => void) {
+  const cards = [...scroller.children] as HTMLElement[];
+  const before = cards.map((el) => el.getBoundingClientRect().left);
+  change();
+  const moved = cards.filter((el, i) => {
+    const by = before[i] - el.getBoundingClientRect().left;
+    if (Math.abs(by) < 0.5) return false;
+    slide(el, translateOf(el) + by, null);
+    return true;
+  });
+  for (const el of moved) {
+    el.style.transition = `transform ${ease}`;
+    el.style.transform = "";
+    el.addEventListener("transitionend", tidy);
+  }
+}
+
+/** Drops a card's transition once it has arrived, so the row is plain again. */
+function tidy(this: HTMLElement, e: TransitionEvent) {
+  if (e.target !== this || this.style.transform) return;
+  this.style.transition = "";
+  this.removeEventListener("transitionend", tidy);
+}
+
+/** Open or closing posters per row. While there are any, snapping is off: it would undo the row's shift. */
+const sizedIn = new WeakMap<HTMLElement, number>();
+function snapping(el: HTMLElement, sized: boolean) {
+  const scroller = el.closest<HTMLElement>("[data-rail]");
+  if (!scroller) return;
+  const n = Math.max(0, (sizedIn.get(scroller) ?? 0) + (sized ? 1 : -1));
+  sizedIn.set(scroller, n);
+  scroller.style.scrollSnapType = n > 0 ? "none" : "";
+}
+
 /**
  * How far the row has to scroll for a poster growing to `target` to end up fully inside it (negative
- * scrolls back), or null when it can't fit at all. Measured against where things will settle: other
- * posters still closing give back their extra width, and their scrolling unwinds.
+ * scrolls back), or null when it can't fit at all. Measured from where its card is laid out, not
+ * where a spring has it right now.
  */
 function shiftFor(el: HTMLElement, scroller: HTMLElement, target: number) {
   const s = scroller.getBoundingClientRect();
@@ -442,54 +530,8 @@ function shiftFor(el: HTMLElement, scroller: HTMLElement, target: number) {
   const start = s.left + parseFloat(style.paddingLeft);
   const end = s.right - parseFloat(style.paddingRight);
   if (target > end - start) return null;
-  let left = el.getBoundingClientRect().left;
-  for (const [other, base] of opened) {
-    if (other === el || !scroller.contains(other)) continue;
-    const r = other.getBoundingClientRect();
-    if (r.left < left) left -= r.width - base;
-  }
-  const shifting = shifts.get(scroller);
-  if (shifting) for (const [other, part] of shifting.parts) if (other !== el) left += part;
+  const card = el.closest<HTMLElement>("[data-rail] > *");
+  const left = el.getBoundingClientRect().left - (card ? translateOf(card) : 0);
   if (left < start) return left - start;
   return Math.max(0, left + target - end);
-}
-
-type Shifting = { base: number; written: number; parts: Map<HTMLElement, number>; onScroll: () => void };
-const shifts = new WeakMap<HTMLElement, Shifting>();
-
-/**
- * Sets one poster's share of the row's scroll. While any poster holds a share, snapping is off (it
- * would fight the per-frame scroll) and the row's own position is kept as `base`, so a wheel or an
- * arrow press in the meantime still counts. With no shares left the row is back where it was.
- */
-function setShift(scroller: HTMLElement, el: HTMLElement, part: number) {
-  let s = shifts.get(scroller);
-  if (!s) {
-    if (part === 0) return;
-    const created: Shifting = {
-      base: scroller.scrollLeft,
-      written: scroller.scrollLeft,
-      parts: new Map(),
-      onScroll: () => {
-        if (Math.abs(scroller.scrollLeft - created.written) <= 1) return;
-        created.base += scroller.scrollLeft - created.written;
-        created.written = scroller.scrollLeft;
-      },
-    };
-    s = created;
-    shifts.set(scroller, s);
-    scroller.style.scrollSnapType = "none";
-    scroller.addEventListener("scroll", s.onScroll, { passive: true });
-  }
-  if (part === 0) s.parts.delete(el);
-  else s.parts.set(el, part);
-  let total = 0;
-  for (const p of s.parts.values()) total += p;
-  scroller.scrollLeft = s.base + total;
-  s.written = scroller.scrollLeft;
-  if (s.parts.size === 0) {
-    scroller.removeEventListener("scroll", s.onScroll);
-    scroller.style.scrollSnapType = "";
-    shifts.delete(scroller);
-  }
 }

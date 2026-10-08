@@ -140,7 +140,7 @@ export function AmbientTrailer({
       aria-hidden
       className={cx(
         "pointer-events-none absolute inset-0 overflow-hidden transition-opacity",
-        shown ? "opacity-100 duration-500 ease-out" : "opacity-0 duration-200 ease-in",
+        shown ? "opacity-100 duration-300 ease-out" : "opacity-0 duration-200 ease-in",
         className,
       )}
       style={{ containerType: "size" }}

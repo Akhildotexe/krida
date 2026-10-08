@@ -13,14 +13,13 @@ import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
-import { usePrefetchTitle } from "../lib/prefetch";
 import { trailerIds } from "../lib/trailers";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
-import { Art, PosterCard, TitleArt } from "../components/artwork";
+import { Art, TitleArt } from "../components/artwork";
 import { AmbientTrailer } from "../components/ambientTrailer";
 import { ExpandingPoster } from "../components/expandingPoster";
-import { cardScores, itemMeta, scoreSource, ScoreStack } from "../components/scores";
+import { cardScores, itemMeta, scoreSource } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
 import { POSTER_WIDTH, Rail } from "../components/rail";
@@ -77,6 +76,8 @@ export function Home() {
         node: (
           <Rail
             title="My list"
+            // Posters size themselves, so one can widen into its trailer.
+            itemWidth="w-max"
             action={
               <Link to="/library" className="text-body font-medium text-fg-muted hover:text-fg">
                 See all
@@ -84,19 +85,7 @@ export function Home() {
             }
           >
             {myList.map((item) => (
-              <PosterCard
-                key={item._id}
-                to={`/title/${item.type}/${item.imdbId}`}
-                poster={item.poster ?? art.poster(item.imdbId)}
-                title={item.name}
-                subtitle={item.year}
-                actions={
-                  <CardActions
-                    undo
-                    item={{ id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year }}
-                  />
-                }
-              />
+              <SavedPoster key={item._id} item={item} />
             ))}
           </Rail>
         ),
@@ -642,48 +631,46 @@ function ItemPoster({ item }: { item: RowItem }) {
   );
 }
 
-/** Netflix's Top 10 tile: a big outlined rank tucked behind a standard-size poster. */
-function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
-  const to = `/title/${item.type}/${item.id}`;
-  const prefetch = usePrefetchTitle(to);
-  const score = scoreSource(item);
+/** A title in My list; its status button can take it out again, with an undo. */
+function SavedPoster({ item }: { item: { imdbId: string; type: MediaType; name: string; poster?: string; year?: string } }) {
+  const playTitle = usePlayTitle();
+  const target = useTitleTarget();
+  const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };
   return (
-    // The group sits outside the link, so the poster's buttons aren't inside an anchor.
-    <div className="group relative flex items-end">
-      <Link to={to} className="press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`} {...prefetch}>
-        {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
-        <span
-          aria-hidden
-          className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
-        >
-          {rank}
-        </span>
-        {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
-        <Art
-          src={item.poster ?? art.poster(item.id)}
-          alt=""
-          fallbackTitle={item.name}
-          className={cx("aspect-2/3 shrink-0 rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110", POSTER_WIDTH)}
-        />
-      </Link>
-      {/* Over the poster, like a PosterCard's: shown while hovered, while a key has focus inside, and while a menu is open. */}
-      <div
-        className={cx(
-          "pointer-events-none absolute right-0 bottom-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
-          "group-hover:opacity-100 group-has-focus-visible:opacity-100 group-has-[[aria-expanded=true]]:opacity-100",
-          POSTER_WIDTH,
-        )}
+    <ExpandingPoster
+      item={title}
+      subtitle={item.year}
+      actions={<CardActions undo item={title} />}
+      onPlay={() => playTitle(item.type, item.imdbId)}
+      playMedia={async () => (await target(item.type, item.imdbId)).media}
+    />
+  );
+}
+
+/** Netflix's Top 10 tile: a big outlined rank tucked behind a standard-size poster, which widens into its trailer like any other. */
+function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
+  const playTitle = usePlayTitle();
+  const target = useTitleTarget();
+  return (
+    <div className="group flex items-end">
+      {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
+      <span
+        aria-hidden
+        className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
       >
-        <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
-        {score && <ScoreStack source={score} className="absolute bottom-2 left-2 [@media(hover:none)]:hidden" />}
-        <div
-          className={cx(
-            "absolute right-2 bottom-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
-            "group-hover:pointer-events-auto group-has-focus-visible:pointer-events-auto group-has-[[aria-expanded=true]]:pointer-events-auto",
-          )}
-        >
-          <CardActions item={item} />
-        </div>
+        {rank}
+      </span>
+      {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
+      <div className="shrink-0 rounded-card shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)]">
+        <ExpandingPoster
+          item={item}
+          caption={false}
+          subtitle={`Number ${rank} in the top 10`}
+          score={scoreSource(item)}
+          actions={<CardActions item={item} />}
+          onPlay={() => playTitle(item.type, item.id)}
+          playMedia={async () => (await target(item.type, item.id)).media}
+        />
       </div>
     </div>
   );
@@ -693,7 +680,7 @@ function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
 function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
   const meta = itemMeta(item);
   return (
-    <div className="group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]">
+    <div data-card className="group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]">
       <Link to={`/title/${item.type}/${item.id}`} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
         <div className="relative">
           {/* No fallback title: the logo slot sets the name when the art is missing. */}
@@ -721,6 +708,7 @@ function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
       </Link>
       {/* Like a poster's: shown while hovered, while a key has focus inside, and while a menu is open. */}
       <div
+        data-hover-reveal
         className={cx(
           "pointer-events-none absolute top-2 right-2 flex gap-1.5 opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
           "group-hover/card:pointer-events-auto group-hover/card:opacity-100",
@@ -802,7 +790,7 @@ function ContinueCard({ row }: { row: ProgressRow }) {
   };
 
   return (
-    <div className="group relative">
+    <div data-card className="group relative">
       <button
         {...warmPlay}
         onClick={async () => {
@@ -822,6 +810,7 @@ function ContinueCard({ row }: { row: ProgressRow }) {
           />
           <div aria-hidden className="absolute inset-0 rounded-card bg-linear-to-t from-black/70 via-transparent" />
           <span
+            data-hover-reveal
             className={cx(
               "absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/50 text-[20px] text-white backdrop-blur-md",
               busy ? "opacity-100" : "opacity-0 group-hover:opacity-100",

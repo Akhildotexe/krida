@@ -158,6 +158,11 @@ written rows, so:
   be hundreds of KB, so freshness and waiting read `sourceFetches`, never the list.
 - Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
   then about two screens' width, more as they scroll. Posters become springs only when one opens.
+- A poster opening into its trailer lays out once, then only moves things (`expandingPoster.tsx`): the row's cards
+  glide by FLIP on CSS transitions whose easing is the spring (`String(spring(...))`), which the compositor runs.
+  Don't animate a width or a scroll position per frame there.
+- Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
+  `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
   disposable `Perf-QA-*` profile); `--play` adds real TorBox plays.
 
