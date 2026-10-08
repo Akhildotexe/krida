@@ -42,7 +42,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
 | Nav (glass dock on wide screens, tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
-| Liquid glass | `glass`, `glass-thick`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; glass interface sounds in `src/lib/sound.ts` |
+| Liquid glass | `glass`, `glass-thick`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way |
 
 ## How recommendations work
 

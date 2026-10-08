@@ -15,8 +15,8 @@ const variants: Record<Variant, string> = {
   secondary: "bg-white/10 text-fg hover:bg-white/15",
   ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
-  // Sits on top of video: darker glass, readable on bright and dark frames alike.
-  overlay: "glass bg-black/60! text-white hover:bg-black/75!",
+  // Sits on top of video: glass a shade darker than the controls, readable on bright and dark frames alike.
+  overlay: "glass text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
   // On artwork, beside glass IconButtons: liquid glass with a label.
   glass: "glass text-fg hover:bg-white/14!",
 };
@@ -280,8 +280,9 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-300 ease-spring",
-          checked && "translate-x-5",
+          "pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised transition-[translate,background-color] duration-300 ease-spring",
+          // On the lit track the knob goes dark, so it stays visible.
+          checked ? "translate-x-5 bg-on-accent" : "bg-white",
         )}
       />
     </span>

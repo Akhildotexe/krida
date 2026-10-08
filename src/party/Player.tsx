@@ -59,6 +59,9 @@ type SkipPart = (typeof AUTO_SKIPS)[number]["part"];
 const MIN_AUTO_SKIP = 5;
 /** How long "Skipped intro" offers Watch it. A toast with a button gets time to read and reach. */
 const RECEIPT_SECONDS = 8;
+// The controls: two small capsules of glass, not a bar across the picture. Smaller buttons on phones, so both fit.
+const CAPSULE = "glass flex min-w-0 items-center gap-0.5 rounded-full p-1";
+const CAP = "hover:bg-white/14 max-sm:size-9";
 /** Titles in a row that may start on their own before asking whether anyone's still there. */
 const STILL_WATCHING_AFTER = 3;
 
@@ -677,7 +680,8 @@ export function Player({
   return (
     <div
       ref={container}
-      className={cx("relative h-full w-full select-none", !visible && "cursor-none")}
+      // Over the picture the glass is clearer than elsewhere: it sits on moving light, not on a dark page.
+      className={cx("relative h-full w-full select-none [--glass-tint:oklch(0.18_0.006_60/0.22)]", !visible && "cursor-none")}
       onPointerMove={wake}
       onPointerDown={wake}
     >
@@ -717,15 +721,15 @@ export function Player({
       <div
         aria-hidden
         className={cx(
-          "pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,oklch(0_0_0/0.6),transparent_22%,transparent_62%,oklch(0_0_0/0.8))] transition-opacity duration-200",
+          "pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,oklch(0_0_0/0.45),transparent_20%,transparent_66%,oklch(0_0_0/0.6))] transition-opacity duration-200",
           visible ? "opacity-100" : "opacity-0",
         )}
       />
 
-      {/* Top bar */}
+      {/* Top bar: above the "Start watching" and error screens, so Back and Party still answer there. */}
       <div
         className={cx(
-          "absolute inset-x-0 top-0 flex items-center gap-3 p-4 transition-[opacity,padding] duration-200 md:p-6",
+          "absolute inset-x-0 top-0 z-10 flex items-center gap-3 p-4 transition-[opacity,padding] duration-200 md:p-6",
           panelOpen && "md:pr-[412px]",
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
@@ -861,7 +865,7 @@ export function Player({
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget)) setFocusedSeq(null);
               }}
-              className="pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-control bg-black/65 pr-1.5 pl-4 text-white ring-1 ring-white/25 backdrop-blur-md ring-inset"
+              className="glass pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-full pr-1.5 pl-4 text-white"
               role="status"
             >
               <CheckIcon weight="bold" className="text-accent" />
@@ -869,7 +873,7 @@ export function Player({
               <span aria-hidden className="mr-1 ml-2.5 h-5 w-px bg-white/20" />
               <button
                 onClick={watchSkipped}
-                className="press h-9 rounded-[calc(var(--radius-control)-6px)] px-3 text-body font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                className="press h-9 rounded-full px-3 text-body font-medium hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-accent"
               >
                 Watch it
               </button>
@@ -896,7 +900,7 @@ export function Player({
               className="pointer-events-auto flex flex-col items-end gap-2"
             >
               {keepersNote && (
-                <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-caption text-white/75 backdrop-blur-md">
+                <span className="glass rounded-full px-2.5 py-0.5 text-caption text-white/80">
                   {keepersNote}
                 </span>
               )}
@@ -1105,12 +1109,12 @@ export function Player({
       {/* Bottom controls */}
       <div
         className={cx(
-          "absolute inset-x-0 bottom-0 flex flex-col gap-2 px-4 pb-4 transition-[opacity,padding] duration-200 md:px-6 md:pb-6",
+          "absolute inset-x-0 bottom-0 flex flex-col gap-2 px-3 pb-4 transition-[opacity,padding] duration-200 sm:px-4 md:px-6 md:pb-6",
           panelOpen && "md:pr-[412px]",
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
-        {/* Like a cinema: the title, a thin timeline with the time at each end, then plain controls. */}
+        {/* Like a cinema: the title, a thin timeline with the time at each end, then two small capsules of glass. */}
         <div className="flex min-w-0 items-baseline gap-3 px-1">
           <p className="truncate text-title font-semibold">{m.name}</p>
           <p className="truncate text-body text-fg-muted max-sm:hidden">
@@ -1127,25 +1131,27 @@ export function Player({
           </div>
           <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
         </div>
-        <div className="flex items-center gap-1">
-          <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} size="lg" onClick={togglePlay}>
-            {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
-          </IconButton>
-          <IconButton label="Back 10 seconds" onClick={() => seekTo(time - 10)}>
-            <ClockCounterClockwiseIcon />
-          </IconButton>
-          <IconButton label="Forward 10 seconds" onClick={() => seekTo(time + 10)}>
-            <ClockClockwiseIcon />
-          </IconButton>
-          <Volume volume={volume} muted={muted} onVolume={setVolume} onMute={() => video && (video.muted = !video.muted)} />
-          <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-2">
+          <div className={CAPSULE}>
+            <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} size="lg" onClick={togglePlay} className={cx(CAP, "max-sm:size-11")}>
+              {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
+            </IconButton>
+            <IconButton label="Back 10 seconds" onClick={() => seekTo(time - 10)} className={CAP}>
+              <ClockCounterClockwiseIcon />
+            </IconButton>
+            <IconButton label="Forward 10 seconds" onClick={() => seekTo(time + 10)} className={CAP}>
+              <ClockClockwiseIcon />
+            </IconButton>
+            <Volume volume={volume} muted={muted} onVolume={setVolume} onMute={() => video && (video.muted = !video.muted)} />
+          </div>
+          <div className={cx(CAPSULE, "ml-auto")}>
             {room.kind === "party" && (
               <div className="relative">
                 <IconButton
                   label="React (R)"
                   aria-expanded={menu === "react"}
                   onClick={() => setMenu(menu === "react" ? null : "react")}
-                  className={cx(menu === "react" && "text-accent")}
+                  className={cx(CAP, menu === "react" && "bg-white/14")}
                 >
                   <SmileyIcon weight={menu === "react" ? "fill" : "regular"} />
                 </IconButton>
@@ -1159,7 +1165,8 @@ export function Player({
               </div>
             )}
             {nextUp && (
-              <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext}>
+              // On phones the up-next card offers it, so the capsule fits.
+              <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext} className={cx(CAP, "max-sm:hidden")}>
                 <SkipForwardIcon />
               </IconButton>
             )}
@@ -1168,6 +1175,7 @@ export function Player({
                 label="Automatic (A)"
                 aria-expanded={menu === "auto"}
                 onClick={() => setMenu(menu === "auto" ? null : "auto")}
+                className={cx(CAP, menu === "auto" && "bg-white/14")}
               >
                 <FastForwardIcon />
               </IconButton>
@@ -1200,7 +1208,7 @@ export function Player({
                 label="Subtitles (C)"
                 aria-expanded={menu === "subs"}
                 onClick={() => setMenu(menu === "subs" ? null : "subs")}
-                className={cx(subId && "text-accent")}
+                className={cx(CAP, menu === "subs" && "bg-white/14")}
               >
                 <ClosedCaptioningIcon weight={subId ? "fill" : "regular"} />
               </IconButton>
@@ -1223,6 +1231,7 @@ export function Player({
                   label="Audio language"
                   aria-expanded={menu === "audio"}
                   onClick={() => setMenu(menu === "audio" ? null : "audio")}
+                  className={cx(CAP, menu === "audio" && "bg-white/14")}
                 >
                   <TranslateIcon />
                 </IconButton>
@@ -1250,10 +1259,10 @@ export function Player({
                 )}
               </div>
             )}
-            <IconButton label="Change source" onClick={onSources}>
+            <IconButton label="Change source" onClick={onSources} className={CAP}>
               <FilmStripIcon />
             </IconButton>
-            <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen}>
+            <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen} className={CAP}>
               {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
             </IconButton>
           </div>

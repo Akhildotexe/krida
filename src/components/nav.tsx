@@ -45,6 +45,17 @@ function usePlace() {
   return null;
 }
 
+/**
+ * The item just pressed, until the page changes. Navigations render in a transition, so this lands first:
+ * the lens leaves at once instead of waiting for the next page to render.
+ */
+function usePressed() {
+  const { pathname } = useLocation();
+  const [pressed, setPressed] = useState<{ id: string; from: string } | null>(null);
+  const press = (id: string) => setPressed({ id, from: pathname });
+  return [pressed?.from === pathname ? pressed.id : null, press] as const;
+}
+
 function useScrolled(past = 60) {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -142,8 +153,9 @@ export function NavDock() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const compact = down && !hovered && !typing && !menuOpen && !focusWithin;
+  const [pressed, press] = usePressed();
   // While you type, everything but search folds away, and so does a lens sitting on it.
-  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing && place !== "search" ? null : place);
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing && place !== "search" ? null : (pressed ?? place));
 
   return (
     <nav
@@ -162,7 +174,7 @@ export function NavDock() {
           .filter((l) => l.id !== "search")
           .map((l) => (
             <Fold key={l.id} folded={typing}>
-              <DockLink {...l} compact={compact} />
+              <DockLink {...l} compact={compact} onPress={press} />
             </Fold>
           ))}
         <NavSearch anchor={ref} compact={compact} onTyping={setTyping} />
@@ -186,12 +198,21 @@ function Fold({ folded, children }: { folded: boolean; children: ReactNode }) {
   );
 }
 
-function DockLink({ to, id, end, label, icon: Icon, compact }: (typeof links)[number] & { compact: boolean }) {
+function DockLink({
+  to,
+  id,
+  end,
+  label,
+  icon: Icon,
+  compact,
+  onPress,
+}: (typeof links)[number] & { compact: boolean; onPress: (id: string) => void }) {
   return (
     <NavLink
       to={to}
       end={end}
       data-lens={id}
+      onClick={() => onPress(id)}
       className={({ isActive }) =>
         cx("press relative flex h-[46px] items-center rounded-full px-[15px] font-medium", isActive ? "text-fg" : "text-fg-muted hover:text-fg")
       }
@@ -337,7 +358,8 @@ export function BottomNav() {
   const live = entry.kind !== "none";
   const current = entry.kind === "mine" && panelOpen;
   const [dragKey, setDragKey] = useState<string | null>(null);
-  const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? (current ? "party" : place));
+  const [pressed, press] = usePressed();
+  const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place));
   const drag = useRef<{ x: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
   const tab = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium";
@@ -386,7 +408,13 @@ export function BottomNav() {
         {lens}
         {links.map((l) => (
           <li key={l.to}>
-            <NavLink to={l.to} end={l.end} data-lens={l.id} className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}>
+            <NavLink
+              to={l.to}
+              end={l.end}
+              data-lens={l.id}
+              onClick={() => press(l.id)}
+              className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
+            >
               {({ isActive }) => (
                 <>
                   <l.icon size={22} weight={isActive ? "fill" : "regular"} />
@@ -407,7 +435,7 @@ export function BottomNav() {
           >
             <span className="relative">
               <PopcornIcon size={22} weight={live ? "fill" : "regular"} />
-              {/* Green while the party is live, marigold when there's chat you haven't read. */}
+              {/* Green while the party is live, white when there's chat you haven't read. */}
               {live && (
                 <span
                   className={cx("absolute -top-0.5 -right-1 size-2 rounded-full ring-2 ring-black/40", unread ? "bg-accent" : "bg-success")}
@@ -418,7 +446,12 @@ export function BottomNav() {
           </button>
         </li>
         <li>
-          <NavLink to="/settings" data-lens="you" className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}>
+          <NavLink
+            to="/settings"
+            data-lens="you"
+            onClick={() => press("you")}
+            className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
+          >
             {({ isActive }) => (
               <>
                 {me && <Avatar name={me.name} hue={me.hue} size={22} className={isActive ? "ring-2 ring-accent" : ""} />}

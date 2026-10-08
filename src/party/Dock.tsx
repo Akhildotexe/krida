@@ -124,10 +124,10 @@ function DockFor({ room }: { room: RoomData }) {
               "glass-thick fixed z-30 flex flex-col overflow-hidden",
               // Phones: a sheet above the tab bar.
               "inset-x-3 bottom-[calc(88px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-168px))] rounded-sheet",
-              // Tablets: a drawer over the page, the full height of the window.
-              "md:inset-x-auto md:inset-y-0 md:right-0 md:z-50 md:h-auto md:w-[384px] md:rounded-none",
-              // Desktops: a column beside the page (and the top nav), with a hairline between them.
-              "lg:z-30 lg:shadow-[inset_1px_0_0_var(--color-line)]",
+              // Tablets: a pane of glass floating over the page, the height of the window.
+              "md:inset-x-auto md:inset-y-3 md:right-3 md:z-50 md:h-auto md:w-[372px]",
+              // Desktops: the same pane beside the page, which makes room for it (--dock-width).
+              "lg:z-30",
             )}
           >
             <BrowsePanel room={room} online={online} onClose={close} />

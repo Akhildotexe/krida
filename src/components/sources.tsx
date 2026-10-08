@@ -71,6 +71,7 @@ export function SourcesSheet({
     <Sheet
       open={!!media}
       onClose={onClose}
+      scroll={false}
       title="Choose a source"
       description={
         <span className="flex items-center gap-2">
@@ -112,7 +113,7 @@ export function SourcesPanel({
 } & Current) {
   if (state.loading || (!state.data && !state.error)) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-3 text-fg-muted">
+      <div className="flex h-48 flex-col items-center justify-center gap-3 text-fg-muted">
         <Spinner />
         <p className="text-body">Asking AIOStreams for cached sources…</p>
       </div>
@@ -142,7 +143,7 @@ export function SourcesPanel({
 
 const RES_ORDER = ["2160p", "1440p", "1080p", "720p", "SD"];
 const resKey = (o: SourceOption) => o.resolution ?? "other";
-const resLabel = (r?: string) => (r === "2160p" ? "4K" : (r ?? "Other"));
+const resLabel = (r?: string) => (r === "2160p" ? "4K" : (r ?? "Unknown"));
 const GROUPS = ["Multi", "Dual Audio", "Dubbed"];
 const realLanguages = (o: SourceOption) => o.languages.filter((l) => !GROUPS.includes(l));
 
@@ -273,10 +274,11 @@ function SourceList({
   );
 
   return (
-    <div className="flex flex-col">
+    // The pick and the filters stay put; only the list under them scrolls.
+    <div className="flex min-h-0 flex-1 flex-col">
       {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
 
-      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-(--glass-thick-tint) px-6 pt-4 pb-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-(--glass-thick-tint) after:to-transparent">
+      <div className="flex shrink-0 flex-col gap-2 pt-4 pb-2">
         {resolutions.length > 1 && (
           <Segmented
             label="Filter by resolution"
@@ -294,18 +296,20 @@ function SourceList({
             onChange={(v) => setSort(v as Sort)}
             choices={SORTS}
             align="end"
+            quiet
             className="ml-auto"
           />
         </div>
       </div>
 
+      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 scroll-fade-y">
       {likely.length === 0 && odd.length === 0 ? (
         <EmptyState
           title="No files match"
           description={`Nothing here has ${[
             audio !== ANY && `${audio} audio`,
             subs !== ANY && `${subs} subtitles`,
-            res !== "all" && `in ${resLabel(res === "other" ? undefined : res)}`,
+            res !== "all" && (res === "other" ? "without a listed resolution" : `in ${resLabel(res)}`),
           ]
             .filter(Boolean)
             .join(", ")}.`}
@@ -344,6 +348,7 @@ function SourceList({
           )}
         </>
       )}
+      </div>
     </div>
   );
 }
@@ -351,13 +356,19 @@ function SourceList({
 // ---------- pieces
 
 function ResBadge({ resolution }: { resolution?: string }) {
+  if (!resolution)
+    return (
+      <span title="Resolution not listed" className="inline-grid h-6 w-14 shrink-0 place-items-center text-caption text-fg-faint">
+        <span aria-hidden>–</span>
+        <span className="sr-only">Resolution not listed</span>
+      </span>
+    );
   return (
     <span
       className={cx(
-        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-[6px] text-caption font-semibold tabular-nums",
-        resolution === "2160p" && "bg-fg text-page",
-        resolution && resolution !== "2160p" && "bg-white/10 text-fg",
-        !resolution && "text-fg-faint ring-1 ring-white/12 ring-inset",
+        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-full text-caption font-semibold tabular-nums",
+        "shadow-[inset_0_1px_0_oklch(1_0_0/0.14),inset_0_0_0_1px_oklch(1_0_0/0.08)]",
+        resolution === "2160p" ? "bg-white/22 text-fg" : "bg-white/8 text-fg-muted",
       )}
     >
       {resLabel(resolution)}
@@ -372,7 +383,7 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
     o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
   ].filter(Boolean);
   return (
-    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/7 px-2 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.08)]">
+    <section aria-label="Krida's pick" className="lens -mx-2 flex items-center gap-3 rounded-[18px] px-2 py-3">
       <ResBadge resolution={o.resolution} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
@@ -432,7 +443,7 @@ function SourceRow({
   // Where it was found, and how many copies, are in Details.
   return (
     <li>
-      <div className={cx("flex rounded-control", current ? "bg-accent/10 hover:bg-accent/15" : "hover:bg-white/6")}>
+      <div className={cx("flex rounded-[14px]", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
           aria-current={current || undefined}
@@ -484,7 +495,7 @@ function SourceRow({
           aria-expanded={open}
           aria-controls={detailsId}
           aria-label="Details"
-          className="grid w-11 shrink-0 place-items-center self-stretch rounded-control text-fg-faint hover:text-fg"
+          className="grid w-11 shrink-0 place-items-center self-stretch rounded-[14px] text-fg-faint hover:text-fg"
         >
           <CaretDownIcon className={cx("transition-transform duration-150 ease-out", open && "rotate-180")} />
         </button>
@@ -571,6 +582,7 @@ function FilterMenu<T extends string>({
   choices,
   anyLabel,
   align = "start",
+  quiet = false,
   className,
 }: {
   label: string;
@@ -580,6 +592,8 @@ function FilterMenu<T extends string>({
   /** Offers an "any" choice first, with this label. */
   anyLabel?: string;
   align?: "start" | "end";
+  /** On phones only the value shows, so a row of three menus fits on one line. */
+  quiet?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -631,7 +645,7 @@ function FilterMenu<T extends string>({
           active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-muted hover:bg-white/8 hover:text-fg",
         )}
       >
-        <span className={active ? "text-fg-muted" : "text-fg-faint"}>{label}</span>
+        <span className={cx(active ? "text-fg-muted" : "text-fg-faint", quiet && "max-sm:sr-only")}>{label}</span>
         <span className="font-medium">{current?.label}</span>
         <CaretDownIcon className="text-fg-faint" aria-hidden />
       </button>
@@ -661,7 +675,7 @@ function FilterMenu<T extends string>({
           list[to]?.focus();
         }}
         className={cx(
-          "absolute top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-card bg-overlay p-1 shadow-overlay",
+          "absolute top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-[16px] bg-overlay p-1 shadow-overlay",
           align === "start" ? "left-0 origin-top-left" : "right-0 origin-top-right",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
           // Visible at once on open (only the fade and scale animate), or focus can't move in.

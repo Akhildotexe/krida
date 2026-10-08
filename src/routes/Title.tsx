@@ -195,7 +195,8 @@ function TitleView({ meta }: { meta: Meta }) {
 
   return (
     <main className="pb-16">
-      <section className="relative isolate flex min-h-[78dvh] items-end overflow-hidden">
+      {/* The artwork runs on under the docked Party panel, so its glass has a picture behind it. */}
+      <section className="relative isolate -mr-(--dock-width) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width)">
         <Art
           src={meta.background ?? art.backgroundLarge(meta.id)}
           alt=""
