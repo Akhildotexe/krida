@@ -408,9 +408,12 @@ export const applyEntries = internalMutation({
       // A ratings-only delta carries no episode list; keep the one we have.
       const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched,
         watchedAt: e.watchedAt ?? existing?.watchedAt, runtime: e.runtime ?? existing?.runtime };
-      if (existing && ratingsOnly) await ctx.db.patch(existing._id, { rating: e.rating, ratedAt: e.ratedAt });
-      else if (existing) await ctx.db.replace(existing._id, doc);
-      else await ctx.db.insert("tracked", doc);
+      // Unchanged entries aren't rewritten: every write re-runs the queries that list this library.
+      if (existing && ratingsOnly) {
+        if (existing.rating !== e.rating || existing.ratedAt !== e.ratedAt) await ctx.db.patch(existing._id, { rating: e.rating, ratedAt: e.ratedAt });
+      } else if (existing) {
+        if (!sameFields(existing, doc)) await ctx.db.replace(existing._id, doc);
+      } else await ctx.db.insert("tracked", doc);
       if (!ratingsOnly && !(await listChangePending(ctx, profileId, e.id)) &&
         !(await pending(ctx, profileId, `watched:${e.id}::`))) {
         const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", e.id)).first();
@@ -424,6 +427,12 @@ export const applyEntries = internalMutation({
     return null;
   },
 });
+
+/** Whether a stored document already holds exactly these fields (system fields aside). */
+function sameFields(existing: Record<string, unknown>, doc: Record<string, unknown>) {
+  const keys = new Set([...Object.keys(existing), ...Object.keys(doc)].filter((k) => !k.startsWith("_")));
+  return [...keys].every((k) => JSON.stringify(existing[k]) === JSON.stringify(doc[k]));
+}
 
 /** 9–10 love, 6–8 like, 1–4 not for me; 5 is no opinion either way. */
 export const thumbFor = (rating: number | undefined) =>
