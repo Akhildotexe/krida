@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useAuthed } from "./session";
 
 /**
@@ -53,14 +53,27 @@ export function useAmbientTrailers(query: string) {
   return me.prefs.trailers !== false && fits && !saveData;
 }
 
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
+// Every poster asks the same question; one store per query answers them all.
+type MediaStore = { subscribe: (onChange: () => void) => () => void; matches: () => boolean };
+const media = new Map<string, MediaStore>();
+
+function mediaStore(query: string): MediaStore {
+  let store = media.get(query);
+  if (!store) {
     const list = matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener("change", update);
-    return () => list.removeEventListener("change", update);
-  }, [query]);
-  return matches;
+    store = {
+      subscribe: (onChange) => {
+        list.addEventListener("change", onChange);
+        return () => list.removeEventListener("change", onChange);
+      },
+      matches: () => list.matches,
+    };
+    media.set(query, store);
+  }
+  return store;
+}
+
+function useMedia(query: string) {
+  const { subscribe, matches } = mediaStore(query);
+  return useSyncExternalStore(subscribe, matches);
 }

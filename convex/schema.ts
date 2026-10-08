@@ -402,6 +402,13 @@ export default defineSchema({
     fetchedAt: v.number(),
   }).index("by_key", ["key"]),
 
+  // When each source list was fetched, and whether a fetch is under way (the others wait for its answer).
+  sourceFetches: defineTable({
+    key: v.string(),
+    fetchedAt: v.optional(v.number()),
+    fetchingSince: v.optional(v.number()),
+  }).index("by_key", ["key"]),
+
   streams: defineTable({
     torrentId: v.number(),
     fileId: v.number(),
@@ -441,6 +448,8 @@ export default defineSchema({
     videoId: v.string(),
     rankedFor: v.string(),
     startedAt: v.number(),
+    // What the build is doing, so a Play waiting on it can say so.
+    step: v.optional(v.string()),
   }).index("by_video", ["videoId", "rankedFor"]),
 
   rooms: defineTable({

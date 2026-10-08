@@ -173,7 +173,12 @@ await check("source APIs keep the legacy array and offer ranked results without 
       const name = getFunctionName(fn);
       if (name === "profiles:validate") return "me";
       if (name === "profiles:prefsOf") return { audioLang: "eng" };
-      if (name === "sources:getList") return { items, fetchedAt: Date.now() };
+      throw Error(name);
+    },
+    // A cached list: the claim hands it back without fetching.
+    runMutation: async (fn) => {
+      const name = getFunctionName(fn);
+      if (name === "sources:claimList") return { items };
       throw Error(name);
     },
   };

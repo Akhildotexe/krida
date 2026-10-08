@@ -1,19 +1,57 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, mutation, type ActionCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import { requireProfile } from "./lib/auth";
 import { fetchSources, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
 
 const FRESH_MS = 20 * 60 * 1000;
+/** A fetch that hasn't finished by now has died with its action; the next request fetches again. */
+const FETCH_TTL_MS = 45 * 1000;
+const FETCH_POLL_MS = 400;
 
-export const getList = internalQuery({
+/**
+ * Whether a list is fresh or being fetched lives apart from the list itself (often hundreds of KB), so checking
+ * and waiting read a few bytes. Lists from before this have no status and are simply fetched again.
+ */
+const statusOf = (ctx: QueryCtx, key: string) =>
+  ctx.db
+    .query("sourceFetches")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+type Status = Doc<"sourceFetches"> | null;
+const fresh = (status: Status, now: number) => !!status?.fetchedAt && now - status.fetchedAt < FRESH_MS;
+const fetching = (status: Status, now: number) => !!status?.fetchingSince && now - status.fetchingSince < FETCH_TTL_MS;
+
+/**
+ * The cached list, or the right to fetch it now. One AIOStreams fetch per list at a time, so Play pressed
+ * while the title page's prefetch is still out waits for that answer instead of asking again.
+ */
+export const claimList = internalMutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }) =>
-    await ctx.db
-      .query("sourceLists")
-      .withIndex("by_key", (q) => q.eq("key", key))
-      .first(),
+  handler: async (ctx, { key }): Promise<{ items: RawSource[] } | { wait: true } | { claimedAt: number }> => {
+    const now = Date.now();
+    const status = await statusOf(ctx, key);
+    if (fresh(status, now)) {
+      const list = await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", key)).first();
+      if (list) return { items: list.items };
+    }
+    if (fetching(status, now)) return { wait: true };
+    if (status) await ctx.db.patch(status._id, { fetchingSince: now });
+    else await ctx.db.insert("sourceFetches", { key, fetchingSince: now });
+    return { claimedAt: now };
+  },
+});
+
+/** A failed fetch lets go, so whoever is waiting tries for themselves rather than waiting it out. */
+export const releaseList = internalMutation({
+  args: { key: v.string(), claimedAt: v.number() },
+  handler: async (ctx, { key, claimedAt }) => {
+    const status = await statusOf(ctx, key);
+    if (status?.fetchingSince === claimedAt) await ctx.db.patch(status._id, { fetchingSince: undefined });
+  },
 });
 
 export const putList = internalMutation({
@@ -35,7 +73,11 @@ export const putList = internalMutation({
       .withIndex("by_key", (q) => q.eq("key", key))
       .collect();
     for (const e of existing) await ctx.db.delete(e._id);
-    await ctx.db.insert("sourceLists", { key, items, fetchedAt: Date.now() });
+    const now = Date.now();
+    await ctx.db.insert("sourceLists", { key, items, fetchedAt: now });
+    const status = await statusOf(ctx, key);
+    if (status) await ctx.db.patch(status._id, { fetchedAt: now, fetchingSince: undefined });
+    else await ctx.db.insert("sourceFetches", { key, fetchedAt: now });
   },
 });
 
@@ -48,14 +90,50 @@ export async function loadSources(
   { force = false } = {},
 ): Promise<RawSource[]> {
   const key = listKey(type, videoId);
-  if (!force) {
-    const cached = await ctx.runQuery(internal.sources.getList, { key });
-    if (cached && Date.now() - cached.fetchedAt < FRESH_MS) return cached.items;
+  let claimedAt: number | undefined;
+  while (!force) {
+    const claim = await ctx.runMutation(internal.sources.claimList, { key });
+    if ("items" in claim) return claim.items;
+    if ("claimedAt" in claim) {
+      claimedAt = claim.claimedAt;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, FETCH_POLL_MS));
   }
-  const items = await fetchSources(type, videoId);
-  await ctx.runMutation(internal.sources.putList, { key, items });
-  return items;
+  try {
+    const items = await fetchSources(type, videoId);
+    await ctx.runMutation(internal.sources.putList, { key, items });
+    return items;
+  } catch (error) {
+    if (claimedAt !== undefined) await ctx.runMutation(internal.sources.releaseList, { key, claimedAt });
+    throw error;
+  }
 }
+
+/** A title page opened: fetch its sources now, so pressing Play doesn't start by waiting for them. TorBox isn't involved. */
+export const warm = mutation({
+  args: { token: v.string(), type: v.union(v.literal("movie"), v.literal("series")), videoId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token, type, videoId }) => {
+    await requireProfile(ctx, token);
+    const now = Date.now();
+    const status = await statusOf(ctx, listKey(type, videoId));
+    if (!fresh(status, now) && !fetching(status, now)) await ctx.scheduler.runAfter(0, internal.sources.prefetch, { type, videoId });
+    return null;
+  },
+});
+
+export const prefetch = internalAction({
+  args: { type: v.union(v.literal("movie"), v.literal("series")), videoId: v.string() },
+  handler: async (ctx, { type, videoId }) => {
+    try {
+      await loadSources(ctx, type, videoId);
+    } catch (error) {
+      // Nothing waits on a prefetch; Play fetches again and reports any problem.
+      console.warn(`prefetch ${videoId} failed`, error instanceof Error ? error.message : error);
+    }
+  },
+});
 
 export const listRanked = action({
   args: {

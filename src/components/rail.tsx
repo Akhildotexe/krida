@@ -1,12 +1,19 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
 export const POSTER_WIDTH = "w-[38vw] sm:w-[160px] lg:w-[184px]";
+/** Cards a row renders at first and adds at a time: more than the widest screen shows. */
+const BATCH = 12;
 
 /**
  * A titled, horizontally scrolling row. `subtitle` says why the row is here, quietly, on the title's
  * baseline. `hideTitle` keeps the heading for screen readers when the row's first tile says it instead.
+ *
+ * Cards cost more to mount than to show, and Home has hundreds, so a row renders only what's in reach: two
+ * cards while it's far down the page (a row may open with its own tile, and the rest are alike, so that keeps
+ * its height: nothing moves and scroll positions still restore), then about two screens' width, then more as
+ * it scrolls toward them.
  */
 export function Rail({
   title,
@@ -26,14 +33,22 @@ export function Rail({
   gap?: string;
 }) {
   const headingId = useId();
+  const section = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
+  const near = useNear(section);
+  const [count, setCount] = useState(BATCH);
+  const shown = Math.min(children.length, near ? count : 2);
+  const more = shown < children.length;
 
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const update = () =>
-      setEdges({ start: el.scrollLeft <= 4, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 });
+    const update = () => {
+      const left = el.scrollWidth - el.scrollLeft - el.clientWidth;
+      setEdges({ start: el.scrollLeft <= 4, end: left <= 4 && !more });
+      if (near && more && left < el.clientWidth) setCount((c) => c + BATCH);
+    };
     update();
     el.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
@@ -42,7 +57,8 @@ export function Rail({
       el.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, [children.length]);
+    // Again after each batch: the row keeps about two screens of cards ahead without waiting for a scroll.
+  }, [children.length, near, more, shown]);
 
   const page = (dir: 1 | -1) => {
     const el = scroller.current;
@@ -50,7 +66,7 @@ export function Rail({
   };
 
   return (
-    <section aria-labelledby={headingId} className="group/rail flex flex-col gap-3">
+    <section ref={section} aria-labelledby={headingId} className="group/rail flex flex-col gap-3">
       {hideTitle && !subtitle && !action ? (
         <h2 id={headingId} className="sr-only">
           {title}
@@ -75,7 +91,7 @@ export function Rail({
             gap,
           )}
         >
-          {children.map((child, i) => (
+          {children.slice(0, shown).map((child, i) => (
             <div key={i} className={cx("shrink-0 snap-start", itemWidth)}>
               {child}
             </div>
@@ -86,6 +102,25 @@ export function Rail({
       </div>
     </section>
   );
+}
+
+/** Whether the element is within a screen of the viewport; once it has been, it stays so. */
+function useNear(ref: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
+  // Measured before the first paint, so rows already on screen never show just two cards.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top < innerHeight * 2 && bottom > -innerHeight) {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { rootMargin: "100% 0px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, near]);
+  return near;
 }
 
 function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: boolean; onClick: () => void }) {

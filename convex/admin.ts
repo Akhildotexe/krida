@@ -4,7 +4,7 @@ import { internalMutation } from "./_generated/server";
 export const resetActivity = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const tables = ["messages", "invites", "roomMembers", "rooms", "progress", "library", "sessions", "sourceLists", "streams"] as const;
+    const tables = ["messages", "invites", "roomMembers", "rooms", "progress", "library", "sessions", "sourceLists", "sourceFetches", "streams"] as const;
     const counts: Record<string, number> = {};
     for (const table of tables) {
       const rows = await ctx.db.query(table).collect();
