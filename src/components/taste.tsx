@@ -123,7 +123,7 @@ function RatingForm({ item, details, onClose, onSave }: {
   const value = draft === undefined ? current : draft;
   const chooseScope = (next: typeof scope) => { setScope(next); setDraft(undefined); setError(null); };
   const syncNote = details.sync === "on"
-    ? scope === "show" ? "Your exact score syncs to Simkl." : state === "rewatching" ? "This score and your rewatch status stay in Krida. Your original history is kept."
+    ? scope === "show" ? "Your exact score syncs to Simkl." : state === "rewatching" ? "This score stays in Krida. Simkl keeps the show as Watched, with your original history."
       : "This score stays in Krida. The watched season or episode syncs to Simkl."
     : details.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
       : details.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
@@ -197,7 +197,7 @@ function RatingForm({ item, details, onClose, onSave }: {
       <RatingChoices label="Show status" value={state} disabled={saving} onChange={setState}
         options={WATCH_STATUSES} />
       <p className="min-h-8 text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
-        : state === "rewatching" ? "Keeps your original episode history. Rewatching stays in Krida."
+        : state === "rewatching" ? "Keeps your original episode history. Shows as Watched on Simkl."
           : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
             : `Saving a score marks this ${scope} watched.`}</p>
     </div> : <p className="text-caption text-fg-muted">Saving marks this movie watched. Clearing a score keeps your history.</p>}

@@ -13,7 +13,7 @@ import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { invalidateStats } from "./lib/statsCache";
 import { expandEpisodes } from "./lib/simkl";
 import { trackedStatusValidator, viewingStateValidator } from "./schema";
-import { syncableStatus, titleStatus, watchStatusOf, type WatchStatus } from "./lib/watchStatus";
+import { simklListFor, syncableStatus, titleStatus, watchStatusOf, type WatchStatus } from "./lib/watchStatus";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
@@ -31,18 +31,27 @@ async function writeViewing(ctx: MutationCtx, profileId: Id<"profiles">, item: S
 export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: StatusItem, state: WatchStatus, addedAt?: number) {
   await invalidateStats(ctx, me._id);
   await writeViewing(ctx, me._id, item, state);
-  // Simkl can't store this one, so My list and anything waiting for Simkl stay as they are.
-  if (!syncableStatus(item.type, item.id, state)) return;
-  const listed = await ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", item.id)).take(100);
-  if (state === "plantowatch") {
-    if (!listed.length) await ctx.db.insert("library", { profileId: me._id, imdbId: item.id, type: item.type,
-      name: item.name, poster: item.poster, year: item.year, addedAt: addedAt ?? Date.now() });
-  } else for (const entry of listed) await ctx.db.delete(entry._id);
+  // When Simkl has no list for this status, My list stays as it is and follows Simkl's nearest list.
+  const syncable = syncableStatus(item.type, item.id, state);
+  if (syncable) {
+    const listed = await ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", item.id)).take(100);
+    if (state === "plantowatch") {
+      if (!listed.length) await ctx.db.insert("library", { profileId: me._id, imdbId: item.id, type: item.type,
+        name: item.name, poster: item.poster, year: item.year, addedAt: addedAt ?? Date.now() });
+    } else for (const entry of listed) await ctx.db.delete(entry._id);
+  }
   // Replace unsent title-level choices together. Claimed writes must finish before the new choice.
   const queued = (await Promise.all([`list:${item.id}`, `status:${item.id}`, `watched:${item.id}::`, `unwatch:${item.id}`].map((key) =>
     ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", me._id).eq("key", key)).take(100)))).flat();
   for (const op of queued) if (op.item.id === item.id && !op.inFlight && isStatusChoice(op)) await ctx.db.delete(op._id);
-  if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
+  if (!syncable) {
+    // Simkl hears the nearest list it has, and nothing when it already has that one (unless a change
+    // already on its way would move it off).
+    const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
+    const list = simklListFor(item.type, item.id, state, tracked?.status);
+    const sending = queued.some((op) => op.item.id === item.id && op.inFlight && isStatusChoice(op));
+    if (tracked?.status !== list || sending) await enqueue(ctx, me._id, "status", { ...item, status: list });
+  } else if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
   else await enqueue(ctx, me._id, "status", { ...item, status: state });
 }
 
@@ -62,9 +71,9 @@ export const statusFor = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
-    const { local, saved, status } = await titleStatus(ctx, me._id, id);
+    const { local, tracked, saved, status } = await titleStatus(ctx, me._id, id);
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
-    return { state: status, saved: !!saved, syncError: local?.syncError,
+    return { state: status, saved: !!saved, syncError: local?.syncError, simkl: tracked?.status,
       sync: !connection ? "disconnected" as const : connection.needsReconnect ? "reconnect" as const : connection.writeBack && connection.scope.includes("media:write") ? "on" as const : "off" as const };
   },
 });

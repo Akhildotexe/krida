@@ -186,6 +186,52 @@ describe("one write path for status", () => {
     expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toEqual([]);
   });
 
+  test("Rewatching shows as Watched on Simkl, and sends nothing when Simkl already has it", async () => {
+    const { t, rows, tracked } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: show, state: "rewatching" });
+    expect(await rows()).toMatchObject([{ op: "status", item: { status: "completed" } }]);
+    await t.run(async (ctx) => { for (const r of await ctx.db.query("syncOutbox").collect()) await ctx.db.delete(r._id); });
+    await tracked({ type: "series", status: "completed" });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "watching" });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "rewatching" });
+    // The Watching that was still waiting is replaced, and Simkl already says Watched.
+    expect(await rows()).toEqual([]);
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe("rewatching");
+  });
+
+  test("a movie under way waits in Simkl's Plan to watch and stays Watching in Krida", async () => {
+    const { t, profileId, tracked, rows, sendAll } = await fixture();
+    await tracked({ status: "dropped" });
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    expect(await rows()).toMatchObject([{ op: "status", item: { status: "plantowatch" } }]);
+    await t.mutation(internal.simkl.settle, { profileId, sent: (await rows()).map((r) => r._id), retry: [], rejected: (await rows()).map((r) => r._id) });
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).syncError).toMatch(/couldn't match/);
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "hold" });
+    await sendAll();
+    await t.mutation(internal.simkl.applyEntries, { profileId, entries: [{ ...movie, externalId: 123, status: "plantowatch" }] });
+    const latest = await t.query(api.library.statusFor, { token, id: movie.id });
+    expect(latest).toMatchObject({ state: "hold", simkl: "plantowatch" });
+    expect(latest.syncError).toBeUndefined();
+  });
+
+  test("a status already on its way to Simkl is followed by the nearest list", async () => {
+    const { t, profileId, tracked, rows } = await fixture();
+    await tracked({ type: "series", status: "completed" });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "dropped" });
+    await t.mutation(internal.simkl.claimDue, { profileId, now: now + 60_000 });
+    vi.setSystemTime(now + 1_000);
+    await t.mutation(api.library.setStatus, { token, item: show, state: "rewatching" });
+    // Simkl already had Watched, but the Dropped being sent would move it off, so Watched follows it.
+    expect(await rows()).toMatchObject([{ op: "status", item: { status: "completed" } }]);
+  });
+
+  test("a movie Simkl has as Watched stays Watched there while you watch it again", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ status: "completed" });
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    expect(await rows()).toEqual([]);
+  });
+
   test("a movie play survives a later status change in the same batch", async () => {
     const { t, profileId } = await fixture();
     await t.mutation(api.progress.save, { token, media: moviePlay, position: 98, duration: 100 });
