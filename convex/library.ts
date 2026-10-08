@@ -530,7 +530,7 @@ export const toRate = query({
       const view = statuses.get(id);
       if (view?.state === "plantowatch") continue;
       const done = view?.state === "completed" || view?.state === "rewatching";
-      const enough = l.media.type === "movie" ? l.finished : done || l.episodes.size >= 3;
+      const enough = done || (l.media.type === "movie" ? l.finished : l.episodes.size >= 3);
       if (!enough) {
         if (l.media.type === "series") tooFew.push(l.media.name);
         continue;

@@ -37,6 +37,15 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("to rate", () => {
+  test("marking a partially watched movie Done adds it to the rating backlog", async () => {
+    const { t } = await fixture();
+    await t.mutation(api.progress.save, { token,
+      media: { imdbId: movie.id, videoId: movie.id, type: movie.type, name: movie.name },
+      position: 1800, duration: 9300 });
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "completed" });
+    expect((await t.query(api.library.toRate, { token })).items).toMatchObject([{ id: movie.id, status: "completed" }]);
+  });
+
   test("one episode of a show doesn't count; three do; scored titles are done", async () => {
     const { t, tracked } = await fixture();
     await tracked({ id: "tt0386676", type: "series", name: "The Office", status: "watching", watchedEpisodes: 1, totalEpisodes: 195, lastWatchedAt: now - 9 * 86_400_000 });
