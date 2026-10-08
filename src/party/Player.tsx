@@ -24,6 +24,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
+import { useUpdateProfile } from "../lib/profile";
 import { art } from "../lib/cinemeta";
 import { episodeLabel, formatSize, formatTime, languageName } from "../lib/format";
 import type { Media } from "../lib/play";
@@ -395,11 +396,11 @@ export function Player({
 
   // ----- automatic playback: your own switches, or in a party everyone's. A skip or moving on
   // changes things for everyone, so it happens only when everyone watching has it on.
-  const updateProfile = useMutation(api.profiles.update);
+  const updateProfile = useUpdateProfile();
   const others = online.filter((x) => !x.isMe && x.watching);
   const mine = (key: AutoKey) => me.prefs[key] !== false;
   const allOn = (key: AutoKey) => mine(key) && others.every((x) => x.auto[key]);
-  const setMine = (key: AutoKey, on: boolean) => void updateProfile({ token, prefs: { ...me.prefs, [key]: on } });
+  const setMine = (key: AutoKey, on: boolean) => void updateProfile({ token, prefsPatch: { [key]: on } });
   /** "On for both of you", or "On for you · off for Sam". */
   const whoHasIt = (key: AutoKey) => {
     const on = [...(mine(key) ? ["you"] : []), ...others.filter((x) => x.auto[key]).map((x) => x.name)];
@@ -444,8 +445,13 @@ export function Player({
       setCountdown(null);
       return;
     }
-    setCountdown(10);
-    const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
+    let left = 10;
+    setCountdown(left);
+    // Stops at 0, where moving on takes over.
+    const id = setInterval(() => {
+      setCountdown(--left);
+      if (left === 0) clearInterval(id);
+    }, 1000);
     return () => clearInterval(id);
   }, [atCredits, nextUp?.media.videoId, autoNextOn, stillWatching]); // eslint-disable-line react-hooks/exhaustive-deps
   const moveOn = useCallback(
@@ -525,9 +531,19 @@ export function Player({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable], dialog")) return;
+      if (target.closest("dialog")) return;
+      // Escape closes a menu even from a switch inside it, and hands focus back to the button that opened it.
+      if (e.key === "Escape" && menu) {
+        target.closest('[role="dialog"]')?.parentElement?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+        setMenu(null);
+        wake();
+        return;
+      }
+      if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
+      if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
       if (key === " " || key === "k") {
         e.preventDefault();
         togglePlay();
@@ -546,16 +562,16 @@ export function Player({
       } else if (key === "f") toggleFullscreen();
       else if (key === "m" && video) video.muted = !video.muted;
       else if (key === "c") setSubPick(subId ? null : (subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null));
-      else if (key === "escape") setMenu(null);
       else if (key === "s" && skip) skipIntro();
       else if (key === "a") setMenu(menu === "auto" ? null : "auto");
-      else if (key === "r") setMenu((x) => (x === "react" ? null : "react"));
+      // Reactions only exist in a party; elsewhere the menu would open nothing and hold the controls up.
+      else if (key === "r" && room.kind === "party") setMenu((x) => (x === "react" ? null : "react"));
       else return;
       wake();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro, menu]);
+  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro, menu, room.kind]);
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
 
@@ -611,8 +627,10 @@ export function Player({
 
   // Everyone sees what was skipped, with a moment to bring it back.
   const [receipt, setReceipt] = useState<{ part: SkipPart; seq: number } | null>(null);
-  // Hovering holds the timer. Keyed to one receipt, so a hover that never got its pointerleave can't hold the next.
+  // Hovering or focusing it holds the timer. Keyed to one receipt, so a hover that never got its pointerleave
+  // can't hold the next.
   const [heldSeq, setHeldSeq] = useState<number | null>(null);
+  const [focusedSeq, setFocusedSeq] = useState<number | null>(null);
   useEffect(() => {
     const p = room.playback;
     if (p.action !== "skip" || Date.now() - p.anchorAt > RECEIPT_SECONDS * 1000) return;
@@ -819,6 +837,10 @@ export function Player({
               exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
               onPointerEnter={() => setHeldSeq(receipt.seq)}
               onPointerLeave={() => setHeldSeq(null)}
+              onFocus={() => setFocusedSeq(receipt.seq)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setFocusedSeq(null);
+              }}
               className="pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-control bg-black/65 pr-1.5 pl-4 text-white ring-1 ring-white/25 backdrop-blur-md ring-inset"
               role="status"
             >
@@ -827,7 +849,7 @@ export function Player({
               <span aria-hidden className="mr-1 ml-2.5 h-5 w-px bg-white/20" />
               <button
                 onClick={watchSkipped}
-                className="press h-9 rounded-[7px] px-3 text-body font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                className="press h-9 rounded-[calc(var(--radius-control)-6px)] px-3 text-body font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
               >
                 Watch it
               </button>
@@ -838,7 +860,7 @@ export function Player({
                 className={cx("absolute inset-x-0 bottom-0 h-0.5 origin-left bg-white/45", reduceMotion && "opacity-0")}
                 style={{
                   animation: `hero-progress ${RECEIPT_SECONDS}s linear reverse forwards`,
-                  animationPlayState: heldSeq === receipt.seq ? "paused" : "running",
+                  animationPlayState: heldSeq === receipt.seq || focusedSeq === receipt.seq ? "paused" : "running",
                 }}
               />
             </motion.div>

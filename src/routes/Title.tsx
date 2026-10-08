@@ -28,7 +28,7 @@ import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
 import { CardActions } from "../components/actions";
-import { StatusButton } from "../components/watchStatus";
+import { SaveButton, StatusButton } from "../components/watchStatus";
 import { TrailerDialog } from "../components/trailer";
 import { trailerIds } from "../lib/trailers";
 
@@ -231,7 +231,7 @@ function TitleView({ meta }: { meta: Meta }) {
                 Trailer
               </Button>
             )}
-            <div className={cx("flex items-center gap-3", trailers.length && !picking ? "col-span-2 md:contents" : "contents")}>
+            <div className={cx("flex flex-wrap items-center gap-3", trailers.length && !picking ? "col-span-2 md:contents" : "contents")}>
               {picking ? null : party ? (
                 <AfterThisButton
                   size="lg"
@@ -248,6 +248,7 @@ function TitleView({ meta }: { meta: Meta }) {
                   <UsersThreeIcon />
                 </IconButton>
               )}
+              <SaveButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
               <StatusButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
               <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
               <IconButton
@@ -289,11 +290,11 @@ function TitleView({ meta }: { meta: Meta }) {
       <SourcesSheet
         media={sourcesFor}
         onClose={() => setSourcesFor(null)}
-        onPick={(index) => {
+        onPick={(index, key) => {
           const media = sourcesFor!;
           setSourcesFor(null);
           const row = progress?.find((p) => p.videoId === media.videoId);
-          void play(media, { sourceIndex: index, startAt: row && !row.finished ? row.position : 0 });
+          void play(media, { sourceIndex: index, sourceKey: key, startAt: row && !row.finished ? row.position : 0 });
         }}
       />
 
@@ -636,7 +637,7 @@ function Ratings({ meta, info }: { meta: Meta; info: TitleInfo | undefined }) {
   if (r?.metacritic) parts.push({ label: "Metacritic", value: String(r.metacritic) });
   if (r?.letterboxd) parts.push({ label: "Letterboxd", value: r.letterboxd.toFixed(1) });
   if (r?.mal) parts.push({ label: "MyAnimeList", value: r.mal.toFixed(1) });
-  const status = simkl?.rewatching ? "Rewatching" : simkl ? SIMKL_STATUS[simkl.status] : null;
+  const status = simkl?.rewatching ? "Rewatching" : simkl?.status ? SIMKL_STATUS[simkl.status] : null;
   const reserve = meta.id.startsWith("tt") && info === undefined;
   if (!parts.length && !status && !info?.certification && !reserve) return null;
   return (

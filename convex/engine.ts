@@ -4,37 +4,60 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { createStream, fetchSegments, resolveToTorbox, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
-import { contextFor, rankSources, type RankContext } from "./lib/rank";
+import { contextFor, rankSources, sourceKey, type RankContext } from "./lib/rank";
 import { loadSources } from "./sources";
 import { introValidator, mediaValidator, sourceSummaryValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
+type Languages = { audioLang?: string; subLang?: string };
+/** Which source to play: its key (current pickers), its list position (older tabs), or neither for Krida's pick. */
+type Choice = { index?: number; key?: string };
 
 const AUTO_TRIES = 4;
 /** A prepared stream stays good to start from for this long (expired TorBox sessions are refreshed). */
 const WARM_TTL_MS = 3 * 60 * 60 * 1000;
+/** A build that hasn't finished by now has died with its action; the next request builds again. */
+const BUILD_TTL_MS = 3 * 60 * 1000;
+const BUILD_POLL_MS = 1000;
 
-/** The same ranking the source sheet shows: Krida's pick first, then the next best distinct files. Files that
- * look like another episode are only tried when nothing else is left. */
+/** The same ranking the source sheet shows: Krida's pick first, then the next best distinct files, then other
+ * copies of those files. Files that look like another episode are only tried when nothing else is left. */
 function autoCandidates(items: RawSource[], ctx: RankContext) {
   const { best, pick } = rankSources(items, ctx);
-  const order = [pick, ...best.filter((o) => o !== pick && !o.mismatch), ...best.filter((o) => o.mismatch)];
-  return order
-    .filter((o) => !!o)
-    .slice(0, AUTO_TRIES)
-    .map((o) => o.index);
+  const good = [pick, ...best.filter((o) => o !== pick && !o.mismatch)].filter((o) => !!o);
+  const odd = best.filter((o) => o.mismatch);
+  return [...good.map((o) => o.index), ...good.flatMap((o) => o.indices.slice(1)), ...odd.flatMap((o) => o.indices)]
+    .slice(0, AUTO_TRIES);
 }
 
-/** Ranking context for a room: the episode, plus the language settings of whoever asked for it. */
-async function rankContext(ctx: ActionCtx, media: Media, profileId?: Id<"profiles">): Promise<RankContext> {
+/** The file someone picked, then other copies of it. A key that is no longer listed fails rather than playing
+ * whatever has moved into its old position. */
+function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice) {
+  if (choice.key === undefined) return choice.index !== undefined ? [choice.index] : autoCandidates(items, ctx);
+  const at = items.findIndex((item) => sourceKey(item) === choice.key);
+  if (at === -1) throw new SourceError("That source isn’t listed anymore. Pick another one.");
+  const copies = rankSources(items, ctx).options.find((o) => o.indices.includes(at))?.indices ?? [];
+  return [at, ...copies.filter((i) => i !== at)].slice(0, AUTO_TRIES);
+}
+
+/** The language settings of whoever asked; they change Krida's pick. */
+async function languagesOf(ctx: ActionCtx, profileId?: Id<"profiles">): Promise<Languages> {
   const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
+  return { audioLang: prefs?.audioLang, subLang: prefs?.subLang };
+}
+
+/** Streams are only reused for the same languages: "" (none) or "eng|jpn". */
+const languageKey = ({ audioLang, subLang }: Languages) =>
+  audioLang || subLang ? `${audioLang ?? ""}|${subLang ?? ""}` : "";
+
+/** Ranking context for a room: the episode, plus the language settings of whoever asked for it. */
+function rankContext(media: Media, languages: Languages): RankContext {
   return {
     ...contextFor(media.type, media.videoId),
     name: media.name,
     ...(media.season !== undefined ? { season: media.season } : {}),
     ...(media.episode !== undefined ? { episode: media.episode } : {}),
-    audioLang: prefs?.audioLang,
-    subLang: prefs?.subLang,
+    ...languages,
   };
 }
 
@@ -54,16 +77,15 @@ function segmentsFor(media: Media) {
 async function buildStream(
   ctx: ActionCtx,
   media: Media,
-  index: number | undefined,
+  choice: Choice,
+  languages: Languages,
   step: (text: string) => Promise<void> = async () => {},
-  profileId?: Id<"profiles">,
-): Promise<Id<"streams">> {
+): Promise<Doc<"streams">> {
   await step("Finding sources…");
   const items = await loadSources(ctx, media.type, media.videoId);
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
-  const candidates =
-    index !== undefined ? [index] : autoCandidates(items, await rankContext(ctx, media, profileId));
+  const candidates = chosenCandidates(items, rankContext(media, languages), choice);
 
   let lastError: unknown;
   for (const i of candidates) {
@@ -90,6 +112,8 @@ async function buildStream(
         hash: stream.hash ?? hash,
         videoId: media.videoId,
         sourceIndex: i,
+        sourceKey: sourceKey(item),
+        rankedFor: languageKey(languages),
         source: {
           addon: info.addon,
           resolution: info.resolution,
@@ -107,14 +131,46 @@ async function buildStream(
   throw lastError ?? new SourceError("No source worked.");
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Krida's pick for an episode in these languages: a stream prepared earlier, the one being prepared right now, or
+ * a new one. One build per episode and languages at a time, so a warm-up and a press of Play never hand the same
+ * file to TorBox twice. Without `step` (a warm-up), it leaves a build already under way alone.
+ */
+async function sharedStream(
+  ctx: ActionCtx,
+  media: Media,
+  languages: Languages,
+  step?: (text: string) => Promise<void>,
+): Promise<{ stream: Doc<"streams">; warm: boolean } | null> {
+  const key = { videoId: media.videoId, rankedFor: languageKey(languages) };
+  let claimId: Id<"streamBuilds">;
+  for (;;) {
+    const claim = await ctx.runMutation(internal.engine.claimBuild, key);
+    if (claim.stream) return { stream: claim.stream, warm: true };
+    if (claim.claimId) { claimId = claim.claimId; break; }
+    if (!step) return null;
+    await step("Starting stream…");
+    await sleep(BUILD_POLL_MS);
+  }
+  try {
+    return { stream: await buildStream(ctx, media, {}, languages, step), warm: false };
+  } finally {
+    await ctx.runMutation(internal.engine.releaseBuild, { ...key, claimId });
+  }
+}
+
 export const prepare = internalAction({
   args: {
     roomId: v.id("rooms"),
     jobId: v.number(),
     index: v.optional(v.number()),
+    // The picked file's `sourceKey`, which survives the list being fetched again in a new order.
+    key: v.optional(v.string()),
     startAt: v.number(),
   },
-  handler: async (ctx, { roomId, jobId, index }) => {
+  handler: async (ctx, { roomId, jobId, index, key }) => {
     const room = await ctx.runQuery(internal.rooms.getInternal, { roomId });
     if (!room || room.jobId !== jobId || !room.media) return;
     const media = room.media;
@@ -124,17 +180,20 @@ export const prepare = internalAction({
     };
 
     try {
+      const languages = await languagesOf(ctx, room.requestedBy);
       // Something already prepared ahead of time (queued, or the next episode) starts at once.
-      const warm = index === undefined ? await ctx.runQuery(internal.engine.findWarm, { videoId: media.videoId }) : null;
-      const streamId = warm?._id ?? (await buildStream(ctx, media, index, step, room.requestedBy));
-      const stream = warm ?? (await ctx.runQuery(internal.engine.getStream, { streamId }))!;
+      const { stream, warm } =
+        index === undefined && key === undefined
+          ? (await sharedStream(ctx, media, languages, step))!
+          : { stream: await buildStream(ctx, media, { index, key }, languages, step), warm: false };
+      const streamId = stream._id;
       if (warm) {
         console.log(`prepared ${media.videoId} from a warm stream`);
         // Skip times may have been added to IntroDB since this was prepared.
         const segments = await segmentsFor(media);
         await ctx.runMutation(internal.engine.patchSegments, {
           streamId,
-          intro: segments.intro ?? warm.intro,
+          intro: segments.intro ?? stream.intro,
           recap: segments.recap,
           outro: segments.outro,
         });
@@ -160,12 +219,11 @@ export const prepare = internalAction({
 
 /** Prepare a stream before anyone asks for it, so switching to it is instant. */
 export const warm = internalAction({
-  args: { media: mediaValidator },
-  handler: async (ctx, { media }) => {
-    const existing = await ctx.runQuery(internal.engine.findWarm, { videoId: media.videoId });
-    if (existing) return;
+  // Ranked for this profile's languages; without one (older callers), for none.
+  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")) },
+  handler: async (ctx, { media, profileId }) => {
     try {
-      await buildStream(ctx, media, undefined);
+      await sharedStream(ctx, media, await languagesOf(ctx, profileId));
     } catch (error) {
       // Nothing waits on a warm-up; the real request will try again and report any problem.
       console.warn(`warm ${media.videoId} failed`, error instanceof Error ? error.message : error);
@@ -173,15 +231,34 @@ export const warm = internalAction({
   },
 });
 
-export const findWarm = internalQuery({
-  args: { videoId: v.string() },
-  handler: async (ctx, { videoId }) => {
-    const stream = await ctx.db
+/** A recent stream for this episode ranked for these languages, or else the right to build one now. */
+export const claimBuild = internalMutation({
+  args: { videoId: v.string(), rankedFor: v.string() },
+  handler: async (ctx, { videoId, rankedFor }) => {
+    const now = Date.now();
+    const recent = await ctx.db
       .query("streams")
-      .withIndex("by_videoId", (q) => q.eq("videoId", videoId))
+      .withIndex("by_videoId", (q) => q.eq("videoId", videoId).gt("createdAt", now - WARM_TTL_MS))
       .order("desc")
-      .first();
-    return stream && Date.now() - stream.createdAt < WARM_TTL_MS ? stream : null;
+      .take(20);
+    const stream = recent.find((s) => (s.rankedFor ?? "") === rankedFor);
+    if (stream) return { stream, claimed: false, claimId: null };
+    const builds = await ctx.db
+      .query("streamBuilds")
+      .withIndex("by_video", (q) => q.eq("videoId", videoId).eq("rankedFor", rankedFor))
+      .collect();
+    if (builds.some((b) => now - b.startedAt < BUILD_TTL_MS)) return { stream: null, claimed: false, claimId: null };
+    for (const b of builds) await ctx.db.delete(b._id);
+    const claimId = await ctx.db.insert("streamBuilds", { videoId, rankedFor, startedAt: now });
+    return { stream: null, claimed: true, claimId };
+  },
+});
+
+export const releaseBuild = internalMutation({
+  args: { videoId: v.string(), rankedFor: v.string(), claimId: v.id("streamBuilds") },
+  handler: async (ctx, { videoId, rankedFor, claimId }) => {
+    const build = await ctx.db.get(claimId);
+    if (build?.videoId === videoId && build.rankedFor === rankedFor) await ctx.db.delete(claimId);
   },
 });
 
@@ -211,9 +288,11 @@ export const insertStream = internalMutation({
     audios: v.array(audioValidator),
     videoId: v.optional(v.string()),
     sourceIndex: v.optional(v.number()),
+    sourceKey: v.optional(v.string()),
+    rankedFor: v.optional(v.string()),
     source: v.optional(sourceSummaryValidator),
   },
-  handler: async (ctx, args) => await ctx.db.insert("streams", { ...args, createdAt: Date.now() }),
+  handler: async (ctx, args) => (await ctx.db.get(await ctx.db.insert("streams", { ...args, createdAt: Date.now() })))!,
 });
 
 export const getStream = internalQuery({

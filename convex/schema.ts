@@ -175,6 +175,8 @@ export default defineSchema({
     // IMDb ids, best first.
     similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
     similarAt: v.optional(v.number()),
+    // TMDB had no IMDb id for this TMDB id when last asked (imdbId is ""), so searches don't keep asking.
+    noImdbAt: v.optional(v.number()),
   })
     .index("by_imdb", ["imdbId"])
     .index("by_tmdb", ["tmdbType", "tmdbId"]),
@@ -367,6 +369,10 @@ export default defineSchema({
     // What it was prepared for, so a queued title or the next episode can start instantly.
     videoId: v.optional(v.string()),
     sourceIndex: v.optional(v.number()),
+    // Names the file across refetches of the source list (`sourceKey` in lib/rank).
+    sourceKey: v.optional(v.string()),
+    // The audio and subtitle languages it was ranked for (see engine.ts); unset means none.
+    rankedFor: v.optional(v.string()),
     source: v.optional(sourceSummaryValidator),
     audios: v.array(
       v.object({
@@ -378,6 +384,13 @@ export default defineSchema({
     ),
     createdAt: v.number(),
   }).index("by_videoId", ["videoId", "createdAt"]),
+
+  // A stream being prepared right now, so a warm-up and a press of Play share one TorBox build.
+  streamBuilds: defineTable({
+    videoId: v.string(),
+    rankedFor: v.string(),
+    startedAt: v.number(),
+  }).index("by_video", ["videoId", "rankedFor"]),
 
   rooms: defineTable({
     hostId: v.id("profiles"),
