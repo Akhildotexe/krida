@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CheckIcon, HandPointingIcon, QueueIcon } from "@phosphor-icons/react";

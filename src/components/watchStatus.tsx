@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { ArrowClockwiseIcon, BookmarkSimpleIcon, CaretDownIcon, CheckIcon, CheckCircleIcon, PauseCircleIcon, PlayCircleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";

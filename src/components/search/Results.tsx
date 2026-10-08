@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
