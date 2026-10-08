@@ -8,7 +8,7 @@ import { useAuthed } from "../lib/session";
 import { useParty } from "../lib/party";
 import { usePartyPanel } from "../components/partyEntry";
 import { cx } from "../components/ui";
-import { BrowsePanel } from "./panels";
+import { BrowsePanel, useUnread } from "./panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
 import { ONLINE_MS, useNow, type RoomData } from "./shared";
 
@@ -57,6 +57,8 @@ function DockFor({ room }: { room: RoomData }) {
   const online = room.members.filter((m) => m.isMe || now - m.lastSeenAt < ONLINE_MS);
   const arrival = useJoinMoments(online);
   useEventToasts(room, open);
+  // The header pill and the Party tab show the count; the blip plays from here, once.
+  useUnread(room._id, open, true);
 
   // The party picked something: everyone who was picking with it goes to the player. Switching
   // titles mid-watch doesn't pull back someone who stepped out. Back to picking opens the panel.
@@ -105,7 +107,7 @@ function DockFor({ room }: { room: RoomData }) {
             animate={{ opacity: 1, transition: { duration: 0.2 } }}
             exit={{ opacity: 0, transition: { duration: 0.12 } }}
             onClick={close}
-            className="fixed inset-0 z-30 cursor-default bg-black/40 md:bg-transparent"
+            className="fixed inset-0 z-30 cursor-default bg-black/40 md:z-50"
           />
         )}
         {open && (
@@ -117,10 +119,13 @@ function DockFor({ room }: { room: RoomData }) {
             animate={{ opacity: 1, x: 0, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, x: from.x / 2, y: from.y / 2, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "fixed z-30 flex flex-col overflow-hidden",
-              "inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-136px))] rounded-t-sheet bg-raised shadow-overlay",
-              "md:inset-x-auto md:top-[76px] md:right-3 md:bottom-3 md:h-auto md:w-[360px] md:rounded-sheet",
-              "lg:bg-surface lg:shadow-raised",
+              "fixed z-30 flex flex-col overflow-hidden bg-surface",
+              // Phones: a sheet above the tab bar.
+              "inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-136px))] rounded-t-sheet shadow-overlay",
+              // Tablets: a drawer over the page, the full height of the window.
+              "md:inset-x-auto md:inset-y-0 md:right-0 md:z-50 md:h-auto md:w-[384px] md:rounded-none",
+              // Desktops: a column beside the page (and the top nav), with a hairline between them.
+              "lg:z-30 lg:shadow-[inset_1px_0_0_var(--color-line)]",
             )}
           >
             <BrowsePanel room={room} online={online} onClose={close} />

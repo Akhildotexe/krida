@@ -174,6 +174,8 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/e2e-trailer.mjs`: the Trailer button, YouTube actually playing in the embed, closing and focus, phone
   layout. Takes a disposable dev profile's name and password.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
+- `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
+  seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
 
 Gotchas:
 

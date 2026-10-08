@@ -120,3 +120,23 @@ describe("picking from the app with the Party panel", () => {
     expect((await room())?.media?.videoId).toBe(dune.videoId);
   });
 });
+
+describe("party chat", () => {
+  test("a burst of reactions keeps only the newest few, so the conversation stays in the window", async () => {
+    const { t, roomId } = await party();
+    await t.mutation(api.messages.send, { token: "host", roomId, kind: "chat", body: "the opening scene" });
+    for (let i = 0; i < 80; i++) {
+      vi.setSystemTime(now + 1000 + i);
+      await t.mutation(api.messages.send, { token: "friend", roomId, kind: "reaction", body: "😂" });
+    }
+    vi.setSystemTime(now + 5000);
+    await t.mutation(api.messages.send, { token: "friend", roomId, kind: "chat", body: "lol" });
+    const list = await t.query(api.messages.list, { token: "host", roomId });
+    expect(list.filter((m) => m.kind === "chat").map((m) => m.body)).toEqual(["the opening scene", "lol"]);
+    const reactions = list.filter((m) => m.kind === "reaction");
+    expect(reactions).toHaveLength(12);
+    // The newest ones, which are the ones still floating over the picture.
+    expect(reactions.at(-1)!.createdAt).toBe(now + 1079);
+    expect(list.map((m) => m.createdAt)).toEqual([...list.map((m) => m.createdAt)].sort((a, b) => a - b));
+  });
+});
