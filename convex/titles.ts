@@ -208,22 +208,38 @@ export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: K
 
 const ART_FRESH = 30 * DAY;
 
+/** TMDB's title with exactly this name (and year, when known), when only one fits. */
+async function findByName(name: string, year?: string, type?: Kind) {
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const types: TmdbType[] = type ? [tmdbTypeOf(type)] : ["movie", "tv"];
+  for (const t of types) {
+    const body = await tmdb<{ results: TmdbItem[] }>(`/search/${t}`, { query: name }).catch(() => null);
+    const exact = (body?.results ?? []).filter((r) => r.poster_path && norm(r.title ?? r.name ?? "") === norm(name));
+    const y = year?.slice(0, 4);
+    const fits = y ? exact.filter((r) => Math.abs(Number(yearOf(r)) - Number(y)) <= 1) : exact;
+    if (fits.length === 1 || (y && fits.length > 0))
+      return { poster: tmdbImage(fits[0].poster_path, "w500"), background: tmdbImage(fits[0].backdrop_path, "w1280"), lang: fits[0].original_language };
+  }
+  return null;
+}
+
 /**
  * A poster and backdrop from TMDB for a title whose usual artwork is missing (smaller regional
  * films), cached so each title is asked about once a month at most.
  */
 export const artwork = action({
-  args: { token: v.string(), id: v.string() },
-  handler: async (ctx, { token, id }): Promise<{ poster: string | null; background: string | null }> => {
+  // The title's name (and year), for TMDB titles not yet linked to their IMDb id.
+  args: { token: v.string(), id: v.string(), name: v.optional(v.string()), year: v.optional(v.string()), type: v.optional(v.union(v.literal("movie"), v.literal("series"))) },
+  handler: async (ctx, { token, id, name, year, type }): Promise<{ poster: string | null; background: string | null }> => {
     const none = { poster: null, background: null };
     const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId || !/^tt\d+$/.test(id)) return none;
     const [row]: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: [id] });
     if (row?.artAt && Date.now() - row.artAt < ART_FRESH) return { poster: row.poster || null, background: row.background || null };
-    const found = await findByImdb(id).catch(() => null);
+    const found = (await findByImdb(id).catch(() => null)) ?? (name ? await findByName(name, year, type) : null);
     const art = { poster: found?.poster ?? "", background: found?.background ?? "" };
     await ctx.runMutation(internal.titles.upsert, {
-      rows: [{ imdbId: id, ...art, artAt: Date.now(), ...(found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType, lang: found.lang } : {}) }],
+      rows: [{ imdbId: id, ...art, artAt: Date.now(), ...(found && "tmdbId" in found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType, lang: found.lang } : {}) }],
     });
     return { poster: art.poster || null, background: art.background || null };
   },

@@ -16,7 +16,7 @@ export function metahubRef(src: string | undefined) {
  * TMDB's poster or backdrop for a title once its Metahub image has failed (or there was none to try),
  * asked once per title per visit. Undefined while asking or when there's nothing to ask about.
  */
-export function useArtFallback(ref: { kind: "poster" | "background"; id: string } | null, needed: boolean) {
+export function useArtFallback(ref: { kind: "poster" | "background"; id: string } | null, needed: boolean, name?: string) {
   const convex = useConvex();
   const { token } = useSession();
   const [url, setUrl] = useState<string | null>();
@@ -27,13 +27,13 @@ export function useArtFallback(ref: { kind: "poster" | "background"; id: string 
     let alive = true;
     let hit = found.get(key);
     if (!hit) {
-      hit = convex.action(api.titles.artwork, { token, id: key }).catch(() => ({ poster: null, background: null }));
+      hit = convex.action(api.titles.artwork, { token, id: key, name }).catch(() => ({ poster: null, background: null }));
       found.set(key, hit);
     }
     void hit.then((r) => alive && setUrl(kind === "poster" ? r.poster : (r.background ?? r.poster)));
     return () => {
       alive = false;
     };
-  }, [convex, key, token, kind]);
+  }, [convex, key, token, kind, name]);
   return key ? url : undefined;
 }
