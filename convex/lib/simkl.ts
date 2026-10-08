@@ -156,6 +156,9 @@ export type SimklEntry = {
   nextEpisode?: number;
   // Watched episodes, compact: "1:1-12,14;2:1-3".
   watched?: string;
+  // When each episode was marked watched: "1:1@<base36 seconds>,…".
+  watchedAt?: string;
+  runtime?: number;
   lastWatchedAt?: number;
   addedAt?: number;
 };
@@ -207,6 +210,30 @@ function compactEpisodes(seasons: unknown): string | undefined {
   return parts.length ? parts.join(";") : undefined;
 }
 
+/** When each watched episode was marked watched, compact: "1:1@<base36 seconds>,1:2@…". */
+function episodeTimes(seasons: unknown): string | undefined {
+  if (!Array.isArray(seasons)) return undefined;
+  const parts: string[] = [];
+  for (const season of seasons) {
+    const n = Number(season?.number ?? 1);
+    for (const e of Array.isArray(season?.episodes) ? season.episodes : []) {
+      const t = time(e?.watched_at);
+      if (Number.isInteger(n) && Number.isInteger(Number(e?.number)) && t !== undefined)
+        parts.push(`${n}:${Number(e.number)}@${Math.floor(t / 1000).toString(36)}`);
+    }
+  }
+  return parts.length ? parts.join(",") : undefined;
+}
+
+/** "1:1@kx2a,1:2@kx3b" → each episode key with its time in ms. */
+export function expandWatchedAt(compact: string | undefined): { key: string; t: number }[] {
+  if (!compact) return [];
+  return compact.split(",").map((part) => {
+    const [key, at] = part.split("@");
+    return { key, t: Number.parseInt(at ?? "", 36) * 1000 };
+  }).filter((e) => e.key && Number.isFinite(e.t));
+}
+
 /** "1:1-3;2:2" → ["1:1", "1:2", "1:3", "2:2"]. */
 export function expandEpisodes(compact: string | undefined): string[] {
   if (!compact) return [];
@@ -248,6 +275,8 @@ export function parseLibrary(body: any): SimklEntry[] {
         totalEpisodes: int(row.total_episodes_count),
         ...(row.status === "watching" || row.status === "hold" ? nextUp(row.next_to_watch, anime) : {}),
         watched: compactEpisodes(row.seasons),
+        watchedAt: episodeTimes(row.seasons),
+        runtime: int(m.runtime),
         lastWatchedAt: time(row.last_watched_at),
         addedAt: time(row.added_to_watchlist_at),
       });

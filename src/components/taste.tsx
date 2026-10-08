@@ -8,6 +8,7 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
 import { WATCH_STATUSES } from "../lib/watchStatus";
+import { scoreLabels } from "../lib/scores";
 import { art, getMeta, useAsync } from "../lib/cinemeta";
 import { Art } from "./artwork";
 import { Sheet } from "./sheet";
@@ -94,7 +95,6 @@ function RatingChoices<T extends string>({ label, value, options, disabled, onCh
   </div>;
 }
 
-const scoreLabels = ["", "Not for me", "Not for me", "Didn't enjoy it", "Below average", "Mixed feelings", "Pretty good", "Enjoyed it", "Really good", "Loved it", "A favorite"];
 
 function RatingForm({ item, details, onClose, onSave }: {
   item: Item; details: Details; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown>;

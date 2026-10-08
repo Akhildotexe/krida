@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { hiddenBy } from "./unwatched";
 
-// The browser imports this file too, so it only uses types from the server.
+// The browser imports this file too; runtime imports must stay browser-safe.
 
 export type WatchStatus = Doc<"viewing">["state"];
 export type TrackedStatus = Doc<"tracked">["status"];
@@ -32,12 +33,17 @@ export function watchStatusOf({ local, tracked, saved, played }: {
 
 /** Everything that decides one title's status, read with indexes. */
 export async function titleStatus(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
-  const [local, tracked, saved, latest] = await Promise.all([
+  const [localRow, trackedRow, saved, latestRow, correction] = await Promise.all([
     ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
     ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
     ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id)).first(),
     ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id)).order("desc").first(),
+    ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
   ]);
+  const corrections = new Map(correction ? [[id, correction.at]] : []);
+  const local = localRow && (localRow.state === "plantowatch" || !hiddenBy(corrections, id, localRow.at)) ? localRow : null;
+  const tracked = trackedRow && (trackedRow.status === "plantowatch" || !hiddenBy(corrections, id, trackedRow.lastWatchedAt)) ? trackedRow : null;
+  const latest = latestRow && !hiddenBy(corrections, id, latestRow.updatedAt) ? latestRow : null;
   const played = latest && !latest.hidden ? { type: latest.media.type, finished: latest.finished } : null;
   return { local, tracked, saved, latest, played,
     status: watchStatusOf({ local: local?.state, tracked: tracked?.status, saved: !!saved, played }) };

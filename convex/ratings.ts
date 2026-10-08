@@ -7,6 +7,7 @@ import { bandOf, scoreOf } from "./lib/ratings";
 import { enqueue } from "./simkl";
 import { viewingStateValidator } from "./schema";
 import { changeStatus } from "./library";
+import { invalidateStats } from "./lib/statsCache";
 import { titleStatus } from "./lib/watchStatus";
 
 const itemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
@@ -26,6 +27,7 @@ export const save = mutation({
       throw new ConvexError("That season, episode or watch status is not valid for this title.");
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     const now = Date.now();
+    await invalidateStats(ctx, me._id);
     const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     if (rating !== undefined) {

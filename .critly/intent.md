@@ -20,8 +20,10 @@ the player; browsing is short and goal-directed ("put on Dune", "next episode").
 
 ## Novelty budget
 
-Spent on two rare moments only: an invite arriving (soft two-note chime + toast that stays until answered) and both
-people landing in the same room (a short "you're watching together" moment). Everything else stays out of the way.
+Spent on three rare moments: an invite arriving (soft two-note chime + toast that stays until answered), both
+people landing in the same room (a short "you're watching together" moment), and opening Wrapped (a scrollable
+retrospective with oversized type, artwork and a downloadable card). Wrapped follows the reader's scroll without
+autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
 
 ## Rules
 

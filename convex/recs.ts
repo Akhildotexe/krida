@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { action, internalAction, internalMutation, internalQuery, mutation, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -514,10 +515,13 @@ export const history = internalQuery({
       .withIndex("by_profile", (q) => q.eq("profileId", profileId))
       .collect();
     const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", profileId)).collect();
+    // "I didn't watch this" keeps those titles out of your seeds.
+    const unwatched = await unwatchedFor(ctx, profileId);
+    const kept = <T,>(rows: T[], id: (r: T) => string, at: (r: T) => number | undefined) => rows.filter((r) => !hiddenBy(unwatched, id(r), at(r)));
     return {
-      viewing: viewing.map((row) => ({ id: row.id, type: row.type, name: row.name, state: row.state, at: row.at })),
+      viewing: kept(viewing, (r) => r.id, (r) => r.state === "plantowatch" ? Infinity : r.at).map((row) => ({ id: row.id, type: row.type, name: row.name, state: row.state, at: row.at })),
       feedback: feedback.map((f) => ({ id: f.id, type: f.type, value: f.value, rating: f.rating, at: f.at })),
-      progress: progress.map((p) => ({
+      progress: kept(progress, (p) => p.media.imdbId, (p) => p.updatedAt).map((p) => ({
         imdbId: p.media.imdbId,
         type: p.media.type,
         position: p.position,
@@ -526,7 +530,7 @@ export const history = internalQuery({
         updatedAt: p.updatedAt,
       })),
       library: library.map((l) => ({ imdbId: l.imdbId, type: l.type, addedAt: l.addedAt })),
-      tracked: tracked.map((t) => ({
+      tracked: kept(tracked, (t) => t.id, (t) => t.status === "plantowatch" ? Infinity : t.lastWatchedAt).map((t) => ({
         id: t.id,
         imdb: t.imdb,
         name: t.name,
