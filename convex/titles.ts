@@ -224,8 +224,24 @@ async function findByName(name: string, year?: string, type?: Kind) {
 }
 
 /**
+ * TMDB's artwork for an anime known only by its Kitsu entry (new ones have no IMDb id yet, so no Metahub art).
+ * TMDB's search covers alternative titles, so Kitsu's romanized name finds it; it counts only when exactly one
+ * animated title from that year comes back.
+ */
+async function findAnime(name: string, year: string | undefined, type?: Kind) {
+  const y = year?.slice(0, 4);
+  if (!y) return null;
+  const body = await tmdb<{ results: TmdbItem[] }>(`/search/${type === "movie" ? "movie" : "tv"}`, { query: name });
+  const fits = body.results.filter((r) => r.genre_ids?.includes(TMDB_ANIMATION) && yearOf(r) === y && (r.backdrop_path || r.poster_path));
+  if (fits.length !== 1) return null;
+  return { poster: tmdbImage(fits[0].poster_path, "w500") ?? null, background: tmdbImage(fits[0].backdrop_path, "w1280") ?? null };
+}
+const TMDB_ANIMATION = 16;
+
+/**
  * A poster and backdrop from TMDB for a title whose usual artwork is missing (smaller regional
- * films), cached so each title is asked about once a month at most.
+ * films, new anime), cached so each title is asked about once a month at most. Anime by Kitsu id isn't
+ * cached here (titleInfo is keyed by IMDb id and maps TMDB ids back to it); the page keeps it for the visit.
  */
 export const artwork = action({
   // The title's name (and year), for TMDB titles not yet linked to their IMDb id.
@@ -233,7 +249,9 @@ export const artwork = action({
   handler: async (ctx, { token, id, name, year, type }): Promise<{ poster: string | null; background: string | null }> => {
     const none = { poster: null, background: null };
     const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
-    if (!profileId || !/^tt\d+$/.test(id)) return none;
+    if (!profileId) return none;
+    if (id.startsWith("kitsu:")) return (name && (await findAnime(name, year, type).catch(() => null))) || none;
+    if (!/^tt\d+$/.test(id)) return none;
     const [row]: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: [id] });
     if (row?.artAt && Date.now() - row.artAt < ART_FRESH) return { poster: row.poster || null, background: row.background || null };
     const found = (await findByImdb(id).catch(() => null)) ?? (name ? await findByName(name, year, type) : null);
