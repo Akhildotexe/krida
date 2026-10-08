@@ -27,6 +27,7 @@ const AUTO_SETTINGS = [
   { key: "skipIntro", label: "Skip intros", hint: "Jumps past opening titles, with a moment to undo." },
   { key: "skipRecap", label: "Skip recaps", hint: "Jumps past “Previously on…”." },
   { key: "autoNext", label: "Play next episode", hint: "Starts the next one 10 seconds into the credits." },
+  { key: "trailers", label: "Play trailers on Home", hint: "Muted, behind the banner and on a poster you rest on." },
 ] as const;
 
 export function Settings() {

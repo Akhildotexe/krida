@@ -20,6 +20,7 @@ export function Art({
   className,
   imgClassName,
   eager,
+  onLoad,
 }: {
   src?: string;
   alt: string;
@@ -28,6 +29,8 @@ export function Art({
   className?: string;
   imgClassName?: string;
   eager?: boolean;
+  /** Called once an image (the first choice or its fallback) has loaded. */
+  onLoad?: () => void;
 }) {
   const [failed, setFailed] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string>();
@@ -48,7 +51,10 @@ export function Art({
           loading={eager ? "eager" : "lazy"}
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(current)}
+          onLoad={() => {
+            setLoaded(current);
+            onLoad?.();
+          }}
           onError={() => setFailed((f) => [...f, current])}
           className={cx(
             "absolute inset-0 size-full object-cover transition-opacity duration-300",

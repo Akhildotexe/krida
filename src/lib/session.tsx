@@ -20,6 +20,8 @@ export type Me = {
     skipIntro?: boolean;
     skipRecap?: boolean;
     autoNext?: boolean;
+    // Muted trailers on Home. Unset means on.
+    trailers?: boolean;
   };
 };
 

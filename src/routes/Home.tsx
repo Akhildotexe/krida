@@ -4,18 +4,22 @@ import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
-import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
+import { art, getMeta, nextEpisode, useAsync, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
 import { usePrefetchTitle } from "../lib/prefetch";
+import { trailerIds } from "../lib/trailers";
+import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
+import { AmbientTrailer } from "../components/ambientTrailer";
+import { ExpandingPoster } from "../components/expandingPoster";
 import { cardScores, itemMeta, scoreSource, ScoreStack } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
@@ -101,7 +105,13 @@ export function Home() {
     for (const row of home.friends)
       all.push({
         key: row.key,
-        node: <Rail title={row.title}>{row.items.map((item) => <ItemPoster key={item.id} item={item} />)}</Rail>,
+        node: (
+          <Rail title={row.title} itemWidth="w-max">
+            {row.items.map((item) => (
+              <ItemPoster key={item.id} item={item} />
+            ))}
+          </Rail>
+        ),
       });
     return orderRows(all, home.order, home.hidden);
   }, [home, continueRows, myList]);
@@ -176,22 +186,42 @@ function buildSlides(continueRows: ProgressRow[] | undefined, home: HomeData | u
 }
 
 const SLIDE_SECONDS = 9;
+// A slide rests this long on its backdrop before its trailer starts loading.
+const HERO_TRAILER_DELAY_MS = 2500;
 
 function Hero({ slides }: { slides: Slide[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [hidden, setHidden] = useState(document.hidden);
   const current = slides[Math.min(index, slides.length - 1)];
   const next = () => setIndex((i) => (i + 1) % slides.length);
 
   // Don't rotate while the tab is hidden.
   useEffect(() => {
-    const onVisibility = () => setPaused(document.hidden);
+    const onVisibility = () => {
+      setPaused(document.hidden);
+      setHidden(document.hidden);
+    };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
+  // A title slide's trailer plays muted behind it. Not for where you left off: you know that one.
+  const trailersOn = useAmbientTrailers("(min-width: 768px)");
+  const title = current.kind === "title" ? current.item : undefined;
+  const meta = useAsync(trailersOn && title ? `meta:${title.type}:${title.id}` : null, () => getMeta(title!.type, title!.id));
+  const ids = useMemo(() => (meta.data ? trailerIds(meta.data) : []), [meta.data]);
+  const [trailer, setTrailer] = useState(false);
+  // Once a slide's trailer has shown, the slide waits for it to end, even while it's paused.
+  const [heldFor, setHeldFor] = useState<string>();
+  const [sound, setSound] = useTrailerSound();
+  const previewOpen = usePreviewOpen();
+  const section = useRef<HTMLElement>(null);
+  const inView = useInView(section);
+
   return (
     <section
+      ref={section}
       className="relative isolate flex min-h-[72dvh] items-end overflow-hidden md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
@@ -214,6 +244,25 @@ function Hero({ slides }: { slides: Slide[] }) {
           imgClassName="object-[center_25%]"
         />
       ))}
+      {/* Paused while a poster below plays its own, while scrolled away, and while the tab is hidden; the slide waits for it to end. */}
+      {ids.length > 0 && (
+        <AmbientTrailer
+          key={current.key}
+          ids={ids}
+          active={!hidden && inView && !previewOpen}
+          muted={!sound}
+          delay={HERO_TRAILER_DELAY_MS}
+          onShown={(on) => {
+            setTrailer(on);
+            if (on) setHeldFor(current.key);
+          }}
+          onEnded={() => {
+            setHeldFor(undefined);
+            next();
+          }}
+          className="-z-20"
+        />
+      )}
       <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/45 to-page/0" />
       <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent" />
 
@@ -230,34 +279,61 @@ function Hero({ slides }: { slides: Slide[] }) {
             {current.kind === "resume" ? <ResumeContent row={current.row} /> : <TitleContent item={current.item} eyebrow={current.eyebrow} />}
           </motion.div>
         </AnimatePresence>
-        {slides.length > 1 && (
-          <div className="ml-auto hidden shrink-0 items-center gap-1.5 self-end pb-3 md:flex" role="tablist" aria-label="Featured titles">
-            {slides.map((s, i) => (
-              <button
-                key={s.key}
-                role="tab"
-                aria-selected={s === current}
-                aria-label={`Show ${slideName(s)}`}
-                onClick={() => setIndex(i)}
-                className="group/dot grid h-6 place-items-center px-0.5"
-              >
-                <span className={cx("relative block h-1 overflow-hidden rounded-full bg-white/25", s === current ? "w-8" : "w-4 group-hover/dot:bg-white/45")}>
-                  {s === current && (
-                    <span
-                      key={current.key}
-                      onAnimationEnd={next}
-                      className="absolute inset-0 origin-left rounded-full bg-fg"
-                      style={{ animation: `hero-progress ${SLIDE_SECONDS}s linear forwards`, animationPlayState: paused ? "paused" : "running" }}
-                    />
-                  )}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
+        {/* Level with the buttons beside it. */}
+        <div className="ml-auto hidden h-12 shrink-0 items-center gap-4 self-end md:flex">
+          {trailer && (
+            <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" onClick={() => setSound(!sound)}>
+              {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
+            </IconButton>
+          )}
+          {slides.length > 1 && (
+            <div className="flex items-center gap-1.5" role="tablist" aria-label="Featured titles">
+              {slides.map((s, i) => (
+                <button
+                  key={s.key}
+                  role="tab"
+                  aria-selected={s === current}
+                  aria-label={`Show ${slideName(s)}`}
+                  onClick={() => {
+                    setHeldFor(undefined);
+                    setIndex(i);
+                  }}
+                  className="group/dot grid h-6 place-items-center px-0.5"
+                >
+                  <span className={cx("relative block h-1 overflow-hidden rounded-full bg-white/25", s === current ? "w-8" : "w-4 group-hover/dot:bg-white/45")}>
+                    {s === current && (
+                      <span
+                        key={current.key}
+                        onAnimationEnd={next}
+                        className="absolute inset-0 origin-left rounded-full bg-fg"
+                        style={{
+                          animation: `hero-progress ${SLIDE_SECONDS}s linear forwards`,
+                          animationPlayState: paused || heldFor === current.key ? "paused" : "running",
+                        }}
+                      />
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
+}
+
+/** Whether most of an element is on screen. */
+function useInView(ref: React.RefObject<HTMLElement | null>) {
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.4 });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return inView;
 }
 
 const slideName = (s: Slide) => (s.kind === "resume" ? s.row.media.name : s.item.name);
@@ -485,12 +561,18 @@ function HomeRail({ row }: { row: HomeRow }) {
   // "Because you loved X" opens with X itself, which carries the row's title.
   if (row.seed)
     return (
-      <Rail title={row.title} hideTitle>
-        {[<SeedTile key="seed" seed={row.seed} />, ...row.items.map((item) => <ItemPoster key={item.id} item={item} />)]}
+      <Rail title={row.title} hideTitle itemWidth="w-max">
+        {[
+          <div key="seed" className={POSTER_WIDTH}>
+            <SeedTile seed={row.seed} />
+          </div>,
+          ...row.items.map((item) => <ItemPoster key={item.id} item={item} />),
+        ]}
       </Rail>
     );
   return (
-    <Rail title={row.title} subtitle={subtitle}>
+    // Posters size themselves, so one can widen into its trailer.
+    <Rail title={row.title} subtitle={subtitle} itemWidth="w-max">
       {row.items.map((item) => (
         <ItemPoster key={item.id} item={item} />
       ))}
@@ -527,14 +609,14 @@ function PartyAction() {
 
 
 function ItemPoster({ item }: { item: RowItem }) {
+  const playTitle = usePlayTitle();
   return (
-    <PosterCard
-      to={`/title/${item.type}/${item.id}`}
-      poster={item.poster ?? art.poster(item.id)}
-      title={item.name}
+    <ExpandingPoster
+      item={item}
       subtitle={itemMeta(item)}
       score={scoreSource(item)}
       actions={<CardActions item={item} />}
+      onPlay={() => playTitle(item.type, item.id)}
     />
   );
 }

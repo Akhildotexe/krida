@@ -30,6 +30,8 @@ export const prefsValidator = v.object({
   skipIntro: v.optional(v.boolean()),
   skipRecap: v.optional(v.boolean()),
   autoNext: v.optional(v.boolean()),
+  // Muted trailers on Home (the banner, and posters you rest on). Unset means on.
+  trailers: v.optional(v.boolean()),
 });
 
 /** A title as catalogs and the recommender see it: display fields plus the features used to compare. */
