@@ -163,7 +163,9 @@ Artwork: `Art` replaces a failed Metahub image (it has none for many regional fi
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
   frontend together. PR branches use isolated Convex previews with separate profiles and data. Never give a preview
-  build the production deploy key. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
+  build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
+  projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
+  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
   an existing file. Server provider secrets stay in Convex, not in the frontend environment.
 - **Respect API limits.**
   - Simkl: see "Simkl sync" below. Never poll on a timer, or the client id gets suspended.
