@@ -1,86 +1,15 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CaretDownIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../lib/cinemeta";
 import { Art } from "../artwork";
 import { cx } from "../ui";
-import type { Kind, Sort } from "../../lib/library";
+import type { Sort } from "../../lib/library";
 
 /** Poster grids across the Library: 184px posters at 1280, the same as Home's rails. */
 export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 min-[106rem]:grid-cols-8 min-[118rem]:grid-cols-9";
 /** Things in progress: rows on phones, 16:9 cards from 640px. */
 export const WIDE_GRID = "grid grid-cols-1 gap-y-3 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-7 lg:grid-cols-3 xl:grid-cols-4 min-[106rem]:grid-cols-5";
-
-/** Underline tabs: the Library's sections. Arrow keys move between them, like any tablist. */
-export function LibraryTabs<T extends string>({ value, options, onChange }: {
-  value: T;
-  options: { value: T; label: string; count?: number | null }[];
-  onChange: (value: T) => void;
-}) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const move = (e: KeyboardEvent, i: number) => {
-    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : null;
-    if (next === null) return;
-    e.preventDefault();
-    const n = (next + options.length) % options.length;
-    refs.current[n]?.focus();
-    onChange(options[n].value);
-  };
-  return (
-    <div role="tablist" aria-label="Library section" className="scroll-fade-x -mb-px flex min-w-0 gap-5 overflow-x-auto scrollbar-none md:gap-6">
-      {options.map((o, i) => {
-        const active = o.value === value;
-        return (
-          <button key={o.value} id={`library-tab-${o.value}`} aria-controls={`library-panel-${o.value}`} ref={(el) => { refs.current[i] = el; }} role="tab" aria-selected={active} tabIndex={active ? 0 : -1}
-            onClick={() => onChange(o.value)} onKeyDown={(e) => move(e, i)}
-            className={cx("relative flex h-12 shrink-0 items-center gap-1.5 text-body font-medium outline-offset-[-2px] md:text-subhead",
-              active ? "text-fg after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-fg" : "text-fg-muted hover:text-fg")}>
-            {o.label}
-            {/* The count's slot is held while it loads, so the tabs never shift when it lands. */}
-            {o.count === undefined ? <span aria-hidden className="skeleton h-3 w-5 rounded-full" />
-              : o.count !== null && <span className="text-caption text-fg-faint tabular-nums">{o.count.toLocaleString()}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Pill choices for a view inside a section (watch statuses, diary or to rate). 36px pills, 44px targets. */
-export function Chips<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="scroll-fade-x -my-1 flex min-w-0 gap-2 overflow-x-auto py-1 scrollbar-none">
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <button key={o.value} aria-pressed={active} onClick={() => onChange(o.value)}
-            className={cx("press relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-body font-medium after:absolute after:-inset-y-1 after:inset-x-0",
-              active ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")}>
-            {o.label}
-            {o.count !== undefined && <span className={cx("text-caption tabular-nums", active ? "text-page/60" : "text-fg-faint")}>{o.count.toLocaleString()}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** All, Movies or Shows: a quieter track, since it narrows whatever view is showing. */
-export function KindFilter({ value, onChange }: { value: Kind; onChange: (k: Kind) => void }) {
-  return (
-    <div role="group" aria-label="Type" className="flex shrink-0 rounded-full bg-white/6 p-1">
-      {(["all", "movie", "series"] as const).map((k) => (
-        <button key={k} aria-pressed={value === k} onClick={() => onChange(k)}
-          className={cx("relative h-8 rounded-full px-2.5 text-body font-medium sm:px-3 after:absolute after:-inset-y-1.5 after:inset-x-0",
-            value === k ? "bg-overlay text-fg shadow-raised" : "text-fg-muted hover:text-fg")}>
-          {{ all: "All", movie: "Movies", series: "Shows" }[k]}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);

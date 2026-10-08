@@ -68,24 +68,27 @@ try {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await page.reload();
-  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "To rate", exact: true }).waitFor();
   await page.getByRole("heading", { name: /titles? to rate|No titles waiting/ }).waitFor();
   check(await row().count() === 0, "rated title stays out after reload");
 
-  await page.goto(`${base}/library?tab=next`);
-  await page.getByRole("group", { name: "Watch status" }).waitFor();
-  for (const status of ["Watching", "Rewatching", "On hold", "Dropped"]) {
-    await page.getByRole("group", { name: "Watch status" }).getByRole("button", { name: new RegExp(status) }).click();
-    check(!(await overflow()), `${status} fits mobile`);
-  }
+  // Phones open the list of collections; each one is its own page with a way back.
+  await page.goto(`${base}/library`);
+  const nav = page.getByRole("navigation", { name: "Library" });
+  for (const name of ["All", "My list", "Watching", "Watched"]) check(await nav.getByRole("link", { name: new RegExp(`^${name}`) }).count() === 1, `${name} is listed on mobile`);
+  check(!(await overflow()), "collection list fits mobile");
+  await nav.getByRole("link", { name: /^Watching/ }).click();
+  await page.getByRole("heading", { name: "Watching", exact: true }).waitFor();
+  check(!(await overflow()), "Watching fits mobile");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await nav.waitFor();
+
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`${base}/library?tab=rate`);
-  check(await page.getByRole("tab", { name: /Watched/ }).getAttribute("aria-selected") === "true", "To rate opens inside Watched");
-  check(await page.getByRole("button", { name: /To rate/ }).getAttribute("aria-pressed") === "true", "To rate view is selected");
-  await page.getByRole("button", { name: "Diary" }).click();
+  await page.goto(`${base}/library?tab=watched`);
+  check(await nav.getByRole("link", { name: /^Watched/ }).getAttribute("aria-current") === "page", "the open collection is marked in the side list");
   const search = page.getByRole("searchbox", { name: "Search your Library" });
   await search.fill("zzqx no such title");
-  await page.getByRole("tabpanel").getByRole("button", { name: "Clear search" }).click();
+  await page.getByRole("button", { name: "Clear search" }).last().click();
   check(await search.inputValue() === "", "clearing a search with no matches empties the field");
   const overview = await query("library:overview", { separateStatuses: true });
   const sample = overview.watched.find((i) => i.name.length > 4);
@@ -93,21 +96,20 @@ try {
   await page.locator("main p[title]").filter({ hasText: sample.name }).first().waitFor();
   check(await page.locator("main ul li").count() <= overview.watched.filter((i) => i.name.toLowerCase().includes(sample.name.toLowerCase())).length + 1, "search narrows the diary");
   await search.press("Escape");
-  await page.getByRole("tab", { name: /My list/ }).click();
+  await nav.getByRole("link", { name: /^My list/ }).click();
+  await page.getByRole("heading", { name: "My list", exact: true }).waitFor();
   await page.getByRole("combobox", { name: "Sort by" }).selectOption("title");
   const names = await page.locator("main ul li p[title]").evaluateAll((els) => els.slice(0, 5).map((e) => e.getAttribute("title")));
   check(names.every((n, i) => i === 0 || names[i - 1].localeCompare(n, undefined, { sensitivity: "base", ignorePunctuation: true }) <= 0), "My list sorts by title");
   await page.goto(`${base}/library?tab=stats`);
-  await page.getByRole("heading", { name: "Your time in other worlds" }).waitFor({ timeout: 60_000 });
+  await page.getByRole("heading", { name: "What you watched most" }).waitFor({ timeout: 60_000 });
   await page.screenshot({ path: `${out}/stats-desktop.png`, fullPage: true });
-  await page.getByRole("combobox", { name: "Stats period" }).selectOption(String(new Date().getFullYear()));
-  await page.getByText("Read monthly values", { exact: true }).click();
-  check(await page.locator("table tbody tr").count() === 12, "year selector exposes 12 monthly values");
   await page.setViewportSize({ width: 390, height: 844 });
   check(!(await overflow()), "stats fits mobile");
   await page.screenshot({ path: `${out}/stats-mobile.png`, fullPage: true });
-  await page.getByRole("button", { name: "Your Wrapped", exact: true }).click();
-  await page.getByRole("heading", { name: /All those evenings/ }).waitFor();
+  const openWrapped = page.getByRole("button", { name: "Open your Wrapped" });
+  await openWrapped.click();
+  await page.getByRole("heading", { name: /hours in other worlds/ }).waitFor();
   check(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight), "Wrapped is a scrollable retrospective");
   await page.screenshot({ path: `${out}/wrapped-mobile.png` });
   const downloadReady = page.waitForEvent("download");
@@ -117,7 +119,7 @@ try {
   check((await download.failure()) === null, "Wrapped card downloads as PNG");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  check(await page.getByRole("button", { name: "Your Wrapped", exact: true }).evaluate((el) => el === document.activeElement), "closing Wrapped restores focus");
+  check(await openWrapped.evaluate((el) => el === document.activeElement), "closing Wrapped restores focus");
   check(errors.length === 0, `no page errors: ${errors.join("; ")}`);
 } finally {
   await client.mutation("ratings:save", { token, item: { id: item.id, type: item.type, name: item.name }, rating: null });

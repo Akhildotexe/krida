@@ -35,7 +35,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
-| Library (My list incl. the Simkl watchlist, Watching, Watched) | `convex/library.ts` (`overview`, `fromSimkl`), `src/routes/Library.tsx` |
+| Library: collections (All, My list incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped), Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |

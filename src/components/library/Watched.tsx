@@ -65,14 +65,19 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
   const perDay = new Map<string, number>();
   for (const e of data.watched) if (e.at) perDay.set(new Date(e.at).toDateString(), (perDay.get(new Date(e.at).toDateString()) ?? 0) + 1);
   const groups: { key: string; title: string; note?: string; bulk: boolean; items: Entry[] }[] = [];
+  const perMonthBulk = (at: number) => {
+    const d = new Date(at);
+    return list.filter((x) => x.at && new Date(x.at).getMonth() === d.getMonth() && new Date(x.at).getFullYear() === d.getFullYear() &&
+      (perDay.get(new Date(x.at).toDateString()) ?? 0) >= 20).length;
+  };
   for (const e of list) {
     const d = new Date(e.at);
     const bulk = e.at > 0 && (perDay.get(d.toDateString()) ?? 0) >= 20;
     const key = !e.at ? "undated" : bulk ? `bulk-${d.getFullYear()}-${d.getMonth()}` : `${d.getFullYear()}-${d.getMonth()}`;
     let group = groups.find((g) => g.key === key);
     if (!group) {
-      group = { key, items: [], bulk, title: !e.at ? "Earlier" : bulk ? `Logged on Simkl, ${monthName(d.getMonth())} ${d.getFullYear()}` : `${monthName(d.getMonth())} ${d.getFullYear()}`,
-        note: bulk ? "Added in one go, so the date is when they were logged" : undefined };
+      group = { key, items: [], bulk, title: !e.at ? "Earlier" : `${monthName(d.getMonth())} ${d.getFullYear()}`,
+        note: bulk ? `${plural(perMonthBulk(e.at), "title", "titles")} imported from Simkl` : undefined };
       groups.push(group);
     }
     group.items.push(e);
@@ -97,6 +102,29 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
       </>}
     </div>
   );
+}
+
+type AnyEntry = Overview["watching"][number] | Entry | ListEntry;
+// What a title is to you, under its poster in All.
+const STATUS = (data: Overview) => {
+  const of = new Map<string, string>();
+  for (const [key, label] of [["watched", "Watched"], ["dropped", "Dropped"], ["hold", "On hold"], ["list", "In My list"], ["rewatching", "Rewatching"], ["watching", "Watching"]] as const)
+    for (const e of data[key]) of.set(e.id, label);
+  return of;
+};
+
+/** Everything in one grid, each with where it stands. */
+export function AllTitles({ data, entries, sort, show, noMatch }: { data: Overview; entries: AnyEntry[]; sort: Sort; show: (e: AnyEntry) => boolean; noMatch: ReactNode }) {
+  if (entries.length === 0) return <EmptyState icon={<BookmarkSimpleIcon />} title="Nothing here yet" description="Titles you start, save or finish collect here." />;
+  const status = STATUS(data);
+  const list = sortBy([...entries].filter(show).sort((a, b) => b.at - a.at), sort);
+  return list.length === 0 ? noMatch : <div className="flex flex-col gap-6"><Paged items={list} render={(e) => (
+    <li key={e.id} className="min-w-0">
+      <PosterCard to={titleLink(e)} poster={e.poster ?? art.poster(e.id)} title={e.name} subtitle={[status.get(e.id), e.year?.slice(0, 4)].filter(Boolean).join(" · ")}
+        badge={"rating" in e && e.rating ? <ScoreBadge score={e.rating} /> : undefined}
+        actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} />} />
+    </li>
+  )} /></div>;
 }
 
 export function MyList({ data, sort, show, noMatch }: { data: Overview; sort: Sort; show: (e: ListEntry) => boolean; noMatch: ReactNode }) {

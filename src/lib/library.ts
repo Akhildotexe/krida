@@ -36,3 +36,10 @@ export function sortBy<T extends { name: string; at: number; rating?: number }>(
 /** Year · Movie, or Year · Show, under a poster. */
 export const factsOf = (i: { type: "movie" | "series"; year?: string }) =>
   [i.year?.slice(0, 4), i.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ");
+
+type Shelves<T> = Record<"watching" | "rewatching" | "list" | "hold" | "dropped" | "watched", T[]>;
+/** Every title once, across all of the Library's collections. */
+export function allEntries<T extends { id: string }>(data: Shelves<T>) {
+  const seen = new Set<string>();
+  return [...data.watching, ...data.rewatching, ...data.list, ...data.hold, ...data.dropped, ...data.watched].filter((e) => !seen.has(e.id) && !!seen.add(e.id));
+}
