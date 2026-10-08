@@ -1,7 +1,7 @@
 import { env } from "./providers";
 
 /**
- * MDBList: every rating in one place (IMDb, Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList) plus
+ * MDBList: every rating in one place (IMDb, Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList, TMDB) plus
  * an overall score. The free plan allows 1000 requests a day; a batch of up to 200 titles is one request.
  */
 
@@ -16,6 +16,7 @@ export type Ratings = {
   metacritic?: number;
   letterboxd?: number;
   mal?: number;
+  tmdb?: number;
 };
 
 export type MdbTitle = {
@@ -42,6 +43,8 @@ function parse(x: any): MdbTitle | null {
     // MDBList reports Letterboxd out of 10; Letterboxd itself uses five stars.
     else if (r.source === "letterboxd") ratings.letterboxd = Math.round(value * 5) / 10;
     else if (r.source === "myanimelist") ratings.mal = value;
+    // TMDB's vote average, out of 10 like on TMDB (MDBList may send it out of 100).
+    else if (r.source === "tmdb") ratings.tmdb = Math.round((value > 10 ? value / 10 : value) * 10) / 10;
   }
   return {
     imdbId,

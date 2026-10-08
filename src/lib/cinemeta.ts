@@ -46,6 +46,8 @@ export type Meta = MetaPreview & {
   trailers?: { source: string; type: string }[];
   trailerStreams?: { title: string; ytId: string }[];
   country?: string;
+  /** Kitsu titles map back to IMDb, which MDBList knows (and has MyAnimeList's score for). */
+  imdb_id?: string;
 };
 
 const cache = new Map<string, Promise<unknown>>();

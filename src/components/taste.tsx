@@ -18,22 +18,23 @@ type Item = { id: string; type: "movie" | "series"; name: string; poster?: strin
 type Details = FunctionReturnType<typeof api.ratings.details>;
 const fieldClass = "min-h-11 w-full rounded-control bg-surface px-3 py-2 text-body text-fg outline-offset-2";
 
-export function RateButton({ item }: { item: Item }) {
+export function RateButton({ item, className }: { item: Item; className?: string }) {
   const { token } = useAuthed();
   const saved = useQuery(api.ratings.details, { token, id: item.id });
   const rate = useRate();
-  return <RateMenu item={item} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate(item, change)} />;
+  return <RateMenu item={item} variant="pill" className={className} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)} />;
 }
 
 /** The dialog top layer stays reachable inside clipped heroes, rails and poster cards. */
-export function RateMenu({ item, value, onChange, size = "lg", loading = false, variant = "icon" }: {
+export function RateMenu({ item, value, onChange, size = "lg", loading = false, variant = "icon", className }: {
   item: Item;
   value: number | null;
   onChange: (change: RatingChange) => Promise<unknown>;
   size?: "sm" | "lg";
   align?: "center" | "end";
   loading?: boolean;
-  variant?: "icon" | "card";
+  variant?: "icon" | "card" | "pill";
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -55,7 +56,13 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
       </span>
       <span data-rating-title className="line-clamp-2 min-h-10 w-full text-body font-medium group-hover:text-accent">{item.name}</span>
       <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
-    </button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
+    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} aria-haspopup="dialog" aria-expanded={open}
+      aria-busy={loading || undefined} onClick={() => setOpen(true)}
+      aria-label={value !== null ? `Your rating: ${value} out of 10. Change your rating for ${item.name}` : `Rate ${item.name}`}
+      title={value !== null ? "Your rating" : "Rate it"}
+      icon={<StarIcon weight={value !== null ? "fill" : "regular"} className={value !== null ? "text-accent" : undefined} />}>
+      {value !== null ? <span className="tabular-nums">{value}<span className="text-fg-muted">/10</span></span> : "Rate"}
+    </Button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
       size={size} tone="glass" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
       onClick={() => setOpen(true)}>
       {value !== null ? <span className="text-caption font-semibold text-accent tabular-nums">{value}</span> : <StarIcon />}

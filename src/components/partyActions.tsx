@@ -50,10 +50,12 @@ export function AfterThisButton({
   lined,
   onLineUp,
   size = "md",
+  className,
 }: {
   lined: boolean;
   onLineUp: () => void;
   size?: "md" | "lg";
+  className?: string;
 }) {
   return (
     <IconButton
@@ -62,7 +64,7 @@ export function AfterThisButton({
       label={lined ? "Lined up for after this" : "Watch after this"}
       aria-pressed={lined}
       onClick={lined ? undefined : onLineUp}
-      className={cx(lined && "text-accent")}
+      className={cx(lined && "text-accent", className)}
     >
       <DoneIcon done={lined}>
         <QueueIcon />
