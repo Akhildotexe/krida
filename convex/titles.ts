@@ -391,13 +391,16 @@ const searchResultValidator = v.object({
 const searchPageValidator = v.object({ results: v.array(searchResultValidator), nextCursor: v.union(searchCursorValidator, v.null()) });
 const cursorOrEnd = (cursor: SearchCursor) => Object.values(cursor).some((page) => page !== null) ? cursor : null;
 
-/** Keep the cursor on a failed batch; never skip a page that did not answer. */
+/**
+ * Two pages from `start`. If the second page fails, the first still counts and the cursor points at
+ * the page that failed, so the next batch retries it; a page that did not answer is never skipped.
+ */
 async function tmdbPages(path: string, params: Record<string, string | number | undefined>, start = 1) {
   if (!Number.isInteger(start) || start < 1 || start > 500) throw new Error("Invalid search page");
   type Page = { results: TmdbItem[]; total_pages: number };
   const first = await tmdb<Page>(path, { ...params, page: start });
   const last = Math.min(first.total_pages, 500);
-  const second = start < last ? await tmdb<Page>(path, { ...params, page: start + 1 }) : null;
+  const second = start < last ? await tmdb<Page>(path, { ...params, page: start + 1 }).catch(() => null) : null;
   const through = second ? start + 1 : start;
   return { results: [...first.results, ...(second?.results ?? [])], nextPage: through < last ? through + 1 : null };
 }
