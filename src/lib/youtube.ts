@@ -1,9 +1,24 @@
 /** The bits of YouTube's iframe API that Krida uses. */
+export type YouTubePlayer = {
+  mute(): void;
+  unMute(): void;
+  playVideo(): void;
+  pauseVideo(): void;
+  destroy(): void;
+};
+
 type YouTubeApi = {
   Player: new (
     frame: HTMLIFrameElement,
-    options: { events: { onError?: (event: { data: number }) => void } },
-  ) => unknown;
+    options: {
+      events: {
+        onReady?: (event: { target: YouTubePlayer }) => void;
+        /** -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued. */
+        onStateChange?: (event: { data: number; target: YouTubePlayer }) => void;
+        onError?: (event: { data: number }) => void;
+      };
+    },
+  ) => YouTubePlayer;
 };
 
 declare global {

@@ -39,6 +39,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Library: collections (All, My list incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped), Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
+| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 
 ## How recommendations work
@@ -203,6 +204,9 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/shots-integrations.mjs`: search, title ratings, Simkl connect.
 - `scripts/e2e-trailer.mjs`: the Trailer button, YouTube actually playing in the embed, closing and focus, phone
   layout. Takes a disposable dev profile's name and password.
+- `scripts/e2e-home-trailers.mjs`: the banner's muted trailer, a poster widening in place into its trailer (spring,
+  neighbours making room, the row scrolling for a poster at its end and back), brushing past, phones. Records a
+  video. Takes a disposable dev profile's name and password.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
 - `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.

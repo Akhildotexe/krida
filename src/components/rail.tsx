@@ -69,6 +69,7 @@ export function Rail({
       <div className="relative">
         <div
           ref={scroller}
+          data-rail
           className={cx(
             "scroll-fade-x flex snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain px-4 pb-1 scrollbar-none md:scroll-px-12 md:px-12",
             gap,
