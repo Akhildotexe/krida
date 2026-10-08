@@ -14,6 +14,7 @@ import {
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
+import { useArtFallback } from "../lib/artFallback";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
@@ -85,6 +86,31 @@ function TitleSkeleton() {
       </section>
     </main>
   );
+}
+
+/**
+ * The page's backdrop. New anime that only Kitsu knows has none there, so TMDB's is looked up by name; when
+ * TMDB has none either, the poster fills in, blurred, rather than leaving the page dark.
+ */
+function Backdrop({ meta }: { meta: Meta }) {
+  const kitsuOnly = meta.id.startsWith("kitsu:") && !meta.background;
+  const found = useArtFallback(kitsuOnly ? { kind: "background", id: meta.id } : null, true, {
+    name: meta.name,
+    year: meta.releaseInfo ?? meta.year,
+    type: meta.type,
+  });
+  const src = meta.background ?? art.backgroundLarge(meta.id) ?? found ?? undefined;
+  if (!src && kitsuOnly && found === null && meta.poster)
+    return (
+      <Art
+        src={meta.poster}
+        alt=""
+        eager
+        className="absolute inset-0 -z-10 bg-page"
+        imgClassName="scale-125 blur-3xl brightness-75 saturate-150"
+      />
+    );
+  return <Art src={src} alt="" eager className="absolute inset-0 -z-10 bg-page" imgClassName="object-[center_20%]" />;
 }
 
 function TitleView({ meta }: { meta: Meta }) {
@@ -196,13 +222,7 @@ function TitleView({ meta }: { meta: Meta }) {
   return (
     <main className="pb-16">
       <section className="relative isolate flex min-h-[78dvh] items-end overflow-hidden">
-        <Art
-          src={meta.background ?? art.backgroundLarge(meta.id)}
-          alt=""
-          eager
-          className="absolute inset-0 -z-10 bg-page"
-          imgClassName="object-[center_20%]"
-        />
+        <Backdrop meta={meta} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
 
