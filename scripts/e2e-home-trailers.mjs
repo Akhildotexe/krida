@@ -69,6 +69,8 @@ const HERO = 'section[aria-label="Featured"]';
   const cards = rail.locator("[data-preview]");
   const card = cards.nth(1);
   const before = await box(card);
+  // Away from every poster: the row's margin, level with it (above it is another row's posters).
+  const park = () => page.mouse.move(8, before.y + before.height / 3, { steps: 2 });
   const nextBefore = await box(cards.nth(2));
 
   // Brushing past opens nothing.
@@ -77,9 +79,27 @@ const HERO = 'section[aria-label="Featured"]';
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 3, { steps: 3 });
     await page.waitForTimeout(120);
   }
-  await page.mouse.move(before.x + before.width / 2, before.y - 200);
+  await park();
   await page.waitForTimeout(1200);
   check((await rail.locator('[data-preview="open"]').count()) === 0, "brushing past opens nothing");
+
+  // Crossing the artwork to its buttons, resting on them, and clicking one opens nothing either.
+  // Measured first: a busy page can make measuring outlast the rest that opens a poster.
+  const rate = card.locator("[data-card-actions] button").last();
+  const r = await box(rate);
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 3, { steps: 3 });
+  await page.waitForTimeout(200);
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 8 });
+  await page.mouse.move(r.x + r.width / 2 + 2, r.y + r.height / 2 + 1);
+  await page.waitForTimeout(2000);
+  check((await card.getAttribute("data-preview")) === "closed", "resting on a poster's buttons doesn't open it");
+  check((await card.locator("iframe").count()) === 0, "...or load its trailer");
+  await rate.click();
+  await page.waitForTimeout(1500);
+  check((await card.getAttribute("data-preview")) === "closed", "clicking one doesn't open it");
+  await page.keyboard.press("Escape");
+  await park();
+  await page.waitForTimeout(800);
 
   // Rest on it: it widens, and the row makes room instead of being covered.
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 3, { steps: 4 });
@@ -122,8 +142,39 @@ const HERO = 'section[aria-label="Featured"]';
   check(heroPaused.paused, "banner pauses while a poster plays");
   await page.screenshot({ path: `${outDir}/poster-trailer.png` });
 
+  // Slipping off its edge and straight back keeps it open (it waits a moment before closing).
+  await page.mouse.move(after.x + after.width / 2, after.y - 16, { steps: 2 });
+  await page.waitForTimeout(150);
+  await page.mouse.move(after.x + after.width / 2, after.y + after.height / 3, { steps: 2 });
+  await page.waitForTimeout(500);
+  check((await card.getAttribute("data-preview")) === "open", "slipping off its edge and back keeps it open");
+
+  // Moving on to the next poster opens that one, and the two are never open together.
+  const widest = card.evaluate(
+    (el) =>
+      new Promise((done) => {
+        const rail = el.closest("[data-rail]");
+        let most = 0;
+        const t0 = performance.now();
+        const tick = () => {
+          most = Math.max(most, rail.querySelectorAll('[data-preview="open"]').length);
+          if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
+          else done(most);
+        };
+        tick();
+      }),
+  );
+  const n = await box(cards.nth(2));
+  await page.mouse.move(n.x + n.width / 2, n.y + n.height / 3, { steps: 4 });
+  await page.mouse.move(n.x + n.width / 2 + 3, n.y + n.height / 3 + 2);
+  check((await widest) === 1, "never two posters open at once");
+  check((await cards.nth(2).getAttribute("data-preview")) === "open", "the next poster opens quickly");
+  await page.mouse.move(after.x + after.width / 2, after.y + after.height / 3, { steps: 4 });
+  await page.mouse.move(after.x + after.width / 2 + 3, after.y + after.height / 3 + 2);
+  await page.waitForTimeout(1200);
+
   // Leaving closes it back to a poster, and the banner carries on.
-  await page.mouse.move(before.x + before.width / 2, before.y - 220, { steps: 4 });
+  await park();
   await page.waitForTimeout(900);
   const closed = await box(card);
   check(Math.abs(closed.width - before.width) < 1, "leaving closes it to its poster width");
@@ -148,7 +199,7 @@ const HERO = 'section[aria-label="Featured"]';
   const pointerX = e.x + e.width / 2 + 4;
   check(pointerX > opened.x && pointerX < opened.x + opened.width, "...and stays under the pointer");
   await page.screenshot({ path: `${outDir}/poster-edge.png` });
-  await page.mouse.move(e.x, e.y - 260, { steps: 4 });
+  await park();
   await page.waitForTimeout(1200);
   check(Math.abs((await rail.evaluate((el) => el.scrollLeft)) - startScroll) < 2, "the row scrolls back where it was");
   check((await rail.evaluate((el) => el.style.scrollSnapType)) === "", "snapping is back on");

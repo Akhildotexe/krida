@@ -1,19 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import { animate } from "motion/react";
 import { loadYouTube, type YouTubePlayer } from "../lib/youtube";
 import { cx } from "./ui";
 
 // Most trailers open on studio logos and a rating card; the wait below plays past the rest of them.
 const START_SECONDS = 2;
-// YouTube draws its pause button and title over an embed for about 3 s after it starts playing, even
-// without controls, then fades them. The trailer stays hidden until they are gone.
-const REVEAL_MS = 4000;
+// YouTube draws its pause button and title over an embed for 3 s after it starts playing, even without
+// controls, and has faded them by 3.3 s (measured; it counts from playback, not from loading). The
+// trailer stays hidden until they are gone.
+const REVEAL_MS = 3400;
+// Sound comes in with the picture rather than at full volume. Ease-in, because loudness is heard on a log
+// scale: a straight ramp would sound like it jumps up at the start.
+const SOUND_FADE = { duration: 0.5, ease: "easeIn" } as const;
 
 /**
  * A title's trailer playing silently behind artwork, with no controls, sized to cover its frame. It
  * stays invisible until it has played long enough for YouTube's own overlay to fade, so the artwork
- * under it never flashes black, a spinner or a pause button. Paused, it hides again. A trailer
- * YouTube refuses moves on to the next id; when none play, the artwork simply stays. `delay` waits
- * before loading anything, so passing by costs nothing.
+ * under it never flashes black, a spinner or a pause button. It stays silent until then too, so the
+ * sound never starts before the picture. Paused, it hides again. A trailer YouTube refuses moves on
+ * to the next id; when none play, the artwork simply stays. `delay` waits before loading anything,
+ * so passing by costs nothing.
  */
 export function AmbientTrailer({
   ids,
@@ -70,7 +76,6 @@ export function AmbientTrailer({
             onReady: ({ target }) => {
               if (!alive) return;
               player.current = target;
-              if (!latest.current.muted) target.unMute();
               if (!latest.current.active) target.pauseVideo();
             },
             onStateChange: ({ data }) => {
@@ -110,12 +115,20 @@ export function AmbientTrailer({
     else p.pauseVideo();
   }, [active]);
 
+  // Heard only while it can be seen. The player loads muted, and is ready before it can show.
+  const audible = shown && !muted;
   useEffect(() => {
     const p = player.current;
     if (!p) return;
-    if (muted) p.mute();
-    else p.unMute();
-  }, [muted]);
+    if (!audible) {
+      p.mute();
+      return;
+    }
+    p.setVolume(0);
+    p.unMute();
+    const fade = animate(0, 100, { ...SOUND_FADE, onUpdate: (v) => p.setVolume(Math.round(v)) });
+    return () => fade.stop();
+  }, [audible]);
 
   // Tell the parent it's hidden again when this goes away mid-play.
   useEffect(() => () => latest.current.onShown?.(false), []);
