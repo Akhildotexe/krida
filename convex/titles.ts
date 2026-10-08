@@ -364,13 +364,16 @@ const searchResultValidator = v.object({
 const searchPageValidator = v.object({ results: v.array(searchResultValidator), nextCursor: v.union(searchCursorValidator, v.null()) });
 const cursorOrEnd = (cursor: SearchCursor) => Object.values(cursor).some((page) => page !== null) ? cursor : null;
 
-/** Keep the cursor on a failed batch; never skip a page that did not answer. */
+/**
+ * Two pages from `start`. If the second page fails, the first still counts and the cursor points at
+ * the page that failed, so the next batch retries it; a page that did not answer is never skipped.
+ */
 async function tmdbPages(path: string, params: Record<string, string | number | undefined>, start = 1) {
   if (!Number.isInteger(start) || start < 1 || start > 500) throw new Error("Invalid search page");
   type Page = { results: TmdbItem[]; total_pages: number };
   const first = await tmdb<Page>(path, { ...params, page: start });
   const last = Math.min(first.total_pages, 500);
-  const second = start < last ? await tmdb<Page>(path, { ...params, page: start + 1 }) : null;
+  const second = start < last ? await tmdb<Page>(path, { ...params, page: start + 1 }).catch(() => null) : null;
   const through = second ? start + 1 : start;
   return { results: [...first.results, ...(second?.results ?? [])], nextPage: through < last ? through + 1 : null };
 }
@@ -403,9 +406,11 @@ async function discover(ctx: ActionCtx, tags: Tags, cursor?: SearchCursor): Prom
     (t) => tags.genres.every((g) => TMDB_GENRE[g]?.[t]) && (!tags.type || kindOf(t) === tags.type) && (!cursor || cursor[t] !== null),
   );
   const next: SearchCursor = { movie: null, tv: null, multi: null };
+  const failures: unknown[] = [];
   const lists = await Promise.all(
     kinds.map(async (t) => {
       const date = t === "movie" ? "primary_release_date" : "first_air_date";
+      const start = cursor?.[t] ?? 1;
       const page = await tmdbPages(`/discover/${t}`, {
         with_genres: [...new Set(tags.genres.map((g) => TMDB_GENRE[g][t]))].join(",") || undefined,
         with_original_language: language,
@@ -415,11 +420,16 @@ async function discover(ctx: ActionCtx, tags: Tags, cursor?: SearchCursor): Prom
         [`${date}.gte`]: tags.years ? `${tags.years.from}-01-01` : sort === "new" ? recent : undefined,
         [`${date}.lte`]: tags.years ? `${tags.years.to}-12-31` : sort === "new" ? today : undefined,
         include_adult: "false",
-      }, cursor?.[t] ?? 1);
+      }, start).catch((error: unknown) => {
+        // Movies still show when shows fail (and the reverse); the next batch asks for this page again.
+        failures.push(error);
+        return { results: [] as TmdbItem[], nextPage: start };
+      });
       next[t] = page.nextPage;
       return page.results.filter((x) => x.poster_path).map((x) => ({ x, t }));
     }),
   );
+  if (kinds.length > 0 && failures.length === kinds.length) throw failures[0];
   const mixed: { x: TmdbItem; t: TmdbType }[] = [];
   for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) mixed.push(list[i]);
   const map = await imdbForTmdb(ctx, mixed.map(({ x, t }) => ({ tmdbId: x.id, tmdbType: t })));
@@ -518,6 +528,7 @@ export const search = action({
     if (query.length < 2) return empty;
     const tags = parseTags(query);
 
+    // Discovery keeps whatever kind answered; it throws only when none did, and then the page offers a retry.
     const [primary, fuzzy, anime, discovery] = await Promise.all([
       tmdbPages("/search/multi", { query, include_adult: "false" }).catch(() => ({ results: [] as TmdbItem[], nextPage: null })),
       cinemetaSearch(query),

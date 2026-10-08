@@ -29,7 +29,7 @@ const COLLAB_SEEDS = 12;
 
 type Kind = "movie" | "series";
 // loved: you loved it in Krida or rated it 9 or 10 on Simkl.
-type Seed = { item: CatalogItem; weight: number; seen: boolean; loved?: boolean };
+export type Seed = { item: CatalogItem; weight: number; seen: boolean; loved?: boolean };
 type RecItem = typeof recItemValidator.type;
 // aliases: a seed's IMDb id when Krida knows it by another (anime by Kitsu id), for TMDB lookups.
 type Taste = { seeds: Seed[]; exclude: Set<string>; disliked: CatalogItem[]; aliases: Map<string, string> };
@@ -456,15 +456,29 @@ function buildRows(
     const ranked = fresh
       .filter((c) => !other.taste.exclude.has(c.id))
       .map((item) => {
-        const mine = affinity(item, seeds).value;
-        const theirs = affinity(item, other.taste.seeds).value;
-        return { item, score: 0.75 * Math.sqrt(mine * theirs) * 2.2 + 0.25 * quality(item) };
+        const mine = affinity(item, seeds);
+        const theirs = affinity(item, other.taste.seeds);
+        return { item, mine, theirs, score: 0.75 * Math.sqrt(mine.value * theirs.value) * 2.2 + 0.25 * quality(item) };
       })
       .sort((a, b) => b.score - a.score);
-    const items = diversify(onePerFranchise(ranked), 20).map((r) => toRec(r.item));
+    const items = diversify(onePerFranchise(ranked), 20).map((r) =>
+      toRec(r.item, togetherReason(other.name, r.mine.best?.value ? r.mine.best.seed : undefined, r.theirs.best?.value ? r.theirs.best.seed : undefined)),
+    );
     if (items.length >= 6) rows.push({ kind: "together", title: `For you and ${other.name}`, items });
   }
   return rows;
+}
+
+/** Why a title suits you both: the titles of each person's it most resembles. */
+export function togetherReason(friend: string, mine?: Seed, theirs?: Seed) {
+  if (mine && theirs && mine.item.id === theirs.item.id) {
+    const both = mine.loved && theirs.loved ? " you both loved" : mine.seen && theirs.seen ? " you both watched" : "";
+    return both ? `Like ${mine.item.name}, which${both}` : `Like ${mine.item.name}`;
+  }
+  if (mine && theirs) return `Like ${mine.item.name} and ${friend}’s ${theirs.item.name}`;
+  if (mine) return `Like ${mine.item.name}`;
+  if (theirs) return `Like ${friend}’s ${theirs.item.name}`;
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------

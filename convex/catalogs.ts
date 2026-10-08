@@ -286,6 +286,14 @@ export type Row = {
   key: string;
   title: string;
   style: "poster" | "top10";
+  /** Why the row is here, in one quiet line under the title's baseline. */
+  subtitle?: string;
+  /** When a catalog row was last fetched; the client says "Updated 3 h ago" (queries can't read the clock). */
+  updatedAt?: number;
+  /** "Because you watched" rows: the title they grow from, shown as the row's first tile. */
+  seed?: { id: string; name: string; loved: boolean; type?: "movie" | "series"; poster?: string };
+  /** "For you and…" rows: both people, so the row can show whose taste it joins. */
+  people?: ReturnType<typeof publicProfile>[];
   items: {
     id: string;
     type: "movie" | "series";
@@ -313,9 +321,12 @@ export const home = query({
       .query("recs")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id))
       .collect();
-    const taste = recs.find((r) => r.kind === "taste")?.genres ?? ["Drama", "Comedy", "Action"];
+    const learned = recs.find((r) => r.kind === "taste")?.genres;
+    const taste = learned ?? ["Drama", "Comedy", "Action"];
     const cached = await ctx.db.query("catalogCache").collect();
     const byKey = new Map(cached.map((c) => [c.key, c]));
+
+    const profiles = await ctx.db.query("profiles").collect();
 
     const rows: Row[] = [];
     for (const r of recs.filter((r) => r.kind !== "taste").sort((a, b) => a.order - b.order)) {
@@ -325,12 +336,25 @@ export const home = query({
         r.kind === "because" || (r.kind === "together" && rows.some((x) => x.key === "together"))
           ? `${r.kind}:${r.order}`
           : r.kind;
-      rows.push({
-        key,
-        title: r.title,
-        style: "poster",
-        items: r.items,
-      });
+      const row: Row = { key, title: r.title, style: "poster", items: r.items };
+      if (r.kind === "picks")
+        row.subtitle = r.title === "Top picks for you" ? "From what you watch and rate" : "Well rated and popular right now";
+      if (r.kind === "together") {
+        // Rows only carry the friend's name, in their title.
+        const friend = profiles.find((p) => p._id !== me._id && r.title === `For you and ${p.name}`);
+        if (friend) row.people = [publicProfile(me), publicProfile(friend)];
+        row.subtitle = "From what you both watch and rate";
+      }
+      const because = r.kind === "because" ? /^Because you (loved|watched) (.+)$/.exec(r.title) : null;
+      if (because && r.seedId) {
+        const seedId = r.seedId;
+        const meta = await ctx.db
+          .query("metaCache")
+          .withIndex("by_item_id", (q) => q.eq("item.id", seedId))
+          .first();
+        row.seed = { id: seedId, name: because[2], loved: because[1] === "loved", type: meta?.item.type, poster: meta?.item.poster };
+      }
+      rows.push(row);
     }
     // From Simkl: shows you're partway through elsewhere, and your plan-to-watch list.
     const tracked = async (status: "watching" | "plantowatch") =>
@@ -363,6 +387,7 @@ export const home = query({
       rows.push({
         key: "simkl:watching",
         title: "Still watching",
+        subtitle: "Partway through on Simkl",
         style: "poster",
         items: watching.map((t) =>
           trackedItem(t, t.watchedEpisodes && t.totalEpisodes ? `${t.watchedEpisodes} of ${t.totalEpisodes} episodes` : t.year),
@@ -382,6 +407,7 @@ export const home = query({
         key: c.key,
         title: rowTitle(c, cached),
         style: top10 ? "top10" : "poster",
+        updatedAt: c.fetchedAt,
         items: c.items.slice(0, top10 ? 10 : 24).map(display),
       });
     }
@@ -389,16 +415,25 @@ export const home = query({
     taste.slice(0, 3).forEach((genre, i) => {
       const type = i % 2 === 0 ? "series" : "movie";
       const c = byKey.get(`cinemeta:genre:${type}:${genre}`) ?? byKey.get(`cinemeta:genre:movie:${genre}`);
-      if (c) rows.push({ key: `genre:${i}`, title: c.title, style: "poster", items: c.items.slice(0, 24).map(display) });
+      if (c)
+        rows.push({
+          key: `genre:${i}`,
+          title: c.title,
+          // Only a claim about taste when it was learned, not the default genres.
+          subtitle: learned ? "One of the genres you watch most" : undefined,
+          style: "poster",
+          items: c.items.slice(0, 24).map(display),
+        });
     });
     for (const type of ["movie", "series"] as const) {
       const c = byKey.get(`cinemeta:top:${type}`);
-      if (c) rows.push({ key: `popular:${type}`, title: c.title, style: "poster", items: c.items.slice(0, 24).map(display) });
+      if (c)
+        rows.push({ key: `popular:${type}`, title: c.title, style: "poster", updatedAt: c.fetchedAt, items: c.items.slice(0, 24).map(display) });
     }
 
     // What the others have been watching lately.
     const friends = [];
-    for (const other of await ctx.db.query("profiles").collect()) {
+    for (const other of profiles) {
       if (other._id === me._id) continue;
       const progress = await ctx.db
         .query("progress")

@@ -54,3 +54,14 @@ export function orderRows<T extends { key: string }>(rows: T[], order: string[],
 export function allRowsInOrder<T extends { key: string }>(rows: T[], order: string[]) {
   return orderRows(rows, order, []);
 }
+
+const HOUR = 60 * 60 * 1000;
+
+/** How fresh a catalog row is, in words: "Updated 3 h ago". */
+export function updatedLabel(at: number, now: number) {
+  const hours = Math.floor((now - at) / HOUR);
+  if (hours < 1) return "Updated in the last hour";
+  if (hours < 24) return `Updated ${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "Updated yesterday" : `Updated ${days} days ago`;
+}

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { InfoIcon, MagnifyingGlassIcon, PlayIcon, StarIcon, XIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -11,16 +11,24 @@ import { useAuthed } from "../lib/session";
 import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, usePlay, type Media } from "../lib/play";
-import { orderRows } from "../lib/homeRows";
+import { orderRows, updatedLabel } from "../lib/homeRows";
+import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { CardActions } from "../components/actions";
-import { Rail } from "../components/rail";
-import { Button, cx, IconButton } from "../components/ui";
+import { usePartyEntry } from "../components/partyEntry";
+import { POSTER_WIDTH, Rail } from "../components/rail";
+import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { MakeItYours, StarterSheet } from "../components/taste";
 
 type ProgressRow = Doc<"progress">;
 type HomeData = FunctionReturnType<typeof api.catalogs.home>;
-type RowItem = HomeData["rows"][number]["items"][number];
+type HomeRow = HomeData["rows"][number];
+type RowItem = HomeRow["items"][number];
+type Seed = NonNullable<HomeRow["seed"]>;
+type Person = NonNullable<HomeRow["people"]>[number];
+
+/** The same warm gradient `Art` falls back to, for tiles that set their own text over missing art. */
+const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))]";
 
 export function Home() {
   const { token, me } = useAuthed();
@@ -87,32 +95,12 @@ export function Home() {
           </Rail>
         ),
       });
-    for (const row of [...home.rows, ...home.friends]) {
+    for (const row of home.rows) all.push({ key: row.key, node: <HomeRail row={row} /> });
+    for (const row of home.friends)
       all.push({
         key: row.key,
-        node:
-          row.style === "top10" ? (
-            <Rail title={row.title} itemWidth="w-[52vw] sm:w-[230px] lg:w-[250px]">
-              {row.items.map((item, i) => (
-                <Top10Card key={item.id} item={item} rank={i + 1} />
-              ))}
-            </Rail>
-          ) : (
-            <Rail title={row.title}>
-              {row.items.map((item) => (
-                <PosterCard
-                  key={item.id}
-                  to={`/title/${item.type}/${item.id}`}
-                  poster={item.poster ?? art.poster(item.id)}
-                  title={item.name}
-                  subtitle={item.reason ?? item.year}
-                  actions={<CardActions item={item} />}
-                />
-              ))}
-            </Rail>
-          ),
+        node: <Rail title={row.title}>{row.items.map((item) => <ItemPoster key={item.id} item={item} />)}</Rail>,
       });
-    }
     return orderRows(all, home.order, home.hidden);
   }, [home, continueRows, myList]);
 
@@ -434,16 +422,29 @@ function HeroSkeleton() {
   return <div className="min-h-[72dvh] md:min-h-[80dvh]" />;
 }
 
-/** Holds the shape of the first rows while they load, so nothing below jumps. */
+/**
+ * Holds the shape of the first rows while they load, so nothing below jumps: a title with its reason,
+ * then posters with their two lines of text.
+ */
 function RowsSkeleton() {
   return (
     <div className="flex flex-col gap-10" aria-hidden>
       {[0, 1].map((r) => (
-        <div key={r} className="flex flex-col gap-3 px-4 md:px-12">
-          <div className="skeleton h-6 w-48 rounded-full" />
-          <div className="flex gap-4 overflow-hidden">
+        <div key={r} className="flex flex-col gap-3">
+          <div className="flex h-7 items-center gap-3 px-4 md:px-12">
+            <div className="skeleton h-5 w-48 rounded-full" />
+            <div className="skeleton h-3.5 w-28 rounded-full" />
+          </div>
+          <div className="flex gap-3 overflow-hidden px-4 md:gap-4 md:px-12">
             {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="skeleton aspect-2/3 w-[38vw] shrink-0 rounded-card sm:w-[160px] lg:w-[184px]" />
+              <div key={i} className={cx("flex shrink-0 flex-col gap-2", POSTER_WIDTH)}>
+                <div className="skeleton aspect-2/3 w-full rounded-card" />
+                {/* 36px: a body line and a caption line, like the card's own text. */}
+                <div className="flex h-9 flex-col justify-between px-0.5 py-0.5">
+                  <div className="skeleton h-4 w-4/5 rounded-full" />
+                  <div className="skeleton h-3 w-1/2 rounded-full" />
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -453,25 +454,212 @@ function RowsSkeleton() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Rows
+
+/** A row from the server, in the shape its kind calls for. */
+function HomeRail({ row }: { row: HomeRow }) {
+  const subtitle = row.subtitle ?? (row.updatedAt !== undefined ? <UpdatedAgo at={row.updatedAt} /> : undefined);
+  if (row.style === "top10")
+    return (
+      <Rail title={row.title} subtitle={subtitle} itemWidth="w-max" gap="gap-2">
+        {row.items.map((item, i) => (
+          <Top10Card key={item.id} item={item} rank={i + 1} />
+        ))}
+      </Rail>
+    );
+  if (row.key.startsWith("together"))
+    return (
+      <Rail title={row.title} subtitle={subtitle} action={<PartyAction />} itemWidth="w-[80vw] sm:w-[300px] lg:w-[340px]">
+        {row.items.map((item) => (
+          <TogetherCard key={item.id} item={item} people={row.people} />
+        ))}
+      </Rail>
+    );
+  // "Because you loved X" opens with X itself, which carries the row's title.
+  if (row.seed)
+    return (
+      <Rail title={row.title} hideTitle>
+        {[<SeedTile key="seed" seed={row.seed} />, ...row.items.map((item) => <ItemPoster key={item.id} item={item} />)]}
+      </Rail>
+    );
+  return (
+    <Rail title={row.title} subtitle={subtitle}>
+      {row.items.map((item) => (
+        <ItemPoster key={item.id} item={item} />
+      ))}
+    </Rail>
+  );
+}
+
+function UpdatedAgo({ at }: { at: number }) {
+  // Hours are the finest unit shown, so a slow clock is plenty.
+  const now = useNow(5 * 60_000);
+  return <>{updatedLabel(at, now)}</>;
+}
+
+/** Into the party from the "For you and…" row: the same entry point as the header button. */
+function PartyAction() {
+  const { entry, go, loading } = usePartyEntry();
+  if (loading) return null;
+  const label = entry.kind === "mine" ? "Back to your party" : entry.kind === "theirs" ? "Join the party" : "Start a party";
+  return (
+    <button
+      onClick={go}
+      className="-my-2 inline-flex shrink-0 items-center gap-1 rounded-control py-2 text-body font-medium text-fg-muted hover:text-fg"
+    >
+      {label}
+      <CaretRightIcon className="-mb-px" />
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Cards
 
-/** Netflix's Top 10 tile: a big outlined rank with the poster tucked against it. */
+/** Under a poster: why it's here when the row knows, else its year and score. */
+function itemMeta(item: { year?: string; rating?: number; reason?: string }): React.ReactNode {
+  if (item.reason) return item.reason;
+  if (!item.rating) return item.year;
+  return (
+    <>
+      {item.year && `${item.year} · `}
+      <span className="inline-flex items-center gap-0.5 text-fg-muted">
+        <StarIcon weight="fill" className="-mb-px text-accent" />
+        <span className="font-medium tabular-nums">{item.rating.toFixed(1)}</span>
+      </span>
+    </>
+  );
+}
+
+function ItemPoster({ item }: { item: RowItem }) {
+  return (
+    <PosterCard
+      to={`/title/${item.type}/${item.id}`}
+      poster={item.poster ?? art.poster(item.id)}
+      title={item.name}
+      subtitle={itemMeta(item)}
+      actions={<CardActions item={item} />}
+    />
+  );
+}
+
+/** Netflix's Top 10 tile: a big outlined rank tucked behind a standard-size poster. */
 function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
   return (
     <Link to={`/title/${item.type}/${item.id}`} className="group press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`}>
+      {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
       <span
         aria-hidden
-        className="-mr-4 shrink-0 font-display text-[clamp(5.5rem,4rem+4vw,8.5rem)] leading-[0.78] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)]"
+        className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
       >
         {rank}
       </span>
+      {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
       <Art
         src={item.poster ?? art.poster(item.id)}
         alt=""
         fallbackTitle={item.name}
-        className="relative aspect-2/3 w-[58%] shrink-0 rounded-card img-outline group-hover:brightness-110"
+        className={cx(
+          "relative aspect-2/3 shrink-0 rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110",
+          POSTER_WIDTH,
+        )}
       />
     </Link>
+  );
+}
+
+/** "For you and…": a wide backdrop with the title's logo and both of you on it. */
+function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
+  const meta = itemMeta(item);
+  return (
+    <div className="group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]">
+      <Link to={`/title/${item.type}/${item.id}`} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
+        <div className="relative">
+          {/* No fallback title: the logo slot sets the name when the art is missing. */}
+          <Art
+            src={item.background ?? art.background(item.id)}
+            alt=""
+            className={cx("aspect-video w-full rounded-card img-outline group-hover/card:brightness-110", ART_FALLBACK)}
+          />
+          <div aria-hidden className="absolute inset-0 rounded-card bg-linear-to-t from-black/80 to-transparent to-60%" />
+          <CardLogo item={item} />
+          {people && (
+            <span className="absolute right-3 bottom-3 flex -space-x-1.5">
+              {people.map((p) => (
+                <Avatar key={p._id} name={p.name} hue={p.hue} size={26} ring />
+              ))}
+            </span>
+          )}
+        </div>
+        <div className="min-w-0 px-0.5">
+          <p className="truncate text-body font-medium text-fg" title={item.name}>
+            {item.name}
+          </p>
+          {meta && <p className="truncate text-caption text-fg-faint">{meta}</p>}
+        </div>
+      </Link>
+      {/* Like a poster's: shown while hovered, while a key has focus inside, and while a menu is open. */}
+      <div
+        className={cx(
+          "pointer-events-none absolute top-2 right-2 flex gap-1.5 opacity-0",
+          "group-hover/card:pointer-events-auto group-hover/card:opacity-100",
+          "group-has-focus-visible/card:pointer-events-auto group-has-focus-visible/card:opacity-100",
+          "group-has-[[aria-expanded=true]]/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:opacity-100",
+        )}
+      >
+        <CardActions item={item} />
+      </div>
+    </div>
+  );
+}
+
+/** The title's logo on its backdrop, or its name in the display face when there's no logo. */
+function CardLogo({ item }: { item: RowItem }) {
+  const src = art.logo(item.id) ?? item.logo;
+  const [failed, setFailed] = useState(false);
+  if (!src || failed)
+    return (
+      <p className="absolute bottom-3 left-3.5 line-clamp-2 max-w-[60%] font-display text-title font-semibold text-balance text-fg">
+        {item.name}
+      </p>
+    );
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(true)}
+      className="absolute bottom-3.5 left-3.5 max-h-[46px] w-auto max-w-[55%] object-contain object-left-bottom drop-shadow-[0_2px_12px_oklch(0_0_0/0.5)]"
+    />
+  );
+}
+
+/** The first tile of a "Because you…" row: the title it grows from, dimmed, with the reason set on it. */
+function SeedTile({ seed }: { seed: Seed }) {
+  const body = (
+    <>
+      <Art
+        src={seed.poster ?? art.poster(seed.id)}
+        alt=""
+        className={cx("aspect-2/3 w-full rounded-card img-outline", ART_FALLBACK)}
+        imgClassName="brightness-[.45] saturate-[.8] group-hover/seed:brightness-[.55]"
+      />
+      <div aria-hidden className="absolute inset-0 rounded-card bg-linear-to-t from-black/60 to-transparent to-50%" />
+      <div className="absolute inset-x-3 bottom-3.5 flex flex-col gap-0.5">
+        <span className="text-caption text-fg-muted">{seed.loved ? "Because you loved" : "Because you watched"}</span>
+        <span className="line-clamp-3 font-display text-title font-semibold text-balance text-fg">{seed.name}</span>
+      </div>
+    </>
+  );
+  // Older rows may not know the seed's type; then the tile is a label, not a link.
+  return seed.type ? (
+    <Link to={`/title/${seed.type}/${seed.id}`} className="group/seed press-soft relative block rounded-card outline-offset-4">
+      {body}
+    </Link>
+  ) : (
+    <div className="relative">{body}</div>
   );
 }
 
