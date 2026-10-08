@@ -205,8 +205,10 @@ export const toggle = mutation({
     // Unwatched titles use the same Plan to watch path as the status menu.
     if (saved && rows.length === 0) {
       const previous = await statusOffWatchlist(ctx, profile._id, title);
+      const { status } = await titleStatus(ctx, profile._id, title.id);
       // My list can also bookmark something already watched, without planning it again on Simkl.
-      if (previous === "completed" || previous === "watching")
+      // Watching a movie is local-only, so the Simkl destination alone cannot identify an active watch.
+      if (previous === "completed" || previous === "watching" || status === "watching" || status === "rewatching")
         await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
       else await changeStatus(ctx, profile, title, "plantowatch", addedAt);
     }

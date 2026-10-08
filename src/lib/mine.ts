@@ -126,7 +126,8 @@ export function useSetSaved() {
     const played = store.getQuery(api.progress.started, { token })?.find((p) => p.id === id);
     patchMine(store, token, id, (row) => saved
       ? row.saved ? row : row.local === "completed" || row.local === "watching" || row.local === "rewatching" ||
-        row.tracked === "completed" || row.tracked === "watching" || played?.finished
+        row.tracked === "completed" || row.tracked === "watching" || played?.finished ||
+        watchStatusOf({ ...row, played }) === "watching"
         ? { ...row, saved: true } : choose(row, { id, type: item.type }, "plantowatch")
       : { ...row, saved: undefined, local: row.local === "plantowatch" ? undefined : row.local });
     if (saved) return;

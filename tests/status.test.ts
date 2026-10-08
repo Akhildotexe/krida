@@ -99,6 +99,20 @@ describe("leaving My list never deletes plays on Simkl", () => {
 });
 
 describe("one write path for status", () => {
+  test.each([
+    ["movie", false], ["movie", true], ["series", false], ["series", true],
+  ] as const)("bookmarking a partially watched %s preserves progress and status (explicit: %s)", async (type, explicit) => {
+    const { t, rows } = await fixture();
+    const item = { ...movie, type };
+    await t.mutation(api.progress.save, { token, media: type === "movie" ? moviePlay : episode(1), position: 1800, duration: 7200 });
+    if (explicit) await t.mutation(api.library.setStatus, { token, item, state: "watching" });
+    const pendingBefore = await rows();
+    await t.mutation(api.library.toggle, { token, item: { ...listItem, type }, saved: true });
+    expect(await t.query(api.library.statusFor, { token, id: movie.id })).toMatchObject({ state: "watching", saved: true });
+    expect(await t.query(api.progress.forTitle, { token, imdbId: movie.id })).toMatchObject([{ position: 1800, finished: false }]);
+    expect(await rows()).toEqual(pendingBefore);
+  });
+
   test("a score alone leaves status to Simkl, so finishing there shows Watched", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ type: "series", status: "watching", watched: "1:1-3" });
