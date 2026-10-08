@@ -8,7 +8,8 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "./session";
 import { useParty } from "./party";
 import type { Meta, Video } from "./cinemeta";
-import { episodeTitle } from "./cinemeta";
+import { episodeTitle, nextEpisode } from "./cinemeta";
+import { playAdd } from "./sound";
 
 export type Media = {
   type: "movie" | "series";
@@ -81,7 +82,10 @@ export function usePlay() {
   );
 }
 
-/** Start a watch party, empty or with something already picked, and invite people to it. */
+/**
+ * Start a watch party and invite people to it. With something picked it starts playing and opens
+ * the player; an empty party is picked from wherever you are, so it stays put and returns the id.
+ */
 export function useStartParty() {
   const { token } = useAuthed();
   const navigate = useNavigate();
@@ -90,12 +94,33 @@ export function useStartParty() {
     async (inviteIds: Id<"profiles">[], media?: Media, startAt?: number) => {
       try {
         const roomId = await createParty({ token, inviteIds, media, startAt: startAt && startAt > 5 ? startAt : 0 });
-        navigate(`/watch/${roomId}`);
+        if (media) navigate(`/watch/${roomId}`);
+        return roomId;
       } catch (error) {
         toast.error(errorMessage(error, "Couldn't start the party. Try again."));
+        return null;
       }
     },
     [token, createParty, navigate],
+  );
+}
+
+/** Put something on the party's table: it starts once everyone here is in. */
+export function useSuggest() {
+  const { token } = useAuthed();
+  const party = useParty();
+  const suggest = useMutation(api.rooms.suggest);
+  return useCallback(
+    async (media: Media) => {
+      if (!party) return;
+      playAdd();
+      try {
+        await suggest({ token, roomId: party._id, media });
+      } catch (error) {
+        toast.error(errorMessage(error, "Couldn't suggest that"));
+      }
+    },
+    [token, party, suggest],
   );
 }
 
@@ -116,4 +141,46 @@ export function useWatchAfter() {
     },
     [token, party, setNext],
   );
+}
+
+export type ProgressItem = {
+  videoId: string;
+  season?: number;
+  episode?: number;
+  position: number;
+  duration: number;
+  finished: boolean;
+  updatedAt: number;
+};
+
+/**
+ * What "Play" should do for a title right now: resume here, the next episode here, or (for a show
+ * you were watching elsewhere) the episode Simkl says comes next.
+ */
+export function playTarget(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {
+  const target = kridaTarget(meta, progress);
+  if (meta.type === "movie" || !simklNext || (target.row && !target.row.finished)) return target;
+  // Watched further somewhere else (Simkl knows): carry on from there.
+  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
+  const next = episodes.find((v) => v.season === simklNext.season && v.episode === simklNext.episode);
+  if (!next || (next.released && new Date(next.released).getTime() > Date.now())) return target;
+  const at = (v?: Video) => (v ? episodes.indexOf(v) : -1);
+  return at(next) > at(target.video) ? { video: next, row: undefined } : target;
+}
+
+function kridaTarget(meta: Meta, progress: ProgressItem[] | undefined) {
+  if (meta.type === "movie") {
+    const row = progress?.[0];
+    if (row && !row.finished && row.position > 60) return { video: undefined, row };
+    return { video: undefined, row: undefined };
+  }
+  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
+  const latest = progress?.[0];
+  if (latest) {
+    const current = episodes.find((v) => v.id === latest.videoId);
+    if (current && !latest.finished) return { video: current, row: latest };
+    const next = nextEpisode(meta, latest.videoId);
+    if (next) return { video: next, row: undefined };
+  }
+  return { video: episodes[0], row: undefined };
 }
