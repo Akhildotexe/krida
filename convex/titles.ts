@@ -238,6 +238,8 @@ export const artwork = action({
     if (row?.artAt && Date.now() - row.artAt < ART_FRESH) return { poster: row.poster || null, background: row.background || null };
     const found = (await findByImdb(id).catch(() => null)) ?? (name ? await findByName(name, year, type) : null);
     const art = { poster: found?.poster ?? "", background: found?.background ?? "" };
+    // A miss is remembered only once the name was tried too, so a later card with the name still asks.
+    if (!found && !name) return none;
     await ctx.runMutation(internal.titles.upsert, {
       rows: [{ imdbId: id, ...art, artAt: Date.now(), ...(found && "tmdbId" in found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType, lang: found.lang } : {}) }],
     });
