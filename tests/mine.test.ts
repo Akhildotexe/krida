@@ -1,89 +1,127 @@
 import type { OptimisticLocalStore, OptimisticUpdate } from "convex/browser";
-import { getFunctionName, type FunctionArgs, type FunctionReturnType } from "convex/server";
+import { getFunctionName, type FunctionReturnType } from "convex/server";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
-import { useRate } from "../src/lib/mine";
+import { MineStore, useRate, useSetSaved, useSetStatus } from "../src/lib/mine";
 
-type RateArgs = FunctionArgs<typeof api.ratings.save>;
-type PageArgs = FunctionArgs<typeof api.ratings.mine>;
-type PageResult = FunctionReturnType<typeof api.ratings.mine>;
+type Rows = FunctionReturnType<typeof api.library.mine>;
 type Details = FunctionReturnType<typeof api.ratings.details>;
-const captured = vi.hoisted(() => ({ update: null as OptimisticUpdate<RateArgs> | null }));
+const captured = vi.hoisted(() => ({ update: null as OptimisticUpdate<any> | null }));
 
 vi.mock("../src/lib/session", () => ({ useAuthed: () => ({ token: "me" }) }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("convex/react", () => ({
-  usePaginatedQuery: vi.fn(),
+  useQuery: vi.fn(),
   useMutation: () => ({
-    withOptimisticUpdate: (update: OptimisticUpdate<RateArgs>) => {
+    withOptimisticUpdate: (update: OptimisticUpdate<any>) => {
       captured.update = update;
       return vi.fn().mockResolvedValue(null);
     },
   }),
 }));
 
-function cache() {
-  const pages: { args: PageArgs; value: PageResult | undefined }[] = [
-    { args: { token: "me", source: "krida", paginationOpts: { cursor: null, numItems: 1 } },
-      value: { page: [{ id: "other", rating: 3 }], isDone: false, continueCursor: "next" } },
-    { args: { token: "me", source: "krida", paginationOpts: { cursor: "next", numItems: 1 } },
-      value: { page: [{ id: "title", rating: 7 }], isDone: true, continueCursor: "end" } },
-    { args: { token: "me", source: "simkl", paginationOpts: { cursor: null, numItems: 1 } },
-      value: { page: [{ id: "title", rating: 9 }], isDone: true, continueCursor: "end" } },
-    { args: { token: "friend", source: "krida", paginationOpts: { cursor: null, numItems: 1 } },
-      value: { page: [{ id: "title", rating: 3 }], isDone: true, continueCursor: "end" } },
-    { args: { token: "me", source: "krida", paginationOpts: { cursor: "loading", numItems: 1 } }, value: undefined },
-  ];
-  let title: Details | undefined = { rating: 9, state: "completed", parts: [], sync: "on", syncError: undefined };
+function cache(mine: Rows | undefined, friends: Rows = [{ id: "title", rating: 3 }]) {
+  const queries: Record<string, unknown> = {
+    "me:library:mine": mine,
+    "friend:library:mine": friends,
+    "me:ratings:details": { rating: 9, state: "completed", watchStatus: "completed", parts: [], sync: "on", syncError: undefined } satisfies Details,
+  };
+  const key = (query: Parameters<typeof getFunctionName>[0], args: { token: string }) => `${args.token}:${getFunctionName(query)}`;
   const store = {
-    getAllQueries: () => pages,
-    getQuery: () => title,
-    setQuery: (query: Parameters<typeof getFunctionName>[0], args: PageArgs, value: PageResult | Details) => {
-      if (getFunctionName(query) === "ratings:details") title = value as Details;
-      else pages.find((p) => p.args === args)!.value = value as PageResult;
-    },
+    getQuery: (query: Parameters<typeof getFunctionName>[0], args: { token: string }) => queries[key(query, args)],
+    setQuery: (query: Parameters<typeof getFunctionName>[0], args: { token: string }, value: unknown) => { queries[key(query, args)] = value; },
+    getAllQueries: () => [],
   } as unknown as OptimisticLocalStore;
-  return { pages, store, title: () => title?.rating, unloadTitle: () => { title = undefined; } };
+  return {
+    store,
+    mine: () => queries["me:library:mine"] as Rows | undefined,
+    row: (id: string) => (queries["me:library:mine"] as Rows).find((r) => r.id === id),
+    friends: () => queries["friend:library:mine"],
+    details: () => queries["me:ratings:details"] as Details,
+  };
 }
 
-describe("optimistic card ratings", () => {
-  test("scoped scores and status-only edits preserve whole-title caches", () => {
-    const { store, pages, title } = cache();
-    const original = structuredClone(pages);
-    useRate();
-    const item = { id: "title", type: "series" as const, name: "Title" };
-    captured.update!(store, { token: "me", item, season: 1, episode: 2, rating: 6 });
-    captured.update!(store, { token: "me", item, state: "rewatching" });
-    expect(pages).toEqual(original);
-    expect(title()).toBe(9);
-  });
-  test.each([null, 3, 5, 7, 9, 10] as const)("%s updates every loaded page and preserves profile isolation", (rating) => {
-    const { store, pages, title } = cache();
-    const original = structuredClone(pages);
-    useRate();
-    captured.update!(store, { token: "me", item: { id: "title", type: "movie", name: "Title" }, rating });
-    const mine = pages.filter((p) => p.args.token === "me" && p.value);
-    const ratings = new Map([
-      ...mine.filter((p) => p.args.source === "simkl").flatMap((p) => p.value!.page),
-      ...mine.filter((p) => p.args.source === "krida").flatMap((p) => p.value!.page),
-    ].map((r) => [r.id, r.rating]));
-    expect(ratings.get("title")).toBe(rating);
-    expect(ratings.get("other")).toBe(3);
-    expect(title()).toBe(rating);
-    expect(pages[1].value!.page).toEqual([]);
-    expect(pages[3]).toEqual(original[3]);
-    expect(pages[4].value).toBeUndefined();
-    expect(pages.map((p) => p.value?.continueCursor)).toEqual(original.map((p) => p.value?.continueCursor));
-    expect(pages.map((p) => p.value?.isDone)).toEqual(original.map((p) => p.value?.isDone));
+const film = { id: "title", type: "movie" as const, name: "Title" };
+const show = { ...film, type: "series" as const };
+
+describe("optimistic poster state", () => {
+  test("bookmarking a watched title preserves its status", () => {
+    const c = cache([{ id: "title", local: "completed", tracked: "completed" }]);
+    useSetSaved();
+    captured.update!(c.store, { token: "me", item: { imdbId: "title", type: "movie", name: "Title" }, saved: true });
+    expect(c.row("title")).toMatchObject({ local: "completed", tracked: "completed", saved: true });
   });
 
-  test("replaying a clear keeps one local override and does not invent an unloaded title query", () => {
-    const { store, pages, title, unloadTitle } = cache();
-    unloadTitle();
+  test.each([null, 3, 5, 10] as const)("a whole-title score of %s updates my poster row and title details only", (rating) => {
+    const c = cache([{ id: "other", rating: 3 }, { id: "title", tracked: "completed", rating: 9 }]);
     useRate();
-    const args: RateArgs = { token: "me", item: { id: "title", type: "movie", name: "Title" }, rating: null };
-    captured.update!(store, args);
-    captured.update!(store, args);
-    expect(pages[0].value!.page.filter((r) => r.id === "title")).toEqual([{ id: "title", rating: null }]);
-    expect(title()).toBeUndefined();
+    captured.update!(c.store, { token: "me", item: film, rating });
+    expect(c.row("title")?.rating).toBe(rating ?? undefined);
+    expect(c.row("other")).toEqual({ id: "other", rating: 3 });
+    expect(c.details().rating).toBe(rating);
+    expect(c.friends()).toEqual([{ id: "title", rating: 3 }]);
+  });
+
+  test("scoring an unmarked movie shows it Watched, as the server does", () => {
+    const c = cache([{ id: "title", saved: true, local: "plantowatch" }, { id: "fresh" }]);
+    useRate();
+    captured.update!(c.store, { token: "me", item: { ...film, id: "new" }, rating: 8 });
+    expect(c.row("new")).toEqual({ id: "new", rating: 8, local: "completed", saved: undefined });
+    captured.update!(c.store, { token: "me", item: film, rating: 8 });
+    expect(c.row("title")).toMatchObject({ local: "plantowatch", saved: true, rating: 8 });
+  });
+
+  test("scoped scores and status-only edits keep the whole-title score", () => {
+    const c = cache([{ id: "title", tracked: "watching", rating: 9 }]);
+    useRate();
+    captured.update!(c.store, { token: "me", item: show, season: 1, episode: 2, rating: 6 });
+    captured.update!(c.store, { token: "me", item: show, state: "rewatching" });
+    expect(c.row("title")).toEqual({ id: "title", tracked: "watching", rating: 9, local: "rewatching", saved: undefined });
+    expect(c.details().rating).toBe(9);
+  });
+
+  test("statuses mirror My list the way the server writes them", () => {
+    const c = cache([{ id: "title", saved: true, local: "plantowatch" }]);
+    useSetStatus();
+    captured.update!(c.store, { token: "me", item: film, state: "watching" });
+    // Simkl can't store Watching for a movie, so it stays in My list.
+    expect(c.row("title")).toMatchObject({ local: "watching", saved: true });
+    captured.update!(c.store, { token: "me", item: film, state: "dropped" });
+    expect(c.row("title")).toMatchObject({ local: "dropped", saved: undefined });
+    captured.update!(c.store, { token: "me", item: film, state: "plantowatch" });
+    expect(c.row("title")).toMatchObject({ local: "plantowatch", saved: true });
+  });
+
+  test("removing from My list clears Plan to watch and keeps other choices", () => {
+    const c = cache([{ id: "title", saved: true, local: "plantowatch" }, { id: "kept", saved: true, local: "watching" }]);
+    useSetSaved();
+    captured.update!(c.store, { token: "me", item: { imdbId: "title", type: "movie", name: "Title" }, saved: false });
+    captured.update!(c.store, { token: "me", item: { imdbId: "kept", type: "movie", name: "Kept" }, saved: false });
+    expect(c.row("title")).toMatchObject({ saved: undefined, local: undefined });
+    expect(c.row("kept")).toMatchObject({ saved: undefined, local: "watching" });
+  });
+
+  test("an unloaded poster query is left alone", () => {
+    const c = cache(undefined);
+    useRate();
+    captured.update!(c.store, { token: "me", item: film, rating: 7 });
+    expect(c.mine()).toBeUndefined();
+  });
+});
+
+describe("poster store", () => {
+  test("a change notifies only the titles it touches", () => {
+    const store = new MineStore();
+    const heard: string[] = [];
+    for (const id of ["a", "b", "c"]) store.subscribe(id, () => heard.push(id));
+    expect(store.get("a")).toBeUndefined();
+    store.update([{ id: "a", tracked: "watching" }, { id: "b", saved: true }], []);
+    expect(heard.sort()).toEqual(["a", "b", "c"]);
+    heard.length = 0;
+    store.update([{ id: "a", tracked: "watching" }, { id: "b", saved: true, rating: 7 }], [{ id: "c", type: "series", finished: false }]);
+    expect(heard.sort()).toEqual(["b", "c"]);
+    expect(store.get("b")).toEqual({ status: "plantowatch", saved: true, rating: 7 });
+    expect(store.get("c")?.status).toBe("watching");
+    expect(store.get("unknown")).toEqual({ status: null, saved: false, rating: null });
   });
 });

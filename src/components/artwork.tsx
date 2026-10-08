@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CheckIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
+import { art as artUrls } from "../lib/cinemeta";
 
 /** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
 export function Art({
@@ -54,8 +55,8 @@ export function Art({
 
 /**
  * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
- * focus, instantly, with the title's public `score` opposite them. Phones always show the actions; the
- * score is left to the title page there, since two buttons fill a narrow card.
+ * focus, instantly, with the title's public `score` opposite them. Touch input shows the actions;
+ * narrow cards leave the public score to the title page so it cannot overlap the buttons.
  */
 export function PosterCard({
   to,
@@ -72,7 +73,8 @@ export function PosterCard({
   to: string;
   poster?: string;
   title: string;
-  subtitle?: string;
+  /** A year, a reason, or a short line of facts (year · ★ 8.4). */
+  subtitle?: ReactNode;
   badge?: ReactNode;
   progress?: number;
   score?: { rating?: number; ratingSource?: "tmdb" };
@@ -84,7 +86,7 @@ export function PosterCard({
   // Pressing the poster gives under the pointer; pressing a button on it doesn't.
   return (
     <div
-      className={cx("group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]", className)}
+      className={cx("group/card @container relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]", className)}
       style={style}
     >
       <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
@@ -113,21 +115,21 @@ export function PosterCard({
         // Shown while hovered, while a key has focus inside, and while one of its menus is open.
         <div
           className={cx(
-            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 max-sm:opacity-100",
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           )}
         >
           <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
           {/* Labelled so it never reads as your own score, which is on the rate button. */}
           {!!score?.rating && (
-            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs max-sm:hidden", hasProgress ? "bottom-[34px]" : "bottom-[22px]")}>
+            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs @max-[190px]:hidden", hasProgress ? "bottom-[34px]" : "bottom-[22px]")}>
               {score.ratingSource === "tmdb" ? "TMDB" : "IMDb"}{" "}
               <span className="font-semibold text-fg tabular-nums">{score.rating.toFixed(1)}</span>
             </p>
           )}
           <div
             className={cx(
-              "absolute right-2 flex items-center gap-1.5 max-sm:pointer-events-auto",
+              "absolute right-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
               hasProgress ? "bottom-5" : "bottom-2",
               "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}
@@ -167,5 +169,54 @@ export function TypeBadge({ type }: { type: "movie" | "series" }) {
     <span className="rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-fg-muted backdrop-blur-md">
       {type === "movie" ? "Movie" : "Show"}
     </span>
+  );
+}
+
+/**
+ * The title logo when one exists, set in the display face when it doesn't. It's the page's heading on hero
+ * and title pages; a card passes `as` so the page keeps one h1.
+ */
+export function TitleArt({
+  imdbId,
+  name,
+  logo,
+  size = "hero",
+  as: Heading = "h1",
+}: {
+  imdbId: string;
+  name: string;
+  logo?: string;
+  size?: "hero" | "page" | "card";
+  as?: "h1" | "h2" | "h3";
+}) {
+  const src = artUrls.logo(imdbId) ?? logo;
+  const [failed, setFailed] = useState(false);
+  if (failed || !src)
+    return (
+      <Heading
+        className={cx(
+          "font-display font-semibold text-fg",
+          size === "hero" && "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em]",
+          size === "page" && "text-hero",
+          size === "card" && "line-clamp-2 text-display",
+        )}
+      >
+        {name}
+      </Heading>
+    );
+  return (
+    <Heading className="m-0">
+      <img
+        src={src}
+        alt={name}
+        onError={() => setFailed(true)}
+        className={cx(
+          "w-auto object-contain object-left drop-shadow-[0_2px_12px_oklch(0_0_0/0.5)]",
+          size === "hero" && "max-h-[120px] max-w-[80%] md:max-h-[150px]",
+          size === "page" && "max-h-[100px] max-w-[80%] md:max-h-[140px]",
+          size === "card" && "max-h-12 max-w-[60%] md:max-h-16",
+        )}
+      />
+    </Heading>
   );
 }

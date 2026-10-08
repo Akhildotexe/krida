@@ -216,9 +216,20 @@ export function Segmented<T extends string>({
             key={o.value}
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
+            onKeyDown={(event) => {
+              const index = options.findIndex((option) => option.value === value);
+              const next = event.key === "ArrowRight" ? (index + 1) % options.length
+                : event.key === "ArrowLeft" ? (index + options.length - 1) % options.length
+                  : event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : null;
+              if (next === null) return;
+              event.preventDefault();
+              onChange(options[next].value);
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+            }}
             className={cx(
-              "press h-9 shrink-0 rounded-full px-4 text-body font-medium",
+              "press h-11 shrink-0 rounded-full px-4 text-body font-medium",
               active ? "bg-fg text-page" : "text-fg-muted hover:bg-white/8 hover:text-fg",
             )}
           >

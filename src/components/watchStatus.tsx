@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { ArrowClockwiseIcon, BookmarkSimpleIcon, CheckIcon, CheckCircleIcon, PauseCircleIcon, PlayCircleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
-import { useSetSaved, useWatchStatus } from "../lib/mine";
+import { useSaved, useSetSaved, useSetStatus, useWatchStatus } from "../lib/mine";
 import { statusLabel, watchStatusOptions, type WatchStatus } from "../lib/watchStatus";
-import { cx, IconButton, Spinner } from "./ui";
+import { Button, cx, IconButton } from "./ui";
 
 export type StatusItem = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
 const icons = { plantowatch: BookmarkSimpleIcon, watching: PlayCircleIcon, completed: CheckCircleIcon,
@@ -18,7 +18,8 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
   const status = useWatchStatus(item.id);
   const [open, setOpen] = useState(false);
   const details = useQuery(api.library.statusFor, open ? { token, id: item.id } : "skip");
-  const setStatus = useMutation(api.library.setStatus);
+  const setStatus = useSetStatus();
+  const saved = useSaved(item.id);
   const setSaved = useSetSaved();
   const remove = async () => {
     const savedItem = { type: item.type, imdbId: item.id, name: item.name, poster: item.poster, year: item.year };
@@ -26,10 +27,23 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
     if (undo && addedAt !== null) toast(`Removed ${item.name} from My list`, { duration: 6000,
       action: { label: "Undo", onClick: () => void setSaved(savedItem, true, addedAt) } });
   };
-  return <StatusMenu item={item} size={size} status={details?.state ?? status} open={open} onOpenChange={setOpen}
-    loading={open && details === undefined} sync={details?.sync} syncError={details?.syncError}
-    onRemove={details?.saved ? remove : undefined}
-    onChange={(state) => setStatus({ token, item, state })} />;
+  return <StatusMenu item={item} size={size} status={status} open={open} onOpenChange={setOpen}
+    sync={details?.sync} syncError={details?.syncError}
+    onRemove={saved ? remove : undefined}
+    onChange={(state) => setStatus(item, state)} />;
+}
+
+export function SaveButton({ item }: { item: StatusItem }) {
+  const saved = useSaved(item.id);
+  const setSaved = useSetSaved();
+  const [pending, setPending] = useState(false);
+  return <Button size="lg" variant="secondary" icon={saved ? <CheckIcon /> : <PlusIcon />}
+    disabled={saved === undefined || pending} aria-pressed={!!saved}
+    onClick={async () => {
+      setPending(true);
+      try { await setSaved({ imdbId: item.id, type: item.type, name: item.name, poster: item.poster, year: item.year }, !saved); }
+      finally { setPending(false); }
+    }}>{saved ? "In My list" : "My list"}</Button>;
 }
 
 /** Native popovers escape poster clipping and dismiss on outside click or Escape. */
@@ -44,7 +58,6 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
   const menu = useRef<HTMLDivElement>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const close = () => { menu.current?.hidePopover(); trigger.current?.focus(); };
   useLayoutEffect(() => {
     if (!open) return;
@@ -60,15 +73,16 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [open, loading, error, syncError, sync]);
+  }, [open, loading, syncError, sync]);
   useLayoutEffect(() => {
     if (open && !loading) (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
   }, [open, loading]);
   const save = async (state: WatchStatus | null) => {
     if (savingRef.current || loading) return;
-    savingRef.current = true; setSaving(true); setError(null);
-    try { if (state === null) await onRemove?.(); else await onChange(state); close(); }
-    catch (e) { setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : "Couldn't save your status. Try again."); }
+    savingRef.current = true; setSaving(true);
+    close();
+    try { if (state === null) await onRemove?.(); else await onChange(state); }
+    catch (e) { toast.error(e instanceof ConvexError && typeof e.data === "string" ? e.data : "Couldn't save your status. Try again."); }
     finally { savingRef.current = false; setSaving(false); }
   };
   const CurrentIcon = status ? icons[status] : PlusIcon;
@@ -76,11 +90,11 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
     <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
       aria-haspopup="menu" aria-controls={id} aria-expanded={open} aria-busy={saving}
-      onClick={() => { setError(null); menu.current?.togglePopover(); }}
+      onClick={() => menu.current?.togglePopover()}
       onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); } }}>
       <CurrentIcon weight={status ? "fill" : "bold"} className={status ? "text-accent" : undefined} />
     </IconButton>
-    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`Watch status for ${item.name}`} aria-busy={saving || loading}
+    <div ref={menu} id={id} popover="auto" aria-busy={saving || loading}
       onToggle={(e) => onOpenChange(e.newState === "open")}
       onKeyDown={(e) => {
         const options = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]') ?? [])];
@@ -93,8 +107,8 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
       }}
       className="pointer-events-auto fixed m-0 max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 bg-overlay p-1 text-fg shadow-overlay">
       <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>
-      {loading ? <div className="flex min-h-11 items-center gap-2 px-3 text-body text-fg-muted"><Spinner /> Loading watch status…</div>
-        : watchStatusOptions(item.type).map(({ value, label }) => {
+      <div role="menu" aria-label={`Watch status for ${item.name}`}>
+      {watchStatusOptions(item.type).map(({ value, label }) => {
           const Icon = icons[value];
           return <button key={value} role="menuitemradio" aria-checked={status === value} aria-disabled={saving} tabIndex={-1}
             onClick={() => void save(value)} className={cx("flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body hover:bg-white/8",
@@ -108,9 +122,9 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
         onClick={() => void save(null)} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
         <XCircleIcon className="text-[20px]" />Remove from My list
       </button>}
+      </div>
       <div className="mx-3 my-2 border-t border-line pt-2 text-caption text-fg-muted">
-        <p role={error ? "alert" : "status"} className={error ? "text-danger" : undefined}>{error ?? (saving ? "Saving your status…" : sync === "on" ? "Changes sync to Simkl." : sync === "reconnect" ? "Reconnect Simkl in Settings to sync." : sync === "off" ? "Turn on Simkl write-back in Settings to sync." : "Connect Simkl in Settings to sync.")}</p>
-        <p className="mt-1">Rewatching stays in Krida. Your watched history is kept.</p>
+        {sync && <p>{sync === "on" ? "Changes sync to Simkl." : sync === "reconnect" ? "Reconnect Simkl in Settings to sync." : "Saved in Krida."}</p>}
         {syncError && <p role="alert" className="mt-2 text-warning">{syncError}</p>}
         {item.type === "series" && <p className="mt-1">Watched marks the whole show complete.</p>}
       </div>

@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import { mediaValidator } from "./schema";
 import { enqueue } from "./simkl";
 import { changeStatus } from "./library";
+import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 
 const FINISHED_RATIO = 0.93;
 
@@ -30,6 +31,7 @@ export const save = mutation({
       if (rewatching) await ctx.db.patch(viewing._id, { state: "completed", at: Date.now(), syncedAt: undefined });
       else await changeStatus(ctx, profile, item, "completed");
     } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
+      // A movie stays on My list and the Simkl watchlist: Simkl has no Watching for movies.
       await changeStatus(ctx, profile, item, "watching");
     // Starting or finishing something changes what we'd recommend.
     if (!existing || (finished && !existing.finished)) {
@@ -53,6 +55,7 @@ export const continueWatching = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const profile = await requireProfile(ctx, token);
+    const unwatched = await unwatchedFor(ctx, profile._id);
     const rows = await ctx.db
       .query("progress")
       .withIndex("by_profile_updated", (q) => q.eq("profileId", profile._id))
@@ -63,7 +66,7 @@ export const continueWatching = query({
     for (const r of rows) {
       if (seen.has(r.media.imdbId)) continue;
       seen.add(r.media.imdbId);
-      if (r.hidden) continue;
+      if (r.hidden || hiddenBy(unwatched, r.media.imdbId, r.updatedAt)) continue;
       if (r.finished && r.media.type === "movie") continue;
       out.push(r);
       if (out.length >= 20) break;
@@ -72,10 +75,33 @@ export const continueWatching = query({
   },
 });
 
+/**
+ * Titles played in Krida, for the shared status rule: the latest row per title, without positions,
+ * so playback ticks don't change the answer. Hidden titles were taken out of Continue watching.
+ */
+export const started = query({
+  args: { token: v.string() },
+  returns: v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")), finished: v.boolean() })),
+  handler: async (ctx, { token }) => {
+    const profile = await requireProfile(ctx, token);
+    const unwatched = await unwatchedFor(ctx, profile._id);
+    const rows = await ctx.db
+      .query("progress")
+      .withIndex("by_profile_updated", (q) => q.eq("profileId", profile._id))
+      .order("desc")
+      .take(400);
+    const latest = new Map<string, { id: string; type: "movie" | "series"; finished: boolean } | null>();
+    for (const r of rows)
+      if (!latest.has(r.media.imdbId)) latest.set(r.media.imdbId, r.hidden || hiddenBy(unwatched, r.media.imdbId, r.updatedAt) ? null : { id: r.media.imdbId, type: r.media.type, finished: r.finished });
+    return [...latest.values()].filter((r) => r !== null).sort((a, b) => a.id.localeCompare(b.id));
+  },
+});
+
 export const history = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const profile = await requireProfile(ctx, token);
+    const unwatched = await unwatchedFor(ctx, profile._id);
     const rows = await ctx.db
       .query("progress")
       .withIndex("by_profile_updated", (q) => q.eq("profileId", profile._id))
@@ -85,7 +111,7 @@ export const history = query({
     return rows.filter((r) => {
       if (seen.has(r.media.imdbId)) return false;
       seen.add(r.media.imdbId);
-      return true;
+      return !hiddenBy(unwatched, r.media.imdbId, r.updatedAt);
     });
   },
 });
@@ -94,12 +120,13 @@ export const forTitle = query({
   args: { token: v.string(), imdbId: v.string() },
   handler: async (ctx, { token, imdbId }) => {
     const profile = await requireProfile(ctx, token);
+    const unwatched = await unwatchedFor(ctx, profile._id);
     const rows = await ctx.db
       .query("progress")
       .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("media.imdbId", imdbId))
       .order("desc")
       .collect();
-    return rows.map((r) => ({
+    return rows.filter((r) => !hiddenBy(unwatched, r.media.imdbId, r.updatedAt)).map((r) => ({
       videoId: r.media.videoId,
       season: r.media.season,
       episode: r.media.episode,

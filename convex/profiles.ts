@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { prefsValidator } from "./schema";
+import { mergePrefs, prefsPatchValidator } from "./lib/prefs";
 import {
   hashPassword,
   profileFromToken,
@@ -79,11 +80,15 @@ export const update = mutation({
     token: v.string(),
     name: v.optional(v.string()),
     hue: v.optional(v.number()),
+    // The whole object, replaced: what tabs opened before `prefsPatch` send.
     prefs: v.optional(
       prefsValidator,
     ),
+    // Only the settings that changed, merged into the stored ones, so two quick changes can't undo each other.
+    // `subLang: null` turns subtitles off.
+    prefsPatch: v.optional(prefsPatchValidator),
   },
-  handler: async (ctx, { token, name, hue, prefs }) => {
+  handler: async (ctx, { token, name, hue, prefs, prefsPatch }) => {
     const profile = await requireProfile(ctx, token);
     const patch: Record<string, unknown> = {};
     if (name !== undefined) {
@@ -94,6 +99,7 @@ export const update = mutation({
     }
     if (hue !== undefined) patch.hue = ((Math.round(hue) % 360) + 360) % 360;
     if (prefs) patch.prefs = prefs;
+    if (prefsPatch) patch.prefs = mergePrefs(prefs ?? profile.prefs, prefsPatch);
     await ctx.db.patch(profile._id, patch);
   },
 });

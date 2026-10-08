@@ -1,0 +1,88 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { sha256 } from "../convex/lib/auth";
+import { togetherReason, type Seed } from "../convex/recs";
+import type { CatalogItem } from "../convex/catalogs";
+import { updatedLabel } from "../src/lib/homeRows";
+
+const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
+const token = "home-session";
+const now = Date.parse("2026-10-07T20:00:00Z");
+const item = (id: string, name = id): CatalogItem => ({
+  id, type: "movie", name, genres: ["Drama"], cast: [], director: [], writer: [],
+});
+const items = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ id: `tt000000${i}`, type: "movie" as const, name: `Title ${i}`, genres: ["Drama"] }));
+const prefs = { audioLang: "en", sounds: false };
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    const me = await ctx.db.insert("profiles", {
+      name: "Kausthubh", hue: 60, passwordHash: "unused", salt: "unused", order: 0, failedAttempts: 0, prefs,
+    });
+    await ctx.db.insert("profiles", {
+      name: "Sahir", hue: 205, passwordHash: "unused", salt: "unused", order: 1, failedAttempts: 0, prefs,
+    });
+    await ctx.db.insert("sessions", { profileId: me, tokenHash: await sha256(token), createdAt: now });
+    const rec = { profileId: me, items: items(6), computedAt: now };
+    await ctx.db.insert("recs", { ...rec, kind: "picks", title: "Top picks for you", order: 0 });
+    await ctx.db.insert("recs", { ...rec, kind: "because", title: "Because you loved Dune: Part Two", seedId: "tt15239678", order: 1 });
+    await ctx.db.insert("recs", { ...rec, kind: "because", title: "Because you watched Frieren", seedId: "kitsu:46474", order: 2 });
+    await ctx.db.insert("recs", { ...rec, kind: "together", title: "For you and Sahir", order: 3 });
+    await ctx.db.insert("metaCache", {
+      item: { ...item("tt15239678", "Dune: Part Two"), poster: "https://example.com/dune.jpg" }, fetchedAt: now,
+    });
+    await ctx.db.insert("catalogCache", {
+      key: "aio:netflix-top10:series", title: "Top 10", type: "series", source: "aio",
+      items: Array.from({ length: 10 }, (_, i) => item(`tt100000${i}`)), fetchedAt: now - 3_600_000,
+    });
+  });
+  return t;
+}
+
+describe("home rows", () => {
+  test("rows say why they exist, with optional fields only where they apply", async () => {
+    const t = await fixture();
+    const home = await t.query(api.catalogs.home, { token });
+    const row = (key: string) => home.rows.find((r) => r.key === key)!;
+
+    expect(row("picks").subtitle).toBe("From what you watch and rate");
+    expect(row("together")).toMatchObject({
+      subtitle: "From what you both watch and rate",
+      people: [{ name: "Kausthubh", hue: 60 }, { name: "Sahir", hue: 205 }],
+    });
+    // The seed's name comes from the row title; its poster and type from the cached meta when there is one.
+    expect(row("because:1").seed).toEqual({
+      id: "tt15239678", name: "Dune: Part Two", loved: true, type: "movie", poster: "https://example.com/dune.jpg",
+    });
+    expect(row("because:2").seed).toEqual({ id: "kitsu:46474", name: "Frieren", loved: false });
+    const top10 = row("aio:netflix-top10:series");
+    expect(top10).toMatchObject({ style: "top10", updatedAt: now - 3_600_000 });
+    expect(top10.subtitle).toBeUndefined();
+    expect(row("picks").seed).toBeUndefined();
+  });
+});
+
+describe("reasons", () => {
+  const seed = (id: string, name: string, extra: Partial<Seed> = {}): Seed => ({ item: item(id, name), weight: 1, seen: true, ...extra });
+
+  test("together picks name what each of you liked", () => {
+    const arcane = seed("tt1", "Arcane", { loved: true });
+    expect(togetherReason("Sahir", arcane, { ...arcane })).toBe("Like Arcane, which you both loved");
+    expect(togetherReason("Sahir", seed("tt1", "Arcane"), seed("tt1", "Arcane"))).toBe("Like Arcane, which you both watched");
+    expect(togetherReason("Sahir", seed("tt1", "Dune"), seed("tt2", "Arcane"))).toBe("Like Dune and Sahir’s Arcane");
+    expect(togetherReason("Sahir", undefined, seed("tt2", "Arcane"))).toBe("Like Sahir’s Arcane");
+    expect(togetherReason("Sahir")).toBeUndefined();
+  });
+
+  test("catalog freshness reads in hours, then days", () => {
+    expect(updatedLabel(now - 20 * 60_000, now)).toBe("Updated in the last hour");
+    expect(updatedLabel(now - 3 * 3_600_000, now)).toBe("Updated 3 h ago");
+    expect(updatedLabel(now - 30 * 3_600_000, now)).toBe("Updated yesterday");
+    expect(updatedLabel(now - 80 * 3_600_000, now)).toBe("Updated 3 days ago");
+  });
+});

@@ -432,7 +432,9 @@ describe("exact and scoped ratings", () => {
       expect(row.item).toMatchObject({ id: item.id, type: item.type, name: item.name });
       expect(row.item).not.toHaveProperty("poster");
     }
-    expect(await t.run(async (ctx) => await ctx.db.query("viewing").first())).toMatchObject({ poster: item.poster });
+    // A score alone never writes a status.
+    if ("state" in change) expect(await t.run(async (ctx) => await ctx.db.query("viewing").first())).toMatchObject({ poster: item.poster });
+    else expect(await t.run(async (ctx) => await ctx.db.query("viewing").first())).toBeNull();
     const details = await t.query(api.ratings.details, { token, id: item.id });
     if ("season" in change) expect(details.parts).toMatchObject([{ season: change.season, rating: change.rating }]);
     else if ("rating" in change) expect(details.rating).toBe(change.rating);
@@ -834,7 +836,7 @@ describe("saving watched titles", () => {
     }));
     await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
     await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: "tt0000009", name: "Untouched" }, saved: true });
-    expect(await rows()).toMatchObject([{ op: "plan", item: { id: "tt0000009" } }]);
+    expect(await rows()).toMatchObject([{ op: "status", item: { id: "tt0000009", status: "plantowatch" } }]);
   });
 });
 

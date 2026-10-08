@@ -77,6 +77,8 @@ local `.env.preview.local`. Previews have separate accounts and data; they do no
 Simkl tokens. Simkl connection requires a registered redirect URL, so its production-only callback does not work
 on arbitrary preview domains. Subsequent builds of a branch preserve its preview data until Convex expires it.
 Setup also runs after a retried preview build, so a failed first build cannot leave the preview without profiles.
+Previews share production's TMDB and MDBList keys, so they skip the 6-hourly catalog refresh; Home fills its rows
+once, the first time a preview is opened.
 
 For a manual backend release, run `npx convex deploy -y`. Keep backend changes compatible with the frontend that's
 already live.
@@ -94,3 +96,14 @@ Convex's [Vercel guide](https://docs.convex.dev/production/hosting/vercel) descr
 
 `scripts/e2e-backend.mjs`, `scripts/e2e-party.mjs` (two browsers, two profiles) and `scripts/e2e-series.mjs` drive the
 real app with Playwright. Passwords are passed as arguments, never stored.
+
+### Repairing legacy rating-only watch statuses
+
+Older versions wrote a watch-status override alongside each rating. After deploying the audit fixes,
+review candidates with `npx convex run --prod library:dropRatingOnlyViewing '{"dryRun":true}'`.
+The mutation scans in pages and logs matching rows. It skips accepted writes, pending status changes,
+rewatches, and completed movies. Equal rating/status timestamps identify candidates, not proof of intent,
+so check the dry-run results before running with `{"dryRun":false}`. No repair runs automatically.
+
+The audit changes keep party redesign work separate. The source-key and language arguments in
+`rooms.ts` and the preference/keyboard changes in `Player.tsx` need preserving when merging that work.

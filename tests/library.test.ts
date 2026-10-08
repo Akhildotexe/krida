@@ -69,6 +69,29 @@ describe("to rate", () => {
 });
 
 describe("didn't watch it", () => {
+  test("corrections clear title, search and poster statuses as well as the Library", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("progress", { profileId,
+        media: { imdbId: movie.id, videoId: movie.id, type: "movie", name: movie.name },
+        position: 4000, duration: 4000, finished: true, updatedAt: now - 1000 });
+      await ctx.db.insert("viewing", { profileId, ...movie, state: "completed", at: now - 1000 });
+    });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBeNull();
+    expect((await t.query(internal.titles.statusFor, { profileId, ids: [movie.id] }))[movie.id]?.status).toBeUndefined();
+    const mine = (await t.query(api.library.mine, { token })).find((r) => r.id === movie.id);
+    expect(mine?.local).toBeUndefined();
+    expect(mine?.tracked).toBeUndefined();
+    expect(await t.query(api.progress.started, { token })).toEqual([]);
+    expect(await t.query(api.progress.forTitle, { token, imdbId: movie.id })).toEqual([]);
+    expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toBeNull();
+    await t.mutation(api.library.restoreWatched, { token, id: movie.id });
+    expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBe("completed");
+    expect(await t.query(api.progress.forTitle, { token, imdbId: movie.id })).toHaveLength(1);
+  });
+
   test("a rejected removal stays visible with a retry warning", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ id: movie.id, lastWatchedAt: now - 86_400_000 });
@@ -90,6 +113,33 @@ describe("didn't watch it", () => {
     expect(overview.watched).toEqual([]);
     expect((await t.query(api.library.toRate, { token })).items).toEqual([]);
     expect(await outbox()).toMatchObject([{ op: "unwatch", key: `unwatch:${movie.id}` }]);
+  });
+
+  test("playing a corrected movie starts fresh and can sync completion again", async () => {
+    const { t, profileId, outbox } = await fixture();
+    const media = { imdbId: movie.id, videoId: movie.id, type: "movie" as const, name: movie.name };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("progress", { profileId, media, position: 4000, duration: 4000, finished: true, updatedAt: now - 1000 });
+      await ctx.db.insert("viewing", { profileId, ...movie, state: "completed", at: now - 1000 });
+    });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    vi.setSystemTime(now + 1000);
+    await t.mutation(api.progress.save, { token, media, position: 180, duration: 4000 });
+    expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBe("watching");
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    vi.setSystemTime(now + 2000);
+    await t.mutation(api.progress.save, { token, media, position: 4000, duration: 4000 });
+    expect(await outbox()).toMatchObject([{ op: "watched" }]);
+  });
+
+  test("correcting local history cancels a queued completion before Simkl sends it", async () => {
+    const { t, outbox } = await fixture();
+    await t.mutation(api.progress.save, { token,
+      media: { imdbId: movie.id, videoId: movie.id, type: "movie", name: movie.name },
+      position: 4000, duration: 4000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect(await outbox()).toMatchObject([{ op: "unwatch" }]);
+    expect(await outbox()).toHaveLength(1);
   });
 
   test("undo before sending restores it and cancels the Simkl change", async () => {

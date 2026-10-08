@@ -56,7 +56,7 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
       <span data-rating-title className="line-clamp-2 min-h-10 w-full text-body font-medium group-hover:text-accent">{item.name}</span>
       <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
     </button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
-      size={size} tone="glass" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
+      size={size} tone="glass" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
       onClick={() => setOpen(true)}>
       {value !== null ? <span className="text-caption font-semibold text-accent tabular-nums">{value}</span> : <StarIcon />}
     </IconButton>}
@@ -80,7 +80,7 @@ function RatingPoster({ item }: { item: Item }) {
 
 /** Native radios keep arrow keys, focus and selection consistent across both groups. */
 function RatingChoices<T extends string>({ label, value, options, disabled, onChange }: {
-  label: string; value: T; options: { value: T; label: string; icon?: typeof CheckCircleIcon }[];
+  label: string; value: T | null; options: { value: T; label: string; icon?: typeof CheckCircleIcon }[];
   disabled: boolean; onChange: (value: T) => void;
 }) {
   const name = useId();
@@ -103,7 +103,8 @@ function RatingForm({ item, details, onClose, onSave }: {
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
   const [draft, setDraft] = useState<number | null | undefined>(undefined);
-  const [state, setState] = useState(details.state);
+  const initialStatus = details.watchStatus === undefined ? details.state : details.watchStatus;
+  const [state, setState] = useState(initialStatus);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
@@ -126,7 +127,7 @@ function RatingForm({ item, details, onClose, onSave }: {
     try {
       await onSave({ ...(draft !== undefined || current !== null ? { rating: value } : {}),
         ...(scope !== "show" ? { season, ...(scope === "episode" ? { episode } : {}) } : {}),
-        ...(item.type === "series" && state !== details.state ? { state } : {}) });
+        ...(item.type === "series" && state !== null && state !== initialStatus ? { state } : {}) });
       onClose();
     } catch (e) {
       setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : "Couldn't save your rating. Try again.");
@@ -134,12 +135,12 @@ function RatingForm({ item, details, onClose, onSave }: {
   };
   const actions = <div className="flex flex-col gap-1">
     <p role={error ? "alert" : "status"} className={cx("min-h-8 text-caption", error ? "text-danger" : "text-fg-muted")}>
-      {error ?? (saving ? "Saving your changes…" : draft === undefined && state === details.state ? "Choose a score or change the status to save." : "Ready to save")}
+      {error ?? (saving ? "Saving your changes…" : draft === undefined && state === initialStatus ? "Choose a score or change the status to save." : "Ready to save")}
     </p>
     <div className="flex items-center justify-between gap-3">
       <Button variant="ghost" className="min-h-11" disabled={saving || value === null} onClick={() => setDraft(null)}>Clear rating</Button>
       <Button variant="primary" className="min-h-11" loading={saving} onClick={() => void save()}
-        disabled={!saving && draft === undefined && state === details.state}>Save changes</Button>
+        disabled={!saving && draft === undefined && state === initialStatus}>Save changes</Button>
     </div>
   </div>;
   return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
