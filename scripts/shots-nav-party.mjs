@@ -122,7 +122,7 @@ async function seedParty() {
   await beat();
   await say(A, "sorry, wifi dropped");
   await a.m("rooms:suggest", { media: drishyam, roomId });
-  await b.m("messages:send", { roomId, kind: "reaction", body: "😂" });
+  await b.m("messages:send", { roomId, kind: "reaction", body: "👑" });
   await say(B, "ok ok drishyam is a classic but I've seen it four times, you haven't seen past lives right?");
   await say(A, "nope");
   await b.m("rooms:playSuggestion", { roomId, suggestionId: (await table()).find((s) => s.media.videoId === pastLives.videoId).id });

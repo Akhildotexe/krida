@@ -18,6 +18,7 @@ import { Player } from "../party/Player";
 import { SwitchPrompt } from "../party/SwitchPrompt";
 import { PartyButton, PartyPanel, useUpNext } from "../party/panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "../party/moments";
+import { useReactionSounds } from "../party/soundboard";
 import { canGoBack, ONLINE_MS, useNow, type RoomData } from "../party/shared";
 
 export function Watch() {
@@ -107,6 +108,7 @@ function Room({ room }: { room: RoomData }) {
   const online = room.members.filter((m) => m.isMe || now - m.lastSeenAt < ONLINE_MS);
   const arrival = useJoinMoments(online);
   useEventToasts(room, partyOpen);
+  useReactionSounds(room._id);
 
   // A stream that took a while to start gets a cue: you may have looked away while it prepared.
   const preparingSince = useRef<number | null>(null);

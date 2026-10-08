@@ -34,7 +34,8 @@ import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtit
 import { Art } from "../components/artwork";
 import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { MenuRow, Popover, Seekbar, SubtitleMenu, Volume } from "./controls";
-import { REACTIONS, ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
+import { ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
+import { ReactionPicker } from "./soundboard";
 import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "./shared";
 
 // ---------------------------------------------------------------------------------------------
@@ -1125,18 +1126,9 @@ export function Player({
                 </IconButton>
                 {menu === "react" && (
                   <Popover title="React" onClose={() => setMenu(null)}>
-                    <div className="grid grid-cols-6 gap-1 px-1 pb-1">
-                      {REACTIONS.map((r) => (
-                        <button
-                          key={r}
-                          aria-label={`React ${r}`}
-                          onClick={() => void sendMessage({ token, roomId: room._id, kind: "reaction", body: r })}
-                          className="press grid size-10 place-items-center rounded-full text-[22px] hover:bg-white/8"
-                        >
-                          {r}
-                        </button>
-                      ))}
-                    </div>
+                    <ReactionPicker
+                      onReact={(emoji) => void sendMessage({ token, roomId: room._id, kind: "reaction", body: emoji })}
+                    />
                   </Popover>
                 )}
               </div>
@@ -1242,7 +1234,7 @@ export function Player({
           </div>
         </div>
       </div>
-      <ReactionLayer room={room} className={cx(panelOpen && "md:right-[412px]")} />
+      <ReactionLayer room={room} className={cx("right-8 bottom-28 h-64 w-24", panelOpen && "md:right-[412px]")} />
     </div>
   );
 }

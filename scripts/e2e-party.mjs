@@ -63,7 +63,7 @@ await b.getByRole("button", { name: "Chat" }).click();
 await b.getByRole("textbox", { name: "Message" }).fill("this is so good"); await b.keyboard.press("Enter");
 await a.mouse.move(620, 340); await a.mouse.move(600, 300); await a.waitForTimeout(150); await a.getByRole("button", { name: "Chat" }).click();
 await a.getByText("this is so good").waitFor({ timeout: 10000 }); console.log(secs(), "A sees B's chat message");
-await b.getByRole("button", { name: "React 🔥" }).click();
+await b.getByRole("button", { name: "React with Vine boom" }).click();
 await a.waitForTimeout(600); await a.screenshot({ path: `${outDir}/party-A-chat.png` });
 await a.keyboard.press("Escape"); await b.keyboard.press("Escape");
 
