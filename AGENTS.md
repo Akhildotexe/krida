@@ -40,7 +40,9 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Nav (glass dock on wide screens, tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
+| Liquid glass | `glass`, `glass-thick`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; glass interface sounds in `src/lib/sound.ts` |
 
 ## How recommendations work
 
@@ -208,7 +210,7 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
   neighbours making room, the row scrolling for a poster at its end and back), brushing past, phones. Records a
   video. Takes a disposable dev profile's name and password.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
-- `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
+- `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
 
 Gotchas:

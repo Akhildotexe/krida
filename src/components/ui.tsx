@@ -1,5 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
+import { useLiquidLens } from "./lens";
 import { initials } from "../lib/format";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
@@ -14,10 +15,10 @@ const variants: Record<Variant, string> = {
   secondary: "bg-white/10 text-fg hover:bg-white/15",
   ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
-  // Sits on top of video: dark glass and a faint edge, readable on bright and dark frames alike.
-  overlay: "bg-black/65 text-white ring-1 ring-white/25 ring-inset backdrop-blur-md hover:bg-black/80",
-  // On artwork, beside glass IconButtons: the same frosted dark, with a label.
-  glass: "bg-black/40 text-fg backdrop-blur-md hover:bg-black/60",
+  // Sits on top of video: darker glass, readable on bright and dark frames alike.
+  overlay: "glass bg-black/60! text-white hover:bg-black/75!",
+  // On artwork, beside glass IconButtons: liquid glass with a label.
+  glass: "glass text-fg hover:bg-white/14!",
 };
 
 const sizes: Record<Size, string> = {
@@ -115,7 +116,7 @@ export const IconButton = forwardRef<
         size === "md" && "size-10 text-[20px]",
         size === "lg" && "size-12 text-[24px]",
         tone === "plain" && "hover:bg-white/10",
-        tone === "glass" && "bg-black/40 backdrop-blur-md hover:bg-black/60",
+        tone === "glass" && "glass hover:bg-white/14!",
         className,
       )}
       {...rest}
@@ -207,13 +208,16 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   label: string;
 }) {
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(value);
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto scrollbar-none">
+    <div ref={ref} role="tablist" aria-label={label} className="relative flex gap-1 overflow-x-auto scrollbar-none">
+      {lens}
       {options.map((o) => {
         const active = o.value === value;
         return (
           <button
             key={o.value}
+            data-lens={o.value}
             role="tab"
             aria-selected={active}
             tabIndex={active ? 0 : -1}
@@ -229,13 +233,13 @@ export function Segmented<T extends string>({
               event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
             }}
             className={cx(
-              "press h-11 shrink-0 rounded-full px-4 text-body font-medium",
-              active ? "bg-fg text-page" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+              "press relative h-11 shrink-0 rounded-full px-4 text-body font-medium",
+              active ? "text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
             )}
           >
             {o.label}
             {o.count !== undefined && (
-              <span className={cx("ml-1.5 tabular-nums", active ? "text-page/60" : "text-fg-faint")}>{o.count}</span>
+              <span className={cx("ml-1.5 tabular-nums", active ? "text-fg-muted" : "text-fg-faint")}>{o.count}</span>
             )}
           </button>
         );
@@ -274,7 +278,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-200 ease-snappy",
+          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-[420ms] ease-spring",
           checked && "translate-x-5",
         )}
       />

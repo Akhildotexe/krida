@@ -56,10 +56,19 @@
   --radius-sheet: 20px;
 
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+  /* A spring with about 8% overshoot, for things that change shape: the lens, widening cards, a press letting go. */
+  --ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.077 24.6%, 1.067 27.3%,
+    1.017 32.4%, 0.996 35.8%, 0.991 39.4%, 1.001 50.9%, 1
+  );
 
   --shadow-raised:
     inset 0 1px 0 0 oklch(1 0 0 / 0.04), inset 0 0 0 1px oklch(1 0 0 / 0.05), 0 0 0 1px oklch(0 0 0 / 0.2),
     0 2px 2px 0 oklch(0 0 0 / 0.12), 0 4px 4px 0 oklch(0 0 0 / 0.12);
+  /* Glass: a lit top edge, a faint rim, and a soft drop so it floats over artwork. */
+  --shadow-glass:
+    inset 0 1px 0 0 oklch(1 0 0 / 0.16), inset 0 0 0 1px oklch(1 0 0 / 0.07), inset 0 -12px 24px -16px oklch(1 0 0 / 0.1),
+    0 0 0 1px oklch(0 0 0 / 0.16), 0 2px 6px 0 oklch(0 0 0 / 0.18), 0 12px 32px -10px oklch(0 0 0 / 0.55);
   --shadow-overlay:
     inset 0 1px 0 0 oklch(1 0 0 / 0.05), inset 0 0 0 1px oklch(1 0 0 / 0.06), 0 0 0 1px oklch(0 0 0 / 0.25),
     0 4px 8px 0 oklch(0 0 0 / 0.2), 0 16px 40px -8px oklch(0 0 0 / 0.5);
@@ -130,6 +139,73 @@
   }
 }
 
+/*
+ * Liquid glass, only for things that float over artwork or video: the nav, secondary buttons on artwork,
+ * menus, sheets and toasts. Rows, cards and Play stay solid, so the picture leads and marigold still means
+ * the main action. `glass` is clear enough to see the artwork move behind it; `glass-thick` is for panels
+ * you read. Grain keeps the blur from banding. Never put glass inside glass: the inner one can't see the page.
+ */
+:root {
+  --glass-tint: oklch(0.25 0.009 60 / 0.42);
+  --glass-thick-tint: oklch(0.21 0.008 60 / 0.8);
+  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+@utility glass {
+  background:
+    linear-gradient(180deg, oklch(1 0 0 / 0.09), oklch(1 0 0 / 0.02) 60%),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  box-shadow: var(--shadow-glass);
+}
+@utility glass-thick {
+  background:
+    linear-gradient(180deg, oklch(1 0 0 / 0.07), oklch(1 0 0 / 0.02) 50%),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-thick-tint);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: var(--shadow-glass);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-thick {
+    background: var(--color-overlay);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The selected item's highlight in tab bars and segmented controls: a lit drop of glass (see lens.tsx). */
+@utility lens {
+  background: linear-gradient(180deg, oklch(1 0 0 / 0.2), oklch(1 0 0 / 0.07));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.35), inset 0 0 0 1px oklch(1 0 0 / 0.1), inset 0 -6px 12px -6px oklch(1 0 0 / 0.18),
+    0 4px 12px -4px oklch(0 0 0 / 0.4);
+}
+
+/*
+ * Folds a part of a bar away to its real width on the spring (a grid track going 1fr to 0fr), and back.
+ * The child carries its own spacing, so a folded part leaves no gap. Use `inert` on folded controls.
+ */
+@utility fold {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns 480ms var(--ease-spring),
+    opacity 180ms var(--ease-snappy);
+  & > * {
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+  }
+  &[data-folded] {
+    grid-template-columns: 0fr;
+    opacity: 0;
+  }
+}
+
 /* The Party panel docked beside the page: the page and the toasts make room for it. */
 html[data-dock] {
   --dock-width: 384px;
@@ -140,17 +216,19 @@ html[data-dock] {
   outline-offset: -1px;
 }
 
-/* Press feedback: scale only, so hover color changes stay instant. */
+/* Press feedback: scale only, so hover color changes stay instant. Down in 100ms; letting go springs back. */
 @utility press {
-  transition: transform 100ms ease-out;
+  transition: transform 420ms var(--ease-spring);
   &:active:not(:disabled) {
     transform: scale(0.97);
+    transition: transform 100ms ease-out;
   }
 }
 @utility press-soft {
-  transition: transform 100ms ease-out;
+  transition: transform 420ms var(--ease-spring);
   &:active {
     transform: scale(0.985);
+    transition: transform 100ms ease-out;
   }
 }
 
@@ -274,6 +352,9 @@ html[data-dock] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition-duration: 1ms, 150ms;
+  }
   .rise-in {
     animation-name: fade-only;
   }

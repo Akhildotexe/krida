@@ -71,8 +71,8 @@ export function Sheet({
         if (e.target === ref.current) onClose();
       }}
       className={cx(
-        "fixed m-0 flex flex-col overflow-hidden bg-raised p-0 text-fg shadow-overlay",
-        "backdrop:bg-black/60 backdrop:transition-opacity backdrop:duration-200",
+        "glass-thick fixed m-0 flex flex-col overflow-hidden p-0 text-fg",
+        "backdrop:bg-black/45 backdrop:transition-opacity backdrop:duration-200",
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
         variant === "side" &&

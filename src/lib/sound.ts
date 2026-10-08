@@ -47,6 +47,15 @@ function tone(ac: AudioContext, t0: number, { type = "sine", frequency, to, at =
   osc.stop(start + decay + 0.02);
 }
 
+/**
+ * A note struck on glass: the tone plus a quiet partial at 2.76 times its pitch. That inharmonic
+ * overtone is what makes it ring like glass instead of beeping.
+ */
+function glass(ac: AudioContext, t0: number, { frequency, at = 0, gain, decay = 0.3 }: Omit<Tone, "type" | "to">) {
+  tone(ac, t0, { frequency, at, gain, decay });
+  tone(ac, t0, { frequency: frequency * 2.76, at, gain: gain * 0.16, decay: decay * 0.5 });
+}
+
 /** A short burst of band-passed noise: the "press" texture under a tone. */
 function tap(ac: AudioContext, t0: number, { at = 0, gain = 0.03, frequency = 2600, decay = 0.018 } = {}) {
   const start = t0 + at;
@@ -73,52 +82,48 @@ function play(build: (ac: AudioContext, t0: number) => void) {
   build(ac, ac.currentTime + 0.005);
 }
 
-/** An invite arrived: a soft rising fourth. Rare, and you may be looking elsewhere. */
+/** An invite arrived: a rising fourth on glass. Rare, and you may be looking elsewhere, so it rings a little. */
 export const playInvite = () =>
   play((ac, t) => {
-    tone(ac, t, { frequency: 659.25, gain: 0.06, decay: 0.28 });
-    tone(ac, t, { type: "triangle", frequency: 659.25, gain: 0.025, decay: 0.28 });
-    tone(ac, t, { frequency: 880, at: 0.07, gain: 0.05, decay: 0.28 });
-    tone(ac, t, { type: "triangle", frequency: 880, at: 0.07, gain: 0.02, decay: 0.28 });
+    glass(ac, t, { frequency: 659.25, gain: 0.055, decay: 0.4 });
+    glass(ac, t, { frequency: 880, at: 0.08, gain: 0.045, decay: 0.45 });
   });
 
-/** Someone joined: C-E-G, the one moment that gets a little ceremony. */
+/** Someone joined: C-E-G on glass with a high shimmer, the one moment that gets a little ceremony. */
 export const playJoin = () =>
-  play((ac, t) => [523.25, 659.25, 783.99].forEach((f, i) => tone(ac, t, { frequency: f, at: i * 0.06, gain: 0.045, decay: 0.26 })));
+  play((ac, t) => {
+    [523.25, 659.25, 783.99].forEach((f, i) => glass(ac, t, { frequency: f, at: i * 0.06, gain: 0.045, decay: 0.32 }));
+    tone(ac, t, { frequency: 2093, at: 0.2, gain: 0.008, decay: 0.3 });
+  });
 
-/** The stream is ready after a wait you may have looked away from: a quick two-note lift. */
+/** The stream is ready after a wait you may have looked away from: two glass notes, lifting. */
 export const playReady = () =>
   play((ac, t) => {
-    tone(ac, t, { frequency: 587.33, gain: 0.04, decay: 0.2 });
-    tone(ac, t, { frequency: 880, at: 0.05, gain: 0.035, decay: 0.24 });
-    tone(ac, t, { type: "triangle", frequency: 1760, at: 0.05, gain: 0.01, decay: 0.12 });
+    glass(ac, t, { frequency: 880, gain: 0.04, decay: 0.3 });
+    glass(ac, t, { frequency: 1318.5, at: 0.06, gain: 0.035, decay: 0.34 });
   });
 
-/** Something added (a suggestion, a title lined up, link copied): a pitched click. */
+/** Something added (a suggestion, a title lined up, link copied): a drop rising into place. */
 export const playAdd = () =>
   play((ac, t) => {
-    tone(ac, t, { frequency: 1046.5, gain: 0.05, decay: 0.09 });
-    tone(ac, t, { type: "triangle", frequency: 1568, at: 0.03, gain: 0.02, decay: 0.08 });
-    tap(ac, t, { gain: 0.03 });
+    tone(ac, t, { frequency: 480, to: 1250, gain: 0.05, decay: 0.11 });
+    tone(ac, t, { frequency: 2500, at: 0.04, gain: 0.01, decay: 0.08 });
+    tap(ac, t, { gain: 0.015, frequency: 3000 });
   });
 
-/** Something removed: a short falling pop. */
+/** Something removed: the same drop, falling. */
 export const playRemove = () =>
   play((ac, t) => {
-    tone(ac, t, { frequency: 620, to: 260, gain: 0.05, decay: 0.12 });
-    tap(ac, t, { gain: 0.02, frequency: 1800 });
+    tone(ac, t, { frequency: 1100, to: 420, gain: 0.045, decay: 0.12 });
+    tap(ac, t, { gain: 0.015, frequency: 1800 });
   });
 
 /** Your message went out: a quick rising run. */
 export const playSend = () =>
   play((ac, t) => [783.99, 1046.5, 1318.5].forEach((f, i) => tone(ac, t, { frequency: f, at: i * 0.035, gain: 0.03 - i * 0.006, decay: 0.12 })));
 
-/** A message from someone else: one soft blip, quieter than anything you trigger yourself. */
-export const playMessage = () =>
-  play((ac, t) => {
-    tone(ac, t, { frequency: 987.77, gain: 0.035, decay: 0.14 });
-    tone(ac, t, { type: "triangle", frequency: 1975.5, gain: 0.008, decay: 0.08 });
-  });
+/** A message from someone else: one soft glass blip, quieter than anything you trigger yourself. */
+export const playMessage = () => play((ac, t) => glass(ac, t, { frequency: 987.77, gain: 0.035, decay: 0.16 }));
 
 /** Browsers keep audio locked until the first gesture; unlock it then so later cues can play. */
 export function unlockAudioOnFirstGesture() {

@@ -700,7 +700,7 @@ export function Player({
         <div
           className={cx(
             "pointer-events-none absolute inset-x-0 flex justify-center px-6 text-center transition-[bottom] duration-200 ease-snappy",
-            visible ? "bottom-36" : "bottom-12",
+            visible ? "bottom-48" : "bottom-12",
           )}
         >
           <p className="subtitle-cue max-w-[42ch] text-white" dangerouslySetInnerHTML={{ __html: cueHtml }} />
@@ -730,25 +730,37 @@ export function Player({
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
-        <IconButton label="Back" onClick={onExit}>
+        <IconButton label="Back" tone="glass" onClick={onExit}>
           <ArrowLeftIcon />
         </IconButton>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-subhead font-semibold">{m.name}</p>
-          <p className="truncate text-caption text-fg-muted">
-            {m.episodeTitle ? `${episodeLabel(m.season, m.episode)} · ${m.episodeTitle} · ` : ""}
-            {[room.source?.resolution === "2160p" ? "4K" : room.source?.resolution, room.source?.quality, formatSize(room.source?.size)]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
+        <span className="flex-1" />
         {othersBuffering.length > 0 && (
-          <span className="hidden items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-caption text-fg-muted backdrop-blur-md sm:flex">
+          <span className="hidden items-center gap-2 rounded-full glass px-3 py-1.5 text-caption text-fg-muted sm:flex">
             <Spinner className="size-3" /> {othersBuffering.map((o) => o.name).join(", ")} is buffering
           </span>
         )}
         {topBarButtons}
       </div>
+
+      {/* Paused: one glass play button in the middle of the picture. */}
+      <AnimatePresence>
+        {paused && !blocked && !fatal && !!video?.readyState && (
+          <motion.button
+            key="paused"
+            aria-label="Play (Space)"
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.42, bounce: 0.3 } }}
+            exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12, ease: "easeIn" } }}
+            onClick={togglePlay}
+            className={cx(
+              "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg",
+              panelOpen && "md:left-[calc((100%-396px)/2)]",
+            )}
+          >
+            <PlayIcon weight="fill" className="translate-x-0.5" />
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {/* Center: autoplay needs a tap, or the stream failed */}
       {blocked && !fatal && (
@@ -798,7 +810,7 @@ export function Player({
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="flex items-center gap-2 rounded-full bg-overlay/95 px-4 py-2 text-body whitespace-nowrap shadow-overlay backdrop-blur-md"
+              className="flex items-center gap-2 rounded-full glass px-4 py-2 text-body whitespace-nowrap"
               role="status"
             >
               <Spinner className="size-3.5" />
@@ -815,7 +827,7 @@ export function Player({
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="flex max-w-full items-center gap-2 rounded-full bg-overlay/95 py-1.5 pr-4 pl-1.5 text-body shadow-overlay backdrop-blur-md"
+              className="flex max-w-full items-center gap-2 rounded-full glass py-1.5 pr-4 pl-1.5 text-body"
               role="status"
             >
               {note.who && <Avatar name={note.who.name} hue={note.who.hue} size={24} />}
@@ -832,7 +844,7 @@ export function Player({
       <div
         className={cx(
           "pointer-events-none absolute right-4 flex flex-col items-end gap-2 transition-[bottom] duration-200 md:right-6",
-          visible ? "bottom-32" : "bottom-8",
+          visible ? "bottom-44" : "bottom-8",
           panelOpen && "md:right-[412px]",
         )}
       >
@@ -934,7 +946,7 @@ export function Player({
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "absolute right-4 bottom-32 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-card bg-overlay/95 p-3 shadow-overlay backdrop-blur-md md:right-6",
+              "absolute right-4 bottom-44 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-[20px] glass-thick p-3 md:right-6",
               panelOpen && "md:right-[412px]",
             )}
           >
@@ -1000,7 +1012,7 @@ export function Player({
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "absolute right-4 bottom-32 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-card bg-overlay/95 p-4 shadow-overlay backdrop-blur-md md:right-6",
+              "absolute right-4 bottom-44 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-[20px] glass-thick p-4 md:right-6",
               panelOpen && "md:right-[412px]",
             )}
           >
@@ -1065,7 +1077,7 @@ export function Player({
         <div
           className={cx(
             "absolute left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-[bottom] duration-200 ease-snappy md:left-6",
-            visible ? "bottom-32" : "bottom-8",
+            visible ? "bottom-44" : "bottom-8",
           )}
         >
           <AnimatePresence initial={false}>
@@ -1079,7 +1091,7 @@ export function Player({
                   animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
                   exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }}
                   onClick={onOpenParty}
-                  className="flex max-w-full items-center gap-2 rounded-full bg-overlay/90 py-1.5 pr-4 pl-1.5 text-left text-body shadow-overlay backdrop-blur-md"
+                  className="flex max-w-full items-center gap-2 rounded-full glass py-1.5 pr-4 pl-1.5 text-left text-body"
                 >
                   {who && <Avatar name={who.name} hue={who.hue} size={24} />}
                   <span className="truncate">{x.body}</span>
@@ -1098,7 +1110,23 @@ export function Player({
           visible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
-        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} onSeek={(t) => seekTo(t)} />
+        {/* Like a cinema: the title, a thin timeline with the time at each end, then plain controls. */}
+        <div className="flex min-w-0 items-baseline gap-3 px-1">
+          <p className="truncate text-title font-semibold">{m.name}</p>
+          <p className="truncate text-body text-fg-muted max-sm:hidden">
+            {m.episodeTitle ? `${episodeLabel(m.season, m.episode)} · ${m.episodeTitle} · ` : ""}
+            {[room.source?.resolution === "2160p" ? "4K" : room.source?.resolution, room.source?.quality, formatSize(room.source?.size)]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>
+          <div className="min-w-0 flex-1">
+            <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} onSeek={(t) => seekTo(t)} />
+          </div>
+          <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
+        </div>
         <div className="flex items-center gap-1">
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} size="lg" onClick={togglePlay}>
             {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -1110,9 +1138,6 @@ export function Player({
             <ClockClockwiseIcon />
           </IconButton>
           <Volume volume={volume} muted={muted} onVolume={setVolume} onMute={() => video && (video.muted = !video.muted)} />
-          <span className="ml-2 text-body text-fg-muted tabular-nums">
-            <span className="text-fg">{formatTime(time)}</span> / {formatTime(duration)}
-          </span>
           <div className="ml-auto flex items-center gap-1">
             {room.kind === "party" && (
               <div className="relative">
@@ -1234,7 +1259,7 @@ export function Player({
           </div>
         </div>
       </div>
-      <ReactionLayer room={room} className={cx("right-8 bottom-28 h-64 w-24", panelOpen && "md:right-[412px]")} />
+      <ReactionLayer room={room} className={cx("right-8 bottom-40 h-64 w-24", panelOpen && "md:right-[412px]")} />
     </div>
   );
 }

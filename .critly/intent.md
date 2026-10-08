@@ -32,3 +32,7 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   fallback, never a grey hole.
 - Every wait over 1s says what it is doing ("Finding sources…", "Adding to TorBox…", "Starting stream…").
 - Secrets (TorBox key, AIOStreams credentials, playback URLs) never reach the browser.
+- Liquid glass only floats: the nav dock and phone tab bar, buttons on artwork, menus, sheets, toasts and player
+  chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
+- The selected item in bars and segmented controls is a lens that slides on a spring (`useLiquidLens`). Things that
+  change shape use `--ease-spring`; hover and tab text stay instant.

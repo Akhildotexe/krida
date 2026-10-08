@@ -276,7 +276,7 @@ function SourceList({
     <div className="flex flex-col">
       {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
 
-      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-raised px-6 pt-4 pb-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-raised after:to-transparent">
+      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-(--glass-thick-tint) px-6 pt-4 pb-2 backdrop-blur-xl after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-(--glass-thick-tint) after:to-transparent">
         {resolutions.length > 1 && (
           <Segmented
             label="Filter by resolution"
@@ -372,7 +372,7 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
     o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
   ].filter(Boolean);
   return (
-    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-overlay px-2 py-3 shadow-raised">
+    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/7 px-2 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.08)]">
       <ResBadge resolution={o.resolution} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
