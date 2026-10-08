@@ -206,8 +206,9 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/shots-integrations.mjs`: search, title ratings, Simkl connect.
 - `scripts/e2e-trailer.mjs`: the Trailer button, YouTube actually playing in the embed, closing and focus, phone
   layout. Takes a disposable dev profile's name and password.
-- `scripts/e2e-home-trailers.mjs`: the banner's muted trailer, a poster widening in place into its trailer (spring,
-  neighbours making room, the row scrolling for a poster at its end and back), brushing past, phones. Records a
+- `scripts/e2e-home-trailers.mjs`: the banner's muted trailer, a poster widening in place into its trailer once the
+  pointer rests on its artwork (spring, neighbours making room, the row scrolling for a poster at its end and back),
+  brushing past, resting on or clicking its buttons (opens nothing), phones. Records a
   video. Takes a disposable dev profile's name and password.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
 - `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a

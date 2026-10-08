@@ -2,6 +2,8 @@
 export type YouTubePlayer = {
   mute(): void;
   unMute(): void;
+  /** 0 to 100. */
+  setVolume(volume: number): void;
   playVideo(): void;
   pauseVideo(): void;
   destroy(): void;
