@@ -145,10 +145,11 @@ async function sharedStream(
   step?: (text: string) => Promise<void>,
 ): Promise<{ stream: Doc<"streams">; warm: boolean } | null> {
   const key = { videoId: media.videoId, rankedFor: languageKey(languages) };
+  let claimId: Id<"streamBuilds">;
   for (;;) {
     const claim = await ctx.runMutation(internal.engine.claimBuild, key);
     if (claim.stream) return { stream: claim.stream, warm: true };
-    if (claim.claimed) break;
+    if (claim.claimId) { claimId = claim.claimId; break; }
     if (!step) return null;
     await step("Starting stream…");
     await sleep(BUILD_POLL_MS);
@@ -156,7 +157,7 @@ async function sharedStream(
   try {
     return { stream: await buildStream(ctx, media, {}, languages, step), warm: false };
   } finally {
-    await ctx.runMutation(internal.engine.releaseBuild, key);
+    await ctx.runMutation(internal.engine.releaseBuild, { ...key, claimId });
   }
 }
 
@@ -241,26 +242,23 @@ export const claimBuild = internalMutation({
       .order("desc")
       .take(20);
     const stream = recent.find((s) => (s.rankedFor ?? "") === rankedFor);
-    if (stream) return { stream, claimed: false };
+    if (stream) return { stream, claimed: false, claimId: null };
     const builds = await ctx.db
       .query("streamBuilds")
       .withIndex("by_video", (q) => q.eq("videoId", videoId).eq("rankedFor", rankedFor))
       .collect();
-    if (builds.some((b) => now - b.startedAt < BUILD_TTL_MS)) return { stream: null, claimed: false };
+    if (builds.some((b) => now - b.startedAt < BUILD_TTL_MS)) return { stream: null, claimed: false, claimId: null };
     for (const b of builds) await ctx.db.delete(b._id);
-    await ctx.db.insert("streamBuilds", { videoId, rankedFor, startedAt: now });
-    return { stream: null, claimed: true };
+    const claimId = await ctx.db.insert("streamBuilds", { videoId, rankedFor, startedAt: now });
+    return { stream: null, claimed: true, claimId };
   },
 });
 
 export const releaseBuild = internalMutation({
-  args: { videoId: v.string(), rankedFor: v.string() },
-  handler: async (ctx, { videoId, rankedFor }) => {
-    const builds = await ctx.db
-      .query("streamBuilds")
-      .withIndex("by_video", (q) => q.eq("videoId", videoId).eq("rankedFor", rankedFor))
-      .collect();
-    for (const b of builds) await ctx.db.delete(b._id);
+  args: { videoId: v.string(), rankedFor: v.string(), claimId: v.id("streamBuilds") },
+  handler: async (ctx, { videoId, rankedFor, claimId }) => {
+    const build = await ctx.db.get(claimId);
+    if (build?.videoId === videoId && build.rankedFor === rankedFor) await ctx.db.delete(claimId);
   },
 });
 

@@ -64,7 +64,7 @@ export const save = mutation({
 
 export const details = query({
   args: { token: v.string(), id: v.string() },
-  returns: v.object({ rating: v.union(v.number(), v.null()), state: v.union(viewingStateValidator, v.null()),
+  returns: v.object({ rating: v.union(v.number(), v.null()), state: viewingStateValidator, watchStatus: v.optional(v.union(viewingStateValidator, v.null())),
     parts: v.array(v.object({ season: v.number(), episode: v.optional(v.number()), rating: v.union(v.number(), v.null()) })),
     sync: v.union(v.literal("disconnected"), v.literal("reconnect"), v.literal("on"), v.literal("off")), syncError: v.optional(v.string()) }),
   handler: async (ctx, { token, id }) => {
@@ -75,7 +75,7 @@ export const details = query({
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
     const sync: "disconnected" | "reconnect" | "on" | "off" = !connection ? "disconnected" : connection.needsReconnect ? "reconnect" : connection.writeBack ? "on" : "off";
     return { rating: row ? scoreOf(row) : tracked?.rating ?? null, syncError: row?.syncError ?? viewing?.syncError,
-      state: status,
+      state: status ?? "watching", watchStatus: status,
       parts: parts.map(({ season, episode, rating }) => ({ season, episode, rating })),
       sync };
   },

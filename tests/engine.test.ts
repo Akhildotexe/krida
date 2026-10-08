@@ -105,10 +105,11 @@ describe("builds in flight", () => {
   test("one claim at a time per episode and languages; a dead one expires", async () => {
     const t = convexTest(schema, modules);
     const key = { videoId, rankedFor: "eng|" };
-    expect(await t.mutation(internal.engine.claimBuild, key)).toMatchObject({ claimed: true });
+    const first = await t.mutation(internal.engine.claimBuild, key);
+    expect(first).toMatchObject({ claimed: true });
     expect(await t.mutation(internal.engine.claimBuild, key)).toMatchObject({ claimed: false, stream: null });
     expect(await t.mutation(internal.engine.claimBuild, { videoId, rankedFor: "" })).toMatchObject({ claimed: true });
-    await t.mutation(internal.engine.releaseBuild, key);
+    await t.mutation(internal.engine.releaseBuild, { ...key, claimId: first.claimId! });
     expect(await t.mutation(internal.engine.claimBuild, key)).toMatchObject({ claimed: true });
     await t.run(async (ctx) => {
       for (const b of await ctx.db.query("streamBuilds").collect()) await ctx.db.patch(b._id, { startedAt: 0 });
@@ -116,13 +117,24 @@ describe("builds in flight", () => {
     expect(await t.mutation(internal.engine.claimBuild, key)).toMatchObject({ claimed: true });
   });
 
+  test("an expired build cannot release its replacement's claim", async () => {
+    const t = convexTest(schema, modules);
+    const key = { videoId, rankedFor: "eng|" };
+    const first = await t.mutation(internal.engine.claimBuild, key);
+    await t.run(async (ctx) => { await ctx.db.patch(first.claimId!, { startedAt: 0 }); });
+    const replacement = await t.mutation(internal.engine.claimBuild, key);
+    await t.mutation(internal.engine.releaseBuild, { ...key, claimId: first.claimId! });
+    expect(await t.mutation(internal.engine.claimBuild, key)).toMatchObject({ claimed: false });
+    expect(await t.run(async (ctx) => await ctx.db.get(replacement.claimId!))).not.toBeNull();
+  });
+
   test("a warm-up leaves a build already under way alone", async () => {
     const { t } = await fixture();
-    await t.mutation(internal.engine.claimBuild, { videoId, rankedFor: "" });
+    const claim = await t.mutation(internal.engine.claimBuild, { videoId, rankedFor: "" });
     await t.action(internal.engine.warm, { media });
     expect(fetched).toEqual([]);
     // With nothing under way it builds, and lets go of its claim when done.
-    await t.mutation(internal.engine.releaseBuild, { videoId, rankedFor: "" });
+    await t.mutation(internal.engine.releaseBuild, { videoId, rankedFor: "", claimId: claim.claimId! });
     await t.action(internal.engine.warm, { media });
     expect(tried().length).toBeGreaterThan(0);
     expect(await t.run(async (ctx) => await ctx.db.query("streamBuilds").collect())).toEqual([]);

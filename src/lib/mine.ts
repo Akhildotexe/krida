@@ -1,82 +1,121 @@
-import { createContext, createElement, useContext, useEffect, useMemo, type ReactNode } from "react";
-import { useMutation, usePaginatedQuery } from "convex/react";
-import type { FunctionArgs } from "convex/server";
+import { createContext, createElement, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMutation, useQuery } from "convex/react";
+import type { OptimisticLocalStore } from "convex/browser";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
+import { syncableStatus, watchStatusOf } from "../../convex/lib/watchStatus";
 import { useAuthed } from "./session";
 import type { WatchStatus } from "./watchStatus";
 
-/*
- * One shared set of paged subscriptions for every poster, rather than requests from each card.
- */
-
+type Row = FunctionReturnType<typeof api.library.mine>[number];
+type Played = FunctionReturnType<typeof api.progress.started>[number];
 type SaveItem = FunctionArgs<typeof api.library.toggle>["item"];
 type RateItem = FunctionArgs<typeof api.ratings.save>["item"];
+type StatusItem = FunctionArgs<typeof api.library.setStatus>["item"];
 export type RatingChange = Omit<FunctionArgs<typeof api.ratings.save>, "token" | "item">;
 
-const PAGE_SIZE = 200;
-const MineContext = createContext<{
-  saved: Set<string>;
-  ratings: Map<string, number | null>;
-  savedReady: boolean;
-  ratingsReady: boolean;
-  statuses: Map<string, WatchStatus>;
-  statusesReady: boolean;
-} | null>(null);
+type Entry = { status: WatchStatus | null; saved: boolean; rating: number | null };
+const NOTHING: Entry = { status: null, saved: false, rating: null };
 
-function useLoadAll({ status, loadMore }: { status: string; loadMore: (count: number) => void }) {
-  useEffect(() => {
-    if (status === "CanLoadMore") loadMore(PAGE_SIZE);
-  }, [status, loadMore]);
-  return status === "Exhausted";
+/**
+ * Where this profile stands with every title, built from two small subscriptions with the server's
+ * own status rule. Each poster listens to its own title, so a change re-renders only its cards.
+ */
+export class MineStore {
+  private entries = new Map<string, Entry>();
+  private listeners = new Map<string, Set<() => void>>();
+  private ready = false;
+
+  update(rows: Row[], played: Played[]) {
+    const playedById = new Map(played.map((p) => [p.id, p]));
+    const next = new Map<string, Entry>();
+    const add = (row: Row) => {
+      const entry = { status: watchStatusOf({ ...row, played: playedById.get(row.id) }), saved: !!row.saved, rating: row.rating ?? null };
+      const old = this.entries.get(row.id);
+      next.set(row.id, old && old.status === entry.status && old.saved === entry.saved && old.rating === entry.rating ? old : entry);
+    };
+    for (const row of rows) add(row);
+    for (const p of played) if (!next.has(p.id)) add({ id: p.id });
+    const changed = this.ready
+      ? [...[...next].filter(([id, entry]) => this.entries.get(id) !== entry).map(([id]) => id),
+        ...[...this.entries.keys()].filter((id) => !next.has(id))]
+      : [...this.listeners.keys()];
+    this.entries = next;
+    this.ready = true;
+    for (const id of changed) for (const listener of [...(this.listeners.get(id) ?? [])]) listener();
+  }
+
+  subscribe(id: string, listener: () => void) {
+    const set = this.listeners.get(id) ?? new Set();
+    this.listeners.set(id, set);
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      if (!set.size) this.listeners.delete(id);
+    };
+  }
+
+  /** Undefined until both subscriptions have answered. */
+  get(id: string): Entry | undefined {
+    return this.ready ? this.entries.get(id) ?? NOTHING : undefined;
+  }
 }
+
+const MineContext = createContext<MineStore | null>(null);
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const { token } = useAuthed();
-  const saved = usePaginatedQuery(api.library.savedIds, { token }, { initialNumItems: PAGE_SIZE });
-  const thumbs = usePaginatedQuery(api.ratings.mine, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
-  const imported = usePaginatedQuery(api.ratings.mine, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
-  const localStatus = usePaginatedQuery(api.library.statuses, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
-  const importedStatus = usePaginatedQuery(api.library.statuses, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
-  const savedReady = useLoadAll(saved);
-  const thumbsReady = useLoadAll(thumbs);
-  const importedReady = useLoadAll(imported);
-  const localStatusReady = useLoadAll(localStatus);
-  const importedStatusReady = useLoadAll(importedStatus);
-  const value = useMemo(() => ({
-    saved: new Set(saved.results),
-    // An explicit Krida score or clear overrides the imported score.
-    ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.rating])),
-    savedReady,
-    ratingsReady: thumbsReady && importedReady,
-    statuses: new Map([...importedStatus.results, ...localStatus.results].map((r) => [r.id, r.state])),
-    statusesReady: localStatusReady && importedStatusReady,
-  }), [saved.results, thumbs.results, imported.results, savedReady, thumbsReady, importedReady,
-    localStatus.results, importedStatus.results, localStatusReady, importedStatusReady]);
-  return createElement(MineContext.Provider, { value }, children);
+  const rows = useQuery(api.library.mine, { token });
+  const played = useQuery(api.progress.started, { token });
+  const [store] = useState(() => new MineStore());
+  useLayoutEffect(() => {
+    if (rows && played) store.update(rows, played);
+  }, [store, rows, played]);
+  return createElement(MineContext.Provider, { value: store }, children);
 }
 
-function useMine() {
-  const mine = useContext(MineContext);
-  if (!mine) throw new Error("useMine outside MineProvider");
-  return mine;
+function useEntry<T>(id: string, pick: (entry: Entry) => T): T | undefined {
+  const store = useContext(MineContext);
+  if (!store) throw new Error("useMine outside MineProvider");
+  const subscribe = useCallback((listener: () => void) => store.subscribe(id, listener), [store, id]);
+  return useSyncExternalStore(subscribe, () => {
+    const entry = store.get(id);
+    return entry && pick(entry);
+  });
 }
 
-export function useSaved(id: string): boolean | undefined {
-  const mine = useMine();
-  return mine.saved.has(id) ? true : mine.savedReady ? false : undefined;
+export const useSaved = (id: string): boolean | undefined => useEntry(id, (entry) => entry.saved);
+export const useRating = (id: string): number | null | undefined => useEntry(id, (entry) => entry.rating);
+export const useWatchStatus = (id: string): WatchStatus | null | undefined => useEntry(id, (entry) => entry.status);
+
+/** Change the cached poster query, so every card shows a change before the server answers. */
+function patchMine(store: OptimisticLocalStore, token: string, id: string, change: (row: Row) => Row) {
+  const rows = store.getQuery(api.library.mine, { token });
+  if (!rows) return;
+  const index = rows.findIndex((r) => r.id === id);
+  store.setQuery(api.library.mine, { token },
+    index < 0 ? [...rows, change({ id })] : rows.map((row, i) => (i === index ? change(row) : row)));
 }
 
-export function useRating(id: string): number | null | undefined {
-  const mine = useMine();
-  return mine.ratingsReady ? mine.ratings.get(id) ?? null : undefined;
-}
+/** Mirrors changeStatus: Plan to watch is My list, and any other status Simkl can store takes it off. */
+const choose = (row: Row, item: { id: string; type: "movie" | "series" }, state: WatchStatus): Row => ({
+  ...row,
+  local: state,
+  saved: state === "plantowatch" ? true : syncableStatus(item.type, item.id, state) ? undefined : row.saved,
+});
 
-export function useWatchStatus(id: string): WatchStatus | null | undefined {
-  const mine = useMine();
-  if (!mine.statusesReady || !mine.savedReady) return undefined;
-  const status = mine.statuses.get(id);
-  return status === "plantowatch" && !mine.saved.has(id) ? null : status ?? (mine.saved.has(id) ? "plantowatch" : null);
+const failure = (e: unknown, fallback: string) => e instanceof ConvexError && typeof e.data === "string" ? e.data : fallback;
+
+/** Choose a watch status. Every place showing it changes at once; failures say so in a toast. */
+export function useSetStatus() {
+  const { token } = useAuthed();
+  const set = useMutation(api.library.setStatus).withOptimisticUpdate((store, { token, item, state }) =>
+    patchMine(store, token, item.id, (row) => choose(row, item, state)));
+  return (item: StatusItem, state: WatchStatus) =>
+    set({ token, item: { id: item.id, type: item.type, name: item.name, poster: item.poster, year: item.year }, state })
+      .catch((e) => { toast.error(failure(e, `Couldn’t save your watch status for ${item.name}`)); });
 }
 
 /** Add to or remove from My list. Every place showing it changes at once; resolves to when it was added, for Undo. */
@@ -84,14 +123,9 @@ export function useSetSaved() {
   const { token } = useAuthed();
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
     const id = item.imdbId;
-    for (const { args, value } of store.getAllQueries(api.library.savedIds)) {
-      if (args.token !== token || !value) continue;
-      const page = value.page.filter((x) => x !== id);
-      if (saved && args.paginationOpts.cursor === null) page.unshift(id);
-      store.setQuery(api.library.savedIds, args, { ...value, page });
-    }
-    if (store.getQuery(api.library.has, { token, imdbId: id }) !== undefined)
-      store.setQuery(api.library.has, { token, imdbId: id }, saved);
+    patchMine(store, token, id, (row) => saved
+      ? row.saved ? row : choose(row, { id, type: item.type }, "plantowatch")
+      : { ...row, saved: undefined, local: row.local === "plantowatch" ? undefined : row.local });
     if (saved) return;
     // Removing is the one change a list can show without a server round trip.
     const list = store.getQuery(api.library.list, { token });
@@ -108,15 +142,16 @@ export function useSetSaved() {
 
 export function useRate() {
   const { token } = useAuthed();
-  const set = useMutation(api.ratings.save).withOptimisticUpdate((store, { token, item, rating, season }) => {
-    if (season !== undefined || rating === undefined) return;
-    for (const result of store.getAllQueries(api.ratings.mine)) {
-      if (result.args.token !== token || !result.value) continue;
-      const page = result.value.page.filter((r) => r.id !== item.id);
-      if (result.args.source === "krida" && result.args.paginationOpts.cursor === null)
-        page.push({ id: item.id, rating });
-      store.setQuery(api.ratings.mine, result.args, { ...result.value, page });
-    }
+  const set = useMutation(api.ratings.save).withOptimisticUpdate((store, { token, item, rating, season, state }) => {
+    const whole = season === undefined && rating !== undefined;
+    patchMine(store, token, item.id, (row) => {
+      const scored = whole ? { ...row, rating: rating ?? undefined } : row;
+      if (state) return choose(scored, item, state);
+      // Mirrors ratings.save: scoring a movie you haven't marked means you saw it.
+      return whole && rating !== null && item.type === "movie" && !row.local && row.tracked !== "completed"
+        ? choose(scored, item, "completed") : scored;
+    });
+    if (!whole) return;
     const details = store.getQuery(api.ratings.details, { token, id: item.id });
     if (details) store.setQuery(api.ratings.details, { token, id: item.id }, { ...details, rating });
   });

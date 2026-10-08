@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, PlayCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art } from "../lib/cinemeta";
@@ -13,14 +13,14 @@ type Tab = "all" | "list" | "watching" | "watched" | "rewatching" | "hold" | "dr
 type Kind = "all" | "movie" | "series";
 
 const EMPTY: Record<Tab, { icon: React.ReactNode; title: string; description: string }> = {
-  all: { icon: <BookmarkSimpleIcon />, title: "Your library starts here", description: "Use + on any title to choose a watch status, or connect Simkl in Settings to bring your history here." },
-  rewatching: { icon: <PlayCircleIcon />, title: "Nothing you're rewatching", description: "Choose Rewatching on a title to keep it here. Your original watched history is kept." },
-  hold: { icon: <PlayCircleIcon />, title: "Nothing on hold", description: "Choose On hold when you want to take a break. Your progress will be kept." },
-  dropped: { icon: <CheckCircleIcon />, title: "Nothing dropped", description: "Titles you mark Dropped, here or on Simkl, show up here." },
+  all: { icon: <BookmarkSimpleIcon />, title: "Your library starts here", description: "Choose a watch status on any title, or connect Simkl in Settings to bring your history here." },
+  rewatching: { icon: <ArrowClockwiseIcon />, title: "Nothing you're rewatching", description: "Choose Rewatching on a title to keep it here. Your original watched history is kept." },
+  hold: { icon: <PauseCircleIcon />, title: "Nothing on hold", description: "Choose On hold when you want to take a break. Your progress will be kept." },
+  dropped: { icon: <XCircleIcon />, title: "Nothing dropped", description: "Titles you mark Dropped, here or on Simkl, show up here." },
   list: {
     icon: <BookmarkSimpleIcon />,
     title: "Nothing saved yet",
-    description: "Choose Plan to watch from + on a title to save it for later. Your Simkl watchlist shows up here too once it’s connected.",
+    description: "Choose Plan to watch on a title to save it for later. Your Simkl watchlist shows up here too once it’s connected.",
   },
   watching: {
     icon: <PlayCircleIcon />,

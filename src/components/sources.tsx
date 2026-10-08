@@ -285,7 +285,7 @@ function SourceList({
             options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
           />
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <FilterMenu label="Audio" value={audio} onChange={setAudio} anyLabel="Any" choices={audioChoices} />
           <FilterMenu label="Subtitles" value={subs} onChange={setSubs} anyLabel="Any" choices={subChoices} />
           <FilterMenu
@@ -610,7 +610,7 @@ function FilterMenu<T extends string>({
   return (
     <div
       ref={root}
-      className={cx("relative", className)}
+      className={cx("relative shrink-0", className)}
       // Tabbing out closes it, like a click outside.
       onBlur={(e) => {
         if (open && !root.current?.contains(e.relatedTarget)) setOpen(false);
@@ -626,9 +626,8 @@ function FilterMenu<T extends string>({
           e.preventDefault();
           setOpen(true);
         }}
-        // The pill stays 32px; the target grows to 44px tall for fingers.
         className={cx(
-          "press relative flex h-8 items-center gap-1 rounded-full px-3 text-caption after:absolute after:inset-x-0 after:-inset-y-1.5",
+          "press relative flex h-11 items-center gap-1 rounded-full px-3 text-caption whitespace-nowrap",
           active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-muted hover:bg-white/8 hover:text-fg",
         )}
       >

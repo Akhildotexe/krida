@@ -111,7 +111,7 @@ describe("one write path for status", () => {
 
   test("an untouched title has no status anywhere", async () => {
     const { t } = await fixture();
-    expect((await t.query(api.ratings.details, { token, id: movie.id })).state).toBeNull();
+    expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBeNull();
     expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBeNull();
     expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toBeNull();
   });
@@ -141,9 +141,9 @@ describe("one write path for status", () => {
     expect(await t.mutation(internal.library.dropRatingOnlyViewing, { dryRun: true }))
       .toEqual({ removed: [`${profileId}:${ids[0]}:watching`, `${profileId}:${ids[1]}:watching`], isDone: true });
     expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toHaveLength(5);
-    await t.mutation(internal.library.dropRatingOnlyViewing, {});
+    await t.mutation(internal.library.dropRatingOnlyViewing, { dryRun: false });
     expect((await t.run(async (ctx) => await ctx.db.query("viewing").collect())).map((r) => r.id).sort()).toEqual(ids.slice(2));
-    expect(await t.mutation(internal.library.dropRatingOnlyViewing, {})).toEqual({ removed: [], isDone: true });
+    expect(await t.mutation(internal.library.dropRatingOnlyViewing, { dryRun: false })).toEqual({ removed: [], isDone: true });
   });
 
   test("adding to My list is the Plan to watch choice, and Undo keeps the original date", async () => {
@@ -215,7 +215,7 @@ describe("reading status", () => {
       const row = mine.find((r) => r.id === c.id);
       expect(watchStatusOf({ ...row, played: started.find((p) => p.id === c.id) }), c.id).toBe(c.status);
       expect((await t.query(api.library.statusFor, { token, id: c.id })).state, c.id).toBe(c.status);
-      expect((await t.query(api.ratings.details, { token, id: c.id })).state, c.id).toBe(c.status);
+      expect((await t.query(api.ratings.details, { token, id: c.id })).watchStatus, c.id).toBe(c.status);
       expect(search[c.id]?.status, c.id).toBe(c.status === null ? undefined : c.status === "completed" ? "watched" : c.status);
       if (c.status && c.status !== "plantowatch") expect(overview[section[c.status]].map((r) => r.id), c.id).toContain(c.id);
     }

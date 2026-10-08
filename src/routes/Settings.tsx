@@ -154,6 +154,12 @@ function SimklConnection() {
   const setWriteBack = useMutation(api.simkl.setWriteBack);
   const disconnect = useMutation(api.simkl.disconnect);
   const [connecting, setConnecting] = useState(false);
+  // A stuck sync lease, a pause or a new day can end without the query changing.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   const connect = async () => {
     setConnecting(true);
@@ -189,13 +195,16 @@ function SimklConnection() {
     );
 
   const waiting = status.waiting > 0 ? ` · ${count(status.waiting, "change", "changes")} to send` : "";
-  const state = status.syncing
+  // The query hands over raw times: only this page knows what time it is now.
+  const syncing = status.syncingSince !== null && status.syncingSince > now - status.syncLease;
+  const overBudget = status.usage?.day === new Date(now).toISOString().slice(0, 10) && status.usage.count >= status.budget;
+  const state = syncing
     ? status.imported
       ? "Syncing…"
       : "Importing your library…"
-    : status.pausedUntil && status.pausedUntil > Date.now()
+    : status.pausedUntil && status.pausedUntil > now
       ? `Simkl asked for a pause until ${new Date(status.pausedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${waiting}`
-      : status.overBudget
+      : overBudget
         ? `Synced enough for today; picks up again tomorrow${waiting}`
         : status.lastSyncAt
           ? `In sync, checked ${ago(status.lastSyncAt)}${waiting}`

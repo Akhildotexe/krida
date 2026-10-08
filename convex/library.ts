@@ -300,7 +300,7 @@ export const fromSimkl = internalMutation({
 export const dropRatingOnlyViewing = internalMutation({
   args: { cursor: v.optional(v.union(v.string(), v.null())), dryRun: v.optional(v.boolean()) },
   returns: v.object({ removed: v.array(v.string()), isDone: v.boolean() }),
-  handler: async (ctx, { cursor, dryRun }) => {
+  handler: async (ctx, { cursor, dryRun = true }) => {
     const page = await ctx.db.query("viewing").paginate({ cursor: cursor ?? null, numItems: 100 });
     const removed: string[] = [];
     for (const row of page.page) {
