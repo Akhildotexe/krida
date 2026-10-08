@@ -543,29 +543,46 @@ function ItemPoster({ item }: { item: RowItem }) {
 function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
   const to = `/title/${item.type}/${item.id}`;
   const prefetch = usePrefetchTitle(to);
+  const score = scoreSource(item);
   return (
-    <Link to={to} className="group press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`} {...prefetch}>
-      {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
-      <span
-        aria-hidden
-        className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
-      >
-        {rank}
-      </span>
-      {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
-      <div className={cx("relative shrink-0", POSTER_WIDTH)}>
+    // The group sits outside the link, so the poster's buttons aren't inside an anchor.
+    <div className="group relative flex items-end">
+      <Link to={to} className="press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`} {...prefetch}>
+        {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
+        <span
+          aria-hidden
+          className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
+        >
+          {rank}
+        </span>
+        {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
         <Art
           src={item.poster ?? art.poster(item.id)}
           alt=""
           fallbackTitle={item.name}
-          className="aspect-2/3 w-full rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110"
+          className={cx("aspect-2/3 shrink-0 rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110", POSTER_WIDTH)}
         />
-        <ScoreStack
-          source={scoreSource(item)}
-          className="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:hidden"
-        />
+      </Link>
+      {/* Over the poster, like a PosterCard's: shown while hovered, while a key has focus inside, and while a menu is open. */}
+      <div
+        className={cx(
+          "pointer-events-none absolute right-0 bottom-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
+          "group-hover:opacity-100 group-has-focus-visible:opacity-100 group-has-[[aria-expanded=true]]:opacity-100",
+          POSTER_WIDTH,
+        )}
+      >
+        <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
+        {score && <ScoreStack source={score} className="absolute bottom-2 left-2 [@media(hover:none)]:hidden" />}
+        <div
+          className={cx(
+            "absolute right-2 bottom-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
+            "group-hover:pointer-events-auto group-has-focus-visible:pointer-events-auto group-has-[[aria-expanded=true]]:pointer-events-auto",
+          )}
+        >
+          <CardActions item={item} />
+        </div>
       </div>
-    </Link>
+    </div>
   );
 }
 

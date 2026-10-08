@@ -108,6 +108,9 @@ All of it lives in `convex/simkl.ts`.
     whole-show completion. Season/episode scores live in `partRatings`; the selected watched part syncs to Simkl.
   - Rewatching lives in `viewing` and preserves canonical watched episodes. Krida does not send Simkl rewatch
     sessions, which need PRO/VIP, an opt-in and session ids.
+  - Statuses Simkl has no list for keep their name in Krida and send the nearest list (`simklListFor`):
+    Rewatching shows as Watched, and a movie's Watching or On hold as Plan to watch (Watched if Simkl has it so).
+    Nothing is sent when Simkl already has that list, and Simkl reporting it doesn't replace the Krida status.
   - Clearing a score keeps watch history and a null timestamp tombstone. All sends require write-back enabled.
   - Ratings-only deltas patch ratings and dates without replacing episode counts or watch progress.
   - The starter sheet leads with watched-but-unrated Simkl titles.

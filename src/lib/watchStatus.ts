@@ -13,6 +13,3 @@ export const WATCH_STATUSES: { value: WatchStatus; label: string }[] = [
 ];
 
 export const statusLabel = (status: WatchStatus) => WATCH_STATUSES.find((s) => s.value === status)!.label;
-
-export const watchStatusOptions = (type: "movie" | "series") =>
-  type === "movie" ? WATCH_STATUSES.filter((status) => status.value !== "watching" && status.value !== "hold") : WATCH_STATUSES;

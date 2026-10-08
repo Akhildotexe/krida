@@ -4,16 +4,17 @@ import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
-import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "../../lib/party";
 import { art, getMeta, useAsync } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { mediaFor, usePlay } from "../../lib/play";
-import { useSaved, useSetSaved, useWatchStatus } from "../../lib/mine";
+import { useWatchStatus } from "../../lib/mine";
 import { Art, PosterCard, TitleArt } from "../artwork";
 import { CardActions } from "../actions";
+import { ListButton } from "../watchStatus";
 import { useOpenStartParty } from "../partyEntry";
 import { Rail } from "../rail";
 import { Button, cx } from "../ui";
@@ -167,8 +168,6 @@ function TopResult({ item }: { item: Result }) {
   const party = useParty();
   const play = usePlay();
   const openStartParty = useOpenStartParty();
-  const saved = useSaved(item.id);
-  const setSaved = useSetSaved();
   const [busy, setBusy] = useState<"play" | "party" | null>(null);
   const others = (profiles ?? []).filter((p) => p._id !== me._id);
   const m = meta.data;
@@ -236,19 +235,7 @@ function TopResult({ item }: { item: Result }) {
           >
             {party ? `${label} in party` : label}
           </Button>
-          <Button
-            size="lg"
-            aria-label={saved ? "Remove from My list" : "Add to My list"}
-            aria-pressed={!!saved}
-            aria-busy={saved === undefined || undefined}
-            icon={saved ? <CheckIcon weight="bold" className="text-accent" /> : <PlusIcon weight="bold" />}
-            onClick={() =>
-              saved !== undefined &&
-              void setSaved({ type: item.type, imdbId: item.id, name: item.name, poster: item.poster, year: item.year }, !saved)
-            }
-          >
-            My list
-          </Button>
+          <ListButton item={item} />
           {/* In a party, Play already puts it on for everyone. */}
           {!party && others.length > 0 && (
             <Button size="lg" loading={busy === "party"} icon={<UsersThreeIcon />} onClick={() => void start("party")}>

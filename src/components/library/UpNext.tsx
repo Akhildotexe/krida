@@ -13,7 +13,7 @@ export type Status = "watching" | "rewatching" | "hold" | "dropped";
 
 const EMPTY: Record<Status, { icon: ReactNode; title: string; description: string }> = {
   watching: { icon: <PlayCircleIcon />, title: "Nothing in progress", description: "Shows and movies you’ve started, here or on Simkl, wait here with where you left off." },
-  rewatching: { icon: <ArrowClockwiseIcon />, title: "Nothing you’re rewatching", description: "Choose Rewatching on a title to keep it here. Your original watched history is kept." },
+  rewatching: { icon: <ArrowClockwiseIcon />, title: "Nothing you’re rewatching", description: "Choose Rewatching on a title to keep it here. Your original history is kept, and Simkl shows it as Watched." },
   hold: { icon: <PauseCircleIcon />, title: "Nothing on hold", description: "Choose On hold when you want to take a break. Your progress is kept." },
   dropped: { icon: <XCircleIcon />, title: "Nothing dropped", description: "Titles you mark Dropped, here or on Simkl, show up here." },
 };

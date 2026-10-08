@@ -981,6 +981,8 @@ export const settle = internalMutation({
         const partWatch = op.op === "watched" && op.item.season !== undefined;
         if (row && row.at <= op.at && row.state !== "rewatching" && (partWatch || row.state === (op.item.status ?? (op.item.type === "movie" ? "completed" : undefined)))) await ctx.db.patch(row._id, { syncError: error,
           ...(!error && (op.op === "status" || op.item.status === "completed" || op.item.type === "movie") ? { syncedAt: Date.now() } : {}) });
+        // Sent as Simkl's nearest list. It stays unsynced, so Simkl showing that list doesn't replace it.
+        else if (row && row.at <= op.at && op.op === "status" && !syncableStatus(row.type, row.id, row.state)) await ctx.db.patch(row._id, { syncError: error });
       }
       await ctx.db.delete(id);
       if (op.op === "unwatch") {

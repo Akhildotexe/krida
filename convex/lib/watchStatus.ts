@@ -15,6 +15,15 @@ export function syncableStatus(type: "movie" | "series", id: string, state: Watc
 }
 
 /**
+ * The Simkl list that stands for a Krida status. A rewatch shows there as Watched. A movie under way or
+ * on hold stays where Simkl has it if that's Watched (a rewatch), else it waits in Plan to watch.
+ */
+export function simklListFor(type: "movie" | "series", id: string, state: WatchStatus, tracked?: TrackedStatus | null): TrackedStatus {
+  if (syncableStatus(type, id, state)) return state;
+  return state === "rewatching" || tracked === "completed" ? "completed" : "plantowatch";
+}
+
+/**
  * Where a profile stands with a title. One rule for every screen: an explicit choice in Krida, then
  * Simkl's On hold or Dropped, then playback in Krida, then the rest of Simkl, then My list. Plan to
  * watch only counts while the title is in My list.
