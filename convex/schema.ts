@@ -172,6 +172,8 @@ export default defineSchema({
     // IMDb ids, best first.
     similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
     similarAt: v.optional(v.number()),
+    // TMDB had no IMDb id for this TMDB id when last asked (imdbId is ""), so searches don't keep asking.
+    noImdbAt: v.optional(v.number()),
   })
     .index("by_imdb", ["imdbId"])
     .index("by_tmdb", ["tmdbType", "tmdbId"]),

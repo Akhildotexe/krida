@@ -25,6 +25,8 @@ import { parseTags, tagsTitle, type Tags } from "./lib/tags";
 const DAY = 24 * 60 * 60 * 1000;
 const RATINGS_FRESH = 7 * DAY;
 const SIMILAR_FRESH = 14 * DAY;
+// TMDB adds IMDb ids to new titles later, so a miss is asked about again after a week.
+const NO_IMDB_FRESH = 7 * DAY;
 
 type Info = Doc<"titleInfo">;
 type Kind = "movie" | "series";
@@ -46,18 +48,39 @@ export const get = internalQuery({
   },
 });
 
+const tmdbItemsValidator = v.array(v.object({ tmdbId: v.number(), tmdbType: v.union(v.literal("movie"), v.literal("tv")) }));
+
+/** Known IMDb ids by TMDB id; with `missesSince`, also null for ones TMDB said had none since then. */
 export const byTmdb = internalQuery({
-  args: { items: v.array(v.object({ tmdbId: v.number(), tmdbType: v.union(v.literal("movie"), v.literal("tv")) })) },
-  handler: async (ctx, { items }) => {
-    const out: { tmdbId: number; tmdbType: TmdbType; imdbId: string }[] = [];
+  args: { items: tmdbItemsValidator, missesSince: v.optional(v.number()) },
+  handler: async (ctx, { items, missesSince }) => {
+    const out: { tmdbId: number; tmdbType: TmdbType; imdbId: string | null }[] = [];
     for (const { tmdbId, tmdbType } of items) {
-      const row = await ctx.db
+      const rows = await ctx.db
         .query("titleInfo")
         .withIndex("by_tmdb", (q) => q.eq("tmdbType", tmdbType).eq("tmdbId", tmdbId))
-        .first();
-      if (row) out.push({ tmdbId, tmdbType, imdbId: row.imdbId });
+        .take(10);
+      const hit = rows.find((r) => r.noImdbAt === undefined);
+      if (hit) out.push({ tmdbId, tmdbType, imdbId: hit.imdbId });
+      else if (missesSince !== undefined && rows.some((r) => (r.noImdbAt ?? 0) > missesSince)) out.push({ tmdbId, tmdbType, imdbId: null });
     }
     return out;
+  },
+});
+
+/** Remembers TMDB ids without an IMDb id, one row each, refreshed when asked again. */
+export const markNoImdb = internalMutation({
+  args: { items: tmdbItemsValidator, at: v.number() },
+  handler: async (ctx, { items, at }) => {
+    for (const { tmdbId, tmdbType } of items) {
+      const rows = await ctx.db
+        .query("titleInfo")
+        .withIndex("by_tmdb", (q) => q.eq("tmdbType", tmdbType).eq("tmdbId", tmdbId))
+        .take(10);
+      const miss = rows.find((r) => r.noImdbAt !== undefined);
+      if (miss) await ctx.db.patch(miss._id, { noImdbAt: at });
+      else await ctx.db.insert("titleInfo", { imdbId: "", tmdbId, tmdbType, noImdbAt: at });
+    }
   },
 });
 
@@ -97,22 +120,26 @@ export const upsert = internalMutation({
 export async function imdbForTmdb(ctx: ActionCtx, items: { tmdbId: number; tmdbType: TmdbType }[]) {
   const unique = [...new Map(items.map((i) => [`${i.tmdbType}:${i.tmdbId}`, i])).values()];
   const out = new Map<string, string>();
-  const cached: { tmdbId: number; tmdbType: TmdbType; imdbId: string }[] = await ctx.runQuery(internal.titles.byTmdb, {
+  const cached: { tmdbId: number; tmdbType: TmdbType; imdbId: string | null }[] = await ctx.runQuery(internal.titles.byTmdb, {
     items: unique,
+    missesSince: Date.now() - NO_IMDB_FRESH,
   });
-  for (const c of cached) out.set(`${c.tmdbType}:${c.tmdbId}`, c.imdbId);
-  const missing = unique.filter((i) => !out.has(`${i.tmdbType}:${i.tmdbId}`));
+  const known = new Set(cached.map((c) => `${c.tmdbType}:${c.tmdbId}`));
+  for (const c of cached) if (c.imdbId) out.set(`${c.tmdbType}:${c.tmdbId}`, c.imdbId);
+  const missing = unique.filter((i) => !known.has(`${i.tmdbType}:${i.tmdbId}`));
   const found = await mapLimit(missing, 10, async (i) => {
     try {
-      const imdbId = await imdbIdFor(i.tmdbId, i.tmdbType);
-      return imdbId ? { ...i, imdbId } : null;
+      return { ...i, imdbId: await imdbIdFor(i.tmdbId, i.tmdbType) };
     } catch {
+      // A failed request says nothing about the title; ask again next time.
       return null;
     }
   });
-  const rows = found.filter((f): f is NonNullable<typeof f> => f !== null);
+  const rows = found.flatMap((f) => (f?.imdbId ? [{ ...f, imdbId: f.imdbId }] : []));
+  const none = found.flatMap((f) => (f && !f.imdbId ? [{ tmdbId: f.tmdbId, tmdbType: f.tmdbType }] : []));
   for (const r of rows) out.set(`${r.tmdbType}:${r.tmdbId}`, r.imdbId);
   if (rows.length) await ctx.runMutation(internal.titles.upsert, { rows });
+  if (none.length) await ctx.runMutation(internal.titles.markNoImdb, { items: none, at: Date.now() });
   return out;
 }
 
@@ -403,9 +430,11 @@ async function discover(ctx: ActionCtx, tags: Tags, cursor?: SearchCursor): Prom
     (t) => tags.genres.every((g) => TMDB_GENRE[g]?.[t]) && (!tags.type || kindOf(t) === tags.type) && (!cursor || cursor[t] !== null),
   );
   const next: SearchCursor = { movie: null, tv: null, multi: null };
+  const failures: unknown[] = [];
   const lists = await Promise.all(
     kinds.map(async (t) => {
       const date = t === "movie" ? "primary_release_date" : "first_air_date";
+      const start = cursor?.[t] ?? 1;
       const page = await tmdbPages(`/discover/${t}`, {
         with_genres: [...new Set(tags.genres.map((g) => TMDB_GENRE[g][t]))].join(",") || undefined,
         with_original_language: language,
@@ -415,11 +444,17 @@ async function discover(ctx: ActionCtx, tags: Tags, cursor?: SearchCursor): Prom
         [`${date}.gte`]: tags.years ? `${tags.years.from}-01-01` : sort === "new" ? recent : undefined,
         [`${date}.lte`]: tags.years ? `${tags.years.to}-12-31` : sort === "new" ? today : undefined,
         include_adult: "false",
-      }, cursor?.[t] ?? 1);
-      next[t] = page.nextPage;
-      return page.results.filter((x) => x.poster_path).map((x) => ({ x, t }));
+      }, start).catch((error: unknown) => {
+        failures.push(error);
+        return null;
+      });
+      // Movies still show when shows don't answer; the failed kind keeps its cursor for the next batch.
+      next[t] = page ? page.nextPage : start;
+      return (page?.results ?? []).filter((x) => x.poster_path).map((x) => ({ x, t }));
     }),
   );
+  if (kinds.length && failures.length === kinds.length) throw failures[0];
+  if (failures.length) console.warn("tmdb discover partly failed", failures[0] instanceof Error ? failures[0].message : failures[0]);
   const mixed: { x: TmdbItem; t: TmdbType }[] = [];
   for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) mixed.push(list[i]);
   const map = await imdbForTmdb(ctx, mixed.map(({ x, t }) => ({ tmdbId: x.id, tmdbType: t })));
@@ -518,9 +553,18 @@ export const search = action({
     if (query.length < 2) return empty;
     const tags = parseTags(query);
 
+    const noTitles = { results: [] as TmdbItem[], nextPage: null };
+    // A tag query only looks for titles of the same name ("Scary Movie", "War"), which TMDB ranks
+    // first; one with a language, years, sort or several genres can't be a name, so it skips that.
+    const nameable = tags && !tags.language && !tags.years && !tags.sort && tags.genres.length === 1;
     const [primary, fuzzy, anime, discovery] = await Promise.all([
-      tmdbPages("/search/multi", { query, include_adult: "false" }).catch(() => ({ results: [] as TmdbItem[], nextPage: null })),
-      cinemetaSearch(query),
+      !tags
+        ? tmdbPages("/search/multi", { query, include_adult: "false" }).catch(() => noTitles)
+        : nameable
+          ? tmdb<{ results: TmdbItem[] }>("/search/multi", { query, include_adult: "false" })
+            .then(({ results }) => ({ results, nextPage: null }), () => noTitles)
+          : Promise.resolve(noTitles),
+      tags ? Promise.resolve([]) : cinemetaSearch(query),
       tags ? Promise.resolve([]) : kitsuSearch(query),
       tags ? discover(ctx, tags) : Promise.resolve({ results: [], nextCursor: null }),
     ]);
@@ -587,8 +631,7 @@ export const search = action({
     };
     // TMDB leads; Cinemeta's fuzzier matching fills in, and leads when TMDB found little (a typo).
     const fromTmdb = titles.map((x) => map(x, x.media_type as TmdbType));
-    const named = tags ? fuzzy.filter((r) => sameName(r.name, query)) : fuzzy;
-    const results = dedupe(fromTmdb.length >= 3 || tags ? [...fromTmdb, ...named] : [...named, ...fromTmdb]);
+    const results = dedupe(fromTmdb.length >= 3 || tags ? [...fromTmdb, ...fuzzy] : [...fuzzy, ...fromTmdb]);
     if (person) person.titles = dedupe(credits.map((c) => map(c.item, c.tmdbType)));
     if (person && person.titles.length < 3) person = null;
     // Their films already have a row; the grid below shows everything else.

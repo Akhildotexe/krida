@@ -5,12 +5,15 @@ import { hashPassword, randomHex } from "./lib/auth";
 // Convex modules are also imported by the frontend's typecheck.
 declare const process: { env: Record<string, string | undefined> };
 
+/** Branch previews share production's provider keys, so they skip background work nobody looks at. */
+export const isPreview = () => process.env.KRIDA_PREVIEW === "true";
+
 /** Fresh previews have their own profiles, without copying either friend's account or history. */
 export const seed = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    if (process.env.KRIDA_PREVIEW !== "true") throw new Error("Preview setup is disabled on this deployment");
+    if (!isPreview()) throw new Error("Preview setup is disabled on this deployment");
     const password = process.env.KRIDA_PREVIEW_PASSWORD;
     if (!password) throw new Error("Set KRIDA_PREVIEW_PASSWORD in the preview defaults");
     if (await ctx.db.query("profiles").first()) return null;
