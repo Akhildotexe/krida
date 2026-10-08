@@ -1,10 +1,10 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { togetherReason, type Seed } from "../convex/recs";
+import { cultureOf, togetherReason, type Seed } from "../convex/recs";
 import type { CatalogItem } from "../convex/catalogs";
 import { updatedLabel } from "../src/lib/homeRows";
 
@@ -64,6 +64,52 @@ describe("home rows", () => {
     expect(top10).toMatchObject({ style: "top10", updatedAt: now - 3_600_000 });
     expect(top10.subtitle).toBeUndefined();
     expect(row("picks").seed).toBeUndefined();
+  });
+});
+
+describe("split home queries", () => {
+  const full = (n: number) => Array.from({ length: n }, (_, i) => ({
+    ...item(`tt200000${i}`, `Show ${i}`), description: "A long synopsis", cast: ["Someone"], logo: "https://example.com/l.png",
+  }));
+
+  test("slim rows keep only what cards show, and an unchanged refresh rewrites nothing", async () => {
+    const t = await fixture();
+    const row = { key: "aio:nfx:series", title: "Netflix", type: "series" as const, source: "aio", url: "" };
+    expect(await t.mutation(internal.catalogs.put, { ...row, items: full(30) })).toBe(true);
+    const before = await t.run(async (ctx) => await ctx.db.query("catalogRows").collect());
+    expect(await t.mutation(internal.catalogs.put, { ...row, items: full(30) })).toBe(false);
+    const after = await t.run(async (ctx) => await ctx.db.query("catalogRows").collect());
+    expect(after.map((r) => r.cacheId)).toEqual(before.map((r) => r.cacheId));
+    expect(await t.run(async (ctx) => (await ctx.db.query("catalogCache").collect()).length)).toBe(2);
+
+    const { rows } = await t.query(api.catalogs.rows, { token });
+    const nfx = rows.find((r) => r.key === "aio:nfx:series")!;
+    expect(nfx.items).toHaveLength(24);
+    // No synopsis or logo outside a Top 10: only a Top 10's first title can lead the hero.
+    expect(nfx.items[0]).toEqual({ id: "tt2000000", type: "movie", name: "Show 0", genres: ["Drama"] });
+  });
+
+  test("the combined query matches the split ones", async () => {
+    const t = await fixture();
+    await t.mutation(internal.catalogs.put, { key: "aio:nfx:series", title: "Netflix", type: "series", source: "aio", url: "", items: full(5) });
+    const home = await t.query(api.catalogs.home, { token });
+    const rows = await t.query(api.catalogs.rows, { token });
+    const mine = await t.query(api.catalogs.mine, { token });
+    const friends = await t.query(api.catalogs.friends, { token });
+    expect(home.rows).toEqual([...rows.rows.slice(0, rows.recRows), ...mine, ...rows.rows.slice(rows.recRows)]);
+    expect(home.friends).toEqual(friends);
+  });
+});
+
+describe("taste worlds", () => {
+  test("anime and Indian cinema are their own worlds; other titles go by language", () => {
+    expect(cultureOf({ id: "kitsu:1", genres: [] }, undefined)).toBe("anime");
+    expect(cultureOf({ id: "tt1", genres: ["Animation"] }, "ja")).toBe("anime");
+    expect(cultureOf({ id: "tt1", genres: ["Drama"] }, "ja")).toBe("ja");
+    expect(cultureOf({ id: "tt1", genres: ["Drama"] }, "te")).toBe("indian");
+    expect(cultureOf({ id: "tt1", genres: ["Drama"] }, "ml")).toBe("indian");
+    expect(cultureOf({ id: "tt1", genres: ["Drama"] }, "en")).toBe("en");
+    expect(cultureOf({ id: "tt1", genres: ["Drama"] }, undefined)).toBeUndefined();
   });
 });
 

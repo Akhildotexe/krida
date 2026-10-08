@@ -190,6 +190,8 @@ export default defineSchema({
     title: v.string(),
     seedId: v.optional(v.string()),
     genres: v.optional(v.array(v.string())),
+    // On the taste row: the languages this profile watches most ("anime" for anime), best first.
+    langs: v.optional(v.array(v.string())),
     items: v.array(recItemValidator),
     order: v.number(),
     computedAt: v.number(),

@@ -157,13 +157,18 @@ export async function imdbForTmdb(ctx: ActionCtx, items: { tmdbId: number; tmdbT
  * MDBList ratings for these titles, fetching the ones that have none or stale ones a batch (one
  * request) at a time. Returns every rating it knows for them.
  */
-export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: Kind }[], maxBatches = 6) {
+/** Cached TMDB and MDBList facts for many titles, read once and shared by `ensureRatings` and `langsFor`. */
+export async function infoFor(ctx: ActionCtx, ids: string[]) {
+  const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
+  const known: Info[] = [];
+  for (let i = 0; i < imdb.length; i += 400) known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: imdb.slice(i, i + 400) })));
+  return known;
+}
+
+export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: Kind }[], maxBatches = 6, cached?: Info[]) {
   const imdb = items.filter((i) => i.id.startsWith("tt"));
   const out = new Map<string, Ratings>();
-  const known: Info[] = [];
-  const ids = [...new Set(imdb.map((x) => x.id))];
-  for (let i = 0; i < ids.length; i += 400)
-    known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: ids.slice(i, i + 400) })));
+  const known = cached ?? (await infoFor(ctx, imdb.map((x) => x.id)));
   for (const k of known) if (k.ratings) out.set(k.imdbId, k.ratings);
   const fresh = new Set(known.filter((k) => k.ratedAt && k.ratedAt > Date.now() - RATINGS_FRESH).map((k) => k.imdbId));
   let batches = 0;
@@ -268,12 +273,11 @@ export async function similarFor(ctx: ActionCtx, seeds: { id: string; type: Kind
  * Original languages for titles (anime counts as Japanese), from cache or TMDB once per title. Asks
  * TMDB about at most `limit` unknown titles per call.
  */
-export async function langsFor(ctx: ActionCtx, ids: string[], limit = 60) {
+export async function langsFor(ctx: ActionCtx, ids: string[], limit = 60, cached?: Info[]) {
   const out = new Map<string, string>();
   const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
   for (const id of ids) if (id.startsWith("kitsu:")) out.set(id, "ja");
-  const known: Info[] = [];
-  for (let i = 0; i < imdb.length; i += 400) known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: imdb.slice(i, i + 400) })));
+  const known = cached ?? (await infoFor(ctx, imdb));
   for (const k of known) if (k.lang) out.set(k.imdbId, k.lang);
   const byId = new Map(known.map((k) => [k.imdbId, k]));
   const missing = imdb.filter((id) => !out.has(id) && !byId.get(id)?.noImdbAt).slice(0, limit);

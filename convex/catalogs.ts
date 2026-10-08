@@ -164,6 +164,45 @@ async function netflixWeekly(ctx: ActionCtx, type: "movie" | "series"): Promise<
   return await fromTmdb(ctx, found.filter((r): r is TmdbItem => !!r).map((r) => ({ r, t })));
 }
 
+/** TMDB's discover filters for a "culture" the recommender tracks: a language, or anime. */
+const discoverFor = (culture: string) =>
+  culture === "anime" ? { with_original_language: "ja", with_genres: 16 } : { with_original_language: culture, without_genres: 16 };
+
+/**
+ * Well-voted and recent popular titles in each language someone watches, as candidates for their
+ * picks (never shown as rows). Catalog rows are mostly English, so a Telugu film fan would
+ * otherwise only ever be offered what TMDB's audience pairs with Telugu films.
+ */
+export async function languageRows(ctx: ActionCtx, cultures: string[]): Promise<CatalogItem[]> {
+  const year = new Date().getUTCFullYear();
+  const all: CatalogItem[] = [];
+  for (const culture of cultures)
+    for (const type of ["movie", "series"] as const) {
+      const t: TmdbType = type === "movie" ? "movie" : "tv";
+      const dateKey = t === "movie" ? "primary_release_date.gte" : "first_air_date.gte";
+      const ask = (params: Record<string, string | number>) =>
+        tmdb<{ results: TmdbItem[] }>(`/discover/${t}`, { ...discoverFor(culture), include_adult: "false", ...params })
+          .then((b) => b.results)
+          .catch(() => [] as TmdbItem[]);
+      const lists = await Promise.all([
+        ...[1, 2, 3].map((page) => ask({ sort_by: "vote_count.desc", "vote_average.gte": 6.5, [dateKey]: `${year - 25}-01-01`, page })),
+        ...[1, 2].map((page) => ask({ sort_by: "popularity.desc", "vote_count.gte": 25, "vote_average.gte": 6.3, [dateKey]: `${year - 4}-01-01`, page })),
+      ]);
+      const items = (await fromTmdb(ctx, lists.flat().map((r) => ({ r, t })))).slice(0, 100);
+      all.push(...items);
+      if (items.length)
+        await ctx.runMutation(internal.catalogs.put, {
+          key: `tmdb:lang:${culture}:${type}`,
+          title: `${culture} ${type}`,
+          type,
+          source: "lang",
+          url: "",
+          items,
+        });
+    }
+  return all;
+}
+
 /** TMDB's trending titles this week. */
 async function tmdbTrending(ctx: ActionCtx, type: "movie" | "series"): Promise<CatalogItem[]> {
   const t: TmdbType = type === "movie" ? "movie" : "tv";
@@ -231,6 +270,11 @@ export const refresh = internalAction({
         });
     } catch (error) {
       console.warn("tmdb starter failed", error instanceof Error ? error.message : error);
+    }
+    try {
+      await languageRows(ctx, await ctx.runQuery(internal.recs.cultures, {}));
+    } catch (error) {
+      console.warn("language rows failed", error instanceof Error ? error.message : error);
     }
     const all = await entries();
     for (let i = 0; i < all.length; i += 6) {

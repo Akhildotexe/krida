@@ -296,3 +296,24 @@ describe("stats", () => {
     expect((await t.query(api.wrapped.get, { token, now: now + 7 * 3_600_000 })).stale).toBe(true);
   });
 });
+
+describe("playback ticks", () => {
+  test("ticks write at most once a minute; pausing keeps the exact spot", async () => {
+    const { t } = await fixture();
+    const media = { imdbId: movie.id, videoId: movie.id, type: movie.type, name: movie.name };
+    const position = async () => (await t.query(api.progress.forTitle, { token, imdbId: movie.id }))[0].position;
+    await t.mutation(api.progress.save, { token, media, position: 600, duration: 9300 });
+    vi.setSystemTime(now + 15_000);
+    await t.mutation(api.progress.save, { token, media, position: 615, duration: 9300 });
+    expect(await position()).toBe(600);
+    await t.mutation(api.progress.save, { token, media, position: 620, duration: 9300, final: true });
+    expect(await position()).toBe(620);
+    // A seek is written straight away.
+    vi.setSystemTime(now + 20_000);
+    await t.mutation(api.progress.save, { token, media, position: 2400, duration: 9300 });
+    expect(await position()).toBe(2400);
+    vi.setSystemTime(now + 90_000);
+    await t.mutation(api.progress.save, { token, media, position: 2470, duration: 9300 });
+    expect(await position()).toBe(2470);
+  });
+});
