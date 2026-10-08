@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
 import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { motion } from "motion/react";
 import {
   CheckCircleIcon,
   FilmStripIcon,
@@ -17,17 +16,19 @@ import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useSuggest, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
+import { parseRating, publicScores } from "../lib/scores";
 import { useOpenStartParty } from "../components/partyEntry";
 import { AfterThisButton, SuggestIcon, usePartyRoom } from "../components/partyActions";
 import { ONLINE_MS, useNow } from "../party/shared";
 import { playAdd } from "../lib/sound";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { Rail } from "../components/rail";
-import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../components/ui";
+import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
 import { CardActions } from "../components/actions";
-import { SaveButton, StatusButton } from "../components/watchStatus";
+import { ListButton } from "../components/watchStatus";
+import { RatingsStrip } from "../components/ratings";
 import { TrailerDialog } from "../components/trailer";
 import { trailerIds } from "../lib/trailers";
 
@@ -38,21 +39,50 @@ export function Title() {
 
   if (!valid) return <EmptyState className="pt-32" title="That link doesn’t point to a title" />;
   if (meta.error)
-    return (
+    return meta.error.message === "Not found" ? (
+      <EmptyState
+        className="min-h-[70dvh] pt-24"
+        title="We couldn’t find this title"
+        description="The catalog has nothing at this link. Search for it by name instead."
+        action={<Link to="/search" className={buttonClass()}>Search</Link>}
+      />
+    ) : (
       <EmptyState
         className="min-h-[70dvh] pt-24"
         title="Couldn’t load this title"
-        description="Cinemeta didn’t answer. Check your connection and try again."
+        description="The catalog didn’t answer. Check your connection and try again."
         action={<Button onClick={() => location.reload()}>Try again</Button>}
       />
     );
-  if (!meta.data)
-    return (
-      <div className="grid min-h-dvh place-items-center">
-        <Spinner className="text-fg-faint" />
-      </div>
-    );
+  if (!meta.data) return <TitleSkeleton />;
   return <TitleView key={meta.data.id} meta={meta.data} />;
+}
+
+/** The hero's shape while Cinemeta answers, so the page doesn't jump when it does. */
+function TitleSkeleton() {
+  return (
+    <main className="pb-16" aria-busy>
+      <section className="flex min-h-[78dvh] items-end">
+        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12">
+          <div className="skeleton h-24 w-80 max-w-[80%] rounded-card md:h-32" />
+          <div className="flex flex-col gap-3">
+            <div className="skeleton h-5 w-72 max-w-full rounded-full" />
+            <div className="skeleton h-5 w-56 max-w-full rounded-full" />
+          </div>
+          <div className="flex max-w-[55ch] flex-col gap-2">
+            <div className="skeleton h-4 rounded-full" />
+            <div className="skeleton h-4 rounded-full" />
+            <div className="skeleton h-4 w-2/3 rounded-full" />
+          </div>
+          <div className="mt-2 flex gap-3">
+            <div className="skeleton h-12 w-40 rounded-full" />
+            <div className="skeleton h-12 w-32 rounded-full" />
+          </div>
+          <span role="status" className="sr-only">Loading title…</span>
+        </div>
+      </section>
+    </main>
+  );
 }
 
 function TitleView({ meta }: { meta: Meta }) {
@@ -81,7 +111,8 @@ function TitleView({ meta }: { meta: Meta }) {
   const suggestedIds = new Set(room?.suggestions.map((s) => s.media.videoId));
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
-  const info = useTitleInfo(meta);
+  const infoId = meta.id.startsWith("tt") ? meta.id : meta.imdb_id?.startsWith("tt") ? meta.imdb_id : undefined;
+  const info = useTitleInfo(meta.type, infoId);
   const trailers = useMemo(() => trailerIds(meta, info?.trailer), [meta, info?.trailer]);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
@@ -90,8 +121,14 @@ function TitleView({ meta }: { meta: Meta }) {
   const startAt = target.row && !target.row.finished ? target.row.position : 0;
 
   const year = meta.releaseInfo ?? meta.year;
-  const genres = meta.genres ?? meta.genre ?? [];
-  const facts = [year, meta.runtime, ...genres.slice(0, 3)].filter(Boolean);
+  const item = { id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year };
+  // Kitsu's addon fills imdbRating with Kitsu's own score; only Cinemeta's is IMDb's.
+  const kitsu = meta.id.startsWith("kitsu:");
+  const scores = publicScores(info?.ratings, {
+    imdb: kitsu ? undefined : parseRating(meta.imdbRating),
+    kitsu: kitsu ? parseRating(meta.imdbRating) : undefined,
+    anime: kitsu || !!info?.ratings.mal,
+  });
 
   const baseLabel =
     meta.type === "movie"
@@ -122,7 +159,7 @@ function TitleView({ meta }: { meta: Meta }) {
         : "You’re in a party. Suggest this for when they get here, or play it now.";
   const playButton = (primary = true, label = playLabel, before?: () => void) => (
     <Button
-      variant={primary ? "primary" : "secondary"}
+      variant={primary ? "primary" : "glass"}
       size="lg"
       loading={starting}
       icon={<PlayIcon weight="fill" />}
@@ -139,13 +176,14 @@ function TitleView({ meta }: { meta: Meta }) {
   );
   const suggestButton = (primary: boolean) => (
     <Button
-      variant={primary ? "primary" : "secondary"}
+      variant={primary ? "primary" : "glass"}
       size="lg"
       icon={<SuggestIcon done={suggested} />}
       aria-disabled={suggested || undefined}
       onClick={suggested ? undefined : () => void suggest(targetMedia)}
+      className="min-w-0"
     >
-      {suggested ? `Suggested${which}` : `Suggest${which}`}
+      <span className="truncate">{suggested ? `Suggested${which}` : `Suggest${which}`}</span>
     </Button>
   );
 
@@ -164,24 +202,11 @@ function TitleView({ meta }: { meta: Meta }) {
 
         <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12">
           <TitleArt imdbId={meta.id} name={meta.name} logo={meta.logo} size="page" />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-fg-muted">
-            {meta.imdbRating && (
-              <span className="inline-flex items-center gap-1 font-medium text-fg">
-                <StarIcon weight="fill" className="-mb-px text-accent" />
-                <span className="tabular-nums">{meta.imdbRating}</span>
-              </span>
-            )}
-            {facts.map((f, i) => (
-              <span key={i} className="flex items-center gap-3">
-                {(i > 0 || meta.imdbRating) && <span aria-hidden className="size-1 rounded-full bg-fg-faint" />}
-                {f}
-              </span>
-            ))}
+          <div className="flex flex-col gap-3">
+            <Facts meta={meta} certification={info?.certification ?? undefined} />
+            <RatingsStrip scores={scores} loading={!!infoId && info === undefined} />
           </div>
-          <Ratings meta={meta} info={info} />
-          {meta.description && (
-            <Description text={meta.description} />
-          )}
+          {meta.description && <Description text={meta.description} />}
           {target.row && (
             <div className="flex max-w-sm items-center gap-3">
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
@@ -190,7 +215,7 @@ function TitleView({ meta }: { meta: Meta }) {
                   style={{ width: `${(target.row.position / target.row.duration) * 100}%` }}
                 />
               </div>
-              <span className="shrink-0 text-caption text-fg-faint tabular-nums">
+              <span className="shrink-0 text-caption text-fg-muted tabular-nums">
                 {timeLeft(target.row.position, target.row.duration)}
               </span>
             </div>
@@ -205,32 +230,35 @@ function TitleView({ meta }: { meta: Meta }) {
               {partyLine}
             </p>
           )}
-          {/* Outside picking, phones give Play and Trailer the first row and the icons the second. */}
-          <div
-            className={cx(
-              "mt-2 gap-3",
-              trailers.length && !picking ? "grid grid-cols-[minmax(0,1fr)_auto] md:flex md:flex-wrap md:items-center" : "flex flex-wrap items-center",
-            )}
-          >
-            {picking && pickingWith.length ? (
-              <>
-                {suggestButton(true)}
-                {playButton(false, target.row ? "Resume now" : "Play now")}
-              </>
-            ) : picking ? (
-              <>
-                {playButton()}
-                {suggestButton(false)}
-              </>
-            ) : (
-              playButton()
-            )}
-            {trailers.length > 0 && (
-              <Button variant="glass" size="lg" icon={<MonitorPlayIcon />} onClick={() => setTrailerOpen(true)}>
-                Trailer
-              </Button>
-            )}
-            <div className={cx("flex flex-wrap items-center gap-3", trailers.length && !picking ? "col-span-2 md:contents" : "contents")}>
+          {/*
+            One solid action leads (Play, or Suggest while picking with someone), Trailer beside it. The rest
+            are quiet glass: where you stand with the title, your rating, watching together, and sources.
+            Phones give each group its own row.
+          */}
+          <div className="mt-2 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+            <div className="flex flex-wrap gap-3 *:max-md:flex-1">
+              {picking && pickingWith.length ? (
+                <>
+                  {suggestButton(true)}
+                  {playButton(false, target.row ? "Resume now" : "Play now")}
+                </>
+              ) : picking ? (
+                <>
+                  {playButton()}
+                  {suggestButton(false)}
+                </>
+              ) : (
+                playButton()
+              )}
+              {trailers.length > 0 && (
+                <Button variant="glass" size="lg" icon={<MonitorPlayIcon />} onClick={() => setTrailerOpen(true)} className="max-md:flex-none!">
+                  Trailer
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2 md:gap-3">
+              <ListButton item={item} className="max-md:flex-1 max-md:pr-4 max-md:pl-3.5" />
+              <RateButton item={item} className="max-md:pr-4 max-md:pl-3.5" />
               {picking ? null : party ? (
                 <AfterThisButton
                   size="lg"
@@ -247,9 +275,6 @@ function TitleView({ meta }: { meta: Meta }) {
                   <UsersThreeIcon />
                 </IconButton>
               )}
-              <SaveButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
-              <StatusButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
-              <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
               <IconButton
                 label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
                 size="lg"
@@ -260,12 +285,7 @@ function TitleView({ meta }: { meta: Meta }) {
               </IconButton>
             </div>
           </div>
-          {(meta.cast?.length || meta.director?.length) && (
-            <p className="max-w-[60ch] truncate text-body text-fg-faint">
-              {meta.director?.length ? <>Directed by {meta.director.slice(0, 2).join(", ")}. </> : null}
-              {meta.cast?.length ? <>With {meta.cast.slice(0, 4).join(", ")}</> : null}
-            </p>
-          )}
+          <Credits meta={meta} />
         </div>
       </section>
 
@@ -318,6 +338,72 @@ function TitleView({ meta }: { meta: Meta }) {
   );
 }
 
+/** "166 min" as "2 h 46 min", the way the rest of Krida writes durations. */
+function runtimeLabel(runtime?: string) {
+  const minutes = Number(/^(\d+)\s*min$/i.exec(runtime?.trim() ?? "")?.[1]);
+  if (!minutes) return runtime;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+}
+
+/** Year, length, genres, then the certification once MDBList has it (last, so nothing before it moves). */
+function Facts({ meta, certification }: { meta: Meta; certification?: string }) {
+  // Kitsu writes year ranges with a hyphen; Cinemeta with an en dash.
+  const year = (meta.releaseInfo ?? meta.year)?.replace(/^(\d{4})-(?=\d{4}$|$)/, "$1–");
+  const episodes = (meta.videos ?? []).filter((v) => v.season > 0);
+  const seasons = new Set(episodes.map((v) => v.season)).size;
+  const length =
+    meta.type === "movie"
+      ? runtimeLabel(meta.runtime)
+      : seasons > 1
+        ? `${seasons} seasons`
+        : episodes.length
+          ? `${episodes.length.toLocaleString("en-US")} ${episodes.length === 1 ? "episode" : "episodes"}`
+          : undefined;
+  const genres = (meta.genres ?? meta.genre ?? []).slice(0, 3).join(", ");
+  const facts = [year, length, genres].filter(Boolean);
+  if (!facts.length && !certification) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-fg-muted">
+      {facts.map((f, i) => (
+        <span key={i} className="flex items-center gap-2">
+          {i > 0 && <span aria-hidden className="size-1 rounded-full bg-fg-faint" />}
+          <span className={cx(i < 2 && "tabular-nums")}>{f}</span>
+        </span>
+      ))}
+      {certification && (
+        <span className="ml-1 rounded-[4px] px-1.5 text-caption font-medium text-fg-muted ring-1 ring-fg-faint ring-inset">
+          {certification}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** Who made it and who's in it: quiet, under the buttons, for the curious. */
+function Credits({ meta }: { meta: Meta }) {
+  const directors = meta.director?.slice(0, 2) ?? [];
+  const cast = meta.cast?.slice(0, 5) ?? [];
+  if (!directors.length && !cast.length) return null;
+  return (
+    <dl className="grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
+      {directors.length > 0 && (
+        <>
+          <dt className="text-fg-faint">{directors.length > 1 ? "Directors" : "Director"}</dt>
+          <dd className="truncate text-fg-muted">{directors.join(", ")}</dd>
+        </>
+      )}
+      {cast.length > 0 && (
+        <>
+          <dt className="text-fg-faint">Cast</dt>
+          <dd className="line-clamp-2 text-fg-muted">{cast.join(", ")}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
 function Episodes({
   meta,
   progress,
@@ -341,6 +427,13 @@ function Episodes({
   suggestedIds: Set<string>;
   watchedElsewhere: Set<string>;
 }) {
+  const { token } = useAuthed();
+  // The same subscription as the Rate button, so episode scores appear the moment they're saved.
+  const ratings = useQuery(api.ratings.details, { token, id: meta.id });
+  const episodeScores = useMemo(
+    () => new Map((ratings?.parts ?? []).filter((p) => p.episode !== undefined && p.rating !== null).map((p) => [`${p.season}:${p.episode}`, p.rating!])),
+    [ratings?.parts],
+  );
   const seasons = useMemo(() => {
     const set = new Set((meta.videos ?? []).map((v) => v.season));
     const list = [...set].sort((a, b) => a - b);
@@ -365,62 +458,44 @@ function Episodes({
     if (range >= ranges) setRange(0);
   }, [season, range, ranges]);
   const episodes = ranges > 1 ? inSeason.slice(range * PAGE, range * PAGE + PAGE) : inSeason;
+  const watched = (v: Video) => !!byVideo.get(v.id)?.finished || (!byVideo.get(v.id) && watchedElsewhere.has(`${v.season}:${v.episode}`));
+  const watchedCount = inSeason.filter(watched).length;
 
   if (seasons.length === 0)
-    return <EmptyState title="No episodes listed yet" description="Cinemeta has no episode list for this show." />;
+    return <EmptyState title="No episodes listed yet" description="The catalog has no episode list for this show." />;
 
   return (
-    <section className="flex flex-col gap-4 px-4 md:px-12">
-      <div className="flex items-center gap-4">
-        <h2 className="shrink-0 text-title font-semibold">Episodes</h2>
-        <div role="tablist" aria-label="Seasons" className="flex min-w-0 gap-1 overflow-x-auto scrollbar-none">
-          {seasons.map((s) => {
-            const active = s === season;
-            return (
-              <button
-                key={s}
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSeason(s)}
-                className={cx(
-                  "relative h-9 shrink-0 rounded-full px-4 text-body font-medium",
-                  active ? "text-page" : "text-fg-muted hover:text-fg",
-                )}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="season-pill"
-                    className="absolute inset-0 rounded-full bg-fg"
-                    transition={{ type: "spring", duration: 0.3, bounce: 0 }}
-                  />
-                )}
-                <span className="relative">{s === 0 ? "Specials" : `Season ${s}`}</span>
-              </button>
-            );
-          })}
+    <section aria-labelledby="episodes-heading" className="flex flex-col gap-4 px-4 md:px-12">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex shrink-0 items-baseline gap-3">
+          <h2 id="episodes-heading" className="text-title font-semibold">Episodes</h2>
+          {watchedCount > 0 && (
+            <p className="text-caption text-fg-muted tabular-nums">
+              {watchedCount === inSeason.length ? "All watched" : `${watchedCount} of ${inSeason.length} watched`}
+            </p>
+          )}
         </div>
+        {seasons.length > 1 && (
+          <div className="-mx-4 min-w-0 px-4 sm:mx-0 sm:px-0">
+            <Segmented
+              label="Seasons"
+              value={String(season)}
+              onChange={(s) => setSeason(Number(s))}
+              options={seasons.map((s) => ({ value: String(s), label: s === 0 ? "Specials" : `Season ${s}` }))}
+            />
+          </div>
+        )}
       </div>
       {ranges > 1 && (
-        <div role="tablist" aria-label="Episode ranges" className="-mt-1 flex gap-1 overflow-x-auto scrollbar-none">
-          {Array.from({ length: ranges }).map((_, i) => {
-            const first = inSeason[i * PAGE]?.episode;
-            const last = inSeason[Math.min(inSeason.length, (i + 1) * PAGE) - 1]?.episode;
-            return (
-              <button
-                key={i}
-                role="tab"
-                aria-selected={i === range}
-                onClick={() => setRange(i)}
-                className={cx(
-                  "h-8 shrink-0 rounded-full px-3 text-body font-medium tabular-nums",
-                  i === range ? "bg-white/15 text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
-                )}
-              >
-                {first}–{last}
-              </button>
-            );
-          })}
-        </div>
+        <Segmented
+          label="Episode ranges"
+          value={String(range)}
+          onChange={(r) => setRange(Number(r))}
+          options={Array.from({ length: ranges }, (_, i) => ({
+            value: String(i),
+            label: `${inSeason[i * PAGE]?.episode}–${inSeason[Math.min(inSeason.length, (i + 1) * PAGE) - 1]?.episode}`,
+          }))}
+        />
       )}
       <ol className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
         {episodes.map((v) => (
@@ -428,7 +503,7 @@ function Episodes({
             key={v.id}
             video={v}
             row={byVideo.get(v.id)}
-            imdbId={meta.id}
+            fallbackArt={art.background(meta.id) ?? meta.background}
             onPlay={() => onPlay(v, byVideo.get(v.id))}
             onQueue={() => onQueue(v)}
             onSuggest={() => onSuggest(v)}
@@ -436,6 +511,7 @@ function Episodes({
             lined={nextId === v.id}
             suggested={suggestedIds.has(v.id)}
             watchedElsewhere={watchedElsewhere.has(`${v.season}:${v.episode}`)}
+            score={episodeScores.get(`${v.season}:${v.episode}`)}
           />
         ))}
       </ol>
@@ -446,7 +522,7 @@ function Episodes({
 function EpisodeRow({
   video,
   row,
-  imdbId,
+  fallbackArt,
   onPlay,
   onQueue,
   onSuggest,
@@ -454,10 +530,11 @@ function EpisodeRow({
   lined,
   suggested,
   watchedElsewhere,
+  score,
 }: {
   video: Video;
   row?: ProgressItem;
-  imdbId: string;
+  fallbackArt?: string;
   onPlay: () => void;
   onQueue: () => void;
   onSuggest: () => void;
@@ -465,12 +542,14 @@ function EpisodeRow({
   lined: boolean;
   suggested: boolean;
   watchedElsewhere: boolean;
+  score?: number;
 }) {
   const upcoming = video.released ? new Date(video.released).getTime() > Date.now() : false;
   const released = video.released
     ? new Date(video.released).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : undefined;
   const overview = video.overview ?? video.description;
+  const watched = row?.finished || (watchedElsewhere && !row);
   return (
     <li className="group flex items-start gap-4 rounded-card p-2 hover:bg-white/4">
       <button
@@ -480,8 +559,9 @@ function EpisodeRow({
         aria-label={`Play ${episodeLabel(video.season, video.episode)}, ${episodeTitle(video)}`}
       >
         <Art
-          src={video.thumbnail ?? art.background(imdbId)}
+          src={video.thumbnail ?? fallbackArt}
           alt=""
+          fallbackTitle={episodeLabel(video.season, video.episode)}
           className="aspect-video w-full rounded-[8px] img-outline"
         />
         {!upcoming && (
@@ -505,7 +585,14 @@ function EpisodeRow({
           <p className="min-w-0 flex-1 text-body font-medium text-fg">
             <span className="text-fg-faint tabular-nums">{video.episode}.</span> {episodeTitle(video)}
           </p>
-          {(row?.finished || (watchedElsewhere && !row)) && (
+          {score !== undefined && (
+            <span className="inline-flex shrink-0 items-center gap-1 text-caption font-medium text-fg tabular-nums" title="Your rating">
+              <StarIcon weight="fill" aria-hidden className="text-accent" />
+              {score}
+              <span className="sr-only"> out of 10, your rating</span>
+            </span>
+          )}
+          {watched && (
             <CheckCircleIcon
               weight="fill"
               className="mt-0.5 shrink-0 text-fg-faint"
@@ -533,12 +620,12 @@ function EpisodeRow({
                   label={suggested ? "On the table" : `Suggest ${episodeLabel(video.season, video.episode)}`}
                   aria-pressed={suggested}
                   onClick={suggested ? undefined : onSuggest}
-                  className={cx(suggested && "text-accent")}
+                  className={cx("relative after:absolute after:-inset-1.5", suggested && "text-accent")}
                 >
                   <SuggestIcon done={suggested} />
                 </IconButton>
               ) : (
-                <AfterThisButton lined={lined} onLineUp={onQueue} />
+                <AfterThisButton lined={lined} onLineUp={onQueue} className="relative after:absolute after:-inset-1.5" />
               )}
             </div>
           )}
@@ -591,26 +678,22 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
 type RecItem = FunctionReturnType<typeof api.recs.moreLikeThis>[number];
 type TitleInfo = FunctionReturnType<typeof api.titles.info>;
 const infoCache = new Map<string, TitleInfo>();
+const similarCache = new Map<string, RecItem[]>();
 
-const SIMKL_STATUS = {
-  completed: "Watched",
-  watching: "Watching",
-  hold: "On hold",
-  dropped: "Dropped",
-  plantowatch: "Plan to watch",
-} as const;
-
-/** MDBList's ratings, certification and trailer for a title, fetched once per visit. */
-function useTitleInfo(meta: Meta) {
+/**
+ * MDBList's ratings, certification and trailer for a title, fetched once per visit. Anime with a Kitsu id
+ * asks with the IMDb id the Kitsu addon maps it to. Undefined while loading, null when there's nothing.
+ */
+function useTitleInfo(type: Meta["type"], imdbId: string | undefined) {
   const { token } = useAuthed();
   const load = useAction(api.titles.info);
-  const [info, setInfo] = useState<TitleInfo | undefined>(() => infoCache.get(meta.id));
+  const [info, setInfo] = useState<TitleInfo | undefined>(() => (imdbId ? infoCache.get(imdbId) : null));
   useEffect(() => {
-    if (infoCache.has(meta.id) || !meta.id.startsWith("tt")) return;
+    if (!imdbId || infoCache.has(imdbId)) return;
     let alive = true;
-    load({ token, type: meta.type, id: meta.id }).then(
+    load({ token, type, id: imdbId }).then(
       (r) => {
-        infoCache.set(meta.id, r);
+        infoCache.set(imdbId, r);
         if (alive) setInfo(r);
       },
       () => alive && setInfo(null),
@@ -618,61 +701,36 @@ function useTitleInfo(meta: Meta) {
     return () => {
       alive = false;
     };
-  }, [meta.id, meta.type, token, load]);
+  }, [imdbId, type, token, load]);
   return info;
 }
 
-/**
- * Critics and audiences in one line (MDBList), then where you stand on Simkl. The line keeps its
- * height while ratings load, so the description and buttons below don't jump.
- */
-function Ratings({ meta, info }: { meta: Meta; info: TitleInfo | undefined }) {
-  const { token } = useAuthed();
-  const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
-  const r = info?.ratings;
-  const parts: { label: string; value: string }[] = [];
-  if (r?.tomatoes) parts.push({ label: "Rotten Tomatoes", value: `${r.tomatoes}%` });
-  if (r?.popcorn) parts.push({ label: "Audience", value: `${r.popcorn}%` });
-  if (r?.metacritic) parts.push({ label: "Metacritic", value: String(r.metacritic) });
-  if (r?.letterboxd) parts.push({ label: "Letterboxd", value: r.letterboxd.toFixed(1) });
-  if (r?.mal) parts.push({ label: "MyAnimeList", value: r.mal.toFixed(1) });
-  const status = simkl?.rewatching ? "Rewatching" : simkl?.status ? SIMKL_STATUS[simkl.status] : null;
-  const reserve = meta.id.startsWith("tt") && info === undefined;
-  if (!parts.length && !status && !info?.certification && !reserve) return null;
-  return (
-    <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 text-body text-fg-muted">
-      {info?.certification && (
-        <span className="rounded-[4px] px-1.5 text-caption font-medium text-fg-muted ring-1 ring-fg-faint ring-inset">
-          {info.certification}
-        </span>
-      )}
-      {parts.map((p) => (
-        <span key={p.label}>
-          <span className="font-medium text-fg tabular-nums">{p.value}</span> {p.label}
-        </span>
-      ))}
-      {status && (
-        <span className="inline-flex items-center gap-1.5">
-          {simkl!.status === "completed" && <CheckCircleIcon weight="fill" className="text-fg-faint" />}
-          {status}
-          {simkl!.rating !== null && <span className="text-fg-faint">· you rated it {simkl!.rating}/10</span>}
-        </span>
-      )}
-    </div>
-  );
-}
-const similarCache = new Map<string, RecItem[]>();
-
-/** Long synopses (anime especially) clamp to four lines, with a way to read the rest. */
+/** Long synopses (anime especially) clamp to four lines, with a way to read the rest when they're cut. */
 function Description({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
-  const long = text.length > 320;
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
   return (
-    <div className="flex max-w-[60ch] flex-col items-start gap-1">
-      <p className={cx("text-subhead text-fg-muted", !open && "line-clamp-4")}>{text}</p>
-      {long && (
-        <button onClick={() => setOpen((o) => !o)} className="-ml-1 rounded-full px-1 text-body font-medium text-fg hover:underline">
-          {open ? "Less" : "More"}
+    <div className="flex max-w-[55ch] flex-col items-start gap-1">
+      <p ref={ref} className={cx("text-subhead text-fg-muted", !open && "line-clamp-4")}>
+        {text}
+      </p>
+      {(cut || open) && (
+        <button
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="relative -ml-1 rounded-full px-1 text-body font-medium text-fg after:absolute after:-inset-x-1 after:-inset-y-3 hover:underline"
+        >
+          {open ? "Show less" : "Read more"}
         </button>
       )}
     </div>

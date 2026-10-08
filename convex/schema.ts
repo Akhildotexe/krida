@@ -75,6 +75,7 @@ export const ratingsValidator = v.object({
   metacritic: v.optional(v.number()),
   letterboxd: v.optional(v.number()),
   mal: v.optional(v.number()),
+  tmdb: v.optional(v.number()),
 });
 
 export const trackedStatusValidator = v.union(
