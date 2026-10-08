@@ -40,11 +40,10 @@ import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion } from "./shared";
 import { presenceLine, type Presence } from "./presence";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
+import { ReactionPicker } from "./soundboard";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
 export const PANEL_WIDTH = "md:w-[380px]";
-
-export const REACTIONS = ["😂", "😮", "😍", "🔥", "😭", "👏"];
 
 /** Header buttons: 32px for a mouse, 44px under a finger. */
 const HEADER_ICON = "text-fg-muted pointer-coarse:size-11";
@@ -500,6 +499,8 @@ export function BrowsePanel({ room, online, onClose }: { room: RoomData; online:
         )}
       </PanelTop>
       <ChatBody room={room} />
+      {/* Out here there's no picture to float over, so reactions rise over the panel instead. */}
+      <ReactionLayer room={room} className="right-6 bottom-24 h-48 w-20" />
     </>
   );
 }
@@ -1072,7 +1073,11 @@ export function ChatBody({ room }: { room: RoomData }) {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
-        className="flex min-h-40 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line px-4 pt-3 pb-4 scroll-fade-y"
+        className={cx(
+          "flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line px-4 pt-3 pb-4 scroll-fade-y",
+          // The board is tall; on a phone sheet the conversation gives it room while it's open.
+          reacting ? "min-h-16" : "min-h-40",
+        )}
       >
         {messages && items.length === 0 && (
           <div className="flex flex-col gap-1 py-6 text-center">
@@ -1093,18 +1098,9 @@ export function ChatBody({ room }: { room: RoomData }) {
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto", transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               exit={{ opacity: 0, height: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="flex justify-between overflow-hidden"
+              className="overflow-hidden"
             >
-              {REACTIONS.map((r) => (
-                <button
-                  key={r}
-                  aria-label={`React ${r}`}
-                  onClick={() => void send({ token, roomId: room._id, kind: "reaction", body: r })}
-                  className="press grid size-11 place-items-center rounded-full text-[22px] hover:bg-white/8"
-                >
-                  {r}
-                </button>
-              ))}
+              <ReactionPicker onReact={(emoji) => void send({ token, roomId: room._id, kind: "reaction", body: emoji })} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1239,8 +1235,8 @@ function ActivityBlock({ lines, nameOf }: { lines: Activity[]; nameOf: (id: stri
   );
 }
 
-/** Reactions float up over the picture for a moment, then leave. */
-export function ReactionLayer({ room, className }: { room: RoomData; className?: string }) {
+/** Reactions float up over the picture for a moment, then leave. `className` places and sizes the column. */
+export function ReactionLayer({ room, className }: { room: RoomData; className: string }) {
   const { token } = useAuthed();
   const messages = useQuery(api.messages.list, { token, roomId: room._id });
   const mountedAt = useRef(Date.now());
@@ -1257,7 +1253,7 @@ export function ReactionLayer({ room, className }: { room: RoomData; className?:
     setNow(Date.now());
   }, [messages]);
   return (
-    <div className={cx("pointer-events-none absolute right-8 bottom-28 h-64 w-24", className)}>
+    <div className={cx("pointer-events-none absolute", className)}>
       <AnimatePresence>
         {recent.map((r, i) => (
           <motion.span

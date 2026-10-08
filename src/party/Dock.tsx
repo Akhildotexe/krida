@@ -10,6 +10,7 @@ import { usePartyPanel } from "../components/partyEntry";
 import { cx } from "../components/ui";
 import { BrowsePanel, useUnread } from "./panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
+import { useReactionSounds } from "./soundboard";
 import { ONLINE_MS, useNow, type RoomData } from "./shared";
 
 function useMedia(query: string) {
@@ -59,6 +60,7 @@ function DockFor({ room }: { room: RoomData }) {
   useEventToasts(room, open);
   // The header pill and the Party tab show the count; the blip plays from here, once.
   useUnread(room._id, open, true);
+  useReactionSounds(room._id);
 
   // The party picked something: everyone who was picking with it goes to the player. Switching
   // titles mid-watch doesn't pull back someone who stepped out. Back to picking opens the panel.
