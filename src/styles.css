@@ -82,6 +82,10 @@
     color-scheme: dark;
     scrollbar-gutter: stable;
     scroll-padding-top: 80px;
+    /* Phones: the tab bar covers the bottom, so focus and scroll-into-view stop above it. */
+    @media (width < 48rem) {
+      scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+    }
     -webkit-tap-highlight-color: transparent;
   }
   body {
@@ -200,6 +204,28 @@ html[data-dock] {
       fade-start linear both,
       fade-end linear both;
     animation-timeline: scroll(self x);
+    animation-range:
+      0 48px,
+      calc(100% - 48px) 100%;
+  }
+}
+
+/* Lists that scroll down (the party chat) fade the same way, top and bottom. */
+@utility scroll-fade-y {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
+  @supports (animation-timeline: scroll()) {
+    animation:
+      fade-start linear both,
+      fade-end linear both;
+    animation-timeline: scroll(self y);
     animation-range:
       0 48px,
       calc(100% - 48px) 100%;

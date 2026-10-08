@@ -8,8 +8,9 @@ import { chromium } from "playwright-core";
 
 const [base = "http://localhost:5173", nameA = "Party-QA-A", nameB = "Party-QA-B"] = process.argv.slice(2);
 const password = process.env.KRIDA_QA_PASSWORD;
-if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !nameA.startsWith("Party-QA-") || !nameB.startsWith("Party-QA-") || !password)
-  throw new Error("Use a local dev URL, two Party-QA-* profiles and KRIDA_QA_PASSWORD.");
+const qa = /^(Party|Nav)-QA-/;
+if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !qa.test(nameA) || !qa.test(nameB) || !password)
+  throw new Error("Use a local dev URL, two Party-QA-* or Nav-QA-* profiles and KRIDA_QA_PASSWORD.");
 const out = ".critly/local/party-panel";
 await mkdir(out, { recursive: true });
 
@@ -67,7 +68,7 @@ try {
   await b.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Join", exact: true }).click();
   await panel(b).waitFor();
   assert.equal(new URL(b.url()).pathname, "/");
-  await panel(a).getByText(`${nameB} · here`).waitFor({ timeout: 20000 });
+  await panel(a).getByText(`You and ${nameB} are here`).waitFor({ timeout: 20000 });
   passed("joining a picking party opens the panel instead of a lobby page");
 
   // A suggests from a title page; Suggest leads because B is here.
@@ -112,7 +113,9 @@ try {
   // A steps out: the panel shows what's on and the way back.
   await a.getByRole("button", { name: "Back" }).first().click();
   await a.waitForURL((url) => !url.pathname.startsWith("/watch/"));
-  if (!(await panel(a).isVisible())) await a.getByRole("button", { name: /^Party,/ }).click();
+  // The panel comes back as it was left once the party loads; toggling before then would close it.
+  if (!(await panel(a).waitFor({ timeout: 4000 }).then(() => true, () => false)))
+    await a.getByRole("button", { name: /^Party,/ }).click();
   await panel(a).getByRole("button", { name: "Back to the player" }).waitFor();
   await shot(a, "a-stepped-out");
   passed("stepping out of the player keeps the party in the panel");

@@ -2,15 +2,27 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
 
+const LIMIT = 60;
+// Reactions only matter for the moment they float over the picture, so only the newest few share
+// the window the conversation is read from; a burst of laughing can't push the chat out of it.
+const REACTIONS_KEPT = 12;
+const SCAN = 400;
+
 export const list = query({
   args: { token: v.string(), roomId: v.id("rooms") },
   handler: async (ctx, { token, roomId }) => {
     await requireProfile(ctx, token);
-    const rows = await ctx.db
+    const rows = [];
+    let reactions = 0;
+    let scanned = 0;
+    for await (const row of ctx.db
       .query("messages")
       .withIndex("by_room", (q) => q.eq("roomId", roomId))
-      .order("desc")
-      .take(60);
+      .order("desc")) {
+      if (rows.length >= LIMIT || ++scanned > SCAN) break;
+      if (row.kind === "reaction" && ++reactions > REACTIONS_KEPT) continue;
+      rows.push(row);
+    }
     return rows.reverse();
   },
 });
