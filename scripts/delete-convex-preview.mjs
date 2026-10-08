@@ -15,8 +15,10 @@ export function previewsFor(deployments, branch) {
 
 async function api(token, path, init) {
   const res = await fetch(`${API}${path}`, { ...init, headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path}: ${res.status} ${await res.text()}`);
-  return res.json();
+  const body = await res.text();
+  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path}: ${res.status} ${body}`);
+  // Deleting answers 200 with an empty body.
+  return body ? JSON.parse(body) : null;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
