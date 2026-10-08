@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
@@ -20,13 +20,13 @@ import {
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
-import { art, episodeTitle, getMeta, useAsync, type Video } from "../lib/cinemeta";
+import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Video } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { errorMessage, mediaFor, type Media } from "../lib/play";
-import { playAdd, playMessage, playSend } from "../lib/sound";
+import { playAdd, playMessage, playRemove, playSend } from "../lib/sound";
 import { Art } from "../components/artwork";
 import { Avatar, Button, cx, IconButton } from "../components/ui";
-import { mediaLabel, useServerNow, type Member, type RoomData } from "./shared";
+import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion } from "./shared";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
 export const PANEL_WIDTH = "md:w-[380px]";
@@ -68,6 +68,11 @@ export function useChatOverlayPref() {
     setOn(value);
   };
   return [on, set] as const;
+}
+
+/** The party's own address, wherever in the app you copy it from. */
+function partyLink(roomId: string) {
+  return `${location.origin}/watch/${roomId}`;
 }
 
 /** "You and Friend" for whoever is here right now. */
@@ -158,7 +163,7 @@ function MenuItem({
   );
 }
 
-/** Copy link, back to picking, chat over video, leave: the things you do rarely. */
+/** Back to picking, chat over video, leave: the things you do rarely. */
 function PartyMenu({ room, inPlayer }: { room: RoomData; inPlayer?: boolean }) {
   const { token } = useAuthed();
   const navigate = useNavigate();
@@ -169,17 +174,6 @@ function PartyMenu({ room, inPlayer }: { room: RoomData; inPlayer?: boolean }) {
     <Menu label="More party options">
       {(close) => (
         <>
-          <MenuItem
-            icon={<LinkIcon />}
-            onClick={() => {
-              void navigator.clipboard.writeText(location.href).catch(() => {});
-              playAdd();
-              toast("Party link copied", { description: "It opens after signing in." });
-              close();
-            }}
-          >
-            Copy party link
-          </MenuItem>
           {inPlayer && (
             <MenuItem icon={<ChatTextIcon />} checked={overlay} onClick={() => setOverlay(!overlay)}>
               Show chat over the video
@@ -198,14 +192,14 @@ function PartyMenu({ room, inPlayer }: { room: RoomData; inPlayer?: boolean }) {
           )}
           {room.kind === "party" && (
             <>
-              <div className="my-1 h-px bg-line" />
+              {(inPlayer || room.status !== "idle") && <div className="my-1 h-px bg-line" />}
               <MenuItem
                 icon={<SignOutIcon />}
                 danger
                 onClick={async () => {
                   close();
                   await leave({ token, roomId: room._id, announce: true });
-                  navigate("/");
+                  if (inPlayer) navigate("/");
                 }}
               >
                 Leave party
@@ -218,7 +212,7 @@ function PartyMenu({ room, inPlayer }: { room: RoomData; inPlayer?: boolean }) {
   );
 }
 
-function CopyLinkButton() {
+function CopyLinkButton({ roomId }: { roomId: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <IconButton
@@ -226,7 +220,7 @@ function CopyLinkButton() {
       className="text-fg-muted"
       label={copied ? "Link copied" : "Copy party link (opens after signing in)"}
       onClick={async () => {
-        await navigator.clipboard.writeText(location.href).catch(() => {});
+        await navigator.clipboard.writeText(partyLink(roomId)).catch(() => {});
         playAdd();
         setCopied(true);
         setTimeout(() => setCopied(false), 1600);
@@ -327,8 +321,60 @@ export type UpNext =
   | { kind: "none" };
 
 /**
- * Everything about the party while something is on: who's here, what comes next, and the
- * conversation. Episodes swaps in over the chat and back.
+ * What comes after this: whatever someone lined up, then the next episode, unless someone said stop.
+ * `stoppedNext` is what would have played, for the end card's "Play it anyway".
+ */
+export function useUpNext(room: RoomData) {
+  const media = room.media;
+  const series = useAsync(media?.type === "series" ? `meta:series:${media.imdbId}` : null, () =>
+    getMeta("series", media!.imdbId),
+  );
+  const nextEp = series.data && media ? nextEpisode(series.data, media.videoId) : undefined;
+  const autoNext = series.data && nextEp ? mediaFor(series.data, nextEp) : undefined;
+  const stopped = !!media && room.stopAfter?.videoId === media.videoId;
+  const upNext: UpNext = !media
+    ? { kind: "none" }
+    : stopped
+      ? { kind: "stopped", by: room.stopAfter!.by }
+      : room.next
+        ? { kind: "next", media: room.next.media as Media, addedBy: room.next.addedBy }
+        : autoNext
+          ? { kind: "episode", media: autoNext, thumbnail: nextEp?.thumbnail }
+          : { kind: "none" };
+  const stoppedNext = stopped ? ((room.next?.media as Media | undefined) ?? autoNext) : undefined;
+  return { upNext, stoppedNext };
+}
+
+/** "Party", with the link, the rarely used options and a way to close. */
+function PartyHeader({
+  room,
+  subtitle,
+  inPlayer,
+  onClose,
+}: {
+  room: RoomData;
+  subtitle?: string;
+  inPlayer?: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1 pt-3 pr-2.5 pb-1 pl-5">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-title font-semibold">Party</h2>
+        {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+      </div>
+      <CopyLinkButton roomId={room._id} />
+      <PartyMenu room={room} inPlayer={inPlayer} />
+      <IconButton label="Close" size="sm" className="text-fg-muted" onClick={onClose}>
+        <XIcon />
+      </IconButton>
+    </div>
+  );
+}
+
+/**
+ * The party inside the player: who isn't here, what comes next, and the conversation. Episodes
+ * swaps in over the chat and back.
  */
 export function PartyPanel({
   room,
@@ -349,25 +395,18 @@ export function PartyPanel({
         <EpisodesView room={room} online={online} onBack={() => setView("chat")} onClose={onClose} />
       ) : (
         <>
-          <div className="flex shrink-0 items-center gap-3 py-3 pr-3 pl-5">
-            <span className="flex shrink-0 -space-x-2">
-              {online.slice(0, 3).map((m) => (
-                <Avatar key={m._id} name={m.name} hue={m.hue} size={28} className="ring-2 ring-raised" />
-              ))}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-subhead font-semibold">Party</span>
-              <span className="block truncate text-caption text-fg-faint">
-                {hereLine(online)} · {room.status === "ready" ? "watching" : "getting ready"}
-              </span>
-            </span>
-            <PartyMenu room={room} inPlayer />
-            <IconButton label="Close" size="sm" className="text-fg-muted" onClick={onClose}>
-              <XIcon />
-            </IconButton>
-          </div>
+          <PartyHeader
+            room={room}
+            inPlayer
+            subtitle={`${hereLine(online)} · ${room.status === "ready" ? "watching" : "getting ready"}`}
+            onClose={onClose}
+          />
           <PeopleList room={room} online={online} onlyAbsent />
-          {room.media && <NextCard room={room} upNext={upNext} onEpisodes={isSeries ? () => setView("episodes") : undefined} />}
+          {room.media && (
+            <div className="pt-2">
+              <NextCard room={room} upNext={upNext} onEpisodes={isSeries ? () => setView("episodes") : undefined} />
+            </div>
+          )}
           <ChatBody room={room} />
         </>
       )}
@@ -375,23 +414,199 @@ export function PartyPanel({
   );
 }
 
-/** The lobby's sidebar (and its sheet on phones): who's here, then the conversation. */
-export function LobbyParty({ room, online, onClose }: { room: RoomData; online: Member[]; onClose?: () => void }) {
+/**
+ * The party while you browse: who's here, then what's on the table (picking) or what's playing and
+ * what's next (watching), then the conversation.
+ */
+export function BrowsePanel({ room, online, onClose }: { room: RoomData; online: Member[]; onClose: () => void }) {
+  const navigate = useNavigate();
+  const { upNext } = useUpNext(room);
+  const media = room.media;
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 pt-4 pr-3 pb-2 pl-5">
-        <h2 className="flex-1 text-title font-semibold">Party</h2>
-        <CopyLinkButton />
-        <PartyMenu room={room} />
-        {onClose && (
-          <IconButton label="Close" size="sm" className="text-fg-muted" onClick={onClose}>
-            <XIcon />
-          </IconButton>
-        )}
-      </div>
+      <PartyHeader room={room} onClose={onClose} />
       <PeopleList room={room} online={online} />
+      {room.status === "idle" || !media ? (
+        <Table room={room} online={online} />
+      ) : (
+        <div className="flex shrink-0 flex-col gap-2">
+          <NowCard room={room} media={media as Media} />
+          <NextCard
+            room={room}
+            upNext={upNext}
+            onEpisodes={media.type === "series" ? () => navigate(`/title/series/${media.imdbId}`) : undefined}
+          />
+        </div>
+      )}
+      <div className="mx-5 mt-3 h-px shrink-0 bg-line" />
       <ChatBody room={room} />
     </>
+  );
+}
+
+/** What the party is watching right now, and the way back to it. */
+function NowCard({ room, media }: { room: RoomData; media: Media }) {
+  const navigate = useNavigate();
+  const now = useServerNow(1000);
+  const p = room.playback;
+  const position = p.playing ? p.position + (now - p.anchorAt) / 1000 : p.position;
+  const duration = room.stream?.duration;
+  const failed = room.status === "error";
+  const ready = room.status === "ready";
+  const state = failed ? "Couldn’t start" : !ready ? "Getting it ready" : p.playing ? "Playing" : "Paused";
+  const detail = failed ? room.error : !ready ? room.step : duration ? timeLeft(position, duration) : undefined;
+  return (
+    <div className="mx-3 flex shrink-0 flex-col gap-3 rounded-card bg-white/5 p-3">
+      <div className="flex items-center gap-3">
+        <Thumb media={media} wide />
+        <div className="min-w-0">
+          <p className={cx("text-caption font-semibold", failed ? "text-danger" : "text-fg-faint")}>{state}</p>
+          <p className="truncate text-body font-medium" title={mediaLabel(media)}>
+            {mediaLabel(media)}
+          </p>
+          {detail && <p className="truncate text-caption text-fg-faint tabular-nums">{detail}</p>}
+        </div>
+      </div>
+      <Button
+        variant="primary"
+        className="w-full"
+        icon={<PlayIcon weight="fill" />}
+        onClick={() => navigate(`/watch/${room._id}`)}
+      >
+        Back to the player
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The table: what's been suggested while picking
+
+/** What's been suggested, who's in for each, and the countdown when everyone is. */
+function Table({ room, online }: { room: RoomData; online: Member[] }) {
+  const here = online.filter((m) => m.watching || m.isMe);
+  const list = room.suggestions;
+  return (
+    <section className="flex max-h-[45%] min-h-0 shrink-0 flex-col pt-2">
+      <h3 className="flex shrink-0 items-baseline gap-1.5 px-5 pb-1.5 text-body font-medium text-fg-muted">
+        On the table
+        {list.length > 0 && <span className="text-fg-faint tabular-nums">{list.length}</span>}
+      </h3>
+      {list.length === 0 ? (
+        <p className="px-5 text-body text-fg-faint">
+          {here.length > 1
+            ? "Nothing yet. Press Suggest on any title. It starts when you’re all in."
+            : "Nothing yet. Suggest something for when they get here, or press Play to start now."}
+        </p>
+      ) : (
+        <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-3">
+          {list.map((item, i) => (
+            <SuggestionRow key={item.id} room={room} item={item} index={i} here={here} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Suggestion; index: number; here: Member[] }) {
+  const { token, me } = useAuthed();
+  const profiles = useQuery(api.profiles.list);
+  const vote = useMutation(api.rooms.vote);
+  const play = useMutation(api.rooms.playSuggestion);
+  const cancel = useMutation(api.rooms.cancelStart);
+  const remove = useMutation(api.rooms.removeSuggestion);
+  const restore = useMutation(api.rooms.restoreSuggestion);
+  const now = useServerNow(250);
+  const name = (id: string) => profiles?.find((p) => p._id === id)?.name ?? "Someone";
+
+  const m = item.media;
+  const starting = room.starting?.suggestionId === item.id ? room.starting : undefined;
+  const countdown = starting ? Math.max(1, Math.ceil((starting.at - now) / 1000)) : 0;
+  const someoneElseStarting = !!room.starting && !starting;
+  const iAmIn = item.inIds.includes(me._id);
+  const waitingOn = here.filter((p) => !item.inIds.includes(p._id));
+  const alone = here.length < 2;
+  const by = item.by === me._id ? "You suggested" : `${name(item.by)} suggested`;
+
+  const status = starting
+    ? `Starting in ${countdown}`
+    : alone
+      ? by
+      : iAmIn
+        ? waitingOn.length
+          ? `You’re in · waiting for ${waitingOn.map((p) => p.name).join(" and ")}`
+          : "Everyone’s in"
+        : `${by} · waiting for you`;
+
+  return (
+    <li
+      className={cx(
+        "group flex items-center gap-2 rounded-control p-2",
+        starting ? "bg-accent/10 ring-[1.5px] ring-accent ring-inset" : "hover:bg-white/4",
+      )}
+    >
+      <Link
+        to={`/title/${m.type}/${m.imdbId}`}
+        aria-label={`Open ${m.name}`}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-[6px] outline-offset-2"
+      >
+        <Thumb media={m} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium" title={mediaLabel(m)}>
+            {mediaLabel(m)}
+          </span>
+          <span
+            className={cx("block truncate text-caption tabular-nums", starting ? "font-semibold text-accent" : "text-fg-faint")}
+            aria-live={starting ? "polite" : undefined}
+          >
+            {status}
+          </span>
+        </span>
+      </Link>
+      {starting ? (
+        <Button variant="ghost" className="h-8 shrink-0 px-3" onClick={() => void cancel({ token, roomId: room._id })}>
+          Cancel
+        </Button>
+      ) : alone || iAmIn ? (
+        <Button
+          variant={alone && !someoneElseStarting ? "primary" : "secondary"}
+          className="h-8 shrink-0 px-3"
+          icon={<PlayIcon weight="fill" />}
+          onClick={() => void play({ token, roomId: room._id, suggestionId: item.id })}
+        >
+          Play now
+        </Button>
+      ) : (
+        <Button
+          variant={someoneElseStarting ? "secondary" : "primary"}
+          className="h-8 shrink-0 px-3"
+          onClick={() => {
+            playAdd();
+            void vote({ token, roomId: room._id, suggestionId: item.id, in: true });
+          }}
+        >
+          I’m in
+        </Button>
+      )}
+      {!starting && (
+        <IconButton
+          label={`Take ${m.name} off the table`}
+          size="sm"
+          className="-mr-1 shrink-0 text-fg-faint md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+          onClick={async () => {
+            await remove({ token, roomId: room._id, suggestionId: item.id });
+            playRemove();
+            toast(`Took ${m.name} off the table`, {
+              duration: 5000,
+              action: { label: "Undo", onClick: () => void restore({ token, roomId: room._id, item, index }) },
+            });
+          }}
+        >
+          <XIcon />
+        </IconButton>
+      )}
+    </li>
   );
 }
 
@@ -419,7 +634,9 @@ export function PeopleList({ room, online, onlyAbsent }: { room: RoomData; onlin
         ? here.buffering
           ? "buffering"
           : here.watching
-            ? "here"
+            ? room.status === "idle"
+              ? "here"
+              : "watching"
             : "browsing"
         : member
           ? "away"
@@ -436,7 +653,7 @@ export function PeopleList({ room, online, onlyAbsent }: { room: RoomData; onlin
 
   if (rows.length === 0) return null;
   return (
-    <ul className={cx("flex shrink-0 flex-col px-5", onlyAbsent ? "pb-2" : "pb-3")}>
+    <ul className={cx("flex shrink-0 flex-col px-5", onlyAbsent ? "pb-1" : "pb-2")}>
       {rows.map(({ p, here, member, pending, status }) => (
         <li key={p._id} className="flex h-11 items-center gap-3">
           <span className={cx("relative shrink-0", !here && "opacity-50")}>
@@ -560,13 +777,17 @@ function NextCard({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext
   return <div className="mx-4 flex shrink-0 flex-col gap-3 rounded-card bg-white/5 p-3">{body}</div>;
 }
 
-function Thumb({ media, thumbnail, dim }: { media: Media; thumbnail?: string; dim?: boolean }) {
+function Thumb({ media, thumbnail, dim, wide }: { media: Media; thumbnail?: string; dim?: boolean; wide?: boolean }) {
   return (
     <Art
       src={thumbnail ?? media.background ?? art.background(media.imdbId)}
       alt=""
       fallbackTitle={media.name}
-      className={cx("aspect-video w-[72px] shrink-0 rounded-[6px] img-outline", dim && "brightness-50 grayscale")}
+      className={cx(
+        "aspect-video shrink-0 rounded-[6px] img-outline",
+        wide ? "w-24" : "w-[72px]",
+        dim && "brightness-50 grayscale",
+      )}
     />
   );
 }

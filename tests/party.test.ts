@@ -1,0 +1,122 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { sha256 } from "../convex/lib/auth";
+
+const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
+const now = Date.parse("2026-10-07T20:00:00Z");
+const dune = { type: "movie" as const, imdbId: "tt15239678", videoId: "tt15239678", name: "Dune: Part Two" };
+
+/** Two profiles, signed in, and an empty party one of them started for the other. */
+async function party() {
+  const t = convexTest(schema, modules);
+  const profile = async (name: string, token: string) =>
+    await t.run(async (ctx) => {
+      const id = await ctx.db.insert("profiles", {
+        name, hue: 145, passwordHash: "unused", salt: "unused", order: 0,
+        failedAttempts: 0, prefs: { audioLang: "en", sounds: false },
+      });
+      await ctx.db.insert("sessions", { profileId: id, tokenHash: await sha256(token), createdAt: now });
+      return id;
+    });
+  const host = await profile("Kausthubh", "host");
+  const friend = await profile("Sahir", "friend");
+  const roomId = await t.mutation(api.rooms.createParty, { token: "host", inviteIds: [friend] });
+  await t.mutation(api.rooms.join, { token: "friend", roomId });
+  const room = () => t.query(api.rooms.get, { token: "host", roomId });
+  return { t, roomId, host, friend, room };
+}
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+describe("picking from the app with the Party panel", () => {
+  test("an empty party starts out picking, with nothing to play yet", async () => {
+    const { room } = await party();
+    const r = await room();
+    expect(r?.status).toBe("idle");
+    expect(r?.media).toBeUndefined();
+    expect(r?.members.map((m) => m.name).sort()).toEqual(["Kausthubh", "Sahir"]);
+  });
+
+  test("browsing while picking counts as here, so both being in starts the countdown", async () => {
+    const { t, roomId, room } = await party();
+    // What the app sends from any page while the party is picking.
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true });
+    await t.mutation(api.rooms.suggest, { token: "host", roomId, media: dune });
+    expect((await room())?.starting).toBeUndefined();
+
+    const [suggestion] = (await room())!.suggestions;
+    await t.mutation(api.rooms.vote, { token: "friend", roomId, suggestionId: suggestion.id, in: true });
+    const starting = (await room())?.starting;
+    expect(starting?.suggestionId).toBe(suggestion.id);
+
+    // The countdown ends: the party is no longer picking, which sends everyone browsing to the player.
+    await t.mutation(internal.rooms.startSuggestion, { roomId, suggestionId: suggestion.id, at: starting!.at });
+    const started = await room();
+    expect(started?.status).toBe("preparing");
+    expect(started?.media?.videoId).toBe(dune.videoId);
+    expect(started?.suggestions).toEqual([]);
+  });
+
+  test("someone only browsing (not picking) isn't waited for", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: false });
+    await t.mutation(api.rooms.suggest, { token: "host", roomId, media: dune });
+    // Alone in the room, there's nobody to agree with: no countdown, Play now is the way.
+    expect((await room())?.starting).toBeUndefined();
+  });
+
+  test("a friend arriving to pick can be the last one a suggestion was waiting for", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: false });
+    await t.mutation(api.rooms.suggest, { token: "host", roomId, media: dune });
+    const [suggestion] = (await room())!.suggestions;
+    await t.mutation(api.rooms.vote, { token: "friend", roomId, suggestionId: suggestion.id, in: true });
+    expect((await room())?.starting).toBeUndefined();
+    // Their app notices the party is picking and starts counting them as here.
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true });
+    expect((await room())?.starting?.suggestionId).toBe(suggestion.id);
+  });
+
+  test("back to picking clears what was on and keeps the party", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.requestSwitch, { token: "host", roomId, media: dune });
+    expect((await room())?.status).toBe("preparing");
+    await t.mutation(api.rooms.stop, { token: "friend", roomId });
+    const r = await room();
+    expect(r?.status).toBe("idle");
+    expect(r?.media).toBeUndefined();
+    expect(r?.closedAt).toBeUndefined();
+    expect((await t.query(api.rooms.mine, { token: "friend" }))?._id).toBe(roomId);
+  });
+
+  test("cancelling a countdown prevents its scheduled callback from starting playback", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.suggest, { token: "host", roomId, media: dune });
+    const [suggestion] = (await room())!.suggestions;
+    await t.mutation(api.rooms.vote, { token: "friend", roomId, suggestionId: suggestion.id, in: true });
+    const starting = (await room())!.starting!;
+    await t.mutation(api.rooms.cancelStart, { token: "friend", roomId });
+    await t.mutation(internal.rooms.startSuggestion, { roomId, suggestionId: suggestion.id, at: starting.at });
+    expect((await room())?.status).toBe("idle");
+    expect((await room())?.starting).toBeUndefined();
+  });
+
+  test("lining up a title while browsing leaves current playback alone", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.requestSwitch, { token: "host", roomId, media: dune });
+    const next = { type: "series" as const, imdbId: "tt11280740", videoId: "tt11280740:1:1", name: "Severance", season: 1, episode: 1 };
+    await t.mutation(api.rooms.setNext, { token: "friend", roomId, media: next });
+    expect((await room())?.media?.videoId).toBe(dune.videoId);
+    expect((await room())?.next?.media.videoId).toBe(next.videoId);
+    await t.mutation(api.rooms.clearNext, { token: "host", roomId });
+    expect((await room())?.next).toBeUndefined();
+    expect((await room())?.media?.videoId).toBe(dune.videoId);
+  });
+});
