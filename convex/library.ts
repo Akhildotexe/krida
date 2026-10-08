@@ -401,9 +401,6 @@ export const overview = query({
       const rating = f ? scoreOf(f) : t?.rating;
       const entry: Entry = {
         id,
-        rating: rating ?? undefined,
-        imdb: t?.imdb,
-        left: t?.watchedEpisodes && t.totalEpisodes && t.totalEpisodes > t.watchedEpisodes ? t.totalEpisodes - t.watchedEpisodes : undefined,
         type: view?.type ?? p?.media.type ?? t!.type,
         name: view?.name ?? p?.media.name ?? t!.name,
         poster: view?.poster ?? p?.media.poster ?? (t && !t.id.startsWith("tt") ? t.poster : undefined),
