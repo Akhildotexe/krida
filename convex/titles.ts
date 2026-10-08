@@ -13,7 +13,7 @@ import {
   type TmdbItem,
   type TmdbType,
 } from "./lib/tmdb";
-import { trackedFor } from "./simkl";
+import { titleStatus } from "./lib/watchStatus";
 import { ratingsValidator } from "./schema";
 import { parseTags, tagsTitle, type Tags } from "./lib/tags";
 
@@ -614,37 +614,17 @@ export const search = action({
   },
 });
 
-/** Where a profile stands with each title: Krida's own history first, then its Simkl library. */
+/** Where a profile stands with each title, by the shared rule in lib/watchStatus. */
 export const statusFor = internalQuery({
   args: { profileId: v.id("profiles"), ids: v.array(v.string()) },
   handler: async (ctx, { profileId, ids }) => {
-    const unique = [...new Set(ids)];
-    const tracked = await trackedFor(ctx, profileId, unique);
     const out: Record<string, { status?: SearchResult["status"]; progress?: number }> = {};
-    for (const id of unique) {
-      const progress = await ctx.db
-        .query("progress")
-        .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id))
-        .order("desc")
-        .first();
-      const saved = await ctx.db
-        .query("library")
-        .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id))
-        .first();
-      const t = tracked.get(id);
-      const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first();
-      let status: SearchResult["status"];
-      if (local) status = local.state === "completed" ? "watched" : local.state === "plantowatch" ? "planned" : local.state;
-      else if (t?.status === "hold" || t?.status === "dropped") status = t.status;
-      else if (progress?.finished && progress.media.type === "movie") status = "watched";
-      else if (progress) status = "watching";
-      else if (t?.status === "completed") status = "watched";
-      else if (t?.status === "watching") status = "watching";
-      else if (saved) status = "saved";
-      else if (t?.status === "plantowatch") status = "planned";
-      const fraction =
-        progress && !progress.finished && progress.media.type === "movie" ? progress.position / Math.max(1, progress.duration) : undefined;
-      if (status) out[id] = { status, progress: fraction };
+    for (const id of new Set(ids)) {
+      const { status, played, latest, local } = await titleStatus(ctx, profileId, id);
+      const fraction = played?.type === "movie" && !played.finished && latest ? latest.position / Math.max(1, latest.duration) : undefined;
+      // Older search cards tell a chosen Plan to watch from a plain save.
+      if (status) out[id] = { status: status === "completed" ? "watched" : status !== "plantowatch" ? status
+        : local?.state === "plantowatch" ? "planned" : "saved", progress: fraction };
     }
     return out;
   },

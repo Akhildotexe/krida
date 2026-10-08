@@ -3,41 +3,41 @@ import { scoreOf } from "./lib/ratings";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
-import { enqueue, listChangePending } from "./simkl";
+import { enqueue, isStatusChoice, listChangePending, statusOffWatchlist } from "./simkl";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { Infer } from "convex/values";
-import { viewingStateValidator } from "./schema";
-import { syncableStatus } from "./lib/watchStatus";
+import { trackedStatusValidator, viewingStateValidator } from "./schema";
+import { syncableStatus, titleStatus, watchStatusOf, type WatchStatus } from "./lib/watchStatus";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
+type StatusItem = Infer<typeof statusItemValidator>;
 
-export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: Infer<typeof statusItemValidator>, state: Doc<"viewing">["state"]) {
-  if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
-  const now = Date.now();
-  const row = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
+async function writeViewing(ctx: MutationCtx, profileId: Id<"profiles">, item: StatusItem, state: WatchStatus) {
+  const row = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", item.id)).first();
   const { year: _year, ...display } = item;
-  const doc = { profileId: me._id, ...display, state, at: now };
+  const doc = { profileId, ...display, state, at: Date.now() };
   if (row) await ctx.db.replace(row._id, doc);
   else await ctx.db.insert("viewing", doc);
+}
+
+/** The one write path for a watch status: the menu, My list, the rating editor and playback all come here. */
+export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: StatusItem, state: WatchStatus, addedAt?: number) {
+  await writeViewing(ctx, me._id, item, state);
+  // Simkl can't store this one, so My list and anything waiting for Simkl stay as they are.
+  if (!syncableStatus(item.type, item.id, state)) return;
   const listed = await ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", item.id)).take(100);
   if (state === "plantowatch") {
     if (!listed.length) await ctx.db.insert("library", { profileId: me._id, imdbId: item.id, type: item.type,
-      name: item.name, poster: item.poster, year: item.year, addedAt: now });
+      name: item.name, poster: item.poster, year: item.year, addedAt: addedAt ?? Date.now() });
   } else for (const entry of listed) await ctx.db.delete(entry._id);
   // Replace unsent title-level choices together. Claimed writes must finish before the new choice.
   const queued = (await Promise.all([`list:${item.id}`, `status:${item.id}`, `watched:${item.id}::`].map((key) =>
     ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", me._id).eq("key", key)).take(100)))).flat();
-  for (const op of queued) {
-    if (op.item.id !== item.id || op.inFlight) continue;
-    if (["status", "plan", "unplan"].includes(op.op) || op.op === "watched" && op.item.season === undefined)
-      await ctx.db.delete(op._id);
-  }
-  if (syncableStatus(item.type, item.id, state)) {
-    if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
-    else if (state !== "rewatching") await enqueue(ctx, me._id, "status", { ...item, status: state });
-  }
+  for (const op of queued) if (op.item.id === item.id && !op.inFlight && isStatusChoice(op)) await ctx.db.delete(op._id);
+  if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
+  else await enqueue(ctx, me._id, "status", { ...item, status: state });
 }
 
 export const setStatus = mutation({
@@ -45,6 +45,7 @@ export const setStatus = mutation({
   returns: v.null(),
   handler: async (ctx, { token, item, state }) => {
     const me = await requireProfile(ctx, token);
+    if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     await changeStatus(ctx, me, item, state);
     const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
     if (job?.state.kind !== "pending") {
@@ -59,18 +60,45 @@ export const statusFor = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
-    const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    const saved = await ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", id)).first();
-    const progress = await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("media.imdbId", id)).order("desc").first();
+    const { local, saved, status } = await titleStatus(ctx, me._id, id);
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
-    const imported = tracked?.status === "plantowatch" && !saved ? null : tracked?.status;
-    const state = local?.state ?? imported ?? (progress && !progress.hidden ? progress.media.type === "movie" && progress.finished ? "completed" : "watching" : saved ? "plantowatch" : null);
-    return { state, saved: !!saved, syncError: local?.syncError,
+    return { state: status, saved: !!saved, syncError: local?.syncError,
       sync: !connection ? "disconnected" as const : connection.needsReconnect ? "reconnect" as const : connection.writeBack && connection.scope.includes("media:write") ? "on" as const : "off" as const };
   },
 });
 
+/**
+ * What every poster needs about this profile, in one subscription without episode lists: the inputs
+ * to its status (playback comes from progress.started), whether it's in My list, and its score.
+ */
+export const mine = query({
+  args: { token: v.string() },
+  returns: v.array(v.object({ id: v.string(), local: v.optional(viewingStateValidator), tracked: v.optional(trackedStatusValidator),
+    saved: v.optional(v.boolean()), rating: v.optional(v.number()) })),
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    type Row = { id: string; local?: WatchStatus; tracked?: Doc<"tracked">["status"]; saved?: boolean; rating?: number };
+    const rows = new Map<string, Row>();
+    const row = (id: string) => rows.get(id) ?? rows.set(id, { id }).get(id)!;
+    for (const t of await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl")).collect()) {
+      row(t.id).tracked = t.status;
+      if (t.rating !== undefined) row(t.id).rating = t.rating;
+    }
+    for (const view of await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      row(view.id).local = view.state;
+    for (const entry of await ctx.db.query("library").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      row(entry.imdbId).saved = true;
+    // A Krida score, or a cleared one, overrides the imported score.
+    for (const f of await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect()) {
+      const score = scoreOf(f);
+      if (score === null) delete row(f.id).rating;
+      else row(f.id).rating = score;
+    }
+    return [...rows.values()];
+  },
+});
+
+/** Older clients page through these. */
 export const statuses = query({
   args: { token: v.string(), source: v.union(v.literal("krida"), v.literal("simkl")), paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(v.object({ id: v.string(), state: viewingStateValidator })),
@@ -173,30 +201,32 @@ export const toggle = mutation({
       .query("library")
       .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", item.imdbId))
       .collect();
-    const tracked = await ctx.db
-      .query("tracked")
-      .withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId))
-      .first();
-    const out = { id: item.imdbId, type: item.type, name: item.name, year: item.year };
-    if (saved && rows.length === 0) {
-      await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
-      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…).
-      if (!tracked) await enqueue(ctx, profile._id, "plan", out);
-    }
+    const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };
+    // Saving is choosing Plan to watch, so My list and the status menu can never disagree.
+    if (saved && rows.length === 0) await changeStatus(ctx, profile, title, "plantowatch", addedAt);
     if (!saved && rows.length > 0) {
       for (const r of rows) await ctx.db.delete(r._id);
       const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();
-      const statusOps = await ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profile._id).eq("key", `status:${item.imdbId}`)).take(100);
-      let plannedWriteClaimed = false;
-      for (const op of statusOps) if (op.item.status === "plantowatch") {
-        if (op.inFlight) plannedWriteClaimed = true;
-        else await ctx.db.delete(op._id);
+      const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();
+      // Simkl has it planned, or may have once a claimed write lands.
+      let planned = tracked?.status === "plantowatch" || local?.state === "plantowatch" && local.syncedAt !== undefined;
+      const queued = (await Promise.all([`list:${item.imdbId}`, `status:${item.imdbId}`].map((key) =>
+        ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profile._id).eq("key", key)).take(100)))).flat();
+      for (const op of queued) if (op.op === "plan" || op.op === "unplan" || op.item.status === "plantowatch") {
+        if (!op.inFlight) await ctx.db.delete(op._id);
+        else if (op.op !== "unplan") planned = true;
       }
       if (local?.state === "plantowatch") await ctx.db.delete(local._id);
-      // Off the Simkl watchlist too, but only if it's just planned there: nothing watched is touched.
-      const listOp = await ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profile._id).eq("key", `list:${item.imdbId}`)).first();
-      if (tracked?.status === "plantowatch" || listOp || plannedWriteClaimed || local?.state === "plantowatch" && local.syncedAt !== undefined)
-        await enqueue(ctx, profile._id, "unplan", out);
+      if (planned) {
+        const back = await statusOffWatchlist(ctx, profile._id, title);
+        const out = { id: title.id, type: title.type, name: title.name, year: title.year };
+        if (back === null) await enqueue(ctx, profile._id, "unplan", out);
+        else {
+          // Watched before: it goes back where it was on Simkl, plays and all.
+          await writeViewing(ctx, profile._id, title, back);
+          await enqueue(ctx, profile._id, "status", { ...out, status: back });
+        }
+      }
     }
     if (saved !== rows.length > 0) await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
     // When it was added, for Undo.
@@ -261,6 +291,36 @@ export const fromSimkl = internalMutation({
   },
 });
 
+/**
+ * One-off cleanup: scores used to write a status row of their own (e.g. Watching) that no Simkl pull
+ * could replace. Those rows carry the score's own timestamp, were never synced and have nothing
+ * waiting to be sent. A rated movie's Watched is kept: scoring a movie still means you saw it.
+ * Runs page by page across every profile; `dryRun` only logs what it would remove.
+ */
+export const dropRatingOnlyViewing = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())), dryRun: v.optional(v.boolean()) },
+  returns: v.object({ removed: v.array(v.string()), isDone: v.boolean() }),
+  handler: async (ctx, { cursor, dryRun }) => {
+    const page = await ctx.db.query("viewing").paginate({ cursor: cursor ?? null, numItems: 100 });
+    const removed: string[] = [];
+    for (const row of page.page) {
+      if (row.syncedAt !== undefined || row.syncError !== undefined || row.state === "rewatching") continue;
+      if (row.type === "movie" && row.state === "completed") continue;
+      const sameWrite = (await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", row.profileId).eq("id", row.id)).first())?.at === row.at ||
+        (await ctx.db.query("partRatings").withIndex("by_title", (q) => q.eq("profileId", row.profileId).eq("id", row.id)).collect()).some((r) => r.at === row.at);
+      if (!sameWrite) continue;
+      const waiting = await Promise.all([`list:${row.id}`, `status:${row.id}`, `watched:${row.id}::`].map((key) =>
+        ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", row.profileId).eq("key", key)).first()));
+      if (waiting.some(Boolean)) continue;
+      removed.push(`${row.profileId}:${row.id}:${row.state}`);
+      if (!dryRun) await ctx.db.delete(row._id);
+    }
+    console.log(dryRun ? "would remove" : "removed", removed);
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.library.dropRatingOnlyViewing, { cursor: page.continueCursor, dryRun });
+    return { removed, isDone: page.isDone };
+  },
+});
+
 type Entry = {
   id: string;
   type: "movie" | "series";
@@ -293,72 +353,49 @@ export const overview = query({
       .withIndex("by_profile_updated", (q) => q.eq("profileId", me._id))
       .order("desc")
       .take(400);
-    const tracked = await ctx.db
+    const tracked = new Map((await ctx.db
       .query("tracked")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
-      .collect();
+      .collect()).map((t) => [t.id, t]));
+    const viewing = new Map((await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      .map((view) => [view.id, view]));
+    const feedback = new Map((await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      .map((f) => [f.id, f]));
+    const latest = new Map<string, Doc<"progress">>();
+    for (const p of progress) if (!latest.has(p.media.imdbId)) latest.set(p.media.imdbId, p);
+    const saved = new Set(list.map((l) => l.imdbId));
 
-    const watching = new Map<string, Entry>();
-    const watched = new Map<string, Entry>();
-    const rewatching = new Map<string, Entry>();
-    const hold = new Map<string, Entry>();
-    const dropped = new Map<string, Entry>();
-    for (const p of progress) {
-      const id = p.media.imdbId;
-      if (watching.has(id) || watched.has(id) || p.hidden) continue;
-      const base = { id, type: p.media.type, name: p.media.name, poster: p.media.poster, year: p.media.year, at: p.updatedAt };
-      if (p.media.type === "movie" && p.finished) watched.set(id, { ...base, note: "Watched" });
-      else
-        watching.set(id, {
-          ...base,
-          note:
-            p.media.type === "series"
-              ? `${p.finished ? "Finished" : "On"} ${episode(p.media.season, p.media.episode)}`
-              : undefined,
-          progress: p.finished ? undefined : p.position / Math.max(1, p.duration),
-        });
-    }
-    for (const t of tracked) {
-      if ((watching.has(t.id) || watched.has(t.id)) && t.status !== "hold" && t.status !== "dropped") continue;
-      const base = {
-        id: t.id,
-        type: t.type,
-        name: t.name,
-        poster: t.id.startsWith("tt") ? undefined : t.poster,
-        year: t.year,
-        at: t.lastWatchedAt ?? t.addedAt ?? 0,
+    const sections = { watching: new Map<string, Entry>(), completed: new Map<string, Entry>(), rewatching: new Map<string, Entry>(),
+      hold: new Map<string, Entry>(), dropped: new Map<string, Entry>() };
+    for (const id of new Set([...latest.keys(), ...tracked.keys(), ...viewing.keys()])) {
+      const p = latest.get(id);
+      const t = tracked.get(id);
+      const view = viewing.get(id);
+      const played = p && !p.hidden ? p : undefined;
+      const status = watchStatusOf({ local: view?.state, tracked: t?.status, saved: saved.has(id),
+        played: played ? { type: played.media.type, finished: played.finished } : null });
+      // My list comes from the list itself.
+      if (!status || status === "plantowatch") continue;
+      const f = feedback.get(id);
+      const rating = f ? scoreOf(f) : t?.rating;
+      const entry: Entry = {
+        id,
+        type: view?.type ?? p?.media.type ?? t!.type,
+        name: view?.name ?? p?.media.name ?? t!.name,
+        poster: view?.poster ?? p?.media.poster ?? (t && !t.id.startsWith("tt") ? t.poster : undefined),
+        year: p?.media.year ?? t?.year,
+        at: view?.at ?? played?.updatedAt ?? t?.lastWatchedAt ?? t?.addedAt ?? 0,
+        progress: played && !played.finished ? played.position / Math.max(1, played.duration)
+          : status === "watching" && t?.watchedEpisodes && t.totalEpisodes ? t.watchedEpisodes / t.totalEpisodes : undefined,
       };
-      if (t.status === "hold" || t.status === "dropped") {
-        watching.delete(t.id);
-        watched.delete(t.id);
-        (t.status === "hold" ? hold : dropped).set(t.id, { ...base, note: t.status === "hold" ? "On hold" : "Dropped" });
-      } else if (t.status === "watching")
-        watching.set(t.id, {
-          ...base,
-          note:
-            t.nextEpisode !== undefined
-              ? `Next: ${episode(t.nextSeason ?? 1, t.nextEpisode)}`
-              : "Watching",
-          progress: t.watchedEpisodes && t.totalEpisodes ? t.watchedEpisodes / t.totalEpisodes : undefined,
-        });
-      else if (t.status === "completed") watched.set(t.id, { ...base, note: t.rating ? `You rated it ${t.rating}/10` : t.year });
+      entry.note = status === "completed" ? rating ? `You rated it ${rating}/10` : "Watched"
+        : status === "hold" ? "On hold" : status === "dropped" ? "Dropped" : status === "rewatching" ? "Rewatching"
+          : played?.media.type === "series" ? `${played.finished ? "Finished" : "On"} ${episode(played.media.season, played.media.episode)}`
+            : t?.nextEpisode !== undefined ? `Next: ${episode(t.nextSeason ?? 1, t.nextEpisode)}` : played ? undefined : "Watching";
+      sections[status].set(id, entry);
     }
+    const { watching, completed: watched, rewatching, hold, dropped } = sections;
     const byRecent = (a: Entry, b: Entry) => b.at - a.at;
-    const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect();
-    for (const view of viewing) {
-      const current = watching.get(view.id) ?? watched.get(view.id) ?? hold.get(view.id) ?? dropped.get(view.id);
-      const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", view.id)).first();
-      const rating = feedback ? scoreOf(feedback) : tracked.find((t) => t.id === view.id)?.rating;
-      const base = { id: view.id, type: view.type, name: view.name, poster: view.poster, at: view.at };
-      const previous = current;
-      for (const section of [watching, watched, rewatching, hold, dropped]) section.delete(view.id);
-      if (view.state === "completed") {
-        watched.set(view.id, { ...base, note: rating ? `You rated it ${rating}/10` : "Watched" });
-      } else if (view.state === "watching" || view.state === "rewatching")
-        (view.state === "rewatching" ? rewatching : watching).set(view.id, { ...previous, ...base, note: view.state === "rewatching" ? "Rewatching" : "Watching" });
-      else if (view.state === "hold" || view.state === "dropped")
-        (view.state === "hold" ? hold : dropped).set(view.id, { ...base, note: view.state === "hold" ? "On hold" : "Dropped" });
-    }
     return {
       list: list.map((l) => ({
         id: l.imdbId,

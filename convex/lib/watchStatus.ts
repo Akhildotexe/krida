@@ -1,6 +1,44 @@
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+
+// The browser imports this file too, so it only uses types from the server.
 
 export type WatchStatus = Doc<"viewing">["state"];
-export function syncableStatus(type: "movie" | "series", id: string, state: WatchStatus) {
+export type TrackedStatus = Doc<"tracked">["status"];
+/** The latest playback of a title in Krida, unless it was hidden from Continue watching. */
+export type Played = { type: "movie" | "series"; finished: boolean };
+
+/** Simkl has no Rewatching, and no Watching or On hold for movies: those stay in Krida. */
+export function syncableStatus(type: "movie" | "series", id: string, state: WatchStatus): state is TrackedStatus {
   return state !== "rewatching" && !(type === "movie" && !id.startsWith("kitsu:") && (state === "watching" || state === "hold"));
+}
+
+/**
+ * Where a profile stands with a title. One rule for every screen: an explicit choice in Krida, then
+ * Simkl's On hold or Dropped, then playback in Krida, then the rest of Simkl, then My list. Plan to
+ * watch only counts while the title is in My list.
+ */
+export function watchStatusOf({ local, tracked, saved, played }: {
+  local?: WatchStatus | null; tracked?: TrackedStatus | null; saved?: boolean; played?: Played | null;
+}): WatchStatus | null {
+  if (local && (local !== "plantowatch" || saved)) return local;
+  if (tracked === "hold" || tracked === "dropped") return tracked;
+  // A finished last episode defers to Simkl's Watched: the rest may have been watched elsewhere.
+  if (played && !(played.finished && tracked === "completed"))
+    return played.type === "movie" && played.finished ? "completed" : "watching";
+  if (tracked === "completed" || tracked === "watching") return tracked;
+  return saved ? "plantowatch" : null;
+}
+
+/** Everything that decides one title's status, read with indexes. */
+export async function titleStatus(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
+  const [local, tracked, saved, latest] = await Promise.all([
+    ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
+    ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
+    ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id)).first(),
+    ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id)).order("desc").first(),
+  ]);
+  const played = latest && !latest.hidden ? { type: latest.media.type, finished: latest.finished } : null;
+  return { local, tracked, saved, latest, played,
+    status: watchStatusOf({ local: local?.state, tracked: tracked?.status, saved: !!saved, played }) };
 }
