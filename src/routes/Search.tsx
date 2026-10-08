@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useSearchParams } from "react-router";
 import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ClockCounterClockwiseIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { CheckIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import {
   DECADES,
@@ -17,9 +17,10 @@ import {
 } from "../../convex/lib/tags";
 import { useAuthed } from "../lib/session";
 import { art, searchAll, useAsync } from "../lib/cinemeta";
-import { Art, PosterCard, StatusBadge } from "../components/artwork";
+import { Art, PosterCard } from "../components/artwork";
 import { CardActions } from "../components/actions";
-import { useSaved } from "../lib/mine";
+import { useWatchStatus } from "../lib/mine";
+import { statusLabel, type WatchStatus } from "../lib/watchStatus";
 import { Rail } from "../components/rail";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 
@@ -40,26 +41,34 @@ function useRecent() {
       return [];
     }
   });
-  const save = (next: string[]) => {
-    setRecent(next);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  };
-  return {
-    recent,
-    add: (q: string) => save([q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 8)),
-    clear: () => save([]),
-  };
+  useEffect(() => localStorage.setItem(RECENT_KEY, JSON.stringify(recent)), [recent]);
+  // Searching the latest query again (Back, a refresh) leaves the list as it is.
+  const add = useCallback((q: string) => setRecent((list) =>
+    list[0]?.toLowerCase() === q.toLowerCase() ? list : [q, ...list.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 8)), []);
+  const clear = useCallback(() => setRecent([]), []);
+  return { recent, add, clear };
 }
 
-// Going back to a search is instant.
-const cache = new Map<string, Promise<unknown>>();
-function remember<T>(key: string, load: () => Promise<T>): Promise<T> {
-  let hit = cache.get(key) as Promise<T> | undefined;
-  if (!hit) {
-    hit = load();
-    cache.set(key, hit);
-    hit.catch(() => cache.delete(key));
+// Going back to a recent search is instant, with every page it had loaded. Statuses on the cards are
+// live (useWatchStatus), so a cached search never shows an old one.
+const CACHED_QUERIES = 20;
+const cache = new Map<string, Promise<Found>>();
+function cachePut(key: string, value: Promise<Found>) {
+  cache.delete(key);
+  cache.set(key, value);
+  for (const oldest of cache.keys()) {
+    if (cache.size <= CACHED_QUERIES) break;
+    cache.delete(oldest);
   }
+}
+function remember(key: string, load: () => Promise<Found>): Promise<Found> {
+  let hit = cache.get(key);
+  if (!hit) {
+    const loading = load();
+    loading.catch(() => cache.get(key) === loading && cache.delete(key));
+    hit = loading;
+  }
+  cachePut(key, hit);
   return hit;
 }
 
@@ -108,7 +117,7 @@ function useSearch(query: string) {
     pending.current = request;
     setMore({ key, data, loading: true });
     try {
-      const batch = await remember(`${key}:${JSON.stringify(data.nextCursor)}`, () => runPage({ token, q: query, cursor: data.nextCursor! }));
+      const batch = await runPage({ token, q: query, cursor: data.nextCursor });
       if (!session.active) return;
       const seen = new Set([
         ...(data.genre?.results ?? []), ...data.results, ...(data.person?.titles ?? []), ...data.anime,
@@ -125,7 +134,7 @@ function useSearch(query: string) {
           ? { genre: { title: tagsTitle(data.tags), results: [...(data.genre?.results ?? []), ...added] } }
           : { results: [...data.results, ...added] }),
       };
-      cache.set(key, Promise.resolve(next));
+      cachePut(key, Promise.resolve(next));
       setMore({ key, data: next, loading: false });
     } catch (error) {
       if (session.active) setMore({ key, data, loading: false, error: error instanceof Error ? error : new Error("Couldn't load more titles") });
@@ -136,12 +145,32 @@ function useSearch(query: string) {
   return { ...state, data, loadingMore, moreError, loadMore, hasMore: !!data?.nextCursor, retry: () => setAttempt((n) => n + 1) };
 }
 
+/** The URL for a query; the Movies/Shows filter stays as it was. */
+const paramsFor = (q: string) => (current: URLSearchParams): Record<string, string> => {
+  const type = current.get("type");
+  return q ? { q, ...(type ? { type } : {}) } : {};
+};
+
+// Batches that add nothing to the grid (a Movies filter over mixed results, posterless pages) would
+// otherwise load back to back behind a blank screen, so a few in a row pause scrolling-to-load.
+const STALL_BATCHES = 3;
+function useStall(data: Found | undefined, shown: number, scope: string) {
+  const [seen, setSeen] = useState({ data, shown, scope, misses: 0 });
+  let now = seen;
+  if (seen.scope !== scope) now = { data, shown, scope, misses: 0 };
+  else if (seen.data !== data) now = { data, shown, scope, misses: shown > seen.shown ? 0 : seen.misses + 1 };
+  if (now !== seen) setSeen(now);
+  return { paused: now.misses >= STALL_BATCHES, resume: () => setSeen({ ...now, misses: 0 }) };
+}
+
 export function Search() {
   const [params, setParams] = useSearchParams();
   // Genre links from before tags (?genre=Comedy) read as the same tag.
   const urlQuery = params.get("q") ?? params.get("genre")?.toLowerCase() ?? "";
+  // In the URL like the query, so Back and refresh keep it.
+  const typeParam = params.get("type");
+  const filter: Filter = typeParam === "movie" || typeParam === "series" ? typeParam : "all";
   const [input, setInput] = useState(urlQuery);
-  const [filter, setFilter] = useState<Filter>("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const { recent, add, clear } = useRecent();
 
@@ -152,7 +181,7 @@ export function Search() {
   useEffect(() => {
     const q = input.trim();
     const t = setTimeout(() => {
-      if (q !== urlQuery) setParams(q ? { q } : {}, { replace: true });
+      if (q !== urlQuery) setParams(paramsFor(q), { replace: true });
     }, 300);
     return () => clearTimeout(t);
   }, [input, urlQuery, setParams]);
@@ -163,24 +192,34 @@ export function Search() {
   }, []);
 
   const query = urlQuery.trim();
-  useEffect(() => { window.scrollTo(0, 0); }, [query]);
   const tags = useMemo(() => parseTags(query), [query]);
   const found = useSearch(query);
   const results = found.data?.results;
 
+  // Once per query, when its first results arrive; later pages don't touch the list.
+  const d = found.data;
+  const answered = !!d && (d.results.length > 0 || !!d.person || !!d.genre || d.anime.length > 0);
   useEffect(() => {
-    const d = found.data;
-    if (query && d && (d.results.length > 0 || d.person || d.genre || d.anime.length)) add(query);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [found.data]);
+    if (query && answered) add(query);
+  }, [query, answered, add]);
 
   /** Chips and the Movies/Shows switch rewrite the query, so typing and tapping are one system. */
   const setQuery = (q: string) => {
     setInput(q);
-    setParams(q ? { q } : {});
+    setParams(paramsFor(q));
   };
+  const setFilter = (type: Filter) =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      if (type === "all") next.delete("type");
+      else next.set("type", type);
+      return next;
+    }, { replace: true });
   const typedTags = parseTags(input);
   const editTags = (edit: (t: Tags) => Tags) => setQuery(formatTags(edit(typedTags ?? { genres: [] })));
+  // The chips stay put while typing; they leave only when a query settles (the URL's debounce) as a
+  // title search, so they never come and go with each letter.
+  const showChips = !input.trim() || !!typedTags || looksLikeTags(urlQuery);
 
   const filtered = useMemo(() => (results ?? []).filter((m) => filter === "all" || m.type === filter), [results, filter]);
   const counts = useMemo(
@@ -190,6 +229,8 @@ export function Search() {
     }),
     [results],
   );
+  const shown = tags ? found.data?.genre?.results.length ?? 0 : filtered.length;
+  const stall = useStall(found.data, shown, `${query}\n${filter}`);
 
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
@@ -199,7 +240,7 @@ export function Search() {
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            setParams(input.trim() ? { q: input.trim() } : {}, { replace: true });
+            setParams(paramsFor(input.trim()), { replace: true });
             inputRef.current?.blur();
           }}
           className={cx(
@@ -236,10 +277,10 @@ export function Search() {
           )}
         </form>
 
-        {looksLikeTags(input) && (
+        {showChips && (
           <TagPicker
             tags={typedTags}
-            recent={input ? [] : recent}
+            recent={urlQuery ? [] : recent}
             onRecent={setQuery}
             onClearRecent={clear}
             onToggleGenre={(g) =>
@@ -268,14 +309,14 @@ export function Search() {
               label="Filter results"
               value={filter}
               onChange={setFilter}
+              // Counts only once every page is in; before that they'd be what loaded so far.
               options={[
-                { value: "all", label: "All", count: results!.length },
-                { value: "movie", label: "Movies", count: counts.movie },
-                { value: "series", label: "Shows", count: counts.series },
+                { value: "all", label: "All", count: found.hasMore ? undefined : results!.length },
+                { value: "movie", label: "Movies", count: found.hasMore ? undefined : counts.movie },
+                { value: "series", label: "Shows", count: found.hasMore ? undefined : counts.series },
               ]}
             />
           )}
-          {found.data && <p className="text-body text-fg-muted tabular-nums">{filtered.length} {filtered.length === 1 ? "title" : "titles"} loaded</p>}
           {found.error ? (
             <EmptyState
               title="Search isn’t answering"
@@ -299,7 +340,14 @@ export function Search() {
           )}
         </section>
       )}
-      {query.length >= 2 && found.data && !found.loading && !found.error && <SearchMore found={found} />}
+      {query.length >= 2 && found.data && !found.loading && !found.error && (
+        <SearchMore
+          found={found}
+          shown={shown}
+          noun={tags || filter === "all" ? "titles" : filter === "movie" ? "movies" : "shows"}
+          stall={stall}
+        />
+      )}
     </main>
   );
 }
@@ -345,7 +393,7 @@ function TagPicker({
             onClick={onClearRecent}
             className="h-11 shrink-0 rounded-full px-3 text-body text-fg-faint hover:bg-white/6 hover:text-fg md:h-9"
           >
-            Clear
+            Clear recent searches
           </button>
         </ChipRow>
       )}
@@ -442,8 +490,9 @@ function TagResults({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-1">
             <h2 className="text-title font-semibold md:text-display">{title}</h2>
-            <p className="text-body text-fg-muted tabular-nums">
-              {found.error ? " " : items ? `${items.length} ${items.length === 1 ? "title" : "titles"} loaded` : found.loading ? "Finding them on TMDB…" : " "}
+            {/* Kept after loading too, so the heading doesn't move when results arrive. */}
+            <p className="text-body text-fg-muted">
+              {found.loading ? "Finding them on TMDB…" : " "}
             </p>
           </div>
           <Segmented
@@ -483,25 +532,49 @@ function TagResults({
   );
 }
 
-function SearchMore({ found }: { found: ReturnType<typeof useSearch> }) {
+/** Loads the next batch as the end of the grid scrolls near. A button appears only to retry or resume. */
+function SearchMore({
+  found,
+  shown,
+  noun,
+  stall,
+}: {
+  found: ReturnType<typeof useSearch>;
+  shown: number;
+  noun: string;
+  stall: ReturnType<typeof useStall>;
+}) {
   const sentinel = useRef<HTMLDivElement>(null);
   const { hasMore, loadingMore, moreError, loadMore } = found;
+  const paused = hasMore && stall.paused;
+  const auto = hasMore && !loadingMore && !moreError && !paused;
   useEffect(() => {
-    if (!hasMore || loadingMore || moreError || !sentinel.current || typeof IntersectionObserver === "undefined") return;
+    if (!auto || !sentinel.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) void loadMore();
     }, { rootMargin: "600px 0px" });
     observer.observe(sentinel.current);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, moreError, loadMore]);
-  const count = found.data?.tags ? found.data.genre?.results.length ?? 0 : found.data?.results.length ?? 0;
-  if (!hasMore && !count) return null;
+  }, [auto, loadMore]);
+  if (!hasMore && !shown) return null;
   return (
     <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center">
       <p role="status" aria-live="polite" className="text-body text-fg-muted">
-        {moreError ? "Couldn't load more titles. Your results are still here." : loadingMore ? "Finding more titles…" : !hasMore ? "You've reached the end of these results." : "More titles load as you scroll."}
+        {moreError
+          ? "Couldn’t load more titles. Your results are still here."
+          : loadingMore
+            ? "Finding more titles…"
+            : paused
+              ? `No more ${noun} turned up in the last few pages.`
+              : !hasMore
+                ? "You’ve reached the end of these results."
+                : null}
       </p>
-      {hasMore && <Button className="min-h-11" onClick={() => void loadMore()} loading={loadingMore}>{moreError ? "Try again" : "Load more titles"}</Button>}
+      {moreError ? (
+        <Button className="min-h-11" onClick={() => void loadMore()}>Try again</Button>
+      ) : paused && !loadingMore ? (
+        <Button className="min-h-11" onClick={stall.resume}>Search more pages</Button>
+      ) : null}
     </div>
   );
 }
@@ -583,26 +656,28 @@ const FullBleed = ({ children }: { children: ReactNode }) => <div className="-mx
 const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
 
 function ResultCard({ item: m }: { item: Result }) {
-  // Search results are snapshots; saved state also changes directly from this card.
-  const saved = useSaved(m.id);
-  const status =
-    saved === undefined || (m.status && m.status !== "saved" && m.status !== "planned")
-      ? m.status
-      : saved
-        ? "saved"
-        : m.status === "planned"
-          ? "planned"
-          : undefined;
+  // Live rather than the result's snapshot, so a change from this card's menu shows at once.
+  const status = useWatchStatus(m.id);
   return (
     <PosterCard
       to={`/title/${m.type}/${m.id}`}
       poster={m.poster}
       title={m.name}
       subtitle={[m.year, m.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ")}
-      badge={status ? <StatusBadge status={status} /> : undefined}
+      badge={status ? <WatchBadge status={status} /> : undefined}
       progress={m.progress}
       actions={<CardActions item={m} />}
     />
+  );
+}
+
+/** Where you stand with a title, on its poster, in the same words as the status menu. */
+function WatchBadge({ status }: { status: WatchStatus }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+      {status === "completed" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
+      {statusLabel(status)}
+    </span>
   );
 }
 

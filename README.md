@@ -77,6 +77,8 @@ local `.env.preview.local`. Previews have separate accounts and data; they do no
 Simkl tokens. Simkl connection requires a registered redirect URL, so its production-only callback does not work
 on arbitrary preview domains. Subsequent builds of a branch preserve its preview data until Convex expires it.
 Setup also runs after a retried preview build, so a failed first build cannot leave the preview without profiles.
+Previews share production's TMDB and MDBList keys, so they skip the 6-hourly catalog refresh; Home fills its rows
+once, the first time a preview is opened.
 
 For a manual backend release, run `npx convex deploy -y`. Keep backend changes compatible with the frontend that's
 already live.
