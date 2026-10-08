@@ -12,7 +12,7 @@ import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, usePlay, type Media } from "../lib/play";
 import { orderRows } from "../lib/homeRows";
-import { Art, PosterCard } from "../components/artwork";
+import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { CardActions } from "../components/actions";
 import { Rail } from "../components/rail";
 import { Button, cx, IconButton } from "../components/ui";
@@ -384,46 +384,6 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         </Button>
       </div>
     </>
-  );
-}
-
-/** The title logo when one exists, set in the display face when it doesn't. */
-export function TitleArt({
-  imdbId,
-  name,
-  logo,
-  size = "hero",
-}: {
-  imdbId: string;
-  name: string;
-  logo?: string;
-  size?: "hero" | "page";
-}) {
-  const src = art.logo(imdbId) ?? logo;
-  const [failed, setFailed] = useState(false);
-  if (failed || !src)
-    return (
-      <h1
-        className={cx(
-          "font-display font-semibold text-fg",
-          size === "hero" ? "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em]" : "text-hero",
-        )}
-      >
-        {name}
-      </h1>
-    );
-  return (
-    <h1 className="m-0">
-      <img
-        src={src}
-        alt={name}
-        onError={() => setFailed(true)}
-        className={cx(
-          "w-auto max-w-[80%] object-contain object-left drop-shadow-[0_2px_12px_oklch(0_0_0/0.5)]",
-          size === "hero" ? "max-h-[120px] md:max-h-[150px]" : "max-h-[100px] md:max-h-[140px]",
-        )}
-      />
-    </h1>
   );
 }
 
