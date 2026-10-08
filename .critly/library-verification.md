@@ -1,6 +1,6 @@
 # Library, stats and Wrapped verification
 
-Verified on October 7, 2026 after merging main through `5d4746e`.
+Verified on October 7, 2026 after merging main through `0b0137e`.
 
 The Library uses the selected tab structure: Up next, My list, Watched, To rate and Stats. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
 
@@ -9,7 +9,7 @@ The Library uses the selected tab structure: Up next, My list, Watched, To rate 
 | Result | Check |
 | --- | --- |
 | PASS | `npx tsc -b` and `npx tsc -p tsconfig.test.json --noEmit` |
-| PASS | `npm test`: 165 tests across 8 files |
+| PASS | `npm test`: 232 tests across 15 files |
 | PASS | `npx oxlint src convex`: no errors; existing warnings elsewhere in the app remain. No warnings in the new Library components or stats backend. |
 | PASS | `npm run build`; Vite reports the existing large-chunk warning |
 | PASS | `npx convex dev --once --typecheck enable` against an isolated local backend on port 3220, using an explicit local environment file |
