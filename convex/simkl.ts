@@ -32,6 +32,7 @@ import {
 import { mapLimit } from "./lib/tmdb";
 import { mediaValidator, outboxOpValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
+import { syncableStatus, titleStatus, type TrackedStatus } from "./lib/watchStatus";
 
 /**
  * Simkl, per profile, kept in step both ways.
@@ -198,11 +199,16 @@ export const status = query({
       .collect();
     return {
       account: c.account ?? null,
-      syncing: isSyncing(c),
-      waiting: waiting.length,
-      // The page compares with its own clock (a cached query can't know the time has passed).
+      // The page compares these with its own clock: a cached query can't know the time has passed.
+      syncingSince: c.syncing ?? null,
+      syncLease: SYNC_LEASE,
+      usage: c.usage ?? null,
+      budget: DAILY_BUDGET,
       pausedUntil: c.backoffUntil ?? null,
-      overBudget: usedToday(c) >= DAILY_BUDGET,
+      // Older pages read these. A run clears `syncing` when it ends, and the next sync resets the count.
+      syncing: c.syncing !== undefined,
+      overBudget: (c.usage?.count ?? 0) >= DAILY_BUDGET,
+      waiting: waiting.length,
       imported: c.snapshot !== undefined,
       lastSyncAt: c.lastSyncAt ?? null,
       lastError: c.lastError ?? null,
@@ -408,8 +414,9 @@ export const applyEntries = internalMutation({
       if (!ratingsOnly && !(await listChangePending(ctx, profileId, e.id)) &&
         !(await pending(ctx, profileId, `watched:${e.id}::`))) {
         const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", e.id)).first();
-        // Accepted writes follow future Simkl edits; unsynced and local-only choices remain local.
-        if (local?.syncedAt !== undefined && local.state !== "rewatching") await ctx.db.delete(local._id);
+        // Accepted writes follow future Simkl edits. Unsynced choices stay until Simkl logs a newer watch.
+        if (local && local.state !== "rewatching" && (local.syncedAt !== undefined || (e.lastWatchedAt ?? 0) > local.at))
+          await ctx.db.delete(local._id);
       }
       if (existing?.rating !== e.rating || (e.ratedAt !== undefined && existing?.ratedAt !== e.ratedAt))
         await thumbFromSimkl(ctx, profileId, e);
@@ -754,6 +761,31 @@ async function pending(ctx: QueryCtx, profileId: Id<"profiles">, key: string) {
     .first();
 }
 
+/**
+ * Where a title belongs on Simkl once it leaves the watchlist, or null when it was only ever planned.
+ * /sync/history/remove deletes a title with every play, so anything watched, rated by season or
+ * episode, or kept in another list moves back to that list instead.
+ */
+export async function statusOffWatchlist(ctx: QueryCtx, profileId: Id<"profiles">,
+  item: { id: string; type: "movie" | "series" }): Promise<TrackedStatus | null> {
+  const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", item.id)).first();
+  if (tracked && tracked.status !== "plantowatch") return tracked.status;
+  const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", item.id)).first();
+  if (local && local.state !== "plantowatch" && syncableStatus(item.type, item.id, local.state)) return local.state;
+  const watched = !!tracked?.watched || tracked?.lastWatchedAt !== undefined || (tracked?.watchedEpisodes ?? 0) > 0 ||
+    local?.state === "rewatching" ||
+    // Plays waiting to be sent or in flight (";" sorts right after ":").
+    !!(await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
+      q.eq("profileId", profileId).gte("key", `watched:${item.id}:`).lt("key", `watched:${item.id};`)).first()) ||
+    !!(await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", item.id))
+      .filter((q) => q.eq(q.field("finished"), true)).first()) ||
+    !!(await ctx.db.query("partRatings").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", item.id))
+      .filter((q) => q.neq(q.field("rating"), null)).first());
+  if (!watched) return null;
+  return item.type === "movie" || (tracked?.totalEpisodes && (tracked.watchedEpisodes ?? 0) >= tracked.totalEpisodes)
+    ? "completed" : "watching";
+}
+
 /** Whether Krida has a change for this watchlist entry that Simkl hasn't heard about yet. */
 export async function listChangePending(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
   return await pending(ctx, profileId, listKey(id)) ?? await pending(ctx, profileId, `status:${id}`);
@@ -872,6 +904,10 @@ export const due = internalQuery({
       .take(100),
 });
 
+/** List and status writes compete, newest wins. Plays (a movie's included) are history and always go. */
+export const isStatusChoice = (op: Pick<Doc<"syncOutbox">, "op" | "item">) =>
+  op.op === "unwatch" || op.op === "status" || op.op === "plan" || op.op === "unplan" || op.op === "watched" && op.item.status === "completed";
+
 /** Freeze the sender's batch before network I/O. Later edits replace claimed rows rather than mutating them. */
 export const claimDue = internalMutation({
   args: { profileId: v.id("profiles"), now: v.number(), expectedConnectedAt: v.optional(v.number()) },
@@ -892,13 +928,19 @@ export const claimDue = internalMutation({
       .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000)).take(100);
     const claimed: Doc<"syncOutbox">[] = [];
     for (const row of rows) {
-      if (row.op === "status" || row.op === "plan" || row.op === "unplan" || row.op === "unwatch" || row.op === "watched" && row.item.season === undefined) {
+      if (isStatusChoice(row)) {
         const choices = (await Promise.all([`list:${row.item.id}`, `status:${row.item.id}`, `watched:${row.item.id}::`, `unwatch:${row.item.id}`].map((key) =>
           ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profileId).eq("key", key)).take(100)))).flat();
-        if (choices.some((newer) => newer.at > row.at || newer.at === row.at && newer._creationTime > row._creationTime)) {
+        if (choices.some((newer) => isStatusChoice(newer) &&
+          (newer.at > row.at || newer.at === row.at && newer._creationTime > row._creationTime))) {
           await ctx.db.delete(row._id);
           continue;
         }
+      }
+      // Checked again at send time: something may have been watched since the removal was queued.
+      if (row.op === "unplan" && await statusOffWatchlist(ctx, profileId, row.item) !== null) {
+        await ctx.db.delete(row._id);
+        continue;
       }
       await ctx.db.patch(row._id, { inFlight: true });
       claimed.push(row);
@@ -1161,13 +1203,13 @@ export const forTitle = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
-    const row = (await trackedFor(ctx, me._id, [id])).get(id);
-    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
+    const { tracked: row, local, status } = await titleStatus(ctx, me._id, id);
     const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    if (!row && !viewing) return null;
+    if (!row && !local) return null;
     return {
-      status: viewing ? viewing.state === "rewatching" ? "watching" as const : viewing.state : row!.status,
-      rewatching: viewing?.state === "rewatching",
+      // Older title pages show this; it follows the same rule as every other status.
+      status: status === "rewatching" ? "watching" as const : status,
+      rewatching: status === "rewatching",
       rating: feedback ? scoreOf(feedback) : row?.rating ?? null,
       watchedEpisodes: row?.watchedEpisodes ?? null,
       totalEpisodes: row?.totalEpisodes ?? null,

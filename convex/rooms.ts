@@ -131,7 +131,7 @@ async function maybeStart(ctx: MutationCtx, roomId: Id<"rooms">) {
 async function startJob(
   ctx: MutationCtx,
   room: Doc<"rooms">,
-  args: { index?: number; startAt: number; media?: Media; by: Id<"profiles">; autoStreak?: number },
+  args: { index?: number; key?: string; startAt: number; media?: Media; by: Id<"profiles">; autoStreak?: number },
 ) {
   const media = args.media ?? room.media;
   if (!media) throw new ConvexError({ code: "INVALID", message: "Pick something to watch first" });
@@ -174,6 +174,7 @@ async function startJob(
     roomId: room._id,
     jobId,
     index: args.index,
+    key: args.key,
     startAt: args.startAt,
   });
 }
@@ -204,12 +205,14 @@ export const create = mutation({
     media: mediaValidator,
     startAt: v.optional(v.number()),
     sourceIndex: v.optional(v.number()),
+    // The picked source's key; positions shift when the list is fetched again.
+    sourceKey: v.optional(v.string()),
   },
-  handler: async (ctx, { token, media, startAt = 0, sourceIndex }) => {
+  handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey }) => {
     const profile = await requireProfile(ctx, token);
     const roomId = await newRoom(ctx, profile._id, "solo", media);
     await upsertMember(ctx, roomId, profile._id);
-    await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, startAt, by: profile._id });
+    await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, key: sourceKey, startAt, by: profile._id });
     return roomId;
   },
 });
@@ -286,6 +289,7 @@ export const get = query({
       error: room.error,
       source: room.source,
       sourceIndex: room.sourceIndex,
+      sourceKey: stream?.sourceKey,
       playback: room.playback,
       autoStreak: room.autoStreak ?? 0,
       closedAt: room.closedAt,
@@ -495,11 +499,12 @@ export const clock = mutation({
 });
 
 export const chooseSource = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), index: v.number() },
-  handler: async (ctx, { token, roomId, index }) => {
+  // `key` names the file; `index` alone is from tabs opened before keys, and can point elsewhere after a refetch.
+  args: { token: v.string(), roomId: v.id("rooms"), index: v.number(), key: v.optional(v.string()) },
+  handler: async (ctx, { token, roomId, index, key }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
-    await startJob(ctx, room, { index, startAt: currentPosition(room), by: profile._id });
+    await startJob(ctx, room, { index, key, startAt: currentPosition(room), by: profile._id });
   },
 });
 
@@ -520,12 +525,13 @@ export const playNow = mutation({
     media: mediaValidator,
     startAt: v.optional(v.number()),
     sourceIndex: v.optional(v.number()),
+    sourceKey: v.optional(v.string()),
   },
-  handler: async (ctx, { token, roomId, media, startAt = 0, sourceIndex }) => {
+  handler: async (ctx, { token, roomId, media, startAt = 0, sourceIndex, sourceKey }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
     await upsertMember(ctx, roomId, profile._id);
-    await startJob(ctx, room, { media, startAt, index: sourceIndex, by: profile._id });
+    await startJob(ctx, room, { media, startAt, index: sourceIndex, key: sourceKey, by: profile._id });
     if (room.kind === "party") await event(ctx, roomId, profile._id, `put on ${mediaTitle(media)}`);
   },
 });
@@ -617,7 +623,7 @@ export const setNext = mutation({
       lastActiveAt: now,
     });
     // Get it ready now, so it starts at once when its turn comes.
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media });
+    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
     await event(ctx, roomId, profile._id, `lined up ${mediaTitle(media)} for after this`);
   },
 });
@@ -670,7 +676,7 @@ export const suggest = mutation({
       if (list.length >= SUGGESTION_LIMIT) throw new ConvexError({ code: "INVALID", message: "The table is full" });
       const item = { id: randomHex(6), media, by: profile._id, inIds: [profile._id], createdAt: Date.now() };
       await ctx.db.patch(roomId, { suggestions: [...list, item], lastActiveAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.engine.warm, { media });
+      await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
       await event(ctx, roomId, profile._id, `suggested ${mediaTitle(media)}`);
     }
     await maybeStart(ctx, roomId);
@@ -829,8 +835,8 @@ export const cancelSwitch = mutation({
 export const warm = mutation({
   args: { token: v.string(), media: mediaValidator },
   handler: async (ctx, { token, media }) => {
-    await requireProfile(ctx, token);
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media });
+    const profile = await requireProfile(ctx, token);
+    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
   },
 });
 
@@ -982,7 +988,7 @@ export const queueAdd = mutation({
     const item = { id: randomHex(6), media, addedBy: profile._id, addedAt: Date.now() };
     await ctx.db.patch(roomId, { queue: [...queue, item], next: room.next ?? queue[0] ?? item, lastActiveAt: Date.now() });
     // Get it ready now, so playing it later starts at once.
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media });
+    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
     await event(ctx, roomId, profile._id, `added ${mediaTitle(media)} to Up next`);
     return true;
   },

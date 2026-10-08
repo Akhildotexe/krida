@@ -1,5 +1,8 @@
-export type WatchStatus = "plantowatch" | "watching" | "completed" | "rewatching" | "hold" | "dropped";
+import type { WatchStatus } from "../../convex/lib/watchStatus";
 
+export type { WatchStatus };
+
+/** The status vocabulary, everywhere it's shown. */
 export const WATCH_STATUSES: { value: WatchStatus; label: string }[] = [
   { value: "plantowatch", label: "Plan to watch" },
   { value: "watching", label: "Watching" },

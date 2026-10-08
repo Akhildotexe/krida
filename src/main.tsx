@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Outlet, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Outlet, Route, Routes } from "react-router";
 import { ConvexProvider, ConvexReactClient, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
@@ -8,6 +8,7 @@ import { Toaster } from "sonner";
 import "./styles.css";
 import { SessionProvider, useSession } from "./lib/session";
 import { MineProvider } from "./lib/mine";
+import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { ProfileGate } from "./routes/ProfileGate";
 import { Home } from "./routes/Home";
@@ -95,10 +96,7 @@ function Gate() {
 }
 
 function Shell() {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+  useScrollMemory();
   return (
     <>
       <TopNav />

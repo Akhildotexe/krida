@@ -181,10 +181,11 @@ function Room({ room }: { room: RoomData }) {
       <SourcesSheet
         media={sourcesOpen ? (media as Media) : null}
         currentIndex={room.sourceIndex}
+        currentKey={room.sourceKey}
         onClose={() => setSourcesOpen(false)}
-        onPick={(index) => {
+        onPick={(index, key) => {
           setSourcesOpen(false);
-          void chooseSource({ token, roomId: room._id, index });
+          void chooseSource({ token, roomId: room._id, index, key });
         }}
       />
 

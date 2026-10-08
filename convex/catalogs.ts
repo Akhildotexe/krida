@@ -6,6 +6,7 @@ import { publicProfile, requireProfile } from "./lib/auth";
 import { aioManifestBase } from "./lib/providers";
 import { genreNames, tmdb, tmdbImage, yearOf, type TmdbItem, type TmdbType } from "./lib/tmdb";
 import { imdbForTmdb } from "./titles";
+import { isPreview } from "./preview";
 import { catalogItemValidator } from "./schema";
 
 export type CatalogItem = Doc<"catalogCache">["items"][number];
@@ -176,8 +177,10 @@ async function tmdbStarter(ctx: ActionCtx): Promise<CatalogItem[]> {
 }
 
 export const refresh = internalAction({
-  args: {},
-  handler: async (ctx) => {
+  // Set by the cron. A fresh preview still fills its rows once, through `warmup`.
+  args: { scheduled: v.optional(v.boolean()) },
+  handler: async (ctx, { scheduled }) => {
+    if (scheduled && isPreview()) return;
     for (const type of ["movie", "series"] as const) {
       try {
         const items = await tmdbTrending(ctx, type);

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
+import { useUpdateProfile } from "../lib/profile";
 import { LANGUAGE_CHOICES } from "../lib/format";
 import { errorMessage } from "../lib/play";
 import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../components/ui";
@@ -29,7 +30,7 @@ const AUTO_SETTINGS = [
 export function Settings() {
   const { token, me } = useAuthed();
   const { signOut } = useSession();
-  const update = useMutation(api.profiles.update);
+  const update = useUpdateProfile();
   // Back from Simkl: land on the connection, not the top of the page.
   useEffect(() => {
     if (location.hash !== "#connections") return;
@@ -79,7 +80,7 @@ export function Settings() {
           <Select
             id="audioLang"
             value={me.prefs.audioLang}
-            onChange={(v) => void update({ token, prefs: { ...me.prefs, audioLang: v } })}
+            onChange={(v) => void update({ token, prefsPatch: { audioLang: v } })}
             options={LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))}
           />
         </Field>
@@ -87,7 +88,7 @@ export function Settings() {
           <Select
             id="subLang"
             value={me.prefs.subLang ?? ""}
-            onChange={(v) => void update({ token, prefs: { ...me.prefs, subLang: v || undefined } })}
+            onChange={(v) => void update({ token, prefsPatch: { subLang: v || null } })}
             options={[{ value: "", label: "Off" }, ...LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))]}
           />
         </Field>
@@ -99,7 +100,7 @@ export function Settings() {
             </span>
             <Toggle
               checked={me.prefs[key] !== false}
-              onChange={(on) => void update({ token, prefs: { ...me.prefs, [key]: on } })}
+              onChange={(on) => void update({ token, prefsPatch: { [key]: on } })}
             />
           </label>
         ))}
@@ -110,7 +111,7 @@ export function Settings() {
           </span>
           <Toggle
             checked={me.prefs.sounds}
-            onChange={(sounds) => void update({ token, prefs: { ...me.prefs, sounds } })}
+            onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
           />
         </label>
       </Section>
@@ -152,6 +153,12 @@ function SimklConnection() {
   const setWriteBack = useMutation(api.simkl.setWriteBack);
   const disconnect = useMutation(api.simkl.disconnect);
   const [connecting, setConnecting] = useState(false);
+  // A stuck sync lease, a pause or a new day can end without the query changing.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   const connect = async () => {
     setConnecting(true);
@@ -187,13 +194,16 @@ function SimklConnection() {
     );
 
   const waiting = status.waiting > 0 ? ` · ${count(status.waiting, "change", "changes")} to send` : "";
-  const state = status.syncing
+  // The query hands over raw times: only this page knows what time it is now.
+  const syncing = status.syncingSince !== null && status.syncingSince > now - status.syncLease;
+  const overBudget = status.usage?.day === new Date(now).toISOString().slice(0, 10) && status.usage.count >= status.budget;
+  const state = syncing
     ? status.imported
       ? "Syncing…"
       : "Importing your library…"
-    : status.pausedUntil && status.pausedUntil > Date.now()
+    : status.pausedUntil && status.pausedUntil > now
       ? `Simkl asked for a pause until ${new Date(status.pausedUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${waiting}`
-      : status.overBudget
+      : overBudget
         ? `Synced enough for today; picks up again tomorrow${waiting}`
         : status.lastSyncAt
           ? `In sync, checked ${ago(status.lastSyncAt)}${waiting}`
@@ -262,9 +272,9 @@ function SimklConnection() {
 
 /** Which rows Home shows for this profile, and in what order. */
 function HomeRows() {
-  const { token, me } = useAuthed();
+  const { token } = useAuthed();
   const home = useQuery(api.catalogs.home, { token });
-  const update = useMutation(api.profiles.update);
+  const update = useUpdateProfile();
   const [all, setAll] = useState(false);
   if (!home)
     return (
@@ -283,7 +293,7 @@ function HomeRows() {
   );
   const hidden = new Set(home.hidden);
   const save = (patch: { hiddenRows?: string[]; rowOrder?: string[] }) =>
-    void update({ token, prefs: { ...me.prefs, ...patch } });
+    void update({ token, prefsPatch: patch });
   const move = (i: number, by: number) => {
     const keys = rows.map((r) => r.key);
     const [k] = keys.splice(i, 1);
