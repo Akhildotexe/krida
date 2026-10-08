@@ -6,7 +6,7 @@ export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
 }
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay" | "glass";
 type Size = "md" | "lg";
 
 const variants: Record<Variant, string> = {
@@ -16,6 +16,8 @@ const variants: Record<Variant, string> = {
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
   // Sits on top of video: dark glass and a faint edge, readable on bright and dark frames alike.
   overlay: "bg-black/65 text-white ring-1 ring-white/25 ring-inset backdrop-blur-md hover:bg-black/80",
+  // On artwork, beside glass IconButtons: the same frosted dark, with a label.
+  glass: "bg-black/40 text-fg backdrop-blur-md hover:bg-black/60",
 };
 
 const sizes: Record<Size, string> = {
@@ -84,7 +86,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={buttonClass({ variant, size, withIcon: !!icon, className })}
       {...rest}
     >
-      <span className={cx("inline-flex items-center gap-2", loading && "invisible")}>
+      {/* min-w-0 lets a squeezed button truncate a label wrapped in `truncate`. */}
+      <span className={cx("inline-flex min-w-0 items-center gap-2", loading && "invisible")}>
         {icon && <span className="-mb-px inline-flex text-[1.15em]">{icon}</span>}
         {children}
       </span>
