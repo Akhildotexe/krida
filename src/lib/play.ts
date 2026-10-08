@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
@@ -81,6 +81,48 @@ export function usePlay() {
     },
     [token, party, create, requestSwitch, playNow, navigate],
   );
+}
+
+// Resting this long on Play means it; a tap or a quick click just plays.
+const PLAY_INTENT_MS = 300;
+// The server keeps a prepared stream for hours; asking again sooner only finds it.
+const WARMED_FOR_MS = 30 * 60_000;
+const warmedAt = new Map<string, number>();
+
+/**
+ * Prepares the stream while the pointer rests on a Play button: sources, TorBox and its stream link, so
+ * pressing Play starts from a stream that's ready or on its way. `media` can be worked out on demand.
+ */
+export function useWarmOnHover(media: Media | (() => Promise<Media | undefined>) | undefined) {
+  const { token } = useAuthed();
+  const warm = useMutation(api.rooms.warm);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (!media) return {};
+  return {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(async () => {
+        const target = typeof media === "function" ? await media().catch(() => undefined) : media;
+        if (!target || Date.now() - (warmedAt.get(target.videoId) ?? -Infinity) < WARMED_FOR_MS) return;
+        warmedAt.set(target.videoId, Date.now());
+        await warm({ token, media: target }).catch(() => warmedAt.delete(target.videoId));
+      }, PLAY_INTENT_MS);
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+  };
+}
+
+/** A title page opened: its sources are fetched now (not TorBox), so Play doesn't start by waiting for them. */
+export function useWarmSources(media: Pick<Media, "type" | "videoId"> | undefined) {
+  const { token } = useAuthed();
+  const warm = useMutation(api.sources.warm);
+  const type = media?.type;
+  const videoId = media?.videoId;
+  useEffect(() => {
+    if (type && videoId) void warm({ token, type, videoId }).catch(() => {});
+  }, [token, type, videoId, warm]);
 }
 
 /**
