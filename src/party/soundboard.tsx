@@ -16,12 +16,11 @@ import ewBrother from "./sounds/ew-brother.mp3";
 import metalPipe from "./sounds/metal-pipe.mp3";
 import fahh from "./sounds/fahh.mp3";
 import emotionalDamage from "./sounds/emotional-damage.mp3";
-import kingLaugh from "./sounds/king-laugh.mp3";
 
 /**
  * Party reactions are meme sounds. The emoji is what's sent and what floats over the picture, so a
  * tab from before this still shows them; the sound plays for everyone in the party. In rows of four:
- * hype, tension, things going wrong, and the laugh.
+ * hype, tension, and things going wrong.
  */
 export const REACTIONS = [
   { emoji: "🤩", label: "Anime wow", short: "Wow", sound: animeWow },
@@ -36,7 +35,6 @@ export const REACTIONS = [
   { emoji: "🔩", label: "Metal pipe", short: "Pipe", sound: metalPipe },
   { emoji: "😫", label: "Fahhh", short: "Fahhh", sound: fahh },
   { emoji: "💔", label: "Emotional damage", short: "Damage", sound: emotionalDamage },
-  { emoji: "👑", label: "Hehehe ha", short: "Hehehe", sound: kingLaugh },
 ] as const;
 
 const byEmoji = new Map<string, (typeof REACTIONS)[number]>(REACTIONS.map((r) => [r.emoji, r]));
