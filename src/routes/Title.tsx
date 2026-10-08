@@ -6,6 +6,7 @@ import { motion } from "motion/react";
 import {
   CheckCircleIcon,
   FilmStripIcon,
+  MonitorPlayIcon,
   PlayIcon,
   StarIcon,
   UsersThreeIcon,
@@ -27,6 +28,8 @@ import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
 import { CardActions } from "../components/actions";
 import { SaveButton, StatusButton } from "../components/watchStatus";
+import { TrailerDialog } from "../components/trailer";
+import { trailerIds } from "../lib/trailers";
 
 type ProgressItem = {
   videoId: string;
@@ -115,6 +118,9 @@ function TitleView({ meta }: { meta: Meta }) {
 
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
+  const info = useTitleInfo(meta);
+  const trailers = useMemo(() => trailerIds(meta, info?.trailer), [meta, info?.trailer]);
+  const [trailerOpen, setTrailerOpen] = useState(false);
   const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
   const watchedElsewhere = useMemo(() => new Set(simkl?.watched ?? []), [simkl?.watched]);
   const targetMedia = mediaFor(meta, target.video);
@@ -136,6 +142,27 @@ function TitleView({ meta }: { meta: Meta }) {
           : "Play S1 E1";
   const playLabel = party ? `${baseLabel} in party` : baseLabel;
   const partyNames = party?.members.filter((m) => !m.isMe).map((m) => m.name) ?? [];
+  const startPlaying = async () => {
+    setStarting(true);
+    await play(targetMedia, { startAt });
+    setStarting(false);
+  };
+  // The same Play on the page and under the trailer; from the trailer it closes the trailer first.
+  const playButton = (before?: () => void) => (
+    <Button
+      variant="primary"
+      size="lg"
+      loading={starting}
+      icon={<PlayIcon weight="fill" />}
+      onClick={() => {
+        before?.();
+        void startPlaying();
+      }}
+      className="min-w-0"
+    >
+      <span className="truncate">{playLabel}</span>
+    </Button>
+  );
 
   return (
     <main className="pb-16">
@@ -166,7 +193,7 @@ function TitleView({ meta }: { meta: Meta }) {
               </span>
             ))}
           </div>
-          <Ratings meta={meta} />
+          <Ratings meta={meta} info={info} />
           {meta.description && (
             <Description text={meta.description} />
           )}
@@ -195,47 +222,48 @@ function TitleView({ meta }: { meta: Meta }) {
                 : "You’re in a party. Play puts this on there."}
             </p>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              size="lg"
-              loading={starting}
-              icon={<PlayIcon weight="fill" />}
-              onClick={async () => {
-                setStarting(true);
-                await play(targetMedia, { startAt });
-                setStarting(false);
-              }}
-            >
-              {playLabel}
-            </Button>
-            {party ? (
-              <AfterThisButton
-                size="lg"
-                lined={nextId === targetMedia.videoId}
-                onLineUp={() => void lineUp(targetMedia)}
-              />
-            ) : (
+          {/* With a trailer, phones give Play and Trailer the first row and the icons the second. */}
+          <div
+            className={cx(
+              "mt-2 gap-3",
+              trailers.length ? "grid grid-cols-[minmax(0,1fr)_auto] md:flex md:flex-wrap md:items-center" : "flex flex-wrap items-center",
+            )}
+          >
+            {playButton()}
+            {trailers.length > 0 && (
+              <Button variant="glass" size="lg" icon={<MonitorPlayIcon />} onClick={() => setTrailerOpen(true)}>
+                Trailer
+              </Button>
+            )}
+            <div className={cx("flex flex-wrap items-center gap-3", trailers.length ? "col-span-2 md:contents" : "contents")}>
+              {party ? (
+                <AfterThisButton
+                  size="lg"
+                  lined={nextId === targetMedia.videoId}
+                  onLineUp={() => void lineUp(targetMedia)}
+                />
+              ) : (
+                <IconButton
+                  label="Watch together"
+                  size="lg"
+                  tone="glass"
+                  onClick={() => openStartParty(targetMedia, startAt)}
+                >
+                  <UsersThreeIcon />
+                </IconButton>
+              )}
+              <SaveButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
+              <StatusButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
+              <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
               <IconButton
-                label="Watch together"
+                label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
                 size="lg"
                 tone="glass"
-                onClick={() => openStartParty(targetMedia, startAt)}
+                onClick={() => setSourcesFor(targetMedia)}
               >
-                <UsersThreeIcon />
+                <FilmStripIcon />
               </IconButton>
-            )}
-            <SaveButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
-            <StatusButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
-            <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
-            <IconButton
-              label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
-              size="lg"
-              tone="glass"
-              onClick={() => setSourcesFor(targetMedia)}
-            >
-              <FilmStripIcon />
-            </IconButton>
+            </div>
           </div>
           {(meta.cast?.length || meta.director?.length) && (
             <p className="max-w-[60ch] truncate text-body text-fg-faint">
@@ -270,6 +298,24 @@ function TitleView({ meta }: { meta: Meta }) {
           const row = progress?.find((p) => p.videoId === media.videoId);
           void play(media, { sourceIndex: index, sourceKey: key, startAt: row && !row.finished ? row.position : 0 });
         }}
+      />
+
+      <TrailerDialog
+        open={trailerOpen}
+        onClose={() => setTrailerOpen(false)}
+        name={meta.name}
+        ids={trailers}
+        backdrop={meta.background ?? art.background(meta.id)}
+        action={
+          <>
+            {playButton(() => setTrailerOpen(false))}
+            {partyNames.length > 0 && (
+              <p className="text-center text-body text-fg-faint md:text-left">
+                Just for you. {partyNames.join(" and ")} won’t see it.
+              </p>
+            )}
+          </>
+        }
       />
     </main>
   );
@@ -508,6 +554,7 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
             poster={item.poster ?? art.poster(item.id)}
             title={item.name}
             subtitle={item.year}
+            score={item}
             actions={<CardActions item={item} />}
           />
         ))}
@@ -528,14 +575,10 @@ const SIMKL_STATUS = {
   plantowatch: "Plan to watch",
 } as const;
 
-/**
- * Critics and audiences in one line (MDBList), then where you stand on Simkl. The line keeps its
- * height while ratings load, so the description and buttons below don't jump.
- */
-function Ratings({ meta }: { meta: Meta }) {
+/** MDBList's ratings, certification and trailer for a title, fetched once per visit. */
+function useTitleInfo(meta: Meta) {
   const { token } = useAuthed();
   const load = useAction(api.titles.info);
-  const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const [info, setInfo] = useState<TitleInfo | undefined>(() => infoCache.get(meta.id));
   useEffect(() => {
     if (infoCache.has(meta.id) || !meta.id.startsWith("tt")) return;
@@ -551,7 +594,16 @@ function Ratings({ meta }: { meta: Meta }) {
       alive = false;
     };
   }, [meta.id, meta.type, token, load]);
+  return info;
+}
 
+/**
+ * Critics and audiences in one line (MDBList), then where you stand on Simkl. The line keeps its
+ * height while ratings load, so the description and buttons below don't jump.
+ */
+function Ratings({ meta, info }: { meta: Meta; info: TitleInfo | undefined }) {
+  const { token } = useAuthed();
+  const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const r = info?.ratings;
   const parts: { label: string; value: string }[] = [];
   if (r?.tomatoes) parts.push({ label: "Rotten Tomatoes", value: `${r.tomatoes}%` });

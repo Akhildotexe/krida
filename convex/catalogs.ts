@@ -127,6 +127,7 @@ async function fromTmdb(ctx: ActionCtx, results: { r: TmdbItem; t: TmdbType }[])
       year: yearOf(r),
       description: r.overview ? r.overview.slice(0, 280) : undefined,
       rating: r.vote_average && (r.vote_count ?? 0) >= 20 ? Math.round(r.vote_average * 10) / 10 : undefined,
+      ratingSource: "tmdb",
       popularity: r.popularity,
       genres: genreNames(r.genre_ids),
       cast: [],
@@ -272,7 +273,7 @@ function rowTitle(c: { key: string; title: string; type: "movie" | "series"; sou
   return both ? `${c.title} · ${kind}` : c.title;
 }
 
-const display = ({ id, type, name, poster, background, logo, year, description, rating, genres }: CatalogItem) => ({
+const display = ({ id, type, name, poster, background, logo, year, description, rating, ratingSource, genres }: CatalogItem) => ({
   id,
   type,
   name,
@@ -282,6 +283,7 @@ const display = ({ id, type, name, poster, background, logo, year, description, 
   year,
   description,
   rating,
+  ratingSource,
   genres,
 });
 
@@ -299,6 +301,7 @@ export type Row = {
     year?: string;
     description?: string;
     rating?: number;
+    ratingSource?: "tmdb";
     genres: string[];
     reason?: string;
   }[];
@@ -358,8 +361,11 @@ export const home = query({
       .order("desc")
       .take(200))
       started.add(p.media.imdbId);
+    // A status set here (watched, on hold, dropped…) moves the show out now, not after the Simkl round trip.
+    const movedOn = new Set((await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      .filter((v) => v.state !== "watching" && v.state !== "rewatching").map((v) => v.id));
     const watching = (await tracked("watching"))
-      .filter((t) => !started.has(t.id) && t.type === "series")
+      .filter((t) => !started.has(t.id) && !movedOn.has(t.id) && t.type === "series")
       .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
       .slice(0, 24);
     if (watching.length >= 2)

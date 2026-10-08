@@ -42,7 +42,9 @@ export type Meta = MetaPreview & {
   cast?: string[];
   director?: string[];
   videos?: Video[];
+  /** YouTube ids, newest first. */
   trailers?: { source: string; type: string }[];
+  trailerStreams?: { title: string; ytId: string }[];
   country?: string;
 };
 

@@ -90,8 +90,8 @@ function qualityFrom(ratings: Map<string, Ratings>): Quality {
 }
 
 function toRec(item: CatalogItem, reason?: string): RecItem {
-  const { id, type, name, poster, background, logo, year, description, rating, genres } = item;
-  return { id, type, name, poster, background, logo, year, description, rating, genres, reason };
+  const { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres } = item;
+  return { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres, reason };
 }
 
 /** Greedy pick that trades a little score for variety (maximal marginal relevance). */

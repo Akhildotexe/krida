@@ -818,3 +818,44 @@ describe("outbox", () => {
     expect(connection?.snapshot).toBeUndefined();
   });
 });
+
+describe("saving watched titles", () => {
+  test("saving a movie rated moments ago does not put it back on the Simkl watchlist", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 9 });
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
+    expect((await rows()).map((r) => r.op).sort()).toEqual(["rate", "watched"]);
+    expect(await t.query(api.library.has, { token, imdbId: movie.id })).toBe(true);
+  });
+
+  test("saving a movie finished in Krida does not plan it; an untouched one still does", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.run(async (ctx) => await ctx.db.insert("progress", {
+      profileId, media: { imdbId: movie.id, videoId: movie.id, type: "movie", name: movie.name },
+      position: 5900, duration: 6000, finished: true, updatedAt: now,
+    }));
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
+    await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: "tt0000009", name: "Untouched" }, saved: true });
+    expect(await rows()).toMatchObject([{ op: "status", item: { id: "tt0000009", status: "plantowatch" } }]);
+  });
+});
+
+describe("Still watching", () => {
+  const shows = [
+    { id: "tt0903747", name: "Breaking Bad" },
+    { id: "tt2861424", name: "Rick and Morty" },
+    { id: "tt1475582", name: "Sherlock" },
+  ].map((s) => ({ ...s, type: "series" as const }));
+  const still = async (t: Awaited<ReturnType<typeof fixture>>["t"]) =>
+    (await t.query(api.catalogs.home, { token })).rows.find((r) => r.key === "simkl:watching")?.items.map((i) => i.id) ?? [];
+
+  test.each(["completed", "hold", "dropped"] as const)("a %s status set in Krida leaves the row before Simkl answers", async (state) => {
+    const f = await fixture();
+    for (const [i, s] of shows.entries()) await f.tracked({ ...s, externalId: 200 + i, status: "watching", lastWatchedAt: now - i * 1000 });
+    expect(await still(f.t)).toEqual(shows.map((s) => s.id));
+    await f.t.mutation(api.library.setStatus, { token, item: shows[0], state });
+    expect(await still(f.t)).toEqual([shows[1].id, shows[2].id]);
+    await f.t.mutation(api.library.setStatus, { token, item: shows[0], state: "watching" });
+    expect(await still(f.t)).toEqual(shows.map((s) => s.id));
+  });
+});

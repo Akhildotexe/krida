@@ -45,6 +45,13 @@ const film = { id: "title", type: "movie" as const, name: "Title" };
 const show = { ...film, type: "series" as const };
 
 describe("optimistic poster state", () => {
+  test("bookmarking a watched title preserves its status", () => {
+    const c = cache([{ id: "title", local: "completed", tracked: "completed" }]);
+    useSetSaved();
+    captured.update!(c.store, { token: "me", item: { imdbId: "title", type: "movie", name: "Title" }, saved: true });
+    expect(c.row("title")).toMatchObject({ local: "completed", tracked: "completed", saved: true });
+  });
+
   test.each([null, 3, 5, 10] as const)("a whole-title score of %s updates my poster row and title details only", (rating) => {
     const c = cache([{ id: "other", rating: 3 }, { id: "title", tracked: "completed", rating: 9 }]);
     useRate();

@@ -99,7 +99,7 @@ function patchMine(store: OptimisticLocalStore, token: string, id: string, chang
     index < 0 ? [...rows, change({ id })] : rows.map((row, i) => (i === index ? change(row) : row)));
 }
 
-/** Mirrors changeStatus: Plan to watch is My list, and any other status Simkl can store takes it off. */
+/** Mirrors an explicit status choice. Saving an already watched title can also keep a bookmark. */
 const choose = (row: Row, item: { id: string; type: "movie" | "series" }, state: WatchStatus): Row => ({
   ...row,
   local: state,
@@ -123,8 +123,11 @@ export function useSetSaved() {
   const { token } = useAuthed();
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
     const id = item.imdbId;
+    const played = store.getQuery(api.progress.started, { token })?.find((p) => p.id === id);
     patchMine(store, token, id, (row) => saved
-      ? row.saved ? row : choose(row, { id, type: item.type }, "plantowatch")
+      ? row.saved ? row : row.local === "completed" || row.local === "watching" || row.local === "rewatching" ||
+        row.tracked === "completed" || row.tracked === "watching" || played?.finished
+        ? { ...row, saved: true } : choose(row, { id, type: item.type }, "plantowatch")
       : { ...row, saved: undefined, local: row.local === "plantowatch" ? undefined : row.local });
     if (saved) return;
     // Removing is the one change a list can show without a server round trip.

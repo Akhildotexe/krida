@@ -202,8 +202,14 @@ export const toggle = mutation({
       .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", item.imdbId))
       .collect();
     const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };
-    // Saving is choosing Plan to watch, so My list and the status menu can never disagree.
-    if (saved && rows.length === 0) await changeStatus(ctx, profile, title, "plantowatch", addedAt);
+    // Unwatched titles use the same Plan to watch path as the status menu.
+    if (saved && rows.length === 0) {
+      const previous = await statusOffWatchlist(ctx, profile._id, title);
+      // My list can also bookmark something already watched, without planning it again on Simkl.
+      if (previous === "completed" || previous === "watching")
+        await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
+      else await changeStatus(ctx, profile, title, "plantowatch", addedAt);
+    }
     if (!saved && rows.length > 0) {
       for (const r of rows) await ctx.db.delete(r._id);
       const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();

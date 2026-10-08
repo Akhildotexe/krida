@@ -106,6 +106,7 @@ export function Home() {
                   poster={item.poster ?? art.poster(item.id)}
                   title={item.name}
                   subtitle={item.reason ?? item.year}
+                  score={"rating" in item ? item : undefined}
                   actions={<CardActions item={item} />}
                 />
               ))}
