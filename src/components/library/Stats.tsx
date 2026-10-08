@@ -5,6 +5,8 @@ import { ChartBarIcon, SparkleIcon } from "@phosphor-icons/react";
 import type { api } from "../../../convex/_generated/api";
 import type { Stats } from "../../../convex/lib/statsShape";
 import { hoursLabel, shortDate, titleLink } from "../../lib/library";
+import { art } from "../../lib/cinemeta";
+import { Art } from "../artwork";
 import { Button, ButtonLink, EmptyState } from "../ui";
 import { Clock, HoursByMonth, Legend, ScoreHistogram, ShareBar, TasteMap } from "./charts";
 import { SectionHead } from "./shared";
@@ -18,6 +20,11 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
 }) {
   const [key, setKey] = useState("all");
   const stats = result?.stats;
+  if (result === undefined && !error) return <div aria-busy className="flex flex-col gap-8"><p role="status" className="sr-only">Loading your stats…</p>
+    <div className="skeleton h-6 w-64 rounded-full" />
+    <div className="grid grid-cols-2 gap-6 border-b border-line pb-8 lg:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="flex flex-col gap-3"><div className="skeleton h-4 w-28 rounded-full" /><div className="skeleton h-12 w-32 rounded-control" /></div>)}</div>
+    <div className="skeleton h-[340px] rounded-card" />
+  </div>;
   if (!stats) return <EmptyState icon={<ChartBarIcon />} title={error ? "Couldn't start your stats" : result?.computing || !result ? "Putting your history together…" : "Your stats aren't ready yet"}
     description="Krida combines your watch history and scores. Large libraries can take a few minutes the first time."
     action={!result?.computing && <Button onClick={onRefresh}>Try again</Button>} />;
@@ -35,7 +42,7 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
       </label>
     </div>
     <dl className="grid grid-cols-2 gap-6 border-b border-line pb-8 lg:grid-cols-4">
-      {[[Math.round(period.minutes / 60).toLocaleString(), "estimated hours"], [period.episodes.toLocaleString(), "episodes recorded"], [period.movies.toLocaleString(), "movies finished"], [period.scores.average?.toFixed(1) ?? "—", `average score · ${period.scores.count} titles`]].map(([value, label]) => <div key={label}><dt className="text-body text-fg-faint">{label}</dt><dd className="mt-2 font-display text-[clamp(2rem,5vw,3.5rem)] leading-tight font-semibold tabular-nums">{value}</dd></div>)}
+      {[[Math.round(period.minutes / 60).toLocaleString(), "Estimated hours"], [period.episodes.toLocaleString(), "Episodes recorded"], [period.movies.toLocaleString(), "Movies finished"], [period.scores.average?.toFixed(1) ?? "—", `Average score · ${period.scores.count} titles`]].map(([value, label]) => <div key={label}><dt className="text-body text-fg-faint">{label}</dt><dd className="mt-2 font-display text-[clamp(2rem,5vw,3.5rem)] leading-tight font-semibold tabular-nums">{value}</dd></div>)}
     </dl>
     <p className="-mt-4 max-w-3xl text-caption leading-relaxed text-fg-faint">Hours combine recorded playback and title runtimes. {Math.round(period.estimatedShare * 100)}% use a typical runtime. {period.bulkMinutes > 0 && `${hoursLabel(period.bulkMinutes)} have no reliable watch date and are included only in All time. `}{stats.coverage.undated && "Some imported episodes have no saved dates. Year totals cover dated history only."}</p>
     <StatBlock title="Hours by month" note={key === "all" ? "Last 24 months · dated history" : `${key} · dated history`}><Legend /><HoursByMonth period={period} />
@@ -43,7 +50,7 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
     </StatBlock>
     <div className="grid gap-6 lg:grid-cols-2">
       <StatBlock title="What kept you watching" note={period.top.length ? "By recorded time and runtime estimates" : "No dated watches in this period"}>
-        <ol className="space-y-4">{period.top.map((t, i) => <li key={t.id} className="flex items-baseline gap-3"><span className="w-5 text-caption text-fg-faint tabular-nums">{i + 1}</span><Link to={titleLink(t)} className="min-w-0 flex-1 text-body hover:underline">{t.name}</Link><span className="shrink-0 text-caption text-fg-muted tabular-nums">{hoursLabel(t.minutes)}</span></li>)}</ol>
+        <ol className="flex flex-col gap-1">{period.top.map((t, i) => <li key={t.id}><Link to={titleLink(t)} className="group/top -mx-2 flex items-center gap-3 rounded-control p-2 hover:bg-white/5"><span className="w-4 text-caption text-fg-faint tabular-nums">{i + 1}</span><Art src={t.poster ?? art.poster(t.id)} alt="" fallbackTitle={t.name} className="aspect-2/3 w-9 shrink-0 rounded-[6px] img-outline" /><span className="min-w-0 flex-1 truncate text-body font-medium">{t.name}</span><span className="shrink-0 text-caption text-fg-muted tabular-nums">{hoursLabel(t.minutes)}</span></Link></li>)}</ol>
       </StatBlock>
       <StatBlock title="Where the time went" note="Time split across each title's known genres">
         {period.genres.length ? <div className="space-y-4">{period.genres.map((g) => <ShareBar key={g.name} label={g.name} value={Math.round(g.share * 100)} max={100} suffix="%" />)}</div> : <p className="text-body text-fg-muted">Genre details appear as Krida fills in your titles.</p>}

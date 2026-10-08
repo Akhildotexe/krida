@@ -15,3 +15,24 @@ export function shortDate(t: number, now = Date.now()) {
   if (d.toDateString() === n.toDateString()) return "today";
   return `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}${d.getFullYear() !== n.getFullYear() ? `, ${d.getFullYear()}` : ""}`;
 }
+
+/** Case- and accent-insensitive, so "pokemon" finds "Pokémon". */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/** One filter for every Library view: the type chosen and what's typed in Search. */
+export function libraryFilter(kind: Kind, query: string) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return (i: { type: "movie" | "series"; name: string }) =>
+    (kind === "all" || i.type === kind) && words.every((w) => fold(i.name).includes(w));
+}
+
+export type Sort = "recent" | "score" | "title";
+export function sortBy<T extends { name: string; at: number; rating?: number }>(items: T[], sort: Sort) {
+  if (sort === "recent") return items;
+  const byTitle = (a: T, b: T) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", ignorePunctuation: true });
+  return [...items].sort(sort === "title" ? byTitle : (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.at - a.at);
+}
+
+/** Year · Movie, or Year · Show, under a poster. */
+export const factsOf = (i: { type: "movie" | "series"; year?: string }) =>
+  [i.year?.slice(0, 4), i.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ");

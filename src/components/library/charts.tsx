@@ -133,7 +133,7 @@ export function ScoreHistogram({ hist, height = 150 }: { hist: number[]; height?
   );
 }
 
-/** When you press Play, by hour of the day. */
+/** When you press Play, by hour of the day. Neutral bars, the busiest hour in white: the accent stays for actions. */
 export function Clock({ clock, height = 120 }: { clock: number[]; height?: number }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
@@ -149,7 +149,7 @@ export function Clock({ clock, height = 120 }: { clock: number[]; height?: numbe
           const v = clock[h], bh = Math.max(2, (v / max) * plot);
           return <g key={h} onMouseEnter={() => setHover(h)} onMouseLeave={() => setHover(null)}>
             <rect x={i * bw + 1.5} y={plot - bh} width={Math.max(2, bw - 3)} height={bh} rx={2}
-              fill={`oklch(${0.45 + (v / max) * 0.37} ${0.04 + (v / max) * 0.1} 75)`} opacity={hover === null || hover === h ? 1 : 0.5} />
+              fill={v === max ? "var(--color-fg)" : `oklch(${0.32 + (v / max) * 0.4} 0.01 60)`} opacity={hover === null || hover === h ? 1 : 0.5} />
             {[6, 12, 18, 0].includes(h) && <text x={i * bw} y={height - 4} className="fill-fg-faint text-[11px]">{label(h)}</text>}
             <rect x={i * bw} y={0} width={bw} height={height} fill="transparent" />
           </g>;
@@ -170,7 +170,8 @@ export function TasteMap({ taste, height = 380, friend }: { taste: Stats["taste"
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<Stats["taste"]["points"][number] | null>(null);
   const pad = 20;
-  const X = (x: number) => pad + x * (width - pad * 2), Y = (y: number) => pad + (1 - y) * (height - pad * 2 - 16);
+  // The plot keeps a 24px band above and below for the axis words, so no dot or cluster label sits under them.
+  const X = (x: number) => pad + x * (width - pad * 2), Y = (y: number) => 30 + (1 - y) * (height - 60);
   const color = { anime: "var(--color-anime)", show: "var(--color-show)", movie: "var(--color-movie)" };
   return (
     <div ref={ref} className="relative" style={{ height }}>
@@ -187,8 +188,8 @@ export function TasteMap({ taste, height = 380, friend }: { taste: Stats["taste"
         </g>)}
         <text x={X(0)} y={height - 2} className="fill-fg-faint text-[11px]">Light</text>
         <text x={X(1)} y={height - 2} textAnchor="end" className="fill-fg-faint text-[11px]">Heavy</text>
-        <text x={X(0.5) + 6} y={Y(1) + 10} className="fill-fg-faint text-[11px]">Fantastical</text>
-        <text x={X(0.5) + 6} y={Y(0) - 4} className="fill-fg-faint text-[11px]">Grounded</text>
+        <text x={X(0.5)} y={12} textAnchor="middle" className="fill-fg-faint text-[11px]">Fantastical</text>
+        <text x={X(0.5)} y={height - 2} textAnchor="middle" className="fill-fg-faint text-[11px]">Grounded</text>
       </svg>}
       {hover && <Tip x={X(hover.x)} y={Y(hover.y) - 6} width={width}>
         <p className="truncate font-medium text-fg">{hover.name}</p>

@@ -68,7 +68,7 @@ try {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await page.reload();
-  await page.getByRole("heading", { name: "Your Library" }).waitFor();
+  await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
   await page.getByRole("heading", { name: /titles? to rate|No titles waiting/ }).waitFor();
   check(await row().count() === 0, "rated title stays out after reload");
 
@@ -79,6 +79,24 @@ try {
     check(!(await overflow()), `${status} fits mobile`);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${base}/library?tab=rate`);
+  check(await page.getByRole("tab", { name: /Watched/ }).getAttribute("aria-selected") === "true", "To rate opens inside Watched");
+  check(await page.getByRole("button", { name: /To rate/ }).getAttribute("aria-pressed") === "true", "To rate view is selected");
+  await page.getByRole("button", { name: "Diary" }).click();
+  const search = page.getByRole("searchbox", { name: "Search your Library" });
+  await search.fill("zzqx no such title");
+  await page.getByRole("tabpanel").getByRole("button", { name: "Clear search" }).click();
+  check(await search.inputValue() === "", "clearing a search with no matches empties the field");
+  const overview = await query("library:overview", { separateStatuses: true });
+  const sample = overview.watched.find((i) => i.name.length > 4);
+  await search.fill(sample.name);
+  await page.locator("main p[title]").filter({ hasText: sample.name }).first().waitFor();
+  check(await page.locator("main ul li").count() <= overview.watched.filter((i) => i.name.toLowerCase().includes(sample.name.toLowerCase())).length + 1, "search narrows the diary");
+  await search.press("Escape");
+  await page.getByRole("tab", { name: /My list/ }).click();
+  await page.getByRole("combobox", { name: "Sort by" }).selectOption("title");
+  const names = await page.locator("main ul li p[title]").evaluateAll((els) => els.slice(0, 5).map((e) => e.getAttribute("title")));
+  check(names.every((n, i) => i === 0 || names[i - 1].localeCompare(n, undefined, { sensitivity: "base", ignorePunctuation: true }) <= 0), "My list sorts by title");
   await page.goto(`${base}/library?tab=stats`);
   await page.getByRole("heading", { name: "Your time in other worlds" }).waitFor({ timeout: 60_000 });
   await page.screenshot({ path: `${out}/stats-desktop.png`, fullPage: true });
