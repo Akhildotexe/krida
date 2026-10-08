@@ -760,30 +760,66 @@ export const store = internalMutation({
   },
 });
 
+// "More like this" is the same for everyone, and computing it reads every catalog row.
+const MORE_LIKE_FRESH = 7 * DAY;
+
 /** "More like this" for a title page: what its fans also liked (TMDB), then the closest titles in the pool. */
 export const moreLikeThis = action({
   args: { token: v.string(), type: v.union(v.literal("movie"), v.literal("series")), id: v.string() },
   handler: async (ctx, { token, type, id }): Promise<RecItem[]> => {
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) return [];
+    const cached: { items: RecItem[]; at: number } | null = await ctx.runQuery(internal.recs.cachedMoreLike, { id });
+    if (cached && Date.now() - cached.at < MORE_LIKE_FRESH) return cached.items;
     const target = await featuresFor(ctx, id, type);
     if (!target) return [];
     const fans = id.startsWith("tt") ? ((await similarFor(ctx, [{ id, type }])).get(id) ?? []) : [];
     const { pool: basePool } = await candidatePool(ctx);
     const pool = [...basePool, ...(await featuresForMany(ctx, fans, basePool))].filter((c) => c.id !== id);
-    const fanRank = new Map(fans.map((f, i) => [f.id, 1 - i / 25]));
-    const quality = qualityFrom(await ensureRatings(ctx, fans, 1));
+    const targetLang = target.lang ?? (await langsFor(ctx, [id], 1)).get(id);
+    const fanRank = new Map(fans.map((f, i) => [f.id, (1 - i / 25) * fanTrust(targetLang, f)]));
+    const fanLang = new Map(fans.flatMap((f) => (f.lang ? [[f.id, f.lang] as const] : [])));
+    const ratings = await ensureRatings(ctx, fans, 1);
+    const quality = qualityFrom(ratings);
+    const world = cultureOf(target, targetLang);
+    const sameWorld = (c: CatalogItem) => {
+      const culture = cultureOf(c, c.lang ?? fanLang.get(c.id));
+      if (!world || world === "en" || !culture) return world && world !== "en" && !culture ? 0.6 : 1;
+      return culture === world ? 1 : 0.45;
+    };
     const ranked = pool
+      .filter((item) => {
+        const r = ratings.get(item.id)?.imdb ?? item.rating;
+        return r === undefined || r >= FLOOR;
+      })
       .map((item) => {
         const fan = fanRank.get(item.id) ?? 0;
         const sim = similarity(target, item);
         // Without TMDB's list (anime, or TMDB down) resemblance carries it alone.
-        const score = fans.length ? 0.5 * fan + 0.35 * sim + 0.15 * quality(item) : 0.75 * sim + 0.25 * quality(item);
-        return { item, fan, sim, score };
+        const base = fans.length ? 0.5 * fan + 0.35 * sim + 0.15 * quality(item) : 0.75 * sim + 0.25 * quality(item);
+        return { item, fan, sim, score: base * sameWorld(item) };
       })
-      .filter((r) => r.fan > 0 || (fans.length ? r.sim > 0.3 : r.score > 0.25))
+      .filter((r) => r.fan > 0.1 || (fans.length ? r.sim > 0.3 : r.score > 0.25))
       .sort((a, b) => b.score - a.score);
-    return diversify(ranked, 18, 0.85).map((r) => toRec(r.item));
+    const picked = diversify(ranked, 18, 0.85).map((r) => r.item);
+    const scores = await ensureRatings(ctx, picked, 1);
+    const items = picked.map((item) => toRec(item, undefined, scoresFrom(scores.get(item.id))));
+    await ctx.runMutation(internal.recs.putMoreLike, { id, items });
+    return items;
+  },
+});
+
+export const cachedMoreLike = internalQuery({
+  args: { id: v.string() },
+  handler: async (ctx, { id }) => await ctx.db.query("moreLike").withIndex("by_title", (q) => q.eq("id", id)).first(),
+});
+
+export const putMoreLike = internalMutation({
+  args: { id: v.string(), items: v.array(recItemValidator) },
+  handler: async (ctx, { id, items }) => {
+    const row = await ctx.db.query("moreLike").withIndex("by_title", (q) => q.eq("id", id)).first();
+    if (row) await ctx.db.patch(row._id, { items, at: Date.now() });
+    else await ctx.db.insert("moreLike", { id, items, at: Date.now() });
   },
 });
 

@@ -170,6 +170,9 @@ export default defineSchema({
     digest: v.optional(v.string()),
   }).index("by_key", ["key"]).index("by_source", ["source"]),
 
+  // "More like this" per title, shared by everyone for a week: computing it reads every catalog row.
+  moreLike: defineTable({ id: v.string(), items: v.array(recItemValidator), at: v.number() }).index("by_title", ["id"]),
+
   // Singletons for background work, e.g. the one pending recommendation refresh.
   jobs: defineTable({
     name: v.string(),

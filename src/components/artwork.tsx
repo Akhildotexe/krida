@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CheckIcon } from "@phosphor-icons/react";
+import { publicScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
 import { art as artUrls } from "../lib/cinemeta";
+import { usePrefetchTitle } from "../lib/prefetch";
 
 /** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
 export function Art({
@@ -55,8 +57,7 @@ export function Art({
 
 /**
  * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
- * focus, instantly, with the title's public `score` opposite them. Touch input shows the actions;
- * narrow cards leave the public score to the title page so it cannot overlap the buttons.
+ * focus, instantly, with the title's public scores stacked opposite them. Touch input shows the actions.
  */
 export function PosterCard({
   to,
@@ -77,19 +78,21 @@ export function PosterCard({
   subtitle?: ReactNode;
   badge?: ReactNode;
   progress?: number;
-  score?: { rating?: number; ratingSource?: "tmdb" };
+  score?: ScoreSource;
   actions?: ReactNode;
   style?: React.CSSProperties;
   className?: string;
 }) {
   const hasProgress = progress !== undefined && progress > 0;
+  const hasScores = !!score && publicScores(score).length > 0;
+  const prefetch = usePrefetchTitle(to);
   // Pressing the poster gives under the pointer; pressing a button on it doesn't.
   return (
     <div
       className={cx("group/card @container relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]", className)}
       style={style}
     >
-      <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
+      <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4" {...prefetch}>
         <div className="relative">
           <Art
             src={poster}
@@ -111,7 +114,7 @@ export function PosterCard({
           {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
         </div>
       </Link>
-      {actions && (
+      {(actions || hasScores) && (
         // Shown while hovered, while a key has focus inside, and while one of its menus is open.
         <div
           className={cx(
@@ -120,12 +123,11 @@ export function PosterCard({
           )}
         >
           <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
-          {/* Labelled so it never reads as your own score, which is on the rate button. */}
-          {!!score?.rating && (
-            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs @max-[190px]:hidden", hasProgress ? "bottom-[34px]" : "bottom-[22px]")}>
-              {score.ratingSource === "tmdb" ? "TMDB" : "IMDb"}{" "}
-              <span className="font-semibold text-fg tabular-nums">{score.rating.toFixed(1)}</span>
-            </p>
+          {score && (
+            <ScoreStack
+              source={score}
+              className={cx("absolute left-2 [@media(hover:none)]:hidden", hasProgress ? "bottom-5" : "bottom-2")}
+            />
           )}
           <div
             className={cx(

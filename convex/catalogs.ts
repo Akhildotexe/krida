@@ -393,7 +393,15 @@ async function decorateRow(ctx: ActionCtx, key: string, items: CatalogItem[], ti
   });
   const posters = (await mapLimit(shown.filter((i) => !i.poster && i.id.startsWith("tt")), 4, async (i) => {
     const found = await findByImdb(i.id).catch(() => null);
-    return found?.poster ? { id: i.id, poster: found.poster, background: found.background } : null;
+    if (found?.poster) return { id: i.id, poster: found.poster, background: found.background };
+    // TMDB doesn't know every special by IMDb id ("…: Holidays"): its name, then the show it belongs to.
+    for (const query of [...new Set([i.name, i.name.split(":")[0].trim()])]) {
+      const body = await tmdb<{ results: TmdbItem[] }>(`/search/${i.type === "movie" ? "movie" : "tv"}`, { query }).catch(() => null);
+      const hit = body?.results.find((r) => r.poster_path);
+      const poster = tmdbImage(hit?.poster_path, "w500");
+      if (poster) return { id: i.id, poster, background: tmdbImage(hit?.backdrop_path, "w1280") };
+    }
+    return null;
   })).filter((x) => x !== null);
   if (scores.length || posters.length) await ctx.runMutation(internal.catalogs.decorate, { key, scores, posters });
 }
