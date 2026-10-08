@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import {
   ArrowLeftIcon,
   BooksIcon,
+  CaretDownIcon,
   PopcornIcon,
   GearSixIcon,
   HouseIcon,
@@ -40,18 +41,25 @@ export function TopNav() {
 
   return (
     <header
+      data-scrolled={scrolled || undefined}
+      // Ends where the docked Party panel starts, so the two never overlap.
       className={cx(
-        "fixed inset-x-0 top-0 z-40 transition-[background-color,backdrop-filter] duration-200",
-        scrolled ? "bg-page/85 backdrop-blur-xl" : "bg-transparent",
+        "group/nav fixed top-0 right-(--dock-width,0px) left-0 z-40 transition-[background-color,box-shadow] duration-200",
+        scrolled ? "bg-page/85 shadow-[0_1px_0_var(--color-line)] backdrop-blur-xl" : "bg-transparent",
       )}
     >
-      {!scrolled && (
-        <div aria-hidden className="pointer-events-none absolute inset-0 -bottom-8 bg-linear-to-b from-page/80 to-transparent" />
-      )}
-      <nav className="relative flex h-16 items-center gap-8 px-4 md:px-12">
+      {/* Over artwork, a scrim keeps the links readable; it fades out as the bar fills in. */}
+      <div
+        aria-hidden
+        className={cx(
+          "pointer-events-none absolute inset-0 -bottom-8 bg-linear-to-b from-page/80 to-transparent transition-opacity duration-200",
+          scrolled && "opacity-0",
+        )}
+      />
+      <nav className="relative flex h-16 items-center gap-6 px-4 md:px-12 lg:gap-8">
         <div className="flex items-center gap-2">
           <BackButton />
-          <Link to="/" className="rounded-control text-title" aria-label="Krida home">
+          <Link to="/" className="-mx-1 flex h-10 items-center rounded-control px-1 text-title" aria-label="Krida home">
             <Wordmark />
           </Link>
         </div>
@@ -63,7 +71,7 @@ export function TopNav() {
                 end={l.end}
                 className={({ isActive }) =>
                   cx(
-                    "relative flex h-9 items-center rounded-full px-3 text-body font-medium",
+                    "relative flex h-10 items-center rounded-full px-3 text-body font-medium",
                     isActive ? "text-fg" : "text-fg-muted hover:text-fg",
                   )
                 }
@@ -71,14 +79,14 @@ export function TopNav() {
                 {({ isActive }) => (
                   <>
                     {l.label}
-                    {isActive && <span className="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-accent" />}
+                    {isActive && <span aria-hidden className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-accent" />}
                   </>
                 )}
               </NavLink>
             </li>
           ))}
         </ul>
-        <div className="ml-auto flex min-w-0 items-center gap-3">
+        <div className="ml-auto flex min-w-0 items-center gap-2">
           <span className="hidden min-w-0 md:flex">
             <PartyNavButton />
           </span>
@@ -105,6 +113,8 @@ function BackButton() {
 function ProfileMenu() {
   const { me, signOut } = useSession();
   const navigate = useNavigate();
+  // Settings lives in this menu, so the menu shows where you are while you're there.
+  const inSettings = useLocation().pathname === "/settings";
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -140,11 +150,16 @@ function ProfileMenu() {
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`${me.name}, profile menu`}
         onClick={() => setOpen((o) => !o)}
-        className="press flex items-center gap-2 rounded-full p-1 pr-3 hover:bg-white/8"
+        className={cx(
+          "press flex h-10 max-w-[220px] items-center gap-2 rounded-full pr-2.5 pl-1 hover:bg-white/8",
+          (open || inSettings) && "bg-white/8",
+        )}
       >
         <Avatar name={me.name} hue={me.hue} size={32} />
-        <span className="text-body font-medium text-fg-muted">{me.name}</span>
+        <span className={cx("min-w-0 truncate text-body font-medium", inSettings ? "text-fg" : "text-fg-muted")}>{me.name}</span>
+        <CaretDownIcon aria-hidden className={cx("shrink-0 text-fg-faint", open && "rotate-180")} />
       </button>
       <div
         role="menu"
@@ -197,8 +212,9 @@ function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children
 
 export function BottomNav() {
   const { me } = useSession();
-  const { entry, go, panelOpen } = usePartyEntry();
+  const { entry, go, panelOpen, unread } = usePartyEntry();
   const live = entry.kind !== "none";
+  const current = entry.kind === "mine" && panelOpen;
   const tab = "flex h-14 flex-col items-center justify-center gap-1 text-caption font-medium";
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-page/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
@@ -213,11 +229,20 @@ export function BottomNav() {
             onClick={go}
             aria-expanded={entry.kind === "mine" ? panelOpen : undefined}
             aria-controls={entry.kind === "mine" ? "party-panel" : undefined}
-            className={cx(tab, "w-full", live ? "text-fg" : "text-fg-faint")}
+            aria-label={unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : undefined}
+            className={cx(tab, "w-full", current ? "text-fg" : live ? "text-fg-muted" : "text-fg-faint")}
           >
             <span className="relative">
               <PopcornIcon size={22} weight={live ? "fill" : "regular"} />
-              {live && <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-success ring-2 ring-page" />}
+              {/* Green while the party is live, marigold when there's chat you haven't read. */}
+              {live && (
+                <span
+                  className={cx(
+                    "absolute -top-0.5 -right-1 size-2 rounded-full ring-2 ring-page",
+                    unread ? "bg-accent" : "bg-success",
+                  )}
+                />
+              )}
             </span>
             {entry.kind === "theirs" ? "Join" : "Party"}
           </button>

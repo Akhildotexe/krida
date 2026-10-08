@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { ArrowBendUpRightIcon, CardsIcon, CheckCircleIcon, EyeSlashIcon, InfoIcon, StarIcon } from "@phosphor-icons/react";
@@ -10,7 +11,7 @@ import { useRate } from "../../lib/mine";
 import { art } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { scoreLabels } from "../../lib/scores";
-import { type Kind, shortDate, titleLink } from "../../lib/library";
+import { shortDate, titleLink } from "../../lib/library";
 import { Art } from "../artwork";
 import { Sheet } from "../sheet";
 import { Button, EmptyState, Kbd, cx } from "../ui";
@@ -37,7 +38,7 @@ function metaOf(i: Item) {
  * Your rating backlog: everything watched enough to judge, without a score. One tap saves. The list is
  * frozen while you work so rows never move under the pointer; rated rows stay with an Undo until you leave.
  */
-export function ToRate({ kind }: { kind: Kind }) {
+export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch: ReactNode }) {
   const { token } = useAuthed();
   const live = useQuery(api.library.toRate, { token });
   const [frozen, setFrozen] = useState<typeof live>(undefined);
@@ -54,7 +55,7 @@ export function ToRate({ kind }: { kind: Kind }) {
   const inFlight = useRef(new Set<string>());
   const clearDone = (id: string) => setDone((d) => { const next = { ...d }; delete next[id]; return next; });
 
-  const items = data?.items.filter((i) => kind === "all" || i.type === kind) ?? [];
+  const items = data?.items.filter(show) ?? [];
   const left = items.filter((i) => !done[i.id]);
   const sendsToSimkl = !!simkl?.writeBack && simkl.canWrite && !simkl.needsReconnect;
 
@@ -101,26 +102,26 @@ export function ToRate({ kind }: { kind: Kind }) {
     finally { inFlight.current.delete(i.id); }
   };
 
-  if (data === undefined) return <div aria-busy className="flex flex-col gap-4">
-    <p role="status" className="text-body text-fg-muted">Finding what you haven’t rated…</p>
-    {Array.from({ length: 6 }, (_, i) => <div key={i} className="flex h-[84px] items-center gap-4 border-t border-line">
-      <div className="skeleton aspect-2/3 w-11 rounded-control" /><div className="skeleton h-4 w-48 rounded-full" />
-    </div>)}
+  if (data === undefined) return <div aria-busy className="flex max-w-6xl flex-col gap-8">
+    <div className="flex flex-col gap-2"><p role="status" className="sr-only">Finding what you haven’t rated…</p><div className="skeleton h-6 w-44 rounded-full" /><div className="skeleton h-4 w-72 max-w-full rounded-full" /></div>
+    <ul className="flex flex-col">{Array.from({ length: 6 }, (_, i) => <li key={i} className="flex min-h-[96px] items-center gap-4 border-t border-line py-3">
+      <div className="skeleton aspect-2/3 w-12 rounded-control" /><div className="flex flex-col gap-1.5"><div className="skeleton h-3.5 w-48 rounded-full" /><div className="skeleton h-3 w-32 rounded-full" /></div>
+    </li>)}</ul>
   </div>;
 
-  if (items.length === 0) return <EmptyState icon={<StarIcon />} title="No titles waiting for a score"
-    description={data.tooFew.count ? "Shows appear after three episodes, half a short show, or when you mark them finished. One episode of a long show stays out." : "When you finish something new, it waits here for your score. Try another type filter to see more."} />;
+  if (items.length === 0) return data.items.length ? noMatch : <EmptyState icon={<StarIcon />} title="No titles waiting for a score"
+    description={data.tooFew.count ? "Shows appear after three episodes, half a short show, or when you mark them finished. One episode of a long show stays out." : "When you finish something new, it waits here for your score."} />;
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col items-start gap-4 md:flex-row md:items-center md:gap-6">
+    <div className="flex max-w-6xl flex-col gap-10">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
         <div className="min-w-0 flex-1">
           <h2 className="text-title font-semibold tabular-nums">
             {left.length ? `${plural(left.length, "title", "titles")} to rate` : "That’s all of them"}
           </h2>
           <p className="mt-1 text-body text-fg-muted">One tap saves. Each score sharpens your picks{sendsToSimkl ? ", and whole-title scores sync to Simkl" : ""}.</p>
         </div>
-        {left.length > 0 && <Button icon={<CardsIcon />} onClick={() => setFocus(left[0].id)}>Rate one at a time</Button>}
+        {left.length > 0 && <Button variant="primary" icon={<CardsIcon />} onClick={() => setFocus(left[0].id)} className="max-sm:w-full">Rate one at a time</Button>}
       </div>
 
       {GROUPS.map((g) => {
@@ -129,10 +130,10 @@ export function ToRate({ kind }: { kind: Kind }) {
         const limit = more[g.key] ?? 30;
         const note = g.key === "import" && data.importedOn ? `Logged together on ${shortDate(data.importedOn)} · ${rows.length}` : "note" in g ? `${g.note} · ${rows.length}` : String(rows.length);
         return (
-          <section key={g.key} className="flex flex-col gap-2">
+          <section key={g.key} className="flex flex-col gap-3">
             <SectionHead title={g.title} note={note} />
-            {g.key === "import" && <p className="text-body text-fg-faint">These came in all at once. If one isn’t really yours, choose Didn’t watch it.</p>}
-            <ul className="mt-1 flex flex-col">
+            {g.key === "import" && <p className="-mt-1 text-body text-fg-faint">These came in all at once. If one isn’t really yours, choose Didn’t watch it.</p>}
+            <ul className="flex flex-col">
               {rows.slice(0, limit).map((i) => <Row key={i.id} item={i} done={done[i.id]} onScore={(n) => void score(i, n)}
                 onUnwatch={() => void notWatched(i)} onUndo={() => void ("score" in (done[i.id] ?? {}) ? undoScore(i) : undoUnwatch(i))}
                 onOpen={() => setFocus(i.id)} />)}
@@ -155,18 +156,20 @@ export function ToRate({ kind }: { kind: Kind }) {
   );
 }
 
+/** A row per title. From 1100px the 1–10 scale sits in the row; it fills up to the number you point at. */
 function Row({ item, done, onScore, onUnwatch, onUndo, onOpen }: {
   item: Item; done?: Done; onScore: (n: number) => void; onUnwatch: () => void; onUndo: () => void; onOpen: () => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   return (
-    <li className="flex min-h-[84px] items-center gap-4 border-t border-line py-2.5">
+    <li className="flex min-h-[96px] items-center gap-4 border-t border-line py-3">
       <Link to={titleLink(item)} className="shrink-0 rounded-control outline-offset-2" tabIndex={-1} aria-hidden>
-        <Art src={posterOf(item)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-11 rounded-control img-outline" />
+        <Art src={posterOf(item)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-12 rounded-control img-outline" />
       </Link>
       <div className="min-w-0 flex-1">
-        <Link to={titleLink(item)} className="block truncate text-body font-medium hover:underline hover:decoration-white/30 hover:underline-offset-4">{item.name}</Link>
-        <p className="truncate text-caption text-fg-faint">{metaOf(item)}</p>
+        <Link to={titleLink(item)} className="line-clamp-2 text-body font-medium break-words hover:underline hover:decoration-white/30 hover:underline-offset-4 min-[1100px]:line-clamp-1" title={item.name}>{item.name}</Link>
+        {/* Pointing at a score names it here, where the eye already is, instead of in a slot of its own. */}
+        <p className={cx("mt-0.5 truncate text-caption", hover ? "text-fg-muted" : "text-fg-faint")}>{hover ? `${hover} · ${scoreLabels[hover]}` : metaOf(item)}</p>
       </div>
       {done ? (
         <p className="flex shrink-0 items-center gap-2 text-body text-fg-muted" role="status">
@@ -174,16 +177,15 @@ function Row({ item, done, onScore, onUnwatch, onUndo, onOpen }: {
             ? <><CheckCircleIcon weight="fill" className="text-[20px] text-success" aria-hidden />Rated <span className="font-medium text-fg tabular-nums">{done.score}</span></>
             : <><EyeSlashIcon className="text-[18px]" aria-hidden />Not watched</>}
           <span aria-hidden>·</span>
-          <button onClick={onUndo} className="font-medium text-fg underline decoration-white/30 underline-offset-4 hover:decoration-white">Undo</button>
+          <button onClick={onUndo} className="relative font-medium text-fg underline decoration-white/30 underline-offset-4 after:absolute after:-inset-3 hover:decoration-white">Undo</button>
         </p>
       ) : <>
-        <span aria-hidden className="hidden w-28 shrink-0 text-right text-caption text-fg-muted min-[1400px]:block">{hover ? `${hover} · ${scoreLabels[hover]}` : ""}</span>
-        <div role="group" aria-label={`Score ${item.name}`} onMouseLeave={() => setHover(null)}
-          className="hidden shrink-0 gap-1 rounded-card bg-white/4 p-1 min-[1100px]:flex">
+        <div role="group" aria-label={`Score ${item.name}`} onMouseLeave={() => setHover(null)} className="hidden shrink-0 min-[1100px]:flex">
           {Array.from({ length: 10 }, (_, n) => n + 1).map((n) => (
             <button key={n} aria-label={`${n} out of 10, ${scoreLabels[n]}`} onClick={() => onScore(n)}
               onMouseEnter={() => setHover(n)} onFocus={() => setHover(n)} onBlur={() => setHover(null)}
-              className="press grid size-11 place-items-center rounded-control text-body font-medium text-fg-muted tabular-nums hover:bg-white/10 hover:text-fg">
+              className={cx("press grid size-11 place-items-center rounded-control text-body font-medium tabular-nums",
+                hover === n ? "bg-white/12 text-fg" : hover !== null && n < hover ? "text-fg" : "text-fg-faint hover:text-fg")}>
               {n}
             </button>
           ))}

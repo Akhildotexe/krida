@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
-import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, PlusIcon, StarIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "../../lib/party";
@@ -173,7 +174,9 @@ function TopResult({ item }: { item: Result }) {
   const m = meta.data;
   const plan = m ? playPlan(m, progress, simkl?.next) : undefined;
   const label = plan?.label ?? "Play";
-  const rating = item.rating ?? (Number.parseFloat(m?.imdbRating ?? "") || undefined);
+  // IMDb's when the title's details have it (same as the title page), else the search's own (TMDB) score.
+  const imdb = Number.parseFloat(m?.imdbRating ?? "") || undefined;
+  const rating = imdb ?? item.rating;
   const facts = [item.year, kindLabel(item.type), m?.runtime, (m?.genres ?? m?.genre)?.[0]].filter(Boolean);
   const href = `/title/${item.type}/${item.id}`;
 
@@ -217,9 +220,8 @@ function TopResult({ item }: { item: Result }) {
         <TitleArt imdbId={item.id} name={item.name} logo={m?.logo} size="card" as="h2" />
         <p className="flex min-w-0 items-center gap-x-2 text-body text-fg-muted">
           {rating && (
-            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-fg">
-              <StarIcon weight="fill" className="-mb-px text-accent" />
-              <span className="tabular-nums">{rating.toFixed(1)}</span>
+            <span className="shrink-0">
+              <span className="font-medium text-fg tabular-nums">{rating.toFixed(1)}</span> {imdb ? "IMDb" : "TMDB"}
             </span>
           )}
           <span className="truncate">{facts.join(" · ")}</span>

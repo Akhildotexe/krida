@@ -1,3 +1,4 @@
+import { bookRecs } from "./lib/recsJob";
 import { ConvexError, v } from "convex/values";
 import { scoreOf } from "./lib/ratings";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
@@ -52,11 +53,7 @@ export const setStatus = mutation({
     const me = await requireProfile(ctx, token);
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     await changeStatus(ctx, me, item, state);
-    const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
-    if (job?.state.kind !== "pending") {
-      const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
-      await ctx.db.patch(me._id, { recsJobId });
-    }
+    await bookRecs(ctx);
     return null;
   },
 });
@@ -243,7 +240,7 @@ export const toggle = mutation({
         }
       }
     }
-    if (saved !== rows.length > 0) await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
+    if (saved !== rows.length > 0) await bookRecs(ctx, 15_000);
     // When it was added, for Undo.
     return !saved && rows.length > 0 ? rows[0].addedAt : null;
   },
@@ -559,11 +556,7 @@ export const unwatchWarnings = query({
 
 async function refreshPicks(ctx: MutationCtx, me: Doc<"profiles">) {
   await invalidateStats(ctx, me._id);
-  const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
-  if (job?.state.kind !== "pending") {
-    const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
-    await ctx.db.patch(me._id, { recsJobId });
-  }
+  await bookRecs(ctx);
 }
 
 /** "I didn't watch this": out of Watched, stats, ratings and picks, and out of Simkl's history if write-back is on. */

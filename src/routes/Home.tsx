@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, StarIcon, XIcon } from "@phosphor-icons/react";
-import type { FunctionReturnType } from "convex/server";
+import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
@@ -12,8 +12,11 @@ import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
+import { useHome, type HomeData } from "../lib/useHome";
+import { usePrefetchTitle } from "../lib/prefetch";
 import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
+import { cardScores, itemMeta, scoreSource, ScoreStack } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
 import { POSTER_WIDTH, Rail } from "../components/rail";
@@ -21,7 +24,6 @@ import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { MakeItYours, StarterSheet } from "../components/taste";
 
 type ProgressRow = Doc<"progress">;
-type HomeData = FunctionReturnType<typeof api.catalogs.home>;
 type HomeRow = HomeData["rows"][number];
 type RowItem = HomeRow["items"][number];
 type Seed = NonNullable<HomeRow["seed"]>;
@@ -32,7 +34,7 @@ const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),ok
 
 export function Home() {
   const { token, me } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
+  const home = useHome(token);
   const dismissKey = `krida.makeItYours.${me._id}`;
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
   const [rating, setRating] = useState(false);
@@ -168,7 +170,7 @@ function buildSlides(continueRows: ProgressRow[] | undefined, home: HomeData | u
     const item = row.items[0];
     if (!item || used.has(item.id) || slides.length >= 5) continue;
     used.add(item.id);
-    slides.push({ kind: "title", key: `top:${item.id}`, item, eyebrow: `#1 ${item.type === "movie" ? "movie" : "show"} on Netflix today` });
+    slides.push({ kind: "title", key: `top:${item.id}`, item, eyebrow: `#1 ${item.type === "movie" ? "movie" : "show"} on Netflix` });
   }
   return slides;
 }
@@ -349,14 +351,13 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
     <>
       <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">{eyebrow}</p>
       <TitleArt imdbId={item.id} name={item.name} logo={item.logo} />
-      <p className="flex flex-wrap items-center gap-x-2 text-body text-fg-muted">
-        {item.rating && (
-          <span className="inline-flex items-center gap-1 font-medium text-fg">
-            <StarIcon weight="fill" className="-mb-px text-accent" />
-            <span className="tabular-nums">{item.rating.toFixed(1)}</span>
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-fg-muted">
+        {cardScores(scoreSource(item)).slice(0, 4).map((s) => (
+          <span key={s.key} title={s.label}>
+            <span className="font-medium text-fg tabular-nums">{s.value}</span> {s.short}
           </span>
-        )}
-        {facts.join(" · ")}
+        ))}
+        <span>{facts.join(" · ")}</span>
       </p>
       {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3">{item.description}</p>}
       <div className="mt-2 flex flex-wrap gap-3">
@@ -523,19 +524,7 @@ function PartyAction() {
 // Cards
 
 /** Under a poster: why it's here when the row knows, else its year and score. */
-function itemMeta(item: { year?: string; rating?: number; ratingSource?: "tmdb"; reason?: string }): React.ReactNode {
-  if (item.reason) return item.reason;
-  if (!item.rating) return item.year;
-  return (
-    <>
-      {item.year && `${item.year} · `}
-      <span className="inline-flex items-center gap-0.5 text-fg-muted">
-        <StarIcon weight="fill" className="-mb-px text-accent" />
-        <span className="font-medium tabular-nums">{item.ratingSource === "tmdb" ? "TMDB" : "IMDb"} {item.rating.toFixed(1)}</span>
-      </span>
-    </>
-  );
-}
+
 
 function ItemPoster({ item }: { item: RowItem }) {
   return (
@@ -543,8 +532,8 @@ function ItemPoster({ item }: { item: RowItem }) {
       to={`/title/${item.type}/${item.id}`}
       poster={item.poster ?? art.poster(item.id)}
       title={item.name}
-      subtitle={item.reason ?? item.year}
-      score={item}
+      subtitle={itemMeta(item)}
+      score={scoreSource(item)}
       actions={<CardActions item={item} />}
     />
   );
@@ -552,8 +541,10 @@ function ItemPoster({ item }: { item: RowItem }) {
 
 /** Netflix's Top 10 tile: a big outlined rank tucked behind a standard-size poster. */
 function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
+  const to = `/title/${item.type}/${item.id}`;
+  const prefetch = usePrefetchTitle(to);
   return (
-    <Link to={`/title/${item.type}/${item.id}`} className="group press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`}>
+    <Link to={to} className="group press-soft flex items-end rounded-card outline-offset-4" aria-label={`${rank}. ${item.name}`} {...prefetch}>
       {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
       <span
         aria-hidden
@@ -562,15 +553,18 @@ function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
         {rank}
       </span>
       {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
-      <Art
-        src={item.poster ?? art.poster(item.id)}
-        alt=""
-        fallbackTitle={item.name}
-        className={cx(
-          "relative aspect-2/3 shrink-0 rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110",
-          POSTER_WIDTH,
-        )}
-      />
+      <div className={cx("relative shrink-0", POSTER_WIDTH)}>
+        <Art
+          src={item.poster ?? art.poster(item.id)}
+          alt=""
+          fallbackTitle={item.name}
+          className="aspect-2/3 w-full rounded-card img-outline shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)] group-hover:brightness-110"
+        />
+        <ScoreStack
+          source={scoreSource(item)}
+          className="absolute bottom-2 left-2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:hidden"
+        />
+      </div>
     </Link>
   );
 }

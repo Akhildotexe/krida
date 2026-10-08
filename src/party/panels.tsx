@@ -1,20 +1,31 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import {
   ArrowLeftIcon,
+  CaretDownIcon,
   ChatTextIcon,
   CheckIcon,
   DotsThreeIcon,
+  EyeIcon,
+  HandPalmIcon,
+  HandPointingIcon,
+  InfoIcon,
   LinkIcon,
+  ListNumbersIcon,
   PaperPlaneRightIcon,
   PlayIcon,
+  PopcornIcon,
   QueueIcon,
+  RepeatIcon,
+  SignInIcon,
   SignOutIcon,
   SmileyIcon,
   SquaresFourIcon,
+  StopCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
@@ -27,30 +38,38 @@ import { playAdd, playMessage, playRemove, playSend } from "../lib/sound";
 import { Art } from "../components/artwork";
 import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion } from "./shared";
+import { presenceLine, type Presence } from "./presence";
+import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
 export const PANEL_WIDTH = "md:w-[380px]";
 
 export const REACTIONS = ["😂", "😮", "😍", "🔥", "😭", "👏"];
 
+/** Header buttons: 32px for a mouse, 44px under a finger. */
+const HEADER_ICON = "text-fg-muted pointer-coarse:size-11";
+
 // ---------------------------------------------------------------------------------------------
 // Small shared pieces
 
-/** Chat from other people since the panel was last open, with a soft blip as each arrives. */
-function useUnread(room: RoomData, open: boolean) {
+/**
+ * Chat from other people since the panel was last open. Only one caller per screen passes `sound`,
+ * so a message blips once however many places show the count.
+ */
+export function useUnread(roomId: Id<"rooms"> | undefined, open: boolean, sound = false) {
   const { token, me } = useAuthed();
-  const messages = useQuery(api.messages.list, { token, roomId: room._id });
+  const messages = useQuery(api.messages.list, roomId ? { token, roomId } : "skip");
   const [seenAt, setSeenAt] = useState(() => Date.now());
   useEffect(() => {
     if (open) setSeenAt(Date.now());
   }, [open, messages]);
   const heard = useRef<number | null>(null);
   useEffect(() => {
-    if (!messages) return;
+    if (!messages || !sound) return;
     const latest = messages.filter((m) => m.kind === "chat" && m.profileId !== me._id).at(-1)?.createdAt ?? 0;
     if (heard.current !== null && latest > heard.current && !open) playMessage();
     heard.current = latest;
-  }, [messages, me._id, open]);
+  }, [messages, me._id, open, sound]);
   return (messages ?? []).filter((m) => m.kind === "chat" && m.profileId !== me._id && m.createdAt > seenAt).length;
 }
 
@@ -73,12 +92,6 @@ export function useChatOverlayPref() {
 /** The party's own address, wherever in the app you copy it from. */
 function partyLink(roomId: string) {
   return `${location.origin}/watch/${roomId}`;
-}
-
-/** "You and Friend" for whoever is here right now. */
-function hereLine(online: Member[]) {
-  const others = online.filter((m) => !m.isMe).map((m) => m.name);
-  return others.length ? `You and ${others.join(" and ")}` : "Just you so far";
 }
 
 /** A menu that drops down from its button and closes on Escape or a click outside. */
@@ -111,7 +124,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
         ref={trigger}
         label={label}
         size="sm"
-        className="text-fg-muted"
+        className={cx(HEADER_ICON, open && "bg-white/10 text-fg")}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -217,7 +230,7 @@ function CopyLinkButton({ roomId }: { roomId: string }) {
   return (
     <IconButton
       size="sm"
-      className="text-fg-muted"
+      className={HEADER_ICON}
       label={copied ? "Link copied" : "Copy party link (opens after signing in)"}
       onClick={async () => {
         await navigator.clipboard.writeText(partyLink(roomId)).catch(() => {});
@@ -261,7 +274,7 @@ export function PartyButton({
   onClick: () => void;
   tone?: "glass" | "plain";
 }) {
-  const unread = useUnread(room, active);
+  const unread = useUnread(room._id, active, true);
   const label = unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : "Party";
   return (
     <button
@@ -304,7 +317,7 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
       animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12, ease: "easeIn" } }}
       className={cx(
-        "absolute inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-t-sheet bg-raised/95 shadow-overlay backdrop-blur-xl",
+        "absolute inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-t-sheet bg-surface/95 shadow-overlay backdrop-blur-xl",
         "h-[70dvh] md:inset-y-4 md:right-4 md:left-auto md:h-auto md:max-h-none md:rounded-sheet",
         PANEL_WIDTH,
       )}
@@ -345,30 +358,83 @@ export function useUpNext(room: RoomData) {
   return { upNext, stoppedNext };
 }
 
-/** "Party", with the link, the rarely used options and a way to close. */
+/** Each member and what they're doing right now. */
+function usePresence(room: RoomData, online: Member[]): (Presence & { hue: number })[] {
+  const onlineById = new Map(online.map((m) => [m._id as string, m]));
+  return room.members.map((m) => {
+    const here = onlineById.get(m._id);
+    const status = !here
+      ? "away"
+      : here.buffering
+        ? "buffering"
+        : here.watching
+          ? room.status === "idle"
+            ? "here"
+            : "watching"
+          : "browsing";
+    return { id: m._id, name: m.name, hue: m.hue, isMe: m.isMe, status };
+  });
+}
+
+/**
+ * "Party", the people in it and what they're doing, then the link, the rarely used options and a
+ * way to close. The title row is as tall as the top nav, so the two read as one bar.
+ */
 function PartyHeader({
   room,
-  subtitle,
+  online,
   inPlayer,
   onClose,
 }: {
   room: RoomData;
-  subtitle?: string;
+  online: Member[];
   inPlayer?: boolean;
   onClose: () => void;
 }) {
+  const people = usePresence(room, online);
+  const line = presenceLine(people);
   return (
-    <div className="flex shrink-0 items-center gap-1 pt-3 pr-2.5 pb-1 pl-5">
-      <div className="min-w-0 flex-1">
-        <h2 className="text-title font-semibold">Party</h2>
-        {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+    <div className="flex shrink-0 flex-col gap-2 px-4 pt-3 pb-4">
+      <div className="-mr-2 flex h-10 items-center gap-1">
+        <h2 className="min-w-0 flex-1 text-title font-semibold">Party</h2>
+        <CopyLinkButton roomId={room._id} />
+        <PartyMenu room={room} inPlayer={inPlayer} />
+        <IconButton label="Close" size="sm" className={HEADER_ICON} onClick={onClose}>
+          <XIcon />
+        </IconButton>
       </div>
-      <CopyLinkButton roomId={room._id} />
-      <PartyMenu room={room} inPlayer={inPlayer} />
-      <IconButton label="Close" size="sm" className="text-fg-muted" onClick={onClose}>
-        <XIcon />
-      </IconButton>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex shrink-0 -space-x-1.5">
+          {people.slice(0, 4).map((p) => (
+            <span key={p.id} className={cx("relative", p.status === "away" && "opacity-50")}>
+              <Avatar name={p.name} hue={p.hue} size={24} className="ring-2 ring-surface" />
+              {p.status !== "away" && (
+                <span
+                  aria-hidden
+                  className={cx(
+                    "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface",
+                    p.status === "browsing" ? "bg-fg-faint" : "bg-success",
+                  )}
+                />
+              )}
+            </span>
+          ))}
+        </span>
+        <p className="min-w-0 flex-1 truncate text-body text-fg-muted" title={line}>
+          {line}
+        </p>
+      </div>
     </div>
+  );
+}
+
+/**
+ * The top of the panel: invites, then what's on the table or what's playing and next. It scrolls on
+ * its own past half the panel, so the conversation always keeps room.
+ */
+function PanelTop({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex max-h-[50%] min-h-0 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain px-2 pb-4">{children}</div>
   );
 }
 
@@ -395,18 +461,11 @@ export function PartyPanel({
         <EpisodesView room={room} online={online} onBack={() => setView("chat")} onClose={onClose} />
       ) : (
         <>
-          <PartyHeader
-            room={room}
-            inPlayer
-            subtitle={`${hereLine(online)} · ${room.status === "ready" ? "watching" : "getting ready"}`}
-            onClose={onClose}
-          />
-          <PeopleList room={room} online={online} onlyAbsent />
-          {room.media && (
-            <div className="pt-2">
-              <NextCard room={room} upNext={upNext} onEpisodes={isSeries ? () => setView("episodes") : undefined} />
-            </div>
-          )}
+          <PartyHeader room={room} online={online} inPlayer onClose={onClose} />
+          <PanelTop>
+            <Invites room={room} />
+            {room.media && <NextRow room={room} upNext={upNext} onEpisodes={isSeries ? () => setView("episodes") : undefined} />}
+          </PanelTop>
           <ChatBody room={room} />
         </>
       )}
@@ -424,28 +483,29 @@ export function BrowsePanel({ room, online, onClose }: { room: RoomData; online:
   const media = room.media;
   return (
     <>
-      <PartyHeader room={room} onClose={onClose} />
-      <PeopleList room={room} online={online} />
-      {room.status === "idle" || !media ? (
-        <Table room={room} online={online} />
-      ) : (
-        <div className="flex shrink-0 flex-col gap-2">
-          <NowCard room={room} media={media as Media} />
-          <NextCard
-            room={room}
-            upNext={upNext}
-            onEpisodes={media.type === "series" ? () => navigate(`/title/series/${media.imdbId}`) : undefined}
-          />
-        </div>
-      )}
-      <div className="mx-5 mt-3 h-px shrink-0 bg-line" />
+      <PartyHeader room={room} online={online} onClose={onClose} />
+      <PanelTop>
+        <Invites room={room} />
+        {room.status === "idle" || !media ? (
+          <Table room={room} online={online} />
+        ) : (
+          <div className="flex flex-col gap-1">
+            <NowRow room={room} media={media as Media} />
+            <NextRow
+              room={room}
+              upNext={upNext}
+              onEpisodes={media.type === "series" ? () => navigate(`/title/series/${media.imdbId}`) : undefined}
+            />
+          </div>
+        )}
+      </PanelTop>
       <ChatBody room={room} />
     </>
   );
 }
 
-/** What the party is watching right now, and the way back to it. */
-function NowCard({ room, media }: { room: RoomData; media: Media }) {
+/** What the party is watching right now; the whole row is the way back to it. */
+function NowRow({ room, media }: { room: RoomData; media: Media }) {
   const navigate = useNavigate();
   const now = useServerNow(1000);
   const p = room.playback;
@@ -456,50 +516,58 @@ function NowCard({ room, media }: { room: RoomData; media: Media }) {
   const state = failed ? "Couldn’t start" : !ready ? "Getting it ready" : p.playing ? "Playing" : "Paused";
   const detail = failed ? room.error : !ready ? room.step : duration ? timeLeft(position, duration) : undefined;
   return (
-    <div className="mx-3 flex shrink-0 flex-col gap-3 rounded-card bg-white/5 p-3">
-      <div className="flex items-center gap-3">
-        <Thumb media={media} wide />
-        <div className="min-w-0">
-          <p className={cx("text-caption font-semibold", failed ? "text-danger" : "text-fg-faint")}>{state}</p>
-          <p className="truncate text-body font-medium" title={mediaLabel(media)}>
-            {mediaLabel(media)}
-          </p>
-          {detail && <p className="truncate text-caption text-fg-faint tabular-nums">{detail}</p>}
-        </div>
-      </div>
-      <Button
-        variant="primary"
-        className="w-full"
-        icon={<PlayIcon weight="fill" />}
-        onClick={() => navigate(`/watch/${room._id}`)}
+    <button
+      onClick={() => navigate(`/watch/${room._id}`)}
+      aria-label={`Back to the player · ${mediaLabel(media)}`}
+      className="press-soft group flex w-full items-center gap-3 rounded-card p-2 text-left hover:bg-white/5"
+    >
+      <Thumb media={media} />
+      <span className="min-w-0 flex-1">
+        <span className={cx("block truncate text-caption tabular-nums", failed ? "text-danger" : "text-fg-faint")}>
+          {state}
+          {detail && ` · ${detail}`}
+        </span>
+        <span className="block truncate text-body font-medium" title={mediaLabel(media)}>
+          {mediaLabel(media)}
+        </span>
+      </span>
+      <span
+        aria-hidden
+        title="Back to the player"
+        className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent group-hover:bg-accent-hover"
       >
-        Back to the player
-      </Button>
-    </div>
+        <PlayIcon weight="fill" className="translate-x-px" />
+      </span>
+    </button>
   );
 }
 
 // ---------------------------------------------------------------------------------------------
 // The table: what's been suggested while picking
 
+/** A small label over a group of rows, on the same edge as the text below it. */
+function SectionLabel({ children }: { children: ReactNode }) {
+  return <h3 className="flex items-baseline gap-1.5 px-2 pb-1 text-caption font-medium text-fg-faint">{children}</h3>;
+}
+
 /** What's been suggested, who's in for each, and the countdown when everyone is. */
 function Table({ room, online }: { room: RoomData; online: Member[] }) {
   const here = online.filter((m) => m.watching || m.isMe);
   const list = room.suggestions;
   return (
-    <section className="flex max-h-[45%] min-h-0 shrink-0 flex-col pt-2">
-      <h3 className="flex shrink-0 items-baseline gap-1.5 px-5 pb-1.5 text-body font-medium text-fg-muted">
+    <section className="flex flex-col">
+      <SectionLabel>
         On the table
-        {list.length > 0 && <span className="text-fg-faint tabular-nums">{list.length}</span>}
-      </h3>
+        {list.length > 0 && <span className="tabular-nums">{list.length}</span>}
+      </SectionLabel>
       {list.length === 0 ? (
-        <p className="px-5 text-body text-fg-faint">
+        <p className="px-2 text-body text-pretty text-fg-muted">
           {here.length > 1
             ? "Nothing yet. Press Suggest on any title. It starts when you’re all in."
             : "Nothing yet. Suggest something for when they get here, or press Play to start now."}
         </p>
       ) : (
-        <ul className="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-3">
+        <ul className="flex flex-col">
           {list.map((item, i) => (
             <SuggestionRow key={item.id} room={room} item={item} index={i} here={here} />
           ))}
@@ -542,8 +610,8 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
   return (
     <li
       className={cx(
-        "group flex items-center gap-2 rounded-control p-2",
-        starting ? "bg-accent/10 ring-[1.5px] ring-accent ring-inset" : "hover:bg-white/4",
+        "group flex items-center gap-2 rounded-card p-2",
+        starting ? "bg-accent/10 ring-[1.5px] ring-accent ring-inset" : "hover:bg-white/5",
       )}
     >
       <Link
@@ -551,7 +619,7 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
         aria-label={`Open ${m.name}`}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-[6px] outline-offset-2"
       >
-        <Thumb media={m} />
+        <Thumb media={m} compact />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium" title={mediaLabel(m)}>
             {mediaLabel(m)}
@@ -593,7 +661,8 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
         <IconButton
           label={`Take ${m.name} off the table`}
           size="sm"
-          className="-mr-1 shrink-0 text-fg-faint md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+          // A 32px button with a 44px target under a finger, so the title keeps its room on phones.
+          className="relative -mr-1 shrink-0 text-fg-faint pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
           onClick={async () => {
             await remove({ token, roomId: room._id, suggestionId: item.id });
             playRemove();
@@ -611,173 +680,181 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
 }
 
 // ---------------------------------------------------------------------------------------------
-// People
+// Invites
 
-/** Each person and what they're doing; anyone who isn't here gets an Invite, with its countdown. */
-export function PeopleList({ room, online, onlyAbsent }: { room: RoomData; online: Member[]; onlyAbsent?: boolean }) {
+/**
+ * Everyone who isn't in the party, with an Invite and its countdown. One person gets a row; more
+ * fold behind one "Invite someone" row, so a long profile list never pushes the chat away.
+ */
+function Invites({ room }: { room: RoomData }) {
   const { token, me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
   const invites = useQuery(api.invites.forRoom, { token, roomId: room._id });
   const send = useMutation(api.invites.send);
   const now = useServerNow(1000);
-  const onlineById = new Map(online.map((m) => [m._id as string, m]));
-  const memberById = new Map(room.members.map((m) => [m._id as string, m]));
+  const [open, setOpen] = useState(false);
+  const members = new Set(room.members.map((m) => m._id as string));
 
   const rows = (profiles ?? [])
+    .filter((p) => p._id !== me._id && !members.has(p._id))
     .map((p) => {
-      const here = onlineById.get(p._id);
-      const member = memberById.get(p._id);
       const invite = invites?.filter((i) => i.toId === p._id).sort((a, b) => b.createdAt - a.createdAt)[0];
       const pending = invite?.status === "pending" && now < invite.expiresAt ? invite : undefined;
       const left = pending ? Math.max(0, Math.ceil((pending.expiresAt - now) / 1000)) : 0;
-      const status = here
-        ? here.buffering
-          ? "buffering"
-          : here.watching
-            ? room.status === "idle"
-              ? "here"
-              : "watching"
-            : "browsing"
-        : member
-          ? "away"
-          : pending
-            ? `invited · expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
-            : invite?.status === "declined"
-              ? "said not now"
-              : invite
-                ? "didn’t answer"
-                : "not here";
-      return { p, here, member, pending, status };
-    })
-    .filter((r) => !onlyAbsent || (r.p._id !== me._id && !r.here?.watching));
-
+      const status = pending
+        ? `Invited · expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+        : invite?.status === "declined"
+          ? "Said not now"
+          : invite
+            ? "Didn’t answer"
+            : "Not in the party";
+      return { p, pending, status };
+    });
   if (rows.length === 0) return null;
-  return (
-    <ul className={cx("flex shrink-0 flex-col px-5", onlyAbsent ? "pb-1" : "pb-2")}>
-      {rows.map(({ p, here, member, pending, status }) => (
-        <li key={p._id} className="flex h-11 items-center gap-3">
-          <span className={cx("relative shrink-0", !here && "opacity-50")}>
-            <Avatar name={p.name} hue={p.hue} size={28} />
-            {here && (
-              <span
-                className={cx(
-                  "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-raised",
-                  here.watching ? "bg-success" : "bg-fg-faint",
-                )}
-              />
-            )}
+
+  const list = (
+    <ul className="flex flex-col">
+      {rows.map(({ p, pending, status }) => (
+        <li key={p._id} className="flex items-center gap-3 rounded-card p-2">
+          <Avatar name={p.name} hue={p.hue} size={28} className="opacity-60" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-medium" title={p.name}>
+              {p.name}
+            </span>
+            <span className="block truncate text-caption text-fg-faint tabular-nums">{status}</span>
           </span>
-          <span className="min-w-0 flex-1 truncate text-body">
-            <span className="font-medium text-fg">{p._id === me._id ? "You" : p.name}</span>
-            <span className="text-fg-faint tabular-nums"> · {status}</span>
-          </span>
-          {!here && !member && p._id !== me._id && (
-            <Button
-              variant={pending ? "ghost" : "secondary"}
-              className="h-9 px-3.5"
-              onClick={() =>
-                void send({ token, roomId: room._id, toId: p._id as Id<"profiles"> }).catch((e) =>
-                  toast.error(errorMessage(e, "Couldn't send the invite")),
-                )
-              }
-            >
-              {pending ? "Invite again" : "Invite"}
-            </Button>
-          )}
+          <Button
+            variant={pending ? "ghost" : "secondary"}
+            className="h-8 px-3"
+            onClick={() =>
+              void send({ token, roomId: room._id, toId: p._id as Id<"profiles"> }).catch((e) =>
+                toast.error(errorMessage(e, "Couldn't send the invite")),
+              )
+            }
+          >
+            {pending ? "Invite again" : "Invite"}
+          </Button>
         </li>
       ))}
     </ul>
+  );
+  if (rows.length === 1) return list;
+
+  const invited = rows.filter((r) => r.pending).length;
+  return (
+    <section className="flex flex-col">
+      <button
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-3 rounded-card p-2 text-left hover:bg-white/5"
+      >
+        <span className="flex shrink-0 -space-x-2">
+          {rows.slice(0, 3).map(({ p }) => (
+            <Avatar key={p._id} name={p.name} hue={p.hue} size={24} className="opacity-80 ring-2 ring-surface" />
+          ))}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-body text-fg-muted">
+          Invite someone
+          {invited > 0 && <span className="text-fg-faint tabular-nums"> · {invited} invited</span>}
+        </span>
+        <CaretDownIcon className={cx("shrink-0 text-fg-faint", open && "rotate-180")} />
+      </button>
+      {open && list}
+    </section>
   );
 }
 
 // ---------------------------------------------------------------------------------------------
 // What comes next
 
-function NextCard({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext; onEpisodes?: () => void }) {
+function NextRow({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext; onEpisodes?: () => void }) {
   const { token, me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
   const setStopAfter = useMutation(api.rooms.setStopAfter);
   const clearNext = useMutation(api.rooms.clearNext);
   const name = (id: string) => (id === me._id ? "You" : (profiles?.find((p) => p._id === id)?.name ?? "Someone"));
   const isSeries = room.media?.type === "series";
+  const episodes = onEpisodes && (
+    <Button className="h-8 px-3" icon={<ListNumbersIcon />} onClick={onEpisodes}>
+      Episodes
+    </Button>
+  );
 
-  let body: ReactNode;
+  let head: ReactNode;
+  let actions: ReactNode;
   if (upNext.kind === "stopped") {
-    body = (
+    head = (
       <>
-        <div className="flex items-center gap-3">
-          <Thumb media={room.media as Media} dim />
-          <div className="min-w-0">
-            <p className="text-caption font-semibold text-fg-faint">Autoplay off</p>
-            <p className="truncate text-body font-medium">Stopping after this{isSeries ? " episode" : ""}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            className="h-9 px-3.5"
-            onClick={() => void setStopAfter({ token, roomId: room._id, on: false, videoId: room.media!.videoId })}
-          >
-            Keep going
-          </Button>
-          <span className="truncate text-caption text-fg-faint">{name(upNext.by)} turned this on</span>
-        </div>
+        <Thumb media={room.media as Media} dim />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-caption text-fg-faint">Autoplay off · {name(upNext.by)} turned this on</span>
+          <span className="block truncate text-body font-medium">Stopping after this{isSeries ? " episode" : ""}</span>
+        </span>
       </>
     );
+    actions = (
+      <Button
+        className="h-8 px-3"
+        icon={<RepeatIcon />}
+        onClick={() => void setStopAfter({ token, roomId: room._id, on: false, videoId: room.media!.videoId })}
+      >
+        Keep going
+      </Button>
+    );
   } else if (upNext.kind === "none") {
-    body = (
-      <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-body text-fg-muted">
-          Nothing after this. Use <QueueIcon className="inline align-[-2px]" /> on any title to line something up.
-        </p>
-        {onEpisodes && (
-          <Button className="h-9 px-3.5" onClick={onEpisodes}>
-            Episodes
+    head = (
+      <p className="min-w-0 flex-1 text-body text-pretty text-fg-muted">
+        Nothing after this. Use <QueueIcon aria-label="Play after this" className="inline align-[-2px]" /> on any title to
+        line something up.
+      </p>
+    );
+    actions = episodes;
+  } else {
+    const label =
+      upNext.media.season !== undefined && upNext.media.imdbId === room.media?.imdbId
+        ? `${episodeLabel(upNext.media.season, upNext.media.episode)}${upNext.media.episodeTitle ? ` · ${upNext.media.episodeTitle}` : ""}`
+        : mediaLabel(upNext.media);
+    head = (
+      <>
+        <Thumb media={upNext.media} thumbnail={upNext.kind === "episode" ? upNext.thumbnail : undefined} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-caption text-fg-faint">
+            {upNext.kind === "next" ? `Up next · lined up by ${name(upNext.addedBy)}` : "Up next · plays automatically"}
+          </span>
+          <span className="block truncate text-body font-medium" title={mediaLabel(upNext.media)}>
+            {label}
+          </span>
+        </span>
+      </>
+    );
+    actions = (
+      <>
+        {episodes}
+        {upNext.kind === "next" && (
+          <Button className="h-8 px-3" icon={<XIcon />} onClick={() => void clearNext({ token, roomId: room._id })}>
+            Remove
           </Button>
         )}
-      </div>
-    );
-  } else {
-    body = (
-      <>
-        <div className="flex items-center gap-3">
-          <Thumb media={upNext.media} thumbnail={upNext.kind === "episode" ? upNext.thumbnail : undefined} />
-          <div className="min-w-0">
-            <p className="text-caption font-semibold text-fg-faint">
-              {upNext.kind === "next" ? `Next · lined up by ${name(upNext.addedBy)}` : "Next · plays automatically"}
-            </p>
-            <p className="truncate text-body font-medium" title={mediaLabel(upNext.media)}>
-              {upNext.media.season !== undefined && upNext.media.imdbId === room.media?.imdbId
-                ? `${episodeLabel(upNext.media.season, upNext.media.episode)}${upNext.media.episodeTitle ? ` · ${upNext.media.episodeTitle}` : ""}`
-                : mediaLabel(upNext.media)}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {onEpisodes && (
-            <Button className="h-9 px-3.5" onClick={onEpisodes}>
-              Episodes
-            </Button>
-          )}
-          {upNext.kind === "next" && (
-            <Button variant="ghost" className="h-9 px-3.5" onClick={() => void clearNext({ token, roomId: room._id })}>
-              Remove
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            className="h-9 px-3.5"
-            onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: room.media!.videoId })}
-          >
-            Stop after this
-          </Button>
-        </div>
+        <Button
+          className="h-8 px-3"
+          icon={<StopCircleIcon />}
+          onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: room.media!.videoId })}
+        >
+          Stop after this
+        </Button>
       </>
     );
   }
-  return <div className="mx-4 flex shrink-0 flex-col gap-3 rounded-card bg-white/5 p-3">{body}</div>;
+  return (
+    <div className="flex flex-col gap-2 p-2">
+      <div className="flex items-center gap-3">{head}</div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
 }
 
-function Thumb({ media, thumbnail, dim, wide }: { media: Media; thumbnail?: string; dim?: boolean; wide?: boolean }) {
+/** `compact` rows carry two controls, so on phones their art steps down to leave the title room. */
+function Thumb({ media, thumbnail, dim, compact }: { media: Media; thumbnail?: string; dim?: boolean; compact?: boolean }) {
   return (
     <Art
       src={thumbnail ?? media.background ?? art.background(media.imdbId)}
@@ -785,7 +862,7 @@ function Thumb({ media, thumbnail, dim, wide }: { media: Media; thumbnail?: stri
       fallbackTitle={media.name}
       className={cx(
         "aspect-video shrink-0 rounded-[6px] img-outline",
-        wide ? "w-24" : "w-[72px]",
+        compact ? "w-16 md:w-20" : "w-20",
         dim && "brightness-50 grayscale",
       )}
     />
@@ -834,16 +911,16 @@ function EpisodesView({
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 py-3 pr-3 pl-2">
-        <IconButton label="Back to chat" size="sm" onClick={onBack}>
+      <div className="flex h-16 shrink-0 items-center gap-1 pr-2 pl-2">
+        <IconButton label="Back to chat" size="sm" className={HEADER_ICON} onClick={onBack}>
           <ArrowLeftIcon />
         </IconButton>
         <h2 className="flex-1 text-title font-semibold">Episodes</h2>
-        <IconButton label="Close" size="sm" className="text-fg-muted" onClick={onClose}>
+        <IconButton label="Close" size="sm" className={HEADER_ICON} onClick={onClose}>
           <XIcon />
         </IconButton>
       </div>
-      <div role="tablist" aria-label="Seasons" className="flex shrink-0 gap-1 overflow-x-auto px-5 pb-3 scrollbar-none">
+      <div role="tablist" aria-label="Seasons" className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-3 scrollbar-none">
         {seasons.map((s) => (
           <button
             key={s}
@@ -859,7 +936,7 @@ function EpisodesView({
           </button>
         ))}
       </div>
-      <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pb-4">
+      <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-4">
         {episodes.map((v) => {
           const row = byVideo.get(v.id);
           const isCurrent = v.id === media.videoId;
@@ -867,7 +944,7 @@ function EpisodesView({
           const upcoming = v.released ? new Date(v.released).getTime() > Date.now() : false;
           const expanded = open === v.id && !isCurrent;
           return (
-            <li key={v.id} ref={isCurrent ? current : undefined} className={cx("rounded-control", (isCurrent || expanded) && "bg-white/6")}>
+            <li key={v.id} ref={isCurrent ? current : undefined} className={cx("rounded-card", (isCurrent || expanded) && "bg-white/6")}>
               <button
                 disabled={upcoming || isCurrent}
                 onClick={() => setOpen(expanded ? null : v.id)}
@@ -929,7 +1006,33 @@ function EpisodesView({
 // ---------------------------------------------------------------------------------------------
 // Chat
 
-/** Messages, with what happened in the party ("Friend put on Dune") as quiet lines between them. */
+const ACTIVITY_ICONS: Record<ActivityKind, typeof PlayIcon> = {
+  start: PopcornIcon,
+  join: SignInIcon,
+  back: SignInIcon,
+  leave: SignOutIcon,
+  play: PlayIcon,
+  picking: SquaresFourIcon,
+  queue: QueueIcon,
+  suggest: HandPointingIcon,
+  in: CheckIcon,
+  holdoff: HandPalmIcon,
+  stop: StopCircleIcon,
+  autoplay: RepeatIcon,
+  keep: EyeIcon,
+  other: InfoIcon,
+};
+
+/** Long runs of activity show their latest lines; the rest is one tap away. */
+const ACTIVITY_SHOWN = 3;
+
+/** One to a few emoji on their own read as a reaction, so they skip the bubble. */
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|‍|️|\s){1,12}$/u;
+
+/**
+ * The conversation, top to bottom: messages grouped by person (yours on the right), and what
+ * happened in the party as quiet lines with icons between them.
+ */
 export function ChatBody({ room }: { room: RoomData }) {
   const { token, me } = useAuthed();
   const messages = useQuery(api.messages.list, { token, roomId: room._id });
@@ -938,58 +1041,52 @@ export function ChatBody({ room }: { room: RoomData }) {
   const [text, setText] = useState("");
   const [reacting, setReacting] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  const byId = new Map((profiles ?? []).map((p) => [p._id as string, p]));
+  const stick = useRef(true);
+  const byId = useMemo(() => new Map((profiles ?? []).map((p) => [p._id as string, p])), [profiles]);
+  const nameOf = (id: string) => (id === me._id ? "You" : (byId.get(id)?.name ?? "Someone"));
 
-  // The same thing twice in a row (a refresh that re-joined) says nothing new: show it once.
-  const shown = useMemo(() => {
-    const out: NonNullable<typeof messages> = [];
-    for (const m of messages ?? []) {
-      if (m.kind === "reaction") continue;
-      const prev = out.at(-1);
-      if (m.kind === "event" && prev?.kind === "event" && prev.body === m.body && prev.profileId === m.profileId) continue;
-      out.push(m);
-    }
-    return out;
-  }, [messages]);
+  const items = useMemo(
+    () => buildTimeline(messages ?? [], me._id, (id) => byId.get(id)?.name ?? "Someone"),
+    [messages, me._id, byId],
+  );
+  const last = items.at(-1);
 
-  useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [shown.length]);
+  // Follow new messages while you're at the bottom; reading back up stays put until you send.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && (stick.current || (last?.type === "chat" && last.mine))) el.scrollTop = el.scrollHeight;
+  }, [items.length, last]);
+
+  const submit = () => {
+    if (!text.trim()) return;
+    void send({ token, roomId: room._id, kind: "chat", body: text });
+    playSend();
+    setText("");
+  };
 
   return (
     <>
-      <div ref={list} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 pt-4 pb-3">
-        {shown.length === 0 && (
-          <p className="m-auto max-w-[28ch] py-12 text-center text-body text-fg-faint">
-            Messages stay with this party. Say something, or react with the smiley.
-          </p>
+      <div
+        ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        }}
+        className="flex min-h-40 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line px-4 pt-3 pb-4 scroll-fade-y"
+      >
+        {messages && items.length === 0 && (
+          <div className="flex flex-col gap-1 py-6 text-center">
+            <p className="text-body font-medium text-fg-muted">No messages yet</p>
+            <p className="mx-auto max-w-[30ch] text-body text-pretty text-fg-faint">
+              Say something, or react with the smiley. Messages stay with this party.
+            </p>
+          </div>
         )}
-        <div className="mt-auto" />
-        {shown.map((m) => {
-          const author = byId.get(m.profileId);
-          if (m.kind === "event")
-            return (
-              <p key={m._id} className="text-center text-caption text-fg-faint">
-                <span className="font-medium text-fg-muted">{m.profileId === me._id ? "You" : (author?.name ?? "Someone")}</span> {m.body}
-              </p>
-            );
-          const mine = m.profileId === me._id;
-          return (
-            <div key={m._id} className={cx("flex gap-2", mine && "flex-row-reverse")}>
-              {author && <Avatar name={author.name} hue={author.hue} size={24} className="mt-0.5" />}
-              <p
-                className={cx(
-                  "max-w-[80%] rounded-[14px] px-3 py-2 text-body break-words",
-                  mine ? "bg-accent/20 text-fg" : "bg-white/8 text-fg",
-                )}
-              >
-                {m.body}
-              </p>
-            </div>
-          );
-        })}
+        {items.map((item) => (
+          <TimelineRow key={item.id} item={item} nameOf={nameOf} hueOf={(id) => byId.get(id)?.hue ?? 60} />
+        ))}
       </div>
-      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-4 pt-3 pb-4">
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         <AnimatePresence initial={false}>
           {reacting && (
             <motion.div
@@ -1012,13 +1109,10 @@ export function ChatBody({ room }: { room: RoomData }) {
           )}
         </AnimatePresence>
         <form
-          className="flex items-center gap-2"
+          className="flex items-center gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) return;
-            void send({ token, roomId: room._id, kind: "chat", body: text });
-            playSend();
-            setText("");
+            submit();
           }}
         >
           <IconButton
@@ -1026,7 +1120,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             label={reacting ? "Hide reactions" : "Reactions"}
             aria-pressed={reacting}
             onClick={() => setReacting((r) => !r)}
-            className={cx("size-11", reacting ? "text-accent" : "text-fg-muted")}
+            className={cx("size-11", reacting ? "bg-white/8 text-accent" : "text-fg-muted")}
           >
             <SmileyIcon weight={reacting ? "fill" : "regular"} />
           </IconButton>
@@ -1036,14 +1130,112 @@ export function ChatBody({ room }: { room: RoomData }) {
             placeholder="Message"
             aria-label="Message"
             maxLength={500}
-            className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+            autoComplete="off"
+            enterKeyHint="send"
+            className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid"
           />
-          <IconButton type="submit" label="Send" className="size-11 bg-accent text-on-accent hover:bg-accent-hover">
+          {/* Marigold only once there's something to send. */}
+          <IconButton
+            type="submit"
+            label="Send"
+            className={cx(
+              "size-11",
+              text.trim() ? "bg-accent text-on-accent hover:bg-accent-hover" : "bg-white/8 text-fg-faint hover:bg-white/10",
+            )}
+          >
             <PaperPlaneRightIcon weight="fill" />
           </IconButton>
         </form>
       </div>
     </>
+  );
+}
+
+function TimelineRow({
+  item,
+  nameOf,
+  hueOf,
+}: {
+  item: TimelineItem;
+  nameOf: (id: string) => string;
+  hueOf: (id: string) => number;
+}) {
+  if (item.type === "time")
+    return <p className="pt-1 text-center text-caption text-fg-faint tabular-nums">{timeLabel(item.at)}</p>;
+  if (item.type === "activity") return <ActivityBlock lines={item.lines} nameOf={nameOf} />;
+
+  const name = nameOf(item.profileId);
+  const bubbles = item.bubbles.map((b, i) => {
+    const emoji = EMOJI_ONLY.test(b.body);
+    return (
+      <p
+        key={b.id}
+        title={timeLabel(b.at)}
+        className={cx(
+          "max-w-full text-body break-words whitespace-pre-wrap text-fg",
+          emoji ? "px-1 text-[28px] leading-9" : "rounded-[16px] px-3 py-1.5",
+          !emoji && (item.mine ? "bg-white/14" : "bg-white/7"),
+          !emoji && i === 0 && (item.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
+        )}
+      >
+        {b.body}
+      </p>
+    );
+  });
+  if (item.mine)
+    return (
+      <div className="flex flex-col items-end gap-0.5 pl-10">
+        {bubbles}
+      </div>
+    );
+  return (
+    <div className="flex gap-2 pr-10">
+      <Avatar name={name} hue={hueOf(item.profileId)} size={24} />
+      <div className="flex min-w-0 flex-col items-start gap-0.5">
+        <p className="truncate pl-1 text-caption font-medium text-fg-faint">{name}</p>
+        {bubbles}
+      </div>
+    </div>
+  );
+}
+
+/** What happened, in the margin of the conversation: an icon where the avatars go, then the line. */
+function ActivityBlock({ lines, nameOf }: { lines: Activity[]; nameOf: (id: string) => string }) {
+  const [all, setAll] = useState(false);
+  // Folding away a single line would cost as much room as showing it.
+  const hidden = all || lines.length <= ACTIVITY_SHOWN + 1 ? 0 : lines.length - ACTIVITY_SHOWN;
+  return (
+    <ul className="flex flex-col gap-1 text-caption text-fg-faint">
+      {hidden > 0 && (
+        <li>
+          <button
+            onClick={() => setAll(true)}
+            className="-my-1 flex items-center gap-2 rounded-[6px] py-1 pr-2 hover:text-fg-muted"
+          >
+            <span className="grid w-6 shrink-0 place-items-center">
+              <DotsThreeIcon weight="bold" className="text-[14px]" />
+            </span>
+            {hidden === 1 ? "1 earlier update" : `${hidden} earlier updates`}
+          </button>
+        </li>
+      )}
+      {lines.slice(hidden).map((line) => {
+        const Icon = ACTIVITY_ICONS[line.kind];
+        return (
+          <li key={line.id} className="flex gap-2">
+            <span className="grid h-4 w-6 shrink-0 place-items-center text-[14px]">
+              <Icon weight={line.kind === "play" ? "fill" : "regular"} />
+            </span>
+            <span className="min-w-0 text-pretty">
+              <span className="font-medium text-fg-muted">{nameOf(line.profileId)}</span> {line.before}
+              {line.title && <span className="text-fg-muted">{line.title}</span>}
+              {line.after}
+              {line.alsoIn.map((s) => ` · ${s}`).join("")}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

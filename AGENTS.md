@@ -30,12 +30,12 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Profiles, sessions, passwords | `convex/profiles.ts`, `convex/lib/auth.ts`, `src/routes/ProfileGate.tsx`, `src/lib/session.tsx` |
 | Stream pipeline | `convex/engine.ts`, `convex/sources.ts`, `convex/lib/providers.ts`, `convex/lib/parse.ts`, `convex/http.ts` (HLS playlist proxy) |
 | Rooms and watch parties | `convex/rooms.ts`, `convex/invites.ts`, `convex/messages.ts`, `src/routes/Watch.tsx`, `src/party/*`, `src/player/sync.ts` |
-| Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts` |
+| Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
 | Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
-| Library (My list incl. the Simkl watchlist, Watching, Watched) | `convex/library.ts` (`overview`, `fromSimkl`), `src/routes/Library.tsx` |
+| Library: collections (All, My list incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped), Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
@@ -49,12 +49,18 @@ Seeds per profile come from four places:
 - Its own ratings. Love counts most; Not for me is excluded and pushes similar titles down.
 - Its Simkl library. Ratings count most, old history ages slowly, dropped or rated 4 or lower is excluded.
 
-Candidates are the cached catalog rows plus TMDB's recommendations for the top seeds. Each candidate is scored on:
+Candidates are the cached catalog rows, TMDB's recommendations for the top 20 seeds, and well-voted titles in each
+language the profile watches (`tmdb:lang:*` rows, never shown on Home). Each candidate is scored on:
 
+- how strongly the seeds' fans liked it (TMDB). Lists that cross languages from a regional seed barely count.
 - resemblance to the seeds (genres, cast, director, writer)
-- how strongly the seeds' fans liked it (TMDB)
 - quality (MDBList score)
 - popularity
+
+That score is weighed by fit: the profile's mix of worlds (anime, Indian cinema, other languages; `cultureOf` in
+`recs.ts`) and era (titles much older than what it watches drift down). Titles under IMDb 6 never make a row; Top
+picks and For you two need 6.5. Top picks keep about the profile's mix of anime, films and shows, and skip
+franchises it has already watched. Because rows stay in their seed's world.
 
 Picks are then diversified (MMR) and limited to one title per franchise, so a row isn't ten versions of one thing
 or three recap films of a show you've seen. Anime seeds (Kitsu ids) use their IMDb id from Simkl for TMDB. Rows: Top picks, Because you watched (×2),
@@ -64,7 +70,8 @@ trending, and the AIOStreams catalogs.
 A profile with nothing to go on sees "Make Krida yours" on Home: connect Simkl, or rate a few well-known titles (the
 starter set is TMDB's most-voted per genre, cached as `tmdb:starter`).
 
-Recompute (`recs.computeAll`) runs after:
+Recompute (`recs.computeAll`) is booked through `bookRecs` (`convex/lib/recsJob.ts`): one pending run, at least two
+minutes apart, stored in the `jobs` table (not on the profile, which every query reads). It runs after:
 
 - a catalog refresh
 - starting or finishing something
@@ -122,6 +129,25 @@ All of it lives in `convex/simkl.ts`.
   requests (`connections.usage`) and stops at 250 a day. A 429 sets `backoffUntil` from Retry-After.
   A normal day is a handful of requests; the full import is about 4.
 
+## Database reads
+
+Convex bills database bandwidth, and the free plan is easy to pass. Every write re-runs each query that read the
+written rows, so:
+
+- Home is three queries (`catalogs.rows`, `catalogs.mine`, `catalogs.friends`, merged by `useHome`). `rows` reads only
+  `catalogRows`, the slim display copy of each catalog (`catalogCache` keeps the full rows for the recommender), so
+  playback never re-runs it. `catalogs.home` remains for tabs on an older build.
+- Playback writes progress at most once a minute (`final` saves on pause, hide and exit keep the exact spot).
+- Refreshes skip unchanged catalog rows (digest), Simkl syncs skip unchanged entries, unchanged picks aren't
+  rewritten, and "More like this" is cached per title for a week (`moreLike`).
+- Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
+  title page on hover (`src/lib/prefetch.ts`).
+- Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.
+
+Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
+`titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through
+`src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
+
 ## Rules
 
 - **Secrets stay on the server.** TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live
@@ -174,6 +200,8 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/e2e-trailer.mjs`: the Trailer button, YouTube actually playing in the embed, closing and focus, phone
   layout. Takes a disposable dev profile's name and password.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
+- `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
+  seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
 
 Gotchas:
 

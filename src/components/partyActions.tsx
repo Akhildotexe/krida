@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CheckIcon, HandPointingIcon, QueueIcon } from "@phosphor-icons/react";
@@ -50,10 +51,12 @@ export function AfterThisButton({
   lined,
   onLineUp,
   size = "md",
+  className,
 }: {
   lined: boolean;
   onLineUp: () => void;
   size?: "md" | "lg";
+  className?: string;
 }) {
   return (
     <IconButton
@@ -62,7 +65,7 @@ export function AfterThisButton({
       label={lined ? "Lined up for after this" : "Watch after this"}
       aria-pressed={lined}
       onClick={lined ? undefined : onLineUp}
-      className={cx(lined && "text-accent")}
+      className={cx(lined && "text-accent", className)}
     >
       <DoneIcon done={lined}>
         <QueueIcon />

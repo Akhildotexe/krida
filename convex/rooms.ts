@@ -394,12 +394,12 @@ export const sweep = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
+    // Open rooms only: this runs every minute, and closed ones are most of the table.
     const rooms = await ctx.db
       .query("rooms")
-      .withIndex("by_lastActive", (q) => q.gt("lastActiveAt", now - 7 * 24 * 60 * 60 * 1000))
+      .withIndex("by_open", (q) => q.eq("closedAt", undefined))
       .collect();
     for (const room of rooms) {
-      if (room.closedAt) continue;
       const invites = await ctx.db
         .query("invites")
         .withIndex("by_room", (q) => q.eq("roomId", room._id))

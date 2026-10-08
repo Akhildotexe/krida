@@ -17,6 +17,8 @@ const periodValidator = v.object({
   showsFinished: v.number(),
   titles: v.number(),
   animeShare: v.number(),
+  // Minutes by kind; missing on stats computed before it was kept.
+  kinds: v.optional(v.object({ anime: v.number(), show: v.number(), movie: v.number() })),
   // Real, dated watching only. Bulk-logged history is counted once in `bulkMinutes` instead.
   months: v.array(v.object({ month: v.string(), anime: v.number(), show: v.number(), movie: v.number() })),
   bulkMinutes: v.number(),

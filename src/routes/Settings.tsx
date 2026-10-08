@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
@@ -9,6 +10,7 @@ import { LANGUAGE_CHOICES } from "../lib/format";
 import { errorMessage } from "../lib/play";
 import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { allRowsInOrder } from "../lib/homeRows";
+import { useHome } from "../lib/useHome";
 import { simklRedirectUri } from "./ConnectSimkl";
 
 const HUES: { hue: number; name: string }[] = [
@@ -273,7 +275,7 @@ function SimklConnection() {
 /** Which rows Home shows for this profile, and in what order. */
 function HomeRows() {
   const { token } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
+  const home = useHome(token);
   const update = useUpdateProfile();
   const [all, setAll] = useState(false);
   if (!home)

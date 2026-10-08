@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../convex/lib/tags";
@@ -173,7 +173,7 @@ export function BrowseAll({ onEdit }: { onEdit: Edit }) {
 /** TMDB's trending movies and shows, interleaved, as a short ranked list. */
 function Trending() {
   const { token } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
+  const home = useQuery(api.catalogs.rows, { token });
   const items = useMemo(() => {
     const rows = (home?.rows ?? []).filter((r) => r.key.startsWith("tmdb:trending:"));
     const out: (typeof rows)[number]["items"] = [];

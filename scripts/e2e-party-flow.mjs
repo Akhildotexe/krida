@@ -121,7 +121,7 @@ await a.waitForTimeout(1200);
 await shot(a, "title-in-party");
 await wake(b);
 await b.getByRole("button", { name: /^Party:/ }).click();
-await b.getByText("· browsing").waitFor({ timeout: 25000 });
+await b.getByText(/is browsing/).waitFor({ timeout: 25000 });
 log("B sees A browsing");
 await b.keyboard.press("Escape");
 // A queues Interstellar from its title page, then returns

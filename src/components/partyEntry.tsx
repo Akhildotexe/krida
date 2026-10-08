@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -8,6 +9,7 @@ import { useAuthed } from "../lib/session";
 import { useParty, type MyParty } from "../lib/party";
 import { errorMessage, useStartParty, type Media } from "../lib/play";
 import { useNow } from "../party/shared";
+import { useUnread } from "../party/panels";
 import { StartPartySheet } from "./together";
 import { Avatar, cx } from "./ui";
 
@@ -136,7 +138,8 @@ export function usePartyEntry() {
       });
     else openStartParty();
   };
-  return { entry, go, panelOpen, loading: party === undefined };
+  const unread = useUnread(party?._id, panelOpen);
+  return { entry, go, panelOpen, unread, loading: party === undefined };
 }
 
 function whatLabel(media?: { name: string } | null) {
@@ -145,30 +148,34 @@ function whatLabel(media?: { name: string } | null) {
 
 /** Header button: your party (it opens and closes the panel), your friend's, or a new one. */
 export function PartyNavButton() {
-  const { entry, go, panelOpen, loading } = usePartyEntry();
+  const { entry, go, panelOpen, unread, loading } = usePartyEntry();
   if (loading) return null;
-  const base =
-    "press flex h-10 max-w-[360px] min-w-0 items-center gap-2 rounded-full bg-white/8 pr-4 pl-1.5 text-body font-medium hover:bg-white/12";
+  // Frosted over artwork, a quiet fill once the bar has its own background.
+  const base = cx(
+    "press relative flex h-10 max-w-[min(360px,32vw)] min-w-0 items-center gap-2 rounded-full pr-4 pl-1.5 text-body font-medium",
+    "bg-black/35 backdrop-blur-md hover:bg-black/55 group-data-scrolled/nav:bg-white/8 group-data-scrolled/nav:hover:bg-white/12",
+  );
 
   if (entry.kind === "mine") {
     const { party } = entry;
+    const news = unread > 0 && !panelOpen;
     return (
       <button
         onClick={go}
-        className={cx(base, panelOpen && "bg-white/16 hover:bg-white/20")}
+        className={cx(base, panelOpen && "bg-white/16! hover:bg-white/20!")}
         aria-expanded={panelOpen}
         aria-controls="party-panel"
-        aria-label={`Party, ${whatLabel(party.media)}`}
+        aria-label={`Party, ${whatLabel(party.media)}${news ? `, ${unread} new message${unread === 1 ? "" : "s"}` : ""}`}
       >
         <span className="flex shrink-0 -space-x-2">
           {party.members.slice(0, 3).map((m) => (
-            <Avatar key={m._id} name={m.name} hue={m.hue} size={28} ring />
+            <Avatar key={m._id} name={m.name} hue={m.hue} size={28} className="ring-2 ring-black/40" />
           ))}
         </span>
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
         <span className="truncate">
           Party <span className="text-fg-muted">· {whatLabel(party.media)}</span>
         </span>
+        {news && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-accent ring-2 ring-page" />}
       </button>
     );
   }

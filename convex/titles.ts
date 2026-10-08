@@ -48,6 +48,12 @@ export const get = internalQuery({
   },
 });
 
+const similarValidator = v.array(v.object({
+  id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+  lang: v.optional(v.string()), votes: v.optional(v.number()), vote: v.optional(v.number()),
+}));
+export type SimilarEntry = Infer<typeof similarValidator>[number];
+
 const tmdbItemsValidator = v.array(v.object({ tmdbId: v.number(), tmdbType: v.union(v.literal("movie"), v.literal("tv")) }));
 
 /** Known IMDb ids by TMDB id; with `missesSince`, also null for ones TMDB said had none since then. */
@@ -94,8 +100,12 @@ export const upsert = internalMutation({
         ratings: v.optional(ratingsValidator),
         certification: v.optional(v.string()),
         trailer: v.optional(v.string()),
+        lang: v.optional(v.string()),
+        poster: v.optional(v.string()),
+        background: v.optional(v.string()),
+        artAt: v.optional(v.number()),
         ratedAt: v.optional(v.number()),
-        similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
+        similar: v.optional(similarValidator),
         similarAt: v.optional(v.number()),
       }),
     ),
@@ -150,13 +160,18 @@ export async function imdbForTmdb(ctx: ActionCtx, items: { tmdbId: number; tmdbT
  * MDBList ratings for these titles, fetching the ones that have none or stale ones a batch (one
  * request) at a time. Returns every rating it knows for them.
  */
-export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: Kind }[], maxBatches = 6) {
+/** Cached TMDB and MDBList facts for many titles, read once and shared by `ensureRatings` and `langsFor`. */
+export async function infoFor(ctx: ActionCtx, ids: string[]) {
+  const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
+  const known: Info[] = [];
+  for (let i = 0; i < imdb.length; i += 400) known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: imdb.slice(i, i + 400) })));
+  return known;
+}
+
+export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: Kind }[], maxBatches = 6, cached?: Info[]) {
   const imdb = items.filter((i) => i.id.startsWith("tt"));
   const out = new Map<string, Ratings>();
-  const known: Info[] = [];
-  const ids = [...new Set(imdb.map((x) => x.id))];
-  for (let i = 0; i < ids.length; i += 400)
-    known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: ids.slice(i, i + 400) })));
+  const known = cached ?? (await infoFor(ctx, imdb.map((x) => x.id)));
   for (const k of known) if (k.ratings) out.set(k.imdbId, k.ratings);
   const fresh = new Set(known.filter((k) => k.ratedAt && k.ratedAt > Date.now() - RATINGS_FRESH).map((k) => k.imdbId));
   let batches = 0;
@@ -191,6 +206,47 @@ export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: K
   return out;
 }
 
+const ART_FRESH = 30 * DAY;
+
+/** TMDB's title with exactly this name (and year, when known), when only one fits. */
+async function findByName(name: string, year?: string, type?: Kind) {
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const types: TmdbType[] = type ? [tmdbTypeOf(type)] : ["movie", "tv"];
+  for (const t of types) {
+    const body = await tmdb<{ results: TmdbItem[] }>(`/search/${t}`, { query: name }).catch(() => null);
+    const exact = (body?.results ?? []).filter((r) => r.poster_path && norm(r.title ?? r.name ?? "") === norm(name));
+    const y = year?.slice(0, 4);
+    const fits = y ? exact.filter((r) => Math.abs(Number(yearOf(r)) - Number(y)) <= 1) : exact;
+    if (fits.length === 1 || (y && fits.length > 0))
+      return { poster: tmdbImage(fits[0].poster_path, "w500"), background: tmdbImage(fits[0].backdrop_path, "w1280"), lang: fits[0].original_language };
+  }
+  return null;
+}
+
+/**
+ * A poster and backdrop from TMDB for a title whose usual artwork is missing (smaller regional
+ * films), cached so each title is asked about once a month at most.
+ */
+export const artwork = action({
+  // The title's name (and year), for TMDB titles not yet linked to their IMDb id.
+  args: { token: v.string(), id: v.string(), name: v.optional(v.string()), year: v.optional(v.string()), type: v.optional(v.union(v.literal("movie"), v.literal("series"))) },
+  handler: async (ctx, { token, id, name, year, type }): Promise<{ poster: string | null; background: string | null }> => {
+    const none = { poster: null, background: null };
+    const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
+    if (!profileId || !/^tt\d+$/.test(id)) return none;
+    const [row]: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: [id] });
+    if (row?.artAt && Date.now() - row.artAt < ART_FRESH) return { poster: row.poster || null, background: row.background || null };
+    const found = (await findByImdb(id).catch(() => null)) ?? (name ? await findByName(name, year, type) : null);
+    const art = { poster: found?.poster ?? "", background: found?.background ?? "" };
+    // A miss is remembered only once the name was tried too, so a later card with the name still asks.
+    if (!found && !name) return none;
+    await ctx.runMutation(internal.titles.upsert, {
+      rows: [{ imdbId: id, ...art, artAt: Date.now(), ...(found && "tmdbId" in found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType, lang: found.lang } : {}) }],
+    });
+    return { poster: art.poster || null, background: art.background || null };
+  },
+});
+
 /** Ratings for a title page. */
 export const info = action({
   args: { token: v.string(), type: v.union(v.literal("movie"), v.literal("series")), id: v.string() },
@@ -213,7 +269,7 @@ export const info = action({
 
 /** TMDB's recommendations for each title, as IMDb ids, best first. Cached for two weeks. */
 export async function similarFor(ctx: ActionCtx, seeds: { id: string; type: Kind }[]) {
-  const out = new Map<string, { id: string; type: Kind }[]>();
+  const out = new Map<string, SimilarEntry[]>();
   const imdb = seeds.filter((s) => s.id.startsWith("tt"));
   if (imdb.length === 0) return out;
   const known: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: imdb.map((s) => s.id) });
@@ -221,35 +277,65 @@ export async function similarFor(ctx: ActionCtx, seeds: { id: string; type: Kind
   const stale: { id: string; type: Kind; info?: Info }[] = [];
   for (const s of imdb) {
     const k = byId.get(s.id);
-    if (k?.similar && k.similarAt && k.similarAt > Date.now() - SIMILAR_FRESH) out.set(s.id, k.similar);
+    // Lists cached before languages were kept are fetched again once, so they can be weighed.
+    const complete = k?.similar && (k.similar.length === 0 || k.similar.some((x) => x.lang !== undefined));
+    if (complete && k?.similarAt && k.similarAt > Date.now() - SIMILAR_FRESH) out.set(s.id, k.similar!);
     else stale.push({ ...s, info: k });
   }
   await mapLimit(stale, 4, async (s) => {
     try {
       let tmdbId = s.info?.tmdbId;
       let tmdbType = s.info?.tmdbType;
-      if (!tmdbId || !tmdbType) {
+      let lang = s.info?.lang;
+      if (!tmdbId || !tmdbType || !lang) {
         const found = await findByImdb(s.id);
         if (!found) return;
         tmdbId = found.tmdbId;
         tmdbType = found.tmdbType;
+        lang = found.lang;
       }
       const body = await tmdb<{ results: TmdbItem[] }>(`/${tmdbType}/${tmdbId}/recommendations`);
       const results = body.results.filter((r) => (r.vote_count ?? 0) >= 20).slice(0, 20);
       const t = tmdbType;
       const ids = await imdbForTmdb(ctx, results.map((r) => ({ tmdbId: r.id, tmdbType: t })));
-      const similar = results
-        .map((r) => ids.get(`${t}:${r.id}`))
-        .filter((x): x is string => !!x)
-        .map((id) => ({ id, type: kindOf(t) }));
+      const similar = results.flatMap((r) => {
+        const id = ids.get(`${t}:${r.id}`);
+        return id ? [{ id, type: kindOf(t), lang: r.original_language || undefined, votes: r.vote_count, vote: r.vote_average }] : [];
+      });
       out.set(s.id, similar);
       await ctx.runMutation(internal.titles.upsert, {
-        rows: [{ imdbId: s.id, tmdbId, tmdbType, similar, similarAt: Date.now() }],
+        rows: [{ imdbId: s.id, tmdbId, tmdbType, lang, similar, similarAt: Date.now() }],
       });
     } catch (error) {
       console.warn("tmdb recommendations failed", s.id, error instanceof Error ? error.message : error);
     }
   });
+  return out;
+}
+
+/**
+ * Original languages for titles (anime counts as Japanese), from cache or TMDB once per title. Asks
+ * TMDB about at most `limit` unknown titles per call.
+ */
+export async function langsFor(ctx: ActionCtx, ids: string[], limit = 60, cached?: Info[]) {
+  const out = new Map<string, string>();
+  const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
+  for (const id of ids) if (id.startsWith("kitsu:")) out.set(id, "ja");
+  const known = cached ?? (await infoFor(ctx, imdb));
+  for (const k of known) if (k.lang) out.set(k.imdbId, k.lang);
+  const byId = new Map(known.map((k) => [k.imdbId, k]));
+  const missing = imdb.filter((id) => !out.has(id) && !byId.get(id)?.noImdbAt).slice(0, limit);
+  const rows = (await mapLimit(missing, 8, async (imdbId) => {
+    try {
+      const found = await findByImdb(imdbId);
+      // An empty language marks "TMDB doesn't know it", so it isn't asked again.
+      return { imdbId, lang: found?.lang ?? "", ...(found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType } : {}) };
+    } catch {
+      return null;
+    }
+  })).filter((r) => r !== null);
+  for (const r of rows) if (r.lang) out.set(r.imdbId, r.lang);
+  for (let i = 0; i < rows.length; i += 100) await ctx.runMutation(internal.titles.upsert, { rows: rows.slice(i, i + 100) });
   return out;
 }
 

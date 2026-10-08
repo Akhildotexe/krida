@@ -1,8 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
-import { ArrowClockwiseIcon, BookmarkSimpleIcon, CheckIcon, CheckCircleIcon, PauseCircleIcon, PlayCircleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BookmarkSimpleIcon, CaretDownIcon, CheckIcon, CheckCircleIcon, PauseCircleIcon, PlayCircleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useSaved, useSetSaved, useSetStatus, useWatchStatus } from "../lib/mine";
@@ -33,24 +33,49 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
     onChange={(state) => setStatus(item, state)} />;
 }
 
-export function SaveButton({ item }: { item: StatusItem }) {
+/** Plan to watch reads as the list it lives in, matching the "My list" it was added with. */
+const triggerLabel = (status: WatchStatus) => (status === "plantowatch" ? "In My list" : statusLabel(status));
+
+/**
+ * The title page's one list control. Not in My list yet: one press adds it. After that it names where you
+ * stand (In My list, Watching, Watched…) and opens the status menu, which can also add or remove the bookmark.
+ */
+export function ListButton({ item, className }: { item: StatusItem; className?: string }) {
+  const { token } = useAuthed();
+  const status = useWatchStatus(item.id);
   const saved = useSaved(item.id);
+  const [open, setOpen] = useState(false);
+  const details = useQuery(api.library.statusFor, open ? { token, id: item.id } : "skip");
+  const setStatus = useSetStatus();
   const setSaved = useSetSaved();
-  const [pending, setPending] = useState(false);
-  return <Button size="lg" variant="secondary" icon={saved ? <CheckIcon /> : <PlusIcon />}
-    disabled={saved === undefined || pending} aria-pressed={!!saved}
-    onClick={async () => {
-      setPending(true);
-      try { await setSaved({ imdbId: item.id, type: item.type, name: item.name, poster: item.poster, year: item.year }, !saved); }
-      finally { setPending(false); }
-    }}>{saved ? "In My list" : "My list"}</Button>;
+  const adding = useRef(false);
+  const savedItem = { type: item.type, imdbId: item.id, name: item.name, poster: item.poster, year: item.year };
+  const add = async () => {
+    if (adding.current) return;
+    adding.current = true;
+    try { await setSaved(savedItem, true); } finally { adding.current = false; }
+  };
+  const remove = async () => {
+    const addedAt = await setSaved(savedItem, false);
+    if (addedAt !== null) toast(`Removed ${item.name} from My list`, { duration: 6000,
+      action: { label: "Undo", onClick: () => void setSaved(savedItem, true, addedAt) } });
+  };
+  return <StatusMenu item={item} variant="labelled" className={className} status={status} open={open} onOpenChange={setOpen}
+    sync={details?.sync} syncError={details?.syncError}
+    onPress={status === null ? () => void add() : status === undefined ? () => {} : undefined}
+    onAdd={saved === false && status ? add : undefined}
+    onRemove={saved ? remove : undefined}
+    onChange={(state) => setStatus(item, state)} />;
 }
 
 /** Native popovers escape poster clipping and dismiss on outside click or Escape. */
-export function StatusMenu({ item, size = "lg", status, open, onOpenChange, loading, sync, syncError, onChange, onRemove }: {
-  item: StatusItem; size?: "sm" | "lg"; status: WatchStatus | null | undefined; open: boolean;
+export function StatusMenu({ item, size = "lg", variant = "icon", className, status, open, onOpenChange, loading, sync, syncError, onChange, onPress, onAdd, onRemove }: {
+  item: StatusItem; size?: "sm" | "lg"; variant?: "icon" | "labelled"; className?: string; status: WatchStatus | null | undefined; open: boolean;
   onOpenChange: (open: boolean) => void; loading?: boolean; sync?: "on" | "off" | "disconnected" | "reconnect";
   syncError?: string; onChange: (status: WatchStatus) => Promise<unknown>;
+  /** Acts at once instead of opening the menu (adding to My list). The trigger stays the same element, so focus stays. */
+  onPress?: () => void;
+  onAdd?: () => Promise<unknown>;
   onRemove?: () => Promise<unknown>;
 }) {
   const id = useId();
@@ -77,23 +102,32 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
   useLayoutEffect(() => {
     if (open && !loading) (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
   }, [open, loading]);
-  const save = async (state: WatchStatus | null) => {
+  const save = async (state: WatchStatus | "add" | null) => {
     if (savingRef.current || loading) return;
     savingRef.current = true; setSaving(true);
     close();
-    try { if (state === null) await onRemove?.(); else await onChange(state); }
+    try { if (state === null) await onRemove?.(); else if (state === "add") await onAdd?.(); else await onChange(state); }
     catch (e) { toast.error(e instanceof ConvexError && typeof e.data === "string" ? e.data : "Couldn't save your status. Try again."); }
     finally { savingRef.current = false; setSaving(false); }
   };
   const CurrentIcon = status ? icons[status] : PlusIcon;
+  const icon = <CurrentIcon weight={status ? "fill" : "bold"} className={status ? "text-accent" : undefined} />;
+  const triggerProps = onPress ? { onClick: onPress } : {
+    "aria-haspopup": "menu" as const, "aria-controls": id, "aria-expanded": open,
+    onClick: () => menu.current?.togglePopover(),
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); } },
+  };
   return <>
-    <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
+    {variant === "labelled" ? <Button ref={trigger} size="lg" variant="glass" icon={icon} aria-busy={saving || undefined}
+      aria-label={status ? `${triggerLabel(status)}. Change watch status for ${item.name}` : `Add ${item.name} to My list`}
+      title={status ? "Watch status and My list" : "Add to My list"} className={cx("min-w-0", className)} {...triggerProps}>
+      <span className="truncate">{status ? triggerLabel(status) : "My list"}</span>
+      {status && <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />}
+    </Button> : <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
-      aria-haspopup="menu" aria-controls={id} aria-expanded={open} aria-busy={saving}
-      onClick={() => menu.current?.togglePopover()}
-      onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); } }}>
-      <CurrentIcon weight={status ? "fill" : "bold"} className={status ? "text-accent" : undefined} />
-    </IconButton>
+      aria-busy={saving} {...triggerProps}>
+      {icon}
+    </IconButton>}
     <div ref={menu} id={id} popover="auto" aria-busy={saving || loading}
       onToggle={(e) => onOpenChange(e.newState === "open")}
       onKeyDown={(e) => {
@@ -118,6 +152,10 @@ export function StatusMenu({ item, size = "lg", status, open, onOpenChange, load
             {status === value && <CheckIcon weight="bold" className="shrink-0" />}
           </button>;
         })}
+      {!loading && onAdd && <button role="menuitem" tabIndex={-1} aria-disabled={saving}
+        onClick={() => void save("add")} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
+        <BookmarkSimpleIcon className="text-[20px]" />Add to My list
+      </button>}
       {!loading && onRemove && <button role="menuitem" tabIndex={-1} aria-disabled={saving}
         onClick={() => void save(null)} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
         <XCircleIcon className="text-[20px]" />Remove from My list

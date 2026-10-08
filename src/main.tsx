@@ -8,6 +8,7 @@ import { Toaster } from "sonner";
 import "./styles.css";
 import { SessionProvider, useSession } from "./lib/session";
 import { MineProvider } from "./lib/mine";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { ProfileGate } from "./routes/ProfileGate";
@@ -113,42 +114,45 @@ function Shell() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ConvexProvider client={convex}>
-      <SessionProvider>
-        <MotionConfig reducedMotion="user">
-          <BrowserRouter>
-            <Routes>
-              <Route element={<Gate />}>
-                <Route
-                  path="/watch/:roomId"
-                  element={
-                    <Suspense fallback={<div className="h-dvh bg-black" />}>
-                      <Watch />
-                    </Suspense>
-                  }
-                />
-                <Route element={<Shell />}>
-                  <Route index element={<Home />} />
-                  <Route path="search" element={<Search />} />
-                  <Route path="title/:type/:id" element={<Title />} />
-                  <Route path="library" element={<Library />} />
-                  <Route path="settings" element={<Settings />} />
-                  <Route path="connect/simkl" element={<ConnectSimkl />} />
-                  <Route path="*" element={<NotFound />} />
+      {/* Pages keep their queries for a few minutes after you leave them, so going back is instant. */}
+      <ConvexQueryCacheProvider expiration={3 * 60_000}>
+        <SessionProvider>
+          <MotionConfig reducedMotion="user">
+            <BrowserRouter>
+              <Routes>
+                <Route element={<Gate />}>
+                  <Route
+                    path="/watch/:roomId"
+                    element={
+                      <Suspense fallback={<div className="h-dvh bg-black" />}>
+                        <Watch />
+                      </Suspense>
+                    }
+                  />
+                  <Route element={<Shell />}>
+                    <Route index element={<Home />} />
+                    <Route path="search" element={<Search />} />
+                    <Route path="title/:type/:id" element={<Title />} />
+                    <Route path="library" element={<Library />} />
+                    <Route path="settings" element={<Settings />} />
+                    <Route path="connect/simkl" element={<ConnectSimkl />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Route>
                 </Route>
-              </Route>
-            </Routes>
-          </BrowserRouter>
-          <Toaster
-            theme="dark"
-            position="bottom-right"
-            offset={{ bottom: 24, right: "calc(24px + var(--dock-width, 0px))" }}
-            mobileOffset={{ bottom: 72 }}
-            toastOptions={{
-              className: "bg-overlay! text-fg! shadow-overlay! border-0! rounded-card! font-sans!",
-            }}
-          />
-        </MotionConfig>
-      </SessionProvider>
+              </Routes>
+            </BrowserRouter>
+            <Toaster
+              theme="dark"
+              position="bottom-right"
+              offset={{ bottom: 24, right: "calc(24px + var(--dock-width, 0px))" }}
+              mobileOffset={{ bottom: 72 }}
+              toastOptions={{
+                className: "bg-overlay! text-fg! shadow-overlay! border-0! rounded-card! font-sans!",
+              }}
+            />
+          </MotionConfig>
+        </SessionProvider>
+      </ConvexQueryCacheProvider>
     </ConvexProvider>
   </StrictMode>,
 );

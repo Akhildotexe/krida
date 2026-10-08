@@ -1,7 +1,7 @@
+import { bookRecs } from "./lib/recsJob";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
-import { internal } from "./_generated/api";
 import { mediaValidator } from "./schema";
 import { enqueue } from "./simkl";
 import { changeStatus } from "./library";
@@ -9,9 +9,14 @@ import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 
 const FINISHED_RATIO = 0.93;
 
+// While playing, the position is written at most this often. Every write re-runs the queries that
+// list this profile's progress (Continue watching, statuses), so ticks are cheap to skip.
+const TICK_WRITE_MS = 60_000;
+
 export const save = mutation({
-  args: { token: v.string(), media: mediaValidator, position: v.number(), duration: v.number() },
-  handler: async (ctx, { token, media, position, duration }) => {
+  // `final`: paused, closed or left the player, so the exact position is kept.
+  args: { token: v.string(), media: mediaValidator, position: v.number(), duration: v.number(), final: v.optional(v.boolean()) },
+  handler: async (ctx, { token, media, position, duration, final }) => {
     const profile = await requireProfile(ctx, token);
     if (!(duration > 0) || !(position >= 0)) return;
     const finished = position / duration >= FINISHED_RATIO;
@@ -21,6 +26,9 @@ export const save = mutation({
         q.eq("profileId", profile._id).eq("media.videoId", media.videoId),
       )
       .first();
+    if (existing && !final && !existing.hidden && existing.finished === finished && Date.now() - existing.updatedAt < TICK_WRITE_MS &&
+      Math.abs(existing.position - position) < 90)
+      return;
     const row = { media, position, duration, finished, hidden: false, updatedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, row);
     else await ctx.db.insert("progress", { profileId: profile._id, ...row });
@@ -35,7 +43,7 @@ export const save = mutation({
       await changeStatus(ctx, profile, item, "watching");
     // Starting or finishing something changes what we'd recommend.
     if (!existing || (finished && !existing.finished)) {
-      await ctx.scheduler.runAfter(15_000, internal.recs.computeAll, {});
+      await bookRecs(ctx, 15_000);
     }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     if (finished && !existing?.finished && !rewatching)

@@ -56,6 +56,7 @@ export type TmdbItem = {
   name?: string;
   original_name?: string;
   overview?: string;
+  original_language?: string;
   poster_path?: string | null;
   backdrop_path?: string | null;
   profile_path?: string | null;
@@ -75,16 +76,22 @@ export type TmdbItem = {
 
 export const yearOf = (x: TmdbItem) => (x.release_date || x.first_air_date || "").slice(0, 4) || undefined;
 
-/** The TMDB id for an IMDb id. */
-export async function findByImdb(imdbId: string): Promise<{ tmdbId: number; tmdbType: TmdbType } | null> {
+export type Found = { tmdbId: number; tmdbType: TmdbType; lang?: string; poster?: string; background?: string };
+
+/** The TMDB id for an IMDb id, with its original language and artwork. */
+export async function findByImdb(imdbId: string): Promise<Found | null> {
   const body = await tmdb<{ movie_results: TmdbItem[]; tv_results: TmdbItem[] }>(`/find/${imdbId}`, {
     external_source: "imdb_id",
   });
-  const movie = body.movie_results[0];
-  const tv = body.tv_results[0];
-  if (tv) return { tmdbId: tv.id, tmdbType: "tv" };
-  if (movie) return { tmdbId: movie.id, tmdbType: "movie" };
-  return null;
+  const hit = body.tv_results[0] ? { r: body.tv_results[0], t: "tv" as const } : body.movie_results[0] ? { r: body.movie_results[0], t: "movie" as const } : null;
+  if (!hit) return null;
+  return {
+    tmdbId: hit.r.id,
+    tmdbType: hit.t,
+    lang: hit.r.original_language || undefined,
+    poster: tmdbImage(hit.r.poster_path, "w500"),
+    background: tmdbImage(hit.r.backdrop_path, "w1280"),
+  };
 }
 
 export async function imdbIdFor(tmdbId: number, tmdbType: TmdbType): Promise<string | null> {
