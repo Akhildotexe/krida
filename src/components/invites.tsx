@@ -53,6 +53,7 @@ export function InviteListener() {
             {media ? (
               <Art
                 src={media.poster}
+                titleId={media.imdbId}
                 alt=""
                 fallbackTitle={media.name}
                 className="aspect-2/3 w-14 shrink-0 rounded-[8px] img-outline"

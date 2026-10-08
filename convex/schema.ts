@@ -211,6 +211,10 @@ export default defineSchema({
     trailer: v.optional(v.string()),
     // Original language (ISO 639-1), from TMDB.
     lang: v.optional(v.string()),
+    // TMDB artwork, for titles the usual artwork service doesn't have; "" means TMDB has none either.
+    poster: v.optional(v.string()),
+    background: v.optional(v.string()),
+    artAt: v.optional(v.number()),
     ratedAt: v.optional(v.number()),
     // IMDb ids, best first.
     similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),

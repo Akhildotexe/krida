@@ -5,12 +5,18 @@ import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
 import { art as artUrls } from "../lib/cinemeta";
 import { usePrefetchTitle } from "../lib/prefetch";
+import { metahubRef, useArtFallback } from "../lib/artFallback";
 
-/** An image that never leaves a grey hole: if it fails, the title is set on a warm surface instead. */
+/**
+ * An image that never leaves a grey hole. A Metahub image that fails (it has nothing for many regional
+ * films) is replaced by TMDB's; `titleId` asks TMDB when there's no image at all. When neither has one,
+ * the title is set on a warm surface instead.
+ */
 export function Art({
   src,
   alt,
   fallbackTitle,
+  titleId,
   className,
   imgClassName,
   eager,
@@ -18,13 +24,17 @@ export function Art({
   src?: string;
   alt: string;
   fallbackTitle?: string;
+  titleId?: string;
   className?: string;
   imgClassName?: string;
   eager?: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const showImage = src && !failed;
+  const [failed, setFailed] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState<string>();
+  const ref = metahubRef(src) ?? (!src && titleId?.startsWith("tt") ? { kind: "poster" as const, id: titleId } : null);
+  const fallback = useArtFallback(ref, !src || failed.includes(src));
+  const current = [src, fallback].find((u): u is string => !!u && !failed.includes(u));
+  const showImage = !!current;
   // Callers may position the frame themselves (a full-bleed backdrop); don't fight their classes.
   const positioned = /(^|\s)(absolute|fixed)(\s|$)/.test(className ?? "");
   const painted = /(^|\s)bg-/.test(className ?? "");
@@ -32,16 +42,17 @@ export function Art({
     <div className={cx(!positioned && "relative", "overflow-hidden", !painted && "bg-surface", className)}>
       {showImage && (
         <img
-          src={src}
+          key={current}
+          src={current}
           alt={alt}
           loading={eager ? "eager" : "lazy"}
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
+          onLoad={() => setLoaded(current)}
+          onError={() => setFailed((f) => [...f, current])}
           className={cx(
             "absolute inset-0 size-full object-cover transition-opacity duration-300",
-            loaded ? "opacity-100" : "opacity-0",
+            loaded === current ? "opacity-100" : "opacity-0",
             imgClassName,
           )}
         />
@@ -96,6 +107,7 @@ export function PosterCard({
         <div className="relative">
           <Art
             src={poster}
+            titleId={/^\/title\/[a-z]+\/(tt\d+)/.exec(to)?.[1]}
             alt=""
             fallbackTitle={title}
             className="aspect-2/3 w-full rounded-card img-outline group-hover/card:brightness-110"

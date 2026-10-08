@@ -101,6 +101,9 @@ export const upsert = internalMutation({
         certification: v.optional(v.string()),
         trailer: v.optional(v.string()),
         lang: v.optional(v.string()),
+        poster: v.optional(v.string()),
+        background: v.optional(v.string()),
+        artAt: v.optional(v.number()),
         ratedAt: v.optional(v.number()),
         similar: v.optional(similarValidator),
         similarAt: v.optional(v.number()),
@@ -202,6 +205,29 @@ export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: K
   }
   return out;
 }
+
+const ART_FRESH = 30 * DAY;
+
+/**
+ * A poster and backdrop from TMDB for a title whose usual artwork is missing (smaller regional
+ * films), cached so each title is asked about once a month at most.
+ */
+export const artwork = action({
+  args: { token: v.string(), id: v.string() },
+  handler: async (ctx, { token, id }): Promise<{ poster: string | null; background: string | null }> => {
+    const none = { poster: null, background: null };
+    const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
+    if (!profileId || !/^tt\d+$/.test(id)) return none;
+    const [row]: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: [id] });
+    if (row?.artAt && Date.now() - row.artAt < ART_FRESH) return { poster: row.poster || null, background: row.background || null };
+    const found = await findByImdb(id).catch(() => null);
+    const art = { poster: found?.poster ?? "", background: found?.background ?? "" };
+    await ctx.runMutation(internal.titles.upsert, {
+      rows: [{ imdbId: id, ...art, artAt: Date.now(), ...(found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType, lang: found.lang } : {}) }],
+    });
+    return { poster: art.poster || null, background: art.background || null };
+  },
+});
 
 /** Ratings for a title page. */
 export const info = action({
