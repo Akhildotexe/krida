@@ -284,7 +284,7 @@ export const forget = internalAction({
     while (await ctx.runMutation(internal.simkl.clearSome, { profileId })) {
       // Deleting in batches keeps each mutation small.
     }
-    await ctx.scheduler.runAfter(0, internal.recs.computeAll, {});
+    await ctx.runMutation(internal.recs.book, {});
   },
 });
 
@@ -694,7 +694,7 @@ export const sync = internalAction({
         patch: { snapshot: JSON.stringify(activities), lastSyncAt: Date.now(), needsReconnect: false, done: true },
         calls: state.calls,
       });
-      if (changed) await ctx.scheduler.runAfter(0, internal.recs.computeAll, {});
+      if (changed) await ctx.runMutation(internal.recs.book, {});
     } catch (error) {
       await failed(ctx, profileId, error, state.calls, conn.connectedAt);
     }

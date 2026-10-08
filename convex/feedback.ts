@@ -1,7 +1,7 @@
+import { bookRecs } from "./lib/recsJob";
 import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
-import { internal } from "./_generated/api";
 import { requireProfile } from "./lib/auth";
 import { rateOnSimkl, thumbFor } from "./simkl";
 import { scoreOf } from "./lib/ratings";
@@ -45,11 +45,7 @@ export const set = mutation({
     // Positive ratings can add a previously untracked title on Simkl.
     await rateOnSimkl(ctx, me._id, item, value);
     // One pending recompute per profile, even if the starter sheet sends many ratings.
-    const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
-    if (job?.state.kind !== "pending") {
-      const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
-      await ctx.db.patch(me._id, { recsJobId });
-    }
+    await bookRecs(ctx);
     return null;
   },
 });

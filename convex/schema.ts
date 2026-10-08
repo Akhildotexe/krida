@@ -46,6 +46,10 @@ export const catalogItemValidator = v.object({
   // Where `rating` comes from when it isn't IMDb (Cinemeta), so cards can label it.
   ratingSource: v.optional(v.literal("tmdb")),
   popularity: v.optional(v.number()),
+  // Original language (ISO 639-1) and vote count, from TMDB when known: the recommender matches
+  // what people actually watch (Telugu films, anime) and trusts well-voted titles more.
+  lang: v.optional(v.string()),
+  votes: v.optional(v.number()),
   genres: v.array(v.string()),
   cast: v.array(v.string()),
   director: v.array(v.string()),
@@ -63,6 +67,8 @@ export const recItemValidator = v.object({
   description: v.optional(v.string()),
   rating: v.optional(v.number()),
   ratingSource: v.optional(v.literal("tmdb")),
+  scores: v.optional(v.object({ imdb: v.optional(v.number()), tomatoes: v.optional(v.number()), metacritic: v.optional(v.number()),
+    letterboxd: v.optional(v.number()), mal: v.optional(v.number()) })),
   genres: v.array(v.string()),
   reason: v.optional(v.string()),
 });
@@ -149,6 +155,28 @@ export default defineSchema({
     fetchedAt: v.number(),
   }).index("by_key", ["key"]),
 
+  // What Home shows of each catalog row: display fields only and only as many as a row shows, so
+  // the home query reads a few kilobytes per row instead of every title's cast and crew.
+  catalogRows: defineTable({
+    key: v.string(),
+    title: v.string(),
+    type: v.union(v.literal("movie"), v.literal("series")),
+    source: v.string(),
+    items: v.array(recItemValidator),
+    fetchedAt: v.number(),
+    // The full row in catalogCache, and a digest of its items, so a refresh can skip unchanged rows
+    // without reading the big document.
+    cacheId: v.optional(v.id("catalogCache")),
+    digest: v.optional(v.string()),
+  }).index("by_key", ["key"]).index("by_source", ["source"]),
+
+  // Singletons for background work, e.g. the one pending recommendation refresh.
+  jobs: defineTable({
+    name: v.string(),
+    jobId: v.optional(v.id("_scheduled_functions")),
+    ranAt: v.optional(v.number()),
+  }).index("by_name", ["name"]),
+
   // Features for titles someone watched, to compare candidates against.
   metaCache: defineTable({
     item: catalogItemValidator,
@@ -175,9 +203,12 @@ export default defineSchema({
     ratings: v.optional(ratingsValidator),
     certification: v.optional(v.string()),
     trailer: v.optional(v.string()),
+    // Original language (ISO 639-1), from TMDB.
+    lang: v.optional(v.string()),
     ratedAt: v.optional(v.number()),
     // IMDb ids, best first.
-    similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
+    similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+      lang: v.optional(v.string()), votes: v.optional(v.number()), vote: v.optional(v.number()) }))),
     similarAt: v.optional(v.number()),
     // TMDB had no IMDb id for this TMDB id when last asked (imdbId is ""), so searches don't keep asking.
     noImdbAt: v.optional(v.number()),
@@ -443,7 +474,7 @@ export default defineSchema({
     createdAt: v.number(),
     lastActiveAt: v.number(),
     closedAt: v.optional(v.number()),
-  }).index("by_lastActive", ["lastActiveAt"]),
+  }).index("by_lastActive", ["lastActiveAt"]).index("by_open", ["closedAt", "lastActiveAt"]),
 
   roomMembers: defineTable({
     roomId: v.id("rooms"),

@@ -1,7 +1,7 @@
+import { bookRecs } from "./lib/recsJob";
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
-import { internal } from "./_generated/api";
 import { requireProfile } from "./lib/auth";
 import { bandOf, scoreOf } from "./lib/ratings";
 import { enqueue } from "./simkl";
@@ -55,11 +55,7 @@ export const save = mutation({
     else if (rating !== undefined && rating !== null && season === undefined && item.type === "movie" && !viewing &&
       tracked?.status !== "completed")
       await changeStatus(ctx, me, item, "completed");
-    const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
-    if (job?.state.kind !== "pending") {
-      const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});
-      await ctx.db.patch(me._id, { recsJobId });
-    }
+    await bookRecs(ctx);
     return null;
   },
 });

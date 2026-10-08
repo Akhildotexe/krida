@@ -271,21 +271,27 @@ export function Player({
 
   const mediaRef = useRef(m);
   mediaRef.current = m;
-  const save = useCallback(() => {
+  // Ticks while playing may be skipped by the server; pausing, hiding the tab and leaving keep the exact spot.
+  const save = useCallback((final = false) => {
     if (!video) return;
     const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : stream.duration ?? 0;
     if (d > 0 && video.currentTime > 5) {
-      void saveProgress({ token, media: mediaRef.current, position: video.currentTime, duration: d }).catch(() => {});
+      void saveProgress({ token, media: mediaRef.current, position: video.currentTime, duration: d, final }).catch(() => {});
     }
   }, [video, stream.duration, saveProgress, token]);
   useEffect(() => {
-    const id = setInterval(() => !paused && save(), 10_000);
+    const id = setInterval(() => !paused && save(), 15_000);
     return () => clearInterval(id);
   }, [paused, save]);
   useEffect(() => {
-    if (paused) save();
+    if (paused) save(true);
   }, [paused, save]);
-  useEffect(() => () => save(), [save]);
+  useEffect(() => {
+    const onHide = () => document.hidden && save(true);
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [save]);
+  useEffect(() => () => save(true), [save]);
 
   // ----- controls
   const togglePlay = useCallback(() => {

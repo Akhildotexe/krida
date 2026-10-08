@@ -276,8 +276,11 @@ describe("ratings", () => {
     for (let i = 0; i < 10; i++) {
       await t.mutation(api.feedback.set, { token, item: { ...movie, id: `tt${i + 1000000}` }, value: "up" });
     }
+    // The booking lives in its own row, so the profile (read by every query) isn't rewritten.
     const profile = await t.run(async (ctx) => await ctx.db.get(profileId));
-    expect(profile?.recsJobId).toBeDefined();
+    expect(profile?.recsJobId).toBeUndefined();
+    const booking = await t.run(async (ctx) => await ctx.db.query("jobs").collect());
+    expect(booking).toHaveLength(1);
     const jobs = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
     expect(jobs.filter((j) => j.name.includes("recs") && j.state.kind === "pending")).toHaveLength(1);
   });

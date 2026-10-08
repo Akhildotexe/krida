@@ -173,7 +173,7 @@ export function BrowseAll({ onEdit }: { onEdit: Edit }) {
 /** TMDB's trending movies and shows, interleaved, as a short ranked list. */
 function Trending() {
   const { token } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
+  const home = useQuery(api.catalogs.rows, { token });
   const items = useMemo(() => {
     const rows = (home?.rows ?? []).filter((r) => r.key.startsWith("tmdb:trending:"));
     const out: (typeof rows)[number]["items"] = [];

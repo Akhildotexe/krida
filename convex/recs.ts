@@ -4,6 +4,7 @@ import { action, internalAction, internalMutation, internalQuery, mutation, type
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
+import { bookRecs } from "./lib/recsJob";
 import { normalize, type CatalogItem } from "./catalogs";
 import { ensureRatings, similarFor } from "./titles";
 import { scoreOf } from "./lib/ratings";
@@ -120,6 +121,7 @@ function diversify<T extends { item: CatalogItem; score: number }>(ranked: T[], 
 export const computeAll = internalAction({
   args: {},
   handler: async (ctx) => {
+    await ctx.runMutation(internal.recs.markRan, {});
     const profiles: { _id: Id<"profiles">; name: string }[] = await ctx.runQuery(internal.recs.profiles, {});
     const basePool = await candidatePool(ctx);
     if (basePool.length === 0) return;
@@ -585,6 +587,11 @@ export const store = internalMutation({
       .query("recs")
       .withIndex("by_profile", (q) => q.eq("profileId", profileId))
       .collect();
+    // Unchanged picks aren't rewritten, so Home doesn't fetch the same rows again.
+    const same = (o: (typeof old)[number], r: (typeof rows)[number]) =>
+      JSON.stringify([o.kind, o.title, o.seedId, o.genres, o.items]) === JSON.stringify([r.kind, r.title, r.seedId, r.genres, r.items]);
+    const ordered = [...old].sort((a, b) => a.order - b.order);
+    if (ordered.length === rows.length && rows.every((r, i) => same(ordered[i], r))) return;
     for (const o of old) await ctx.db.delete(o._id);
     const now = Date.now();
     for (const [order, r] of rows.entries()) await ctx.db.insert("recs", { profileId, ...r, order, computedAt: now });
@@ -623,6 +630,22 @@ export const refreshSoon = mutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     await requireProfile(ctx, token);
-    await ctx.scheduler.runAfter(0, internal.recs.computeAll, {});
+    await bookRecs(ctx, 0);
+  },
+});
+
+/** For actions: book the shared recompute (see `bookRecs`). */
+export const book = internalMutation({
+  args: { delayMs: v.optional(v.number()) },
+  handler: async (ctx, { delayMs }) => await bookRecs(ctx, delayMs),
+});
+
+/** A recompute started: the next one waits at least the minimum gap from now. */
+export const markRan = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "recs")).first();
+    if (row) await ctx.db.patch(row._id, { ranAt: Date.now() });
+    else await ctx.db.insert("jobs", { name: "recs", ranAt: Date.now() });
   },
 });

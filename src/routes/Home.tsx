@@ -4,7 +4,6 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, StarIcon, XIcon } from "@phosphor-icons/react";
-import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
@@ -12,6 +11,7 @@ import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
+import { useHome, type HomeData } from "../lib/useHome";
 import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { CardActions } from "../components/actions";
@@ -21,7 +21,6 @@ import { Avatar, Button, cx, IconButton } from "../components/ui";
 import { MakeItYours, StarterSheet } from "../components/taste";
 
 type ProgressRow = Doc<"progress">;
-type HomeData = FunctionReturnType<typeof api.catalogs.home>;
 type HomeRow = HomeData["rows"][number];
 type RowItem = HomeRow["items"][number];
 type Seed = NonNullable<HomeRow["seed"]>;
@@ -32,7 +31,7 @@ const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),ok
 
 export function Home() {
   const { token, me } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
+  const home = useHome(token);
   const dismissKey = `krida.makeItYours.${me._id}`;
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
   const [rating, setRating] = useState(false);
@@ -168,7 +167,7 @@ function buildSlides(continueRows: ProgressRow[] | undefined, home: HomeData | u
     const item = row.items[0];
     if (!item || used.has(item.id) || slides.length >= 5) continue;
     used.add(item.id);
-    slides.push({ kind: "title", key: `top:${item.id}`, item, eyebrow: `#1 ${item.type === "movie" ? "movie" : "show"} on Netflix today` });
+    slides.push({ kind: "title", key: `top:${item.id}`, item, eyebrow: `#1 ${item.type === "movie" ? "movie" : "show"} on Netflix` });
   }
   return slides;
 }

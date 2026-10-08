@@ -48,6 +48,12 @@ export const get = internalQuery({
   },
 });
 
+const similarValidator = v.array(v.object({
+  id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+  lang: v.optional(v.string()), votes: v.optional(v.number()), vote: v.optional(v.number()),
+}));
+export type SimilarEntry = Infer<typeof similarValidator>[number];
+
 const tmdbItemsValidator = v.array(v.object({ tmdbId: v.number(), tmdbType: v.union(v.literal("movie"), v.literal("tv")) }));
 
 /** Known IMDb ids by TMDB id; with `missesSince`, also null for ones TMDB said had none since then. */
@@ -94,8 +100,9 @@ export const upsert = internalMutation({
         ratings: v.optional(ratingsValidator),
         certification: v.optional(v.string()),
         trailer: v.optional(v.string()),
+        lang: v.optional(v.string()),
         ratedAt: v.optional(v.number()),
-        similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) }))),
+        similar: v.optional(similarValidator),
         similarAt: v.optional(v.number()),
       }),
     ),
@@ -213,7 +220,7 @@ export const info = action({
 
 /** TMDB's recommendations for each title, as IMDb ids, best first. Cached for two weeks. */
 export async function similarFor(ctx: ActionCtx, seeds: { id: string; type: Kind }[]) {
-  const out = new Map<string, { id: string; type: Kind }[]>();
+  const out = new Map<string, SimilarEntry[]>();
   const imdb = seeds.filter((s) => s.id.startsWith("tt"));
   if (imdb.length === 0) return out;
   const known: Info[] = await ctx.runQuery(internal.titles.get, { imdbIds: imdb.map((s) => s.id) });
@@ -221,35 +228,66 @@ export async function similarFor(ctx: ActionCtx, seeds: { id: string; type: Kind
   const stale: { id: string; type: Kind; info?: Info }[] = [];
   for (const s of imdb) {
     const k = byId.get(s.id);
-    if (k?.similar && k.similarAt && k.similarAt > Date.now() - SIMILAR_FRESH) out.set(s.id, k.similar);
+    // Lists cached before languages were kept are fetched again once, so they can be weighed.
+    const complete = k?.similar && (k.similar.length === 0 || k.similar.some((x) => x.lang !== undefined));
+    if (complete && k?.similarAt && k.similarAt > Date.now() - SIMILAR_FRESH) out.set(s.id, k.similar!);
     else stale.push({ ...s, info: k });
   }
   await mapLimit(stale, 4, async (s) => {
     try {
       let tmdbId = s.info?.tmdbId;
       let tmdbType = s.info?.tmdbType;
-      if (!tmdbId || !tmdbType) {
+      let lang = s.info?.lang;
+      if (!tmdbId || !tmdbType || !lang) {
         const found = await findByImdb(s.id);
         if (!found) return;
         tmdbId = found.tmdbId;
         tmdbType = found.tmdbType;
+        lang = found.lang;
       }
       const body = await tmdb<{ results: TmdbItem[] }>(`/${tmdbType}/${tmdbId}/recommendations`);
       const results = body.results.filter((r) => (r.vote_count ?? 0) >= 20).slice(0, 20);
       const t = tmdbType;
       const ids = await imdbForTmdb(ctx, results.map((r) => ({ tmdbId: r.id, tmdbType: t })));
-      const similar = results
-        .map((r) => ids.get(`${t}:${r.id}`))
-        .filter((x): x is string => !!x)
-        .map((id) => ({ id, type: kindOf(t) }));
+      const similar = results.flatMap((r) => {
+        const id = ids.get(`${t}:${r.id}`);
+        return id ? [{ id, type: kindOf(t), lang: r.original_language || undefined, votes: r.vote_count, vote: r.vote_average }] : [];
+      });
       out.set(s.id, similar);
       await ctx.runMutation(internal.titles.upsert, {
-        rows: [{ imdbId: s.id, tmdbId, tmdbType, similar, similarAt: Date.now() }],
+        rows: [{ imdbId: s.id, tmdbId, tmdbType, lang, similar, similarAt: Date.now() }],
       });
     } catch (error) {
       console.warn("tmdb recommendations failed", s.id, error instanceof Error ? error.message : error);
     }
   });
+  return out;
+}
+
+/**
+ * Original languages for titles (anime counts as Japanese), from cache or TMDB once per title. Asks
+ * TMDB about at most `limit` unknown titles per call.
+ */
+export async function langsFor(ctx: ActionCtx, ids: string[], limit = 60) {
+  const out = new Map<string, string>();
+  const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
+  for (const id of ids) if (id.startsWith("kitsu:")) out.set(id, "ja");
+  const known: Info[] = [];
+  for (let i = 0; i < imdb.length; i += 400) known.push(...(await ctx.runQuery(internal.titles.get, { imdbIds: imdb.slice(i, i + 400) })));
+  for (const k of known) if (k.lang) out.set(k.imdbId, k.lang);
+  const byId = new Map(known.map((k) => [k.imdbId, k]));
+  const missing = imdb.filter((id) => !out.has(id) && !byId.get(id)?.noImdbAt).slice(0, limit);
+  const rows = (await mapLimit(missing, 8, async (imdbId) => {
+    try {
+      const found = await findByImdb(imdbId);
+      // An empty language marks "TMDB doesn't know it", so it isn't asked again.
+      return { imdbId, lang: found?.lang ?? "", ...(found ? { tmdbId: found.tmdbId, tmdbType: found.tmdbType } : {}) };
+    } catch {
+      return null;
+    }
+  })).filter((r) => r !== null);
+  for (const r of rows) if (r.lang) out.set(r.imdbId, r.lang);
+  for (let i = 0; i < rows.length; i += 100) await ctx.runMutation(internal.titles.upsert, { rows: rows.slice(i, i + 100) });
   return out;
 }
 
