@@ -38,7 +38,7 @@ export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: 
       name: item.name, poster: item.poster, year: item.year, addedAt: addedAt ?? Date.now() });
   } else for (const entry of listed) await ctx.db.delete(entry._id);
   // Replace unsent title-level choices together. Claimed writes must finish before the new choice.
-  const queued = (await Promise.all([`list:${item.id}`, `status:${item.id}`, `watched:${item.id}::`].map((key) =>
+  const queued = (await Promise.all([`list:${item.id}`, `status:${item.id}`, `watched:${item.id}::`, `unwatch:${item.id}`].map((key) =>
     ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", me._id).eq("key", key)).take(100)))).flat();
   for (const op of queued) if (op.item.id === item.id && !op.inFlight && isStatusChoice(op)) await ctx.db.delete(op._id);
   if (state === "completed") await enqueue(ctx, me._id, "watched", { ...item, status: "completed" });
@@ -401,6 +401,9 @@ export const overview = query({
       const rating = f ? scoreOf(f) : t?.rating;
       const entry: Entry = {
         id,
+        rating: rating ?? undefined,
+        imdb: t?.imdb,
+        left: t?.watchedEpisodes && t.totalEpisodes && t.totalEpisodes > t.watchedEpisodes ? t.totalEpisodes - t.watchedEpisodes : undefined,
         type: view?.type ?? p?.media.type ?? t!.type,
         name: view?.name ?? p?.media.name ?? t!.name,
         poster: view?.poster ?? p?.media.poster ?? (t && !t.id.startsWith("tt") ? t.poster : undefined),

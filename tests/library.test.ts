@@ -92,6 +92,27 @@ describe("didn't watch it", () => {
     expect(await t.query(api.progress.forTitle, { token, imdbId: movie.id })).toHaveLength(1);
   });
 
+  test("corrections clear shared badges and status until newer playback", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ id: movie.id, lastWatchedAt: now - 86_400_000 });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("viewing", { profileId, ...movie, state: "completed", at: now - 1000 });
+      await ctx.db.insert("progress", { profileId, media: { imdbId: movie.id, videoId: movie.id, type: movie.type, name: movie.name }, position: 10, duration: 100, finished: false, updatedAt: now - 1000 });
+    });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBeNull();
+    const badge = (await t.query(api.library.mine, { token })).find((r) => r.id === movie.id);
+    expect(badge?.local).toBeUndefined();
+    expect(badge?.tracked).toBeUndefined();
+    expect(await t.query(api.progress.started, { token })).toHaveLength(0);
+    expect(await t.query(api.progress.continueWatching, { token })).toHaveLength(0);
+    expect((await t.query(api.library.overview, { token })).watched).toHaveLength(0);
+    vi.setSystemTime(now + 1000);
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe("watching");
+    expect((await t.query(api.library.overview, { token })).watching.map((r) => r.id)).toContain(movie.id);
+  });
+
   test("a rejected removal stays visible with a retry warning", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ id: movie.id, lastWatchedAt: now - 86_400_000 });
