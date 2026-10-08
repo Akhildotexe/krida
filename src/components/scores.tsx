@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cx } from "./ui";
 import { publicScores } from "../lib/scores";
 
@@ -40,5 +41,25 @@ export function ScoreStack({ source, max = 3, className }: { source: ScoreSource
         </li>
       ))}
     </ul>
+  );
+}
+
+type CardItem = { id: string; year?: string; genres: string[]; reason?: string } & Omit<ScoreSource, "anime">;
+
+/** A title's scores, with anime known by its Kitsu id or its genre (MyAnimeList leads for it). */
+export const scoreSource = (item: CardItem): ScoreSource => ({ ...item, anime: item.id.startsWith("kitsu:") || item.genres.includes("Animation") });
+
+/** A card's line under its title: why it's here, else its year and best-known score. */
+export function itemMeta(item: CardItem): ReactNode {
+  if (item.reason) return item.reason;
+  const best = cardScores(scoreSource(item))[0];
+  if (!best) return item.year;
+  return (
+    <>
+      {item.year && `${item.year} · `}
+      <span className="text-fg-muted" title={`${best.label} ${best.value}`}>
+        {best.short} <span className="font-medium tabular-nums">{best.value}</span>
+      </span>
+    </>
   );
 }

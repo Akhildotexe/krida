@@ -22,6 +22,7 @@ import { AfterThisButton, SuggestIcon, usePartyRoom } from "../components/partyA
 import { ONLINE_MS, useNow } from "../party/shared";
 import { playAdd } from "../lib/sound";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
+import { itemMeta, scoreSource } from "../components/scores";
 import { Rail } from "../components/rail";
 import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { SourcesSheet } from "../components/sources";
@@ -665,8 +666,8 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
             to={`/title/${item.type}/${item.id}`}
             poster={item.poster ?? art.poster(item.id)}
             title={item.name}
-            subtitle={item.year}
-            score={item}
+            subtitle={itemMeta(item)}
+            score={scoreSource(item)}
             actions={<CardActions item={item} />}
           />
         ))}

@@ -15,7 +15,7 @@ import { useHome, type HomeData } from "../lib/useHome";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
-import { cardScores, ScoreStack, type ScoreSource } from "../components/scores";
+import { cardScores, itemMeta, scoreSource, ScoreStack } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
 import { POSTER_WIDTH, Rail } from "../components/rail";
@@ -523,22 +523,7 @@ function PartyAction() {
 // Cards
 
 /** Under a poster: why it's here when the row knows, else its year and score. */
-/** A card's line under its title: why it's here, else its year and best-known score. */
-function itemMeta(item: RowItem): React.ReactNode {
-  if (item.reason) return item.reason;
-  const best = cardScores(scoreSource(item))[0];
-  if (!best) return item.year;
-  return (
-    <>
-      {item.year && `${item.year} · `}
-      <span className="text-fg-muted" title={`${best.label} ${best.value}`}>
-        {best.short} <span className="font-medium tabular-nums">{best.value}</span>
-      </span>
-    </>
-  );
-}
 
-const scoreSource = (item: RowItem): ScoreSource => ({ ...item, anime: item.id.startsWith("kitsu:") || item.genres.includes("Animation") });
 
 function ItemPoster({ item }: { item: RowItem }) {
   return (
