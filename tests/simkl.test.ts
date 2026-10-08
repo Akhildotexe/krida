@@ -37,6 +37,175 @@ async function fixture() {
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_CLIENT_ID", "fake-client"); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+describe("watch-status menu and library", () => {
+  const show = { ...movie, type: "series" as const };
+  test.each(["plantowatch", "watching", "completed", "rewatching", "hold", "dropped"] as const)("%s is stored without changing ratings or canonical episodes", async (state) => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ type: "series", rating: 8, watched: "1:1-3", watchedEpisodes: 3 });
+    await t.mutation(api.library.setStatus, { token, item: show, state });
+    const result = await t.query(api.library.statusFor, { token, id: movie.id });
+    expect(result).toMatchObject({ state, saved: state === "plantowatch", sync: "on" });
+    expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toMatchObject({ rating: 8, watched: ["1:1", "1:2", "1:3"] });
+    const library = await t.query(api.library.overview, { token, separateStatuses: true });
+    const section = { plantowatch: "list", watching: "watching", completed: "watched", rewatching: "rewatching", hold: "hold", dropped: "dropped" }[state] as keyof typeof library;
+    expect(library[section].map((r) => r.id)).toEqual([movie.id]);
+    expect(Object.values(library).flat().filter((r) => r.id === movie.id)).toHaveLength(1);
+    const queued = await rows();
+    if (state === "rewatching") expect(queued).toEqual([]);
+    else expect(queued).toMatchObject([{ op: state === "completed" ? "watched" : "status", item: { status: state } }]);
+  });
+
+  test("the newest unsent status wins across plan, completion and dropped, while episode events remain", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.run(async (ctx) => { await enqueue(ctx, profileId, "watched", { ...show, season: 1, episode: 3 }); });
+    for (const state of ["plantowatch", "completed", "watching", "hold", "dropped"] as const)
+      await t.mutation(api.library.setStatus, { token, item: show, state });
+    expect(await rows()).toMatchObject([
+      { op: "watched", item: { episode: 3 } }, { op: "status", item: { status: "dropped" } },
+    ]);
+    vi.setSystemTime(now + 50_000);
+    const calls: { url: string; body: any }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body as string) }); return Response.json({});
+    }));
+    const flush = t.action(internal.simkl.flush, { profileId });
+    await vi.runAllTimersAsync(); await flush;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ body: { movies: [], shows: [{ ids: { imdb: movie.id }, to: "dropped" }] } });
+    expect(calls[1].url).toContain("/sync/add-to-list");
+  });
+
+  test.each(["plantowatch", "dropped", "completed"] as const)("movie %s uses the movie bucket", async (state) => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: movie, state });
+    vi.setSystemTime(now + 50_000);
+    let body: any;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      body = JSON.parse(init.body as string); return Response.json({});
+    }));
+    await t.action(internal.simkl.flush, { profileId });
+    expect(body.movies).toHaveLength(1);
+    expect(body.shows).toEqual([]);
+    expect(body.movies[0].ids).toEqual({ imdb: movie.id });
+    if (state !== "completed") expect(body.movies[0].to).toBe(state);
+    expect(await rows()).toEqual([]);
+  });
+
+  test.each(["watching", "hold", "rewatching"] as const)("movie %s stays local", async (state) => {
+    const { t, tracked, rows } = await fixture();
+    await tracked();
+    await t.mutation(api.library.setStatus, { token, item: movie, state });
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe(state);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("pending local choices survive a stale pull; accepted choices follow later Simkl changes", async () => {
+    const { t, profileId, tracked, rows } = await fixture();
+    await tracked({ type: "series", status: "watching", watched: "1:1-3" });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "dropped" });
+    const pull = (status: "watching" | "hold") => t.mutation(internal.simkl.applyEntries, { profileId,
+      entries: [{ ...show, externalId: 123, status, watched: "1:1-3" }] });
+    await pull("watching");
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe("dropped");
+    await t.mutation(internal.simkl.settle, { profileId, sent: (await rows()).map((r) => r._id), retry: [] });
+    await pull("hold");
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe("hold");
+    expect(await t.query(api.library.overview, { token, separateStatuses: true })).toMatchObject({ hold: [{ id: movie.id }], dropped: [] });
+  });
+
+  test("an old acknowledgment cannot mark a newer choice synced or attach its warning", async () => {
+    const { t, profileId, rows } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: show, state: "hold" });
+    vi.setSystemTime(now + 50_000);
+    const claimed = await t.mutation(internal.simkl.claimDue, { profileId, now: now + 50_000 });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "dropped" });
+    await t.mutation(internal.simkl.settle, { profileId, sent: claimed.map((r) => r._id), rejected: claimed.map((r) => r._id), retry: [] });
+    const latest = await t.query(api.library.statusFor, { token, id: movie.id });
+    expect(latest.state).toBe("dropped");
+    expect(latest.syncError).toBeUndefined();
+    expect(await rows()).toMatchObject([{ item: { status: "dropped" } }]);
+  });
+
+  test("retrying an older claimed completion cannot run after a newer Dropped choice", async () => {
+    const { t, profileId } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: show, state: "completed" });
+    vi.setSystemTime(now + 50_000);
+    const claimed = await t.mutation(internal.simkl.claimDue, { profileId, now: now + 50_000 });
+    await t.mutation(internal.simkl.settle, { profileId, sent: [], retry: claimed.map((r) => r._id) });
+    vi.setSystemTime(now + 51_000);
+    await t.mutation(api.library.setStatus, { token, item: show, state: "dropped" });
+    vi.setSystemTime(now + 200_000);
+    const next = await t.mutation(internal.simkl.claimDue, { profileId, now: now + 200_000 });
+    expect(next).toMatchObject([{ op: "status", item: { status: "dropped" } }]);
+    expect(next).toHaveLength(1);
+  });
+
+  test("removing an unsent planned title cancels its status write and clears the selection", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "plantowatch" });
+    await t.mutation(api.library.toggle, { token, item: { type: movie.type, name: movie.name, imdbId: movie.id }, saved: false });
+    expect(await rows()).toEqual([]);
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBeNull();
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).list).toEqual([]);
+  });
+
+  test("rating an on-hold show preserves its status, and rating-editor status choices update My list", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: show, state: "hold" });
+    await t.mutation(api.ratings.save, { token, item: show, rating: 7 });
+    expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBe("hold");
+    await t.mutation(api.ratings.save, { token, item: show, state: "plantowatch" });
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).list).toMatchObject([{ id: movie.id }]);
+    expect((await rows()).filter(r => r.op === "status")).toMatchObject([{ item: { status: "plantowatch" } }]);
+  });
+
+  test("finishing a Watching movie moves it to Watched", async () => {
+    const { t, rows } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    await t.mutation(api.progress.save, { token, media: { type: movie.type, imdbId: movie.id, videoId: movie.id, name: movie.name }, position: 98, duration: 100 });
+    expect(await t.query(api.library.overview, { token, separateStatuses: true })).toMatchObject({ watching: [], watched: [{ id: movie.id }] });
+    expect(await rows()).toMatchObject([{ op: "watched", item: { status: "completed" } }]);
+  });
+
+  test("rewatch playback preserves canonical episodes and does not send a normal watch event", async () => {
+    const { t, tracked, rows } = await fixture();
+    await tracked({ type: "series", watched: "1:1-3" });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "rewatching" });
+    await t.mutation(api.progress.save, { token, media: { type: "series", imdbId: movie.id, videoId: `${movie.id}:1:1`, name: movie.name, season: 1, episode: 1 }, position: 98, duration: 100 });
+    expect(await rows()).toEqual([]);
+    expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toMatchObject({ rewatching: true, watched: ["1:1", "1:2", "1:3"] });
+  });
+
+  test("imported hold and dropped titles remain visible despite old playback rows", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ type: "series", status: "hold" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("progress", { profileId, media: { type: "series", imdbId: movie.id, videoId: `${movie.id}:1:1`, name: movie.name }, position: 20, duration: 100, finished: false, updatedAt: now - 1000 });
+    });
+    expect(await t.query(api.library.overview, { token, separateStatuses: true })).toMatchObject({ watching: [], hold: [{ id: movie.id }] });
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watching: [{ id: movie.id, note: "On hold" }] });
+  });
+
+  test("a rejected status write leaves a visible per-title warning", async () => {
+    const { t, profileId } = await fixture();
+    await t.mutation(api.library.setStatus, { token, item: show, state: "dropped" });
+    vi.setSystemTime(now + 50_000);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ not_found: { shows: [{ ids: { imdb: movie.id } }] } })));
+    await t.action(internal.simkl.flush, { profileId });
+    expect(await t.query(api.library.statusFor, { token, id: movie.id })).toMatchObject({ state: "dropped", syncError: expect.stringContaining("couldn't match") });
+  });
+
+  test("write-back off saves locally, and invalid sessions cannot change status", async () => {
+    const { t, connectionId, rows } = await fixture();
+    await t.run(async (ctx) => { await ctx.db.patch(connectionId, { writeBack: false }); });
+    await t.mutation(api.library.setStatus, { token, item: show, state: "hold" });
+    expect(await rows()).toEqual([]);
+    expect(await t.query(api.library.statusFor, { token, id: movie.id })).toMatchObject({ state: "hold", sync: "off" });
+    await expect(t.mutation(api.library.setStatus, { token: "bad-session", item: show, state: "completed" })).rejects.toThrow();
+    await expect(t.mutation(api.library.setStatus, { token, item: { ...show, id: "not-an-id" }, state: "completed" })).rejects.toThrow();
+  });
+});
+
 describe("ratings", () => {
   test("the support readback selects the requested title without returning connection credentials", async () => {
     const { t, profileId } = await fixture();
@@ -386,7 +555,7 @@ describe("exact and scoped ratings", () => {
     await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, state: "rewatching", season: 1, episode: 1, rating: 8 });
     expect(await rows()).toEqual([]);
     expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toMatchObject({ rewatching: true, watched: expect.arrayContaining(["1:10"]) });
-    expect(await t.query(api.library.overview, { token })).toMatchObject({ watching: [{ note: "Rewatching" }] });
+    expect(await t.query(api.library.overview, { token })).toMatchObject({ watching: [{ note: "Rewatching" }], rewatching: [{ note: "Rewatching" }] });
   });
 
   test("Done explicitly sends a whole-show completion and marks it watched locally", async () => {

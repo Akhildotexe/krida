@@ -108,7 +108,7 @@ export const switchRequestValidator = v.object({
 });
 
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
-export const viewingStateValidator = v.union(v.literal("watching"), v.literal("rewatching"), v.literal("completed"));
+export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
@@ -201,6 +201,7 @@ export default defineSchema({
   viewing: defineTable({
     profileId: v.id("profiles"), id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
     name: v.string(), poster: v.optional(v.string()), state: viewingStateValidator, at: v.number(), syncError: v.optional(v.string()),
+    syncedAt: v.optional(v.number()),
   }).index("by_profile", ["profileId"]).index("by_title", ["profileId", "id"]),
 
   // A profile's own tracker account. Tokens never leave the server.
@@ -244,7 +245,7 @@ export default defineSchema({
       episode: v.optional(v.number()),
       // For "rate": 1–10, or 0 to clear the rating.
       rating: v.optional(v.number()),
-      status: v.optional(v.union(v.literal("watching"), v.literal("completed"))),
+      status: v.optional(trackedStatusValidator),
     }),
     at: v.number(),
     attempts: v.number(),

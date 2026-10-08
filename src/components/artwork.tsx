@@ -112,14 +112,14 @@ export function PosterCard({
         // Shown while hovered, while a key has focus inside, and while one of its menus is open.
         <div
           className={cx(
-            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0",
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 max-sm:opacity-100",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           )}
         >
           <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
           <div
             className={cx(
-              "absolute right-2 flex gap-1.5",
+              "absolute right-2 flex items-center gap-1.5 max-sm:pointer-events-auto",
               hasProgress ? "bottom-5" : "bottom-2",
               "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}
@@ -132,7 +132,7 @@ export function PosterCard({
   );
 }
 
-export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped";
+export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped" | "hold" | "rewatching";
 
 const STATUS_LABEL: Record<TitleStatus, string> = {
   watched: "Watched",
@@ -140,6 +140,8 @@ const STATUS_LABEL: Record<TitleStatus, string> = {
   saved: "In My list",
   planned: "Plan to watch",
   dropped: "Dropped",
+  hold: "On hold",
+  rewatching: "Rewatching",
 };
 
 /** Where you stand with a title (from Krida or Simkl), on its poster. */
