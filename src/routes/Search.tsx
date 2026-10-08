@@ -1,37 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useAction, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import { CheckIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { useAction } from "convex/react";
+import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
-import {
-  DECADES,
-  decadeLabel,
-  formatTags,
-  GENRES,
-  LANGUAGES,
-  looksLikeTags,
-  parseTags,
-  tagsTitle,
-  type Tags,
-} from "../../convex/lib/tags";
+import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../convex/lib/tags";
 import { useAuthed } from "../lib/session";
-import { art, searchAll, useAsync } from "../lib/cinemeta";
-import { Art, PosterCard } from "../components/artwork";
-import { CardActions } from "../components/actions";
-import { useWatchStatus } from "../lib/mine";
-import { statusLabel, type WatchStatus } from "../lib/watchStatus";
-import { Rail } from "../components/rail";
-import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
+import { searchAll, useAsync } from "../lib/cinemeta";
+import { Button, cx, EmptyState, IconButton, Kbd, Segmented } from "../components/ui";
+import { BrowseAll, RecentLine, TagBar } from "../components/search/Browse";
+import {
+  BestMatch,
+  Delayed,
+  PersonRail,
+  ResultsGrid,
+  ResultsSkeleton,
+  TitleRail,
+  type Found,
+  type Result,
+} from "../components/search/Results";
+import { alsoMatching, pickTopResult } from "../components/search/topResult";
+import { keepLoading } from "../components/search/paging";
 
 const RECENT_KEY = "krida.recentSearches";
 type Filter = "all" | "movie" | "series";
-type Found = FunctionReturnType<typeof api.titles.search>;
-type Result = Found["results"][number];
-
-/** The chips: the genres people browse most, and the languages the two of them watch in. */
-const GENRE_CHIPS = GENRES.slice(0, 14).map((g) => g.name);
-const LANGUAGE_CHIPS = LANGUAGES.slice(0, 6);
+const NO_BATCHES: Result[][] = [];
 
 function useRecent() {
   const [recent, setRecent] = useState<string[]>(() => {
@@ -98,7 +90,12 @@ function useSearch(query: string) {
         }),
     ),
   );
-  const [more, setMore] = useState<{ key: string | null; data?: Found; loading: boolean; error?: Error }>({ key: null, loading: false });
+  // `batches` holds what each later batch added, newest last, so auto-loading can tell when they stop adding anything.
+  const [more, setMore] = useState<{ key: string | null; data?: Found; batches: Result[][]; loading: boolean; error?: Error }>({
+    key: null,
+    batches: [],
+    loading: false,
+  });
   const lifetime = useRef({ active: true });
   const pending = useRef<object | null>(null);
   useEffect(() => {
@@ -108,6 +105,7 @@ function useSearch(query: string) {
     return () => { session.active = false; };
   }, [key]);
   const data = more.key === key && more.data ? more.data : state.data;
+  const batches = more.key === key ? more.batches : NO_BATCHES;
   const loadingMore = more.key === key && more.loading;
   const moreError = more.key === key ? more.error : undefined;
   const loadMore = useCallback(async () => {
@@ -115,7 +113,7 @@ function useSearch(query: string) {
     const session = lifetime.current;
     const request = {};
     pending.current = request;
-    setMore({ key, data, loading: true });
+    setMore({ key, data, batches, loading: true });
     try {
       const batch = await runPage({ token, q: query, cursor: data.nextCursor });
       if (!session.active) return;
@@ -135,14 +133,31 @@ function useSearch(query: string) {
           : { results: [...data.results, ...added] }),
       };
       cachePut(key, Promise.resolve(next));
-      setMore({ key, data: next, loading: false });
+      setMore({ key, data: next, batches: [...batches, added], loading: false });
     } catch (error) {
-      if (session.active) setMore({ key, data, loading: false, error: error instanceof Error ? error : new Error("Couldn't load more titles") });
+      if (session.active) setMore({ key, data, batches, loading: false, error: error instanceof Error ? error : new Error("Couldn't load more titles") });
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [key, data, runPage, token, query]);
-  return { ...state, data, loadingMore, moreError, loadMore, hasMore: !!data?.nextCursor, retry: () => setAttempt((n) => n + 1) };
+  }, [key, data, batches, runPage, token, query]);
+  return { ...state, data, batches, loadingMore, moreError, loadMore, hasMore: !!data?.nextCursor, retry: () => setAttempt((n) => n + 1) };
+}
+type SearchState = ReturnType<typeof useSearch>;
+
+/** Focus the search with "/" from anywhere on the page, unless someone is typing somewhere else. */
+function useSlashToFocus(input: React.RefObject<HTMLInputElement | null>) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      input.current?.focus();
+      input.current?.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [input]);
 }
 
 /** The URL for a query; the Movies/Shows filter stays as it was. */
@@ -150,18 +165,6 @@ const paramsFor = (q: string) => (current: URLSearchParams): Record<string, stri
   const type = current.get("type");
   return q ? { q, ...(type ? { type } : {}) } : {};
 };
-
-// Batches that add nothing to the grid (a Movies filter over mixed results, posterless pages) would
-// otherwise load back to back behind a blank screen, so a few in a row pause scrolling-to-load.
-const STALL_BATCHES = 3;
-function useStall(data: Found | undefined, shown: number, scope: string) {
-  const [seen, setSeen] = useState({ data, shown, scope, misses: 0 });
-  let now = seen;
-  if (seen.scope !== scope) now = { data, shown, scope, misses: 0 };
-  else if (seen.data !== data) now = { data, shown, scope, misses: shown > seen.shown ? 0 : seen.misses + 1 };
-  if (now !== seen) setSeen(now);
-  return { paused: now.misses >= STALL_BATCHES, resume: () => setSeen({ ...now, misses: 0 }) };
-}
 
 export function Search() {
   const [params, setParams] = useSearchParams();
@@ -173,6 +176,7 @@ export function Search() {
   const [input, setInput] = useState(urlQuery);
   const inputRef = useRef<HTMLInputElement>(null);
   const { recent, add, clear } = useRecent();
+  useSlashToFocus(inputRef);
 
   // A URL update from our own typing must keep the draft's trailing space.
   useEffect(() => setInput((draft) => draft.trim() === urlQuery ? draft : urlQuery), [urlQuery]);
@@ -192,9 +196,9 @@ export function Search() {
   }, []);
 
   const query = urlQuery.trim();
+  const browsing = query.length < 2;
   const tags = useMemo(() => parseTags(query), [query]);
   const found = useSearch(query);
-  const results = found.data?.results;
 
   // Once per query, when its first results arrive; later pages don't touch the list.
   const d = found.data;
@@ -203,7 +207,7 @@ export function Search() {
     if (query && answered) add(query);
   }, [query, answered, add]);
 
-  /** Chips and the Movies/Shows switch rewrite the query, so typing and tapping are one system. */
+  /** Tiles, chips and the Movies/Shows switch rewrite the query, so typing and tapping are one system. */
   const setQuery = (q: string) => {
     setInput(q);
     setParams(paramsFor(q));
@@ -217,25 +221,12 @@ export function Search() {
     }, { replace: true });
   const typedTags = parseTags(input);
   const editTags = (edit: (t: Tags) => Tags) => setQuery(formatTags(edit(typedTags ?? { genres: [] })));
-  // The chips stay put while typing; they leave only when a query settles (the URL's debounce) as a
-  // title search, so they never come and go with each letter.
-  const showChips = !input.trim() || !!typedTags || looksLikeTags(urlQuery);
-
-  const filtered = useMemo(() => (results ?? []).filter((m) => filter === "all" || m.type === filter), [results, filter]);
-  const counts = useMemo(
-    () => ({
-      movie: (results ?? []).filter((m) => m.type === "movie").length,
-      series: (results ?? []).filter((m) => m.type === "series").length,
-    }),
-    [results],
-  );
-  const shown = tags ? found.data?.genre?.results.length ?? 0 : filtered.length;
-  const stall = useStall(found.data, shown, `${query}\n${filter}`);
+  const visible = useCallback((r: Result) => filter === "all" || r.type === filter, [filter]);
 
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="sr-only">Search</h1>
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
         <form
           role="search"
           onSubmit={(e) => {
@@ -244,7 +235,7 @@ export function Search() {
             inputRef.current?.blur();
           }}
           className={cx(
-            "flex h-14 w-full max-w-3xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised",
+            "group/search flex h-15 w-full max-w-5xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised",
             // The field is focused on arrival, so its focus is a lighter fill and edge, not a gold ring.
             // The transparent outline still paints in forced-colors mode.
             "outline-2 outline-transparent focus-within:bg-raised focus-within:ring-1 focus-within:ring-white/25",
@@ -255,14 +246,15 @@ export function Search() {
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Titles, people, or tags like “telugu comedy”"
+            placeholder="Movies, shows, people, or “telugu comedy”"
             aria-label="Search titles, people, genres and languages"
+            aria-keyshortcuts="/"
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent text-subhead text-fg outline-hidden placeholder:text-fg-faint"
           />
-          {input && (
+          {input ? (
             <IconButton
               type="button"
               label="Clear search"
@@ -274,28 +266,22 @@ export function Search() {
             >
               <XIcon />
             </IconButton>
+          ) : (
+            // A hint for keyboards only: gone on touch screens and once the field has focus.
+            <span aria-hidden className="mr-3 pointer-coarse:hidden group-focus-within/search:hidden">
+              <Kbd>/</Kbd>
+            </span>
           )}
         </form>
-
-        {showChips && (
-          <TagPicker
-            tags={typedTags}
-            recent={urlQuery ? [] : recent}
-            onRecent={setQuery}
-            onClearRecent={clear}
-            onToggleGenre={(g) =>
-              editTags((t) => ({ ...t, genres: t.genres.includes(g) ? t.genres.filter((x) => x !== g) : [...t.genres, g] }))
-            }
-            onToggleLanguage={(code) => editTags((t) => ({ ...t, language: t.language === code ? undefined : code }))}
-            onToggleDecade={(from) =>
-              editTags((t) => ({ ...t, years: t.years?.from === from && t.years.to === from + 9 ? undefined : { from, to: from + 9 } }))
-            }
-          />
+        {!input.trim() ? (
+          <RecentLine recent={recent} onPick={setQuery} onClear={clear} />
+        ) : (
+          !browsing && looksLikeTags(input) && <TagBar tags={typedTags} onEdit={editTags} />
         )}
       </div>
 
-      {query.length < 2 ? (
-        <Trending />
+      {browsing ? (
+        <BrowseAll onEdit={editTags} />
       ) : tags ? (
         <TagResults
           tags={tags}
@@ -303,196 +289,29 @@ export function Search() {
           onType={(type) => setQuery(formatTags({ ...tags, type: type === "all" ? undefined : type }))}
         />
       ) : (
-        <section className="flex flex-col gap-5">
-          {(results?.length ?? 0) > 0 && (
-            <Segmented
-              label="Filter results"
-              value={filter}
-              onChange={setFilter}
-              // Counts only once every page is in; before that they'd be what loaded so far.
-              options={[
-                { value: "all", label: "All", count: found.hasMore ? undefined : results!.length },
-                { value: "movie", label: "Movies", count: found.hasMore ? undefined : counts.movie },
-                { value: "series", label: "Shows", count: found.hasMore ? undefined : counts.series },
-              ]}
-            />
-          )}
-          {found.error ? (
-            <EmptyState
-              title="Search isn’t answering"
-              description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
-              action={<Button onClick={found.retry}>Try again</Button>}
-            />
-          ) : found.loading || !found.data ? (
-            <ResultsSkeleton />
-          ) : filtered.length === 0 && !found.data.person && found.data.anime.length === 0 && !found.hasMore ? (
-            <EmptyState
-              title={`No results for “${query}”`}
-              description={
-                filter !== "all" && (results?.length ?? 0) > 0
-                  ? `There are ${results!.length} results in other types.`
-                  : "Check the spelling, or try fewer words."
-              }
-              action={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all results</Button> : undefined}
-            />
-          ) : (
-            <Found data={found.data} filtered={filtered} filter={filter} />
-          )}
-        </section>
+        <TitleResults query={query} found={found} filter={filter} onFilter={setFilter} />
       )}
-      {query.length >= 2 && found.data && !found.loading && !found.error && (
-        <SearchMore
-          found={found}
-          shown={shown}
-          noun={tags || filter === "all" ? "titles" : filter === "movie" ? "movies" : "shows"}
-          stall={stall}
-        />
-      )}
+      {!browsing && found.data && !found.loading && !found.error && <SearchMore found={found} visible={tags ? undefined : visible} />}
     </main>
   );
 }
 
-/**
- * Tags to tap: recent searches, genres, languages and decades. Tapping adds the word to the search,
- * so "Telugu" then "Comedy" reads "telugu comedy" in the box, exactly as if it were typed.
- */
-function TagPicker({
-  tags,
-  recent,
-  onRecent,
-  onClearRecent,
-  onToggleGenre,
-  onToggleLanguage,
-  onToggleDecade,
-}: {
-  tags: Tags | null;
-  recent: string[];
-  onRecent: (q: string) => void;
-  onClearRecent: () => void;
-  onToggleGenre: (genre: string) => void;
-  onToggleLanguage: (code: string) => void;
-  onToggleDecade: (from: number) => void;
-}) {
-  // A typed language without a chip ("french") still shows, selected.
-  const languages =
-    tags?.language && !LANGUAGE_CHIPS.some((l) => l.code === tags.language)
-      ? [...LANGUAGE_CHIPS, LANGUAGES.find((l) => l.code === tags.language)!]
-      : LANGUAGE_CHIPS;
-  const genres = [...GENRE_CHIPS, ...(tags?.genres.filter((g) => !GENRE_CHIPS.includes(g)) ?? [])];
-  return (
-    <div className="flex flex-col gap-4 md:gap-3">
-      {recent.length > 0 && (
-        <ChipRow label="Recent">
-          {recent.map((r) => (
-            <Chip key={r} onClick={() => onRecent(r)} className="max-w-64 pl-3">
-              <ClockCounterClockwiseIcon size={16} className="shrink-0 text-fg-faint" />
-              <span className="truncate">{r}</span>
-            </Chip>
-          ))}
-          <button
-            onClick={onClearRecent}
-            className="h-11 shrink-0 rounded-full px-3 text-body text-fg-faint hover:bg-white/6 hover:text-fg md:h-9"
-          >
-            Clear recent searches
-          </button>
-        </ChipRow>
-      )}
-      <ChipRow label="Genre">
-        {genres.map((g) => (
-          <Chip key={g} on={!!tags?.genres.includes(g)} onClick={() => onToggleGenre(g)}>
-            {g}
-          </Chip>
-        ))}
-      </ChipRow>
-      <ChipRow label="Language">
-        {languages.map((l) => (
-          <Chip key={l.code} on={tags?.language === l.code} onClick={() => onToggleLanguage(l.code)}>
-            {l.name}
-          </Chip>
-        ))}
-      </ChipRow>
-      <ChipRow label="Decade">
-        {DECADES.map((from) => (
-          <Chip key={from} on={tags?.years?.from === from && tags.years.to === from + 9} onClick={() => onToggleDecade(from)}>
-            {decadeLabel(from)}
-          </Chip>
-        ))}
-      </ChipRow>
-    </div>
-  );
-}
-
-/** A label and its chips: side by side on wide screens, stacked and swipeable on phones. */
-function ChipRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-2 md:flex-row md:items-start md:gap-0">
-      <span className="text-body text-fg-faint md:w-24 md:shrink-0 md:pt-2">{label}</span>
-      <div className="-mx-4 flex min-w-0 gap-2 overflow-x-auto px-4 scrollbar-none max-md:scroll-fade-x md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Chip({
-  on,
-  onClick,
-  className,
-  children,
-}: {
-  on?: boolean;
-  onClick: () => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      aria-pressed={on}
-      onClick={onClick}
-      className={cx(
-        "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:h-9",
-        on ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
-        className,
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
 /** What a tag query found: a heading that says what Krida understood, Movies or Shows, and the grid. */
-function TagResults({
-  tags,
-  found,
-  onType,
-}: {
-  tags: Tags;
-  found: ReturnType<typeof useSearch>;
-  onType: (type: Filter) => void;
-}) {
-  const title = tagsTitle(tags);
+function TagResults({ tags, found, onType }: { tags: Tags; found: SearchState; onType: (type: Filter) => void }) {
   const items = found.data?.genre?.results;
   // A title that is also named like the tags ("Scary Movie") comes first, in a row of its own. Only
   // from Krida's server: the Cinemeta fallback matches loosely.
   const named = found.data?.tags ? found.data.results : [];
+  const order = tags.sort === "best" ? "Highest rated first" : tags.sort === "new" ? "Out in the last 18 months" : "Most popular first";
   return (
     <>
-      {named.length > 0 && (
-        <FullBleed>
-          <Rail title="Titles with this name">
-            {named.map((m) => (
-              <ResultCard key={m.id} item={m} />
-            ))}
-          </Rail>
-        </FullBleed>
-      )}
+      {named.length > 0 && <TitleRail title="Titles with this name" items={named} />}
       <section className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-title font-semibold md:text-display">{title}</h2>
-            {/* Kept after loading too, so the heading doesn't move when results arrive. */}
-            <p className="text-body text-fg-muted">
-              {found.loading ? "Finding them on TMDB…" : " "}
+            <h2 className="text-title font-semibold md:text-display">{tagsTitle(tags)}</h2>
+            <p role="status" className="h-5 text-body text-fg-muted">
+              {found.error ? "" : found.loading ? "Finding them on TMDB…" : order}
             </p>
           </div>
           <Segmented
@@ -509,7 +328,7 @@ function TagResults({
         {found.error ? (
           <EmptyState
             title="Couldn’t load these"
-            description="Tag search didn’t answer. Try again in a moment."
+            description="TMDB didn’t answer. Try again in a moment."
             action={<Button onClick={found.retry}>Try again</Button>}
           />
         ) : found.loading || !found.data ? (
@@ -532,87 +351,126 @@ function TagResults({
   );
 }
 
-/** Loads the next batch as the end of the grid scrolls near. A button appears only to retry or resume. */
-function SearchMore({
+/**
+ * Title search results. When the search names one title it leads, with what else matches beside it;
+ * a broad search is a plain grid, with the person you meant and anime seasons in rows above it.
+ */
+function TitleResults({
+  query,
   found,
-  shown,
-  noun,
-  stall,
+  filter,
+  onFilter,
 }: {
-  found: ReturnType<typeof useSearch>;
-  shown: number;
-  noun: string;
-  stall: ReturnType<typeof useStall>;
+  query: string;
+  found: SearchState;
+  filter: Filter;
+  onFilter: (filter: Filter) => void;
 }) {
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { hasMore, loadingMore, moreError, loadMore } = found;
-  const paused = hasMore && stall.paused;
-  const auto = hasMore && !loadingMore && !moreError && !paused;
-  useEffect(() => {
-    if (!auto || !sentinel.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void loadMore();
-    }, { rootMargin: "600px 0px" });
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [auto, loadMore]);
-  if (!hasMore && !shown) return null;
+  const results = found.data?.results;
+  const counts = useMemo(
+    () => ({
+      movie: (results ?? []).filter((m) => m.type === "movie").length,
+      series: (results ?? []).filter((m) => m.type === "series").length,
+    }),
+    [results],
+  );
   return (
-    <div ref={sentinel} className="flex min-h-20 flex-col items-center justify-center gap-3 text-center">
-      <p role="status" aria-live="polite" className="text-body text-fg-muted">
-        {moreError
-          ? "Couldn’t load more titles. Your results are still here."
-          : loadingMore
-            ? "Finding more titles…"
-            : paused
-              ? `No more ${noun} turned up in the last few pages.`
-              : !hasMore
-                ? "You’ve reached the end of these results."
-                : null}
-      </p>
-      {moreError ? (
-        <Button className="min-h-11" onClick={() => void loadMore()}>Try again</Button>
-      ) : paused && !loadingMore ? (
-        <Button className="min-h-11" onClick={stall.resume}>Search more pages</Button>
-      ) : null}
-    </div>
+    <section className="flex flex-col gap-8">
+      {/* Held at the filter's height, so results don't move when it arrives. */}
+      <div className="flex h-9 items-center">
+        {results?.length ? (
+          <Segmented
+            label="Filter results"
+            value={filter}
+            onChange={onFilter}
+            options={[
+              { value: "all", label: "All", count: found.hasMore ? undefined : results.length },
+              { value: "movie", label: "Movies", count: found.hasMore ? undefined : counts.movie },
+              { value: "series", label: "Shows", count: found.hasMore ? undefined : counts.series },
+            ]}
+          />
+        ) : (
+          found.loading && (
+            <Delayed>
+              <p role="status" className="text-body text-fg-muted">
+                Searching TMDB and Cinemeta…
+              </p>
+            </Delayed>
+          )
+        )}
+      </div>
+      {found.error ? (
+        <EmptyState
+          title="Search isn’t answering"
+          description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
+          action={<Button onClick={found.retry}>Try again</Button>}
+        />
+      ) : found.loading || !found.data ? (
+        <ResultsSkeleton />
+      ) : (
+        <TitleMatches query={query} data={found.data} filter={filter} hasMore={found.hasMore} onFilter={onFilter} />
+      )}
+    </section>
   );
 }
 
-/** Title search results: the person you meant first, anime seasons, then every title. */
-function Found({ data, filtered, filter }: { data: Found; filtered: Result[]; filter: Filter }) {
-  const { person, anime } = data;
+function TitleMatches({
+  query,
+  data,
+  filter,
+  hasMore,
+  onFilter,
+}: {
+  query: string;
+  data: Found;
+  filter: Filter;
+  hasMore: boolean;
+  onFilter: (filter: Filter) => void;
+}) {
+  const { person, anime, results } = data;
   const all = filter === "all";
+  // Later batches only append, so the top result and its namesakes stay put while the grid grows.
+  const best = useMemo(() => {
+    const top = pickTopResult(query, results, person);
+    return top ? { top, also: alsoMatching(query, results, top) } : null;
+  }, [query, results, person]);
+  const filtered = results.filter((m) => all || m.type === filter);
+
+  if (filtered.length === 0 && !(all && (person || anime.length)) && !hasMore)
+    return (
+      <EmptyState
+        title={`No results for “${query}”`}
+        description={
+          !all && results.length > 0
+            ? `There ${results.length === 1 ? "is 1 result" : `are ${results.length} results`} in other types.`
+            : "Check the spelling, try fewer words, or search a genre like “telugu comedy”."
+        }
+        action={!all ? <Button onClick={() => onFilter("all")}>Show all results</Button> : undefined}
+      />
+    );
+
+  if (all && best) {
+    const shown = new Set([best.top, ...best.also]);
+    const rest = results.filter((m) => !shown.has(m));
+    return (
+      <>
+        <BestMatch top={best.top} also={best.also} person={person} />
+        {person && <PersonRail person={person} />}
+        {anime.length > 0 && <TitleRail title="Anime" items={anime} />}
+        {rest.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-title font-semibold">More results</h2>
+            <ResultsGrid items={rest} />
+          </section>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
-      {person && all && (
-        <FullBleed>
-          <Rail
-            title={
-              <span className="flex items-center gap-3">
-                <Art src={person.photo} alt="" className="size-10 shrink-0 rounded-full img-outline" imgClassName="object-[center_20%]" />
-                <span className="min-w-0">
-                  <span className="block truncate">{person.name}</span>
-                  <span className="block text-body font-normal text-fg-muted">{person.role}</span>
-                </span>
-              </span>
-            }
-          >
-            {person.titles.map((m) => (
-              <ResultCard key={m.id} item={m} />
-            ))}
-          </Rail>
-        </FullBleed>
-      )}
-      {anime.length > 0 && all && (
-        <FullBleed>
-          <Rail title="Anime">
-            {anime.map((m) => (
-              <ResultCard key={m.id} item={m} />
-            ))}
-          </Rail>
-        </FullBleed>
-      )}
+      {person && all && <PersonRail person={person} />}
+      {anime.length > 0 && all && <TitleRail title="Anime" items={anime} />}
       {filtered.length > 0 && (
         <section className="flex flex-col gap-3">
           {all && (person || anime.length > 0) && <h2 className="text-title font-semibold">Titles</h2>}
@@ -623,92 +481,53 @@ function Found({ data, filtered, filter }: { data: Found; filtered: Result[]; fi
   );
 }
 
-/** Nothing typed yet: what's trending this week. */
-function Trending() {
-  const { token } = useAuthed();
-  const home = useQuery(api.catalogs.home, { token });
-  const trending = (home?.rows ?? []).filter((r) => r.key.startsWith("tmdb:trending:"));
-  return (
-    <div className="flex flex-col gap-10">
-      {trending.map((row) => (
-        <FullBleed key={row.key}>
-          <Rail title={row.title}>
-            {row.items.map((item) => (
-              <PosterCard
-                key={item.id}
-                to={`/title/${item.type}/${item.id}`}
-                poster={item.poster ?? art.poster(item.id)}
-                title={item.name}
-                subtitle={item.year}
-                score={item}
-                actions={<CardActions item={item} />}
-              />
-            ))}
-          </Rail>
-        </FullBleed>
-      ))}
-    </div>
-  );
-}
-
-/** Rails bring their own page padding. */
-const FullBleed = ({ children }: { children: ReactNode }) => <div className="-mx-4 md:-mx-12">{children}</div>;
-
-const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
-
-function ResultCard({ item: m }: { item: Result }) {
-  // Live rather than the result's snapshot, so a change from this card's menu shows at once.
-  const status = useWatchStatus(m.id);
-  return (
-    <PosterCard
-      to={`/title/${m.type}/${m.id}`}
-      poster={m.poster}
-      title={m.name}
-      subtitle={[m.year, m.type === "movie" ? "Movie" : "Show"].filter(Boolean).join(" · ")}
-      badge={status ? <WatchBadge status={status} /> : undefined}
-      progress={m.progress}
-      actions={<CardActions item={m} />}
-    />
-  );
-}
-
-/** Where you stand with a title, on its poster, in the same words as the status menu. */
-function WatchBadge({ status }: { status: WatchStatus }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
-      {status === "completed" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
-      {statusLabel(status)}
-    </span>
-  );
-}
-
-function ResultsGrid({ items }: { items: Result[] }) {
-  return (
-    <ul className={grid}>
-      {items.map((m, i) => (
-        <li key={`${m.type}:${m.id}`} className="rise-in" style={{ ["--i" as string]: Math.min(i, 10) }}>
-          <ResultCard item={m} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ResultsSkeleton() {
-  // Shown only if the wait is long enough to notice.
-  const [visible, setVisible] = useState(false);
+/**
+ * The end of the results: loads the next batch as it comes into view, and says what's happening. One
+ * observer reports whether the end is near; loading continues only while batches add visible titles
+ * (see `keepLoading`), then the button takes over.
+ */
+function SearchMore({ found, visible }: { found: SearchState; visible?: (r: Result) => boolean }) {
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const { hasMore, loadingMore, moreError, loadMore, batches } = found;
   useEffect(() => {
-    const t = setTimeout(() => setVisible(true), 300);
-    return () => clearTimeout(t);
+    const el = sentinel.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => setNear(entries[entries.length - 1].isIntersecting), {
+      rootMargin: "600px 0px",
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
+  const auto = hasMore && keepLoading(batches, visible ?? (() => true));
+  // Runs again after every batch (loadMore changes with the data): the next one loads only if the end is still near.
+  useEffect(() => {
+    if (near && auto && !loadingMore && !moreError) void loadMore();
+  }, [near, auto, loadingMore, moreError, loadMore]);
+  const count = found.data?.tags ? found.data.genre?.results.length ?? 0 : found.data?.results.length ?? 0;
+  const shown = hasMore || count > 0;
   return (
-    <ul className={cx(grid, !visible && "invisible")} aria-hidden>
-      {Array.from({ length: 14 }).map((_, i) => (
-        <li key={i} className="flex flex-col gap-2">
-          <div className="skeleton aspect-2/3 rounded-card" />
-          <div className="skeleton h-4 w-3/4 rounded-full" />
-        </li>
-      ))}
-    </ul>
+    <div ref={sentinel} className={cx("flex flex-col items-center justify-center gap-3 text-center", shown && "min-h-20")}>
+      {shown && (
+        <>
+          <p role="status" aria-live="polite" className="text-body text-fg-muted">
+            {moreError
+              ? "Couldn't load more titles. Your results are still here."
+              : loadingMore
+                ? "Finding more titles…"
+                : !hasMore
+                  ? "You've reached the end of these results."
+                  : auto
+                    ? "More titles load as you scroll."
+                    : "Fewer matches from here on."}
+          </p>
+          {hasMore && (
+            <Button className="min-h-11" onClick={() => void loadMore()} loading={loadingMore}>
+              {moreError ? "Try again" : "Load more titles"}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
   );
 }
