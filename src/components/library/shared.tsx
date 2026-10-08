@@ -44,7 +44,7 @@ export function SortSelect({ value, options, onChange }: { value: Sort; options:
 
 export function ScoreBadge({ score }: { score: number }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg tabular-nums backdrop-blur-md">
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg tabular-nums">
       <StarIcon weight="fill" className="text-accent" aria-hidden />
       <span className="sr-only">Your score: </span>{score}
     </span>

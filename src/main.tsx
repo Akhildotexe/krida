@@ -26,6 +26,7 @@ import { PartyUIProvider } from "./components/partyEntry";
 import { PartyProvider } from "./lib/party";
 import { PartyDock } from "./party/Dock";
 import { Spinner } from "./components/ui";
+import { CONVEX_URL } from "./lib/backend";
 
 // The player (and hls.js) loads only when someone starts watching.
 const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
@@ -44,7 +45,7 @@ function reloadOntoNewBuild(error: unknown): Promise<never> {
   return new Promise(() => {});
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
+const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();
 
 function Gate() {

@@ -749,7 +749,7 @@ export function Player({
             key="paused"
             aria-label="Play (Space)"
             initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.42, bounce: 0.3 } }}
+            animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.32, bounce: 0.25 } }}
             exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12, ease: "easeIn" } }}
             onClick={togglePlay}
             className={cx(

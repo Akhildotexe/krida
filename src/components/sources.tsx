@@ -276,7 +276,7 @@ function SourceList({
     <div className="flex flex-col">
       {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
 
-      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-(--glass-thick-tint) px-6 pt-4 pb-2 backdrop-blur-xl after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-(--glass-thick-tint) after:to-transparent">
+      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-(--glass-thick-tint) px-6 pt-4 pb-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-(--glass-thick-tint) after:to-transparent">
         {resolutions.length > 1 && (
           <Segmented
             label="Filter by resolution"

@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 
 // The leading edge is stiff and the trailing edge soft, so the lens stretches in flight and settles round.
-const LEAD = { type: "spring", stiffness: 720, damping: 44 } as const;
-const TRAIL = { type: "spring", stiffness: 260, damping: 30 } as const;
+const LEAD = { type: "spring", stiffness: 900, damping: 50 } as const;
+const TRAIL = { type: "spring", stiffness: 420, damping: 36 } as const;
 
 /**
  * The liquid lens: a drop of glass that slides to the selected item. Mark items with `data-lens="<key>"`,
@@ -20,6 +20,9 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const reduce = useReducedMotion();
   const [shown, setShown] = useState(false);
   const placed = useRef(false);
+  // Springs still travelling to the item; until they land, a resize doesn't snap the lens.
+  const moving = useRef(0);
+  const flight = useRef(0);
   const last = useRef(active);
 
   useLayoutEffect(() => {
@@ -38,7 +41,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       crossStart.set(cs);
       cross.set(c);
       // Glued to the item while the layout around it moves; a running spring finishes on its own.
-      if (!start.isAnimating() && !end.isAnimating()) {
+      if (moving.current === 0) {
         start.jump(s);
         end.jump(e);
       }
@@ -53,12 +56,22 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       crossStart.set(cs);
       cross.set(c);
       if (!placed.current || last.current === active || reduce) {
+        moving.current = 0;
         start.jump(s);
         end.jump(e);
       } else {
         const forward = s > start.get();
-        animate(start, s, forward ? TRAIL : LEAD);
-        animate(end, e, forward ? LEAD : TRAIL);
+        moving.current = 2;
+        // A newer move supersedes this one; its springs settle the count.
+        const id = ++flight.current;
+        const landed = () => {
+          if (id !== flight.current) return;
+          moving.current = Math.max(0, moving.current - 1);
+          // Land on where the item is now, in case it changed size on the way.
+          if (moving.current === 0) follow();
+        };
+        void animate(start, s, forward ? TRAIL : LEAD).then(landed, landed);
+        void animate(end, e, forward ? LEAD : TRAIL).then(landed, landed);
       }
       placed.current = true;
     }

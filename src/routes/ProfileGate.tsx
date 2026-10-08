@@ -8,6 +8,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { useSession } from "../lib/session";
 import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { Wordmark } from "../components/nav";
+import { isPreviewBuild, onProduction, switchBackend } from "../lib/backend";
 
 export function ProfileGate() {
   const profiles = useQuery(api.profiles.list);
@@ -51,8 +52,43 @@ export function ProfileGate() {
             )}
           </div>
         )}
+        {isPreviewBuild && <BackendSwitch />}
       </div>
     </main>
+  );
+}
+
+/** Branch previews only: try the branch with throwaway preview profiles, or with your real account. */
+function BackendSwitch() {
+  return (
+    <div className="flex w-full flex-col items-center gap-3 text-center">
+      <div role="radiogroup" aria-label="Which account to use in this preview" className="glass flex rounded-full p-1">
+        {(
+          [
+            ["preview", "Preview profiles"],
+            ["production", "My real account"],
+          ] as const
+        ).map(([value, label]) => {
+          const on = (value === "production") === onProduction;
+          return (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={on}
+              onClick={() => !on && switchBackend(value)}
+              className={cx("press h-10 rounded-full px-4 text-body font-medium", on ? "lens text-fg" : "text-fg-muted hover:text-fg")}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="max-w-[44ch] text-caption text-fg-faint">
+        {onProduction
+          ? "This branch, on your real Krida: ratings, My list and what you watch are saved for real. If the branch changes the backend, use preview profiles."
+          : "This branch, with its own throwaway profiles and data. Switch to try it on your real account."}
+      </p>
+    </div>
   );
 }
 

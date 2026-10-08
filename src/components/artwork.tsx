@@ -177,7 +177,7 @@ const STATUS_LABEL: Record<TitleStatus, string> = {
 /** Where you stand with a title (from Krida or Simkl), on its poster. */
 export function StatusBadge({ status }: { status: TitleStatus }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg">
       {status === "watched" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
       {STATUS_LABEL[status]}
     </span>
@@ -186,7 +186,7 @@ export function StatusBadge({ status }: { status: TitleStatus }) {
 
 export function TypeBadge({ type }: { type: "movie" | "series" }) {
   return (
-    <span className="rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-fg-muted backdrop-blur-md">
+    <span className="rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg-muted">
       {type === "movie" ? "Movie" : "Show"}
     </span>
   );

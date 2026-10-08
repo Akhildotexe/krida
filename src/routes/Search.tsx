@@ -29,7 +29,7 @@ export function Search() {
   // In the URL like the query, so Back and refresh keep it.
   const typeParam = params.get("type");
   const filter: Filter = typeParam === "movie" || typeParam === "series" ? typeParam : "all";
-  // Shared with the nav's field, which is the one on screen from 768px up.
+  // Shared with the dock's field, so what you typed elsewhere carries over to this page.
   const [input, setInput] = useSearchDraft();
   const inputRef = useRef<HTMLInputElement>(null);
   const recent = useRecentSearches();
@@ -91,7 +91,7 @@ export function Search() {
             inputRef.current?.blur();
           }}
           className={cx(
-            "group/search flex h-15 w-full max-w-5xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised md:hidden",
+            "group/search flex h-15 w-full max-w-3xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised",
             // The field is focused on arrival, so its focus is a lighter fill and edge, not a gold ring.
             // The transparent outline still paints in forced-colors mode.
             "outline-2 outline-transparent focus-within:bg-raised focus-within:ring-1 focus-within:ring-white/25",

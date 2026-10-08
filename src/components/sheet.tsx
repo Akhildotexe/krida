@@ -71,7 +71,7 @@ export function Sheet({
         if (e.target === ref.current) onClose();
       }}
       className={cx(
-        "glass-thick fixed m-0 flex flex-col overflow-hidden p-0 text-fg",
+        "glass-thick fixed m-0 flex flex-col overflow-hidden p-0 text-fg [--glass-thick-tint:oklch(0.21_0.008_60/0.93)]",
         "backdrop:bg-black/45 backdrop:transition-opacity backdrop:duration-200",
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",

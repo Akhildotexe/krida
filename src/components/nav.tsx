@@ -18,6 +18,7 @@ import { PartyNavButton, usePartyEntry } from "./partyEntry";
 import { NavSearch } from "./search/NavSearch";
 import { useLiquidLens } from "./lens";
 import { useAnchorRect } from "../lib/anchor";
+import { onProduction } from "../lib/backend";
 import { Avatar, cx, IconButton } from "./ui";
 
 export function Wordmark({ className }: { className?: string }) {
@@ -103,6 +104,13 @@ export function TopNav() {
         >
           <Wordmark className="drop-shadow-[0_1px_12px_oklch(0_0_0/0.5)]" />
         </Link>
+        {/* A branch preview running on your real account says so, so it's never mistaken for Krida itself. */}
+        {onProduction && (
+          <span className="glass ml-auto flex h-8 items-center gap-2 rounded-full px-3 text-caption font-medium text-fg-muted">
+            <span aria-hidden className="size-2 rounded-full bg-warning" />
+            Preview on your real account
+          </span>
+        )}
       </div>
     </header>
   );
@@ -147,7 +155,8 @@ export function NavDock() {
       onFocus={() => setFocusWithin(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocusWithin(false)}
     >
-      <div ref={ref} className="glass relative flex h-14 items-center rounded-full p-[5px]">
+      {/* Darker glass than buttons on artwork: its labels have to read over the brightest poster in a row. */}
+      <div ref={ref} className="glass relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.62)]">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -263,7 +272,7 @@ function ProfileMenu({ anchor, onOpenChange }: { anchor: React.RefObject<HTMLEle
             ref={menu}
             role="menu"
             initial={{ opacity: 0, scale: 0.95, y: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.4, bounce: 0.25 } }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.3, bounce: 0.2 } }}
             className="glass-thick fixed z-50 w-60 origin-bottom rounded-sheet p-1.5"
             style={{
               bottom: window.innerHeight - dock.top + 10,
@@ -373,7 +382,7 @@ export function BottomNav() {
         e.stopPropagation();
       }}
     >
-      <ul ref={ref} className="glass relative grid h-16 touch-pan-y grid-cols-5 rounded-full p-1">
+      <ul ref={ref} className="glass relative grid h-16 touch-pan-y grid-cols-5 rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.62)]">
         {lens}
         {links.map((l) => (
           <li key={l.to}>

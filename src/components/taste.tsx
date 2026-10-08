@@ -63,7 +63,7 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
       icon={<StarIcon weight={value !== null ? "fill" : "regular"} className={value !== null ? "text-accent" : undefined} />}>
       {value !== null ? <span className="tabular-nums">{value}<span className="text-fg-muted">/10</span></span> : "Rate"}
     </Button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
-      size={size} tone="glass" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
+      size={size} tone="scrim" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
       onClick={() => setOpen(true)}>
       {value !== null ? <span className="text-caption font-semibold text-accent tabular-nums">{value}</span> : <StarIcon />}
     </IconButton>}

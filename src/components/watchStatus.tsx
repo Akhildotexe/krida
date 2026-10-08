@@ -128,7 +128,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
       title="Watch status and My list" className={cx("min-w-0", className)} {...triggerProps}>
       <span className="truncate">{status ? triggerLabel(status) : "My list"}</span>
       <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />
-    </Button> : <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
+    </Button> : <IconButton ref={trigger} size={size} tone="scrim" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
       aria-busy={saving} {...triggerProps}>
       {icon}

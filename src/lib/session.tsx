@@ -3,8 +3,10 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { onProduction } from "./backend";
 
-const KEY = "krida.session";
+// One session per backend, so switching a preview between its own data and yours keeps both signed in.
+const KEY = onProduction ? "krida.session.production" : "krida.session";
 
 export type Me = {
   _id: Id<"profiles">;

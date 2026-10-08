@@ -114,7 +114,8 @@ export function NavSearch({
   const browsing = onSearchPage && !params.get("q") && !params.get("genre");
   const q = draft.trim();
   const open = focused && !onSearchPage;
-  const expanded = focused || !!draft || onSearchPage;
+  // On the Search page the page's own field (right above the results) is the one you type in.
+  const expanded = !onSearchPage && (focused || !!draft);
   const dock = useAnchorRect(anchor, open);
   useEffect(() => {
     onTyping?.(focused);
@@ -257,7 +258,11 @@ export function NavSearch({
         onMouseDown={(e) => {
           if (e.target === input.current || (e.target as HTMLElement).closest("a, button")) return;
           e.preventDefault();
-          input.current?.focus();
+          if (onSearchPage) {
+            const field = visibleSearchField();
+            field?.focus();
+            field?.select();
+          } else input.current?.focus();
         }}
         className={cx(
           "press-soft flex h-[46px] cursor-text items-center rounded-full pr-1 pl-[15px]",
@@ -280,7 +285,8 @@ export function NavSearch({
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
-          data-search-field
+          data-search-field={onSearchPage ? undefined : true}
+          tabIndex={onSearchPage ? -1 : undefined}
           role="combobox"
           aria-label="Search titles, people, genres and languages"
           aria-keyshortcuts="/ Control+K Meta+K"
@@ -294,11 +300,11 @@ export function NavSearch({
           spellCheck={false}
           className={cx(
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
-            "transition-[width,opacity,padding] duration-[520ms] ease-spring",
+            "transition-[width,opacity,padding] duration-[380ms] ease-spring",
             expanded ? "w-70 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
           )}
         />
-        {draft && (
+        {draft && !onSearchPage && (
           <button
             type="button"
             aria-label="Clear search"
@@ -339,7 +345,7 @@ export function NavSearch({
           // Keeps the cursor in the field while rows are clicked.
           onMouseDown={(e) => e.preventDefault()}
           initial={{ opacity: 0, scale: 0.97, y: 8 }}
-          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.42, bounce: 0.22 } }}
+          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.3, bounce: 0.2 } }}
           className="glass-thick fixed z-50 origin-bottom -translate-x-1/2 overflow-y-auto overscroll-contain rounded-[28px] p-2"
           style={{
             bottom: window.innerHeight - dock.top + 10,

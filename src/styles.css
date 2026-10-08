@@ -155,8 +155,9 @@
     linear-gradient(180deg, oklch(1 0 0 / 0.09), oklch(1 0 0 / 0.02) 60%),
     var(--glass-grain) 0 0 / 160px,
     var(--glass-tint);
-  -webkit-backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
-  backdrop-filter: blur(14px) saturate(1.7) brightness(1.04);
+  /* Blur only: each extra backdrop filter (saturate, brightness) is another full pass every frame. */
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-glass);
 }
 @utility glass-thick {
@@ -164,8 +165,8 @@
     linear-gradient(180deg, oklch(1 0 0 / 0.07), oklch(1 0 0 / 0.02) 50%),
     var(--glass-grain) 0 0 / 160px,
     var(--glass-thick-tint);
-  -webkit-backdrop-filter: blur(28px) saturate(1.5);
-  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   box-shadow: var(--shadow-glass);
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -193,8 +194,8 @@
   display: grid;
   grid-template-columns: 1fr;
   transition:
-    grid-template-columns 480ms var(--ease-spring),
-    opacity 180ms var(--ease-snappy);
+    grid-template-columns 360ms var(--ease-spring),
+    opacity 160ms var(--ease-snappy);
   & > * {
     min-width: 0;
     overflow: clip;
@@ -218,14 +219,14 @@ html[data-dock] {
 
 /* Press feedback: scale only, so hover color changes stay instant. Down in 100ms; letting go springs back. */
 @utility press {
-  transition: transform 420ms var(--ease-spring);
+  transition: transform 320ms var(--ease-spring);
   &:active:not(:disabled) {
     transform: scale(0.97);
     transition: transform 100ms ease-out;
   }
 }
 @utility press-soft {
-  transition: transform 420ms var(--ease-spring);
+  transition: transform 320ms var(--ease-spring);
   &:active {
     transform: scale(0.985);
     transition: transform 100ms ease-out;

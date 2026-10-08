@@ -103,7 +103,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 export const IconButton = forwardRef<
   HTMLButtonElement,
-  ButtonHTMLAttributes<HTMLButtonElement> & { label: string; size?: "sm" | "md" | "lg"; tone?: "plain" | "glass" }
+  ButtonHTMLAttributes<HTMLButtonElement> & { label: string; size?: "sm" | "md" | "lg"; tone?: "plain" | "glass" | "scrim" }
 >(function IconButton({ label, size = "md", tone = "plain", className, children, ...rest }, ref) {
   return (
     <button
@@ -117,6 +117,8 @@ export const IconButton = forwardRef<
         size === "lg" && "size-12 text-[24px]",
         tone === "plain" && "hover:bg-white/10",
         tone === "glass" && "glass hover:bg-white/14!",
+        // On every card in a row: dark and edged like glass, without a blur per card.
+        tone === "scrim" && "bg-black/60 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)] hover:bg-black/75",
         className,
       )}
       {...rest}
@@ -278,7 +280,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-[420ms] ease-spring",
+          "pointer-events-none absolute top-1 left-1 size-5 rounded-full bg-white shadow-raised transition-transform duration-300 ease-spring",
           checked && "translate-x-5",
         )}
       />
