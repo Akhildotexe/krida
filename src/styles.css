@@ -140,6 +140,14 @@ html[data-dock] {
   outline-offset: -1px;
 }
 
+/* A card's hover buttons blur what's behind them only while they show: a backdrop filter keeps a compositor
+   layer even when transparent, and Home has hundreds of these buttons, which made every frame slower. */
+@media (hover: hover) {
+  [data-card]:not(:hover, :has(:focus-visible), :has([aria-expanded="true"])) :is([data-hover-reveal], [data-hover-reveal] *) {
+    backdrop-filter: none;
+  }
+}
+
 /* Press feedback: scale only, so hover color changes stay instant. */
 @utility press {
   transition: transform 100ms ease-out;

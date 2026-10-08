@@ -108,6 +108,7 @@ export function PosterCard({
     <div
       className={cx("group/card @container relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]", className)}
       style={style}
+      data-card
     >
       <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4" {...prefetch}>
         <div className="relative">
@@ -135,6 +136,7 @@ export function PosterCard({
       {(actions || hasScores) && (
         // Shown while hovered, while a key has focus inside, and while one of its menus is open.
         <div
+          data-hover-reveal
           className={cx(
             "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",

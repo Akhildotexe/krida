@@ -64,13 +64,14 @@ const HERO = 'section[aria-label="Featured"]';
     .locator("section", { has: page.locator("[data-preview]"), hasNot: page.getByRole("heading", { name: /anime/i }) })
     .locator("[data-rail]")
     .first();
-  await rail.scrollIntoViewIfNeeded();
-  await page.evaluate(() => scrollBy(0, -120));
+  // In the middle of the screen, so its posters and their buttons are all on it, wherever the row is on Home.
+  await rail.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const cards = rail.locator("[data-preview]");
   const card = cards.nth(1);
   const before = await box(card);
-  // Away from every poster: the row's margin, level with it (above it is another row's posters).
-  const park = () => page.mouse.move(8, before.y + before.height / 3, { steps: 2 });
+  // Away from every poster: beside the row's heading. (The row's own margin isn't: a row scrolled along for a
+  // poster at its end slides its first poster under it on the way back.)
+  const park = () => page.mouse.move(8, before.y - 24, { steps: 2 });
   const nextBefore = await box(cards.nth(2));
 
   // Brushing past opens nothing.
@@ -104,13 +105,15 @@ const HERO = 'section[aria-label="Featured"]';
   // Rest on it: it widens, and the row makes room instead of being covered.
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 3, { steps: 4 });
   await page.mouse.move(before.x + before.width / 2 + 4, before.y + before.height / 3 + 2);
-  // Its width on every frame, from the page itself.
+  // How much of it shows on every frame, from the page itself: the card takes its open width at once, and a
+  // window over the artwork springs open.
   const widths = await card.evaluate(
     (el) =>
       new Promise((done) => {
         const seen = [];
+        const frame = el.querySelector("a > div > div");
         const tick = () => {
-          seen.push(Math.round(el.getBoundingClientRect().width));
+          seen.push(Math.round(Math.min(frame.getBoundingClientRect().right, el.getBoundingClientRect().right + 40) - el.getBoundingClientRect().left));
           if (seen.length < 150) requestAnimationFrame(tick);
           else done(seen);
         };
