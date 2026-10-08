@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -10,6 +9,7 @@ import { episodeLabel } from "../lib/format";
 import { Avatar, Button } from "./ui";
 import { PopcornIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
+import { useEnterParty } from "./partyEntry";
 
 /**
  * Invites come from somewhere else, so they are one of the few things that earn a toast. It stays
@@ -19,7 +19,7 @@ export function InviteListener() {
   const { token } = useAuthed();
   const invites = useQuery(api.invites.mine, { token });
   const respond = useMutation(api.invites.respond);
-  const navigate = useNavigate();
+  const enter = useEnterParty();
   const shown = useRef(new Set<string>());
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function InviteListener() {
       const join = async (inviteId: Id<"invites">, roomId: Id<"rooms">) => {
         toast.dismiss(inviteId);
         await respond({ token, inviteId, accept: true }).catch(() => {});
-        navigate(`/watch/${roomId}`);
+        await enter(roomId);
       };
       toast.custom(
         () => (
@@ -92,7 +92,7 @@ export function InviteListener() {
         { id: invite._id, duration: Math.max(1000, invite.expiresAt - Date.now()) },
       );
     }
-  }, [invites, navigate, respond, token]);
+  }, [invites, enter, respond, token]);
 
   return null;
 }

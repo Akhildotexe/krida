@@ -197,7 +197,7 @@ function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children
 
 export function BottomNav() {
   const { me } = useSession();
-  const { entry, go } = usePartyEntry();
+  const { entry, go, panelOpen } = usePartyEntry();
   const live = entry.kind !== "none";
   const tab = "flex h-14 flex-col items-center justify-center gap-1 text-caption font-medium";
   return (
@@ -209,7 +209,12 @@ export function BottomNav() {
           </li>
         ))}
         <li>
-          <button onClick={go} className={cx(tab, "w-full", live ? "text-fg" : "text-fg-faint")}>
+          <button
+            onClick={go}
+            aria-expanded={entry.kind === "mine" ? panelOpen : undefined}
+            aria-controls={entry.kind === "mine" ? "party-panel" : undefined}
+            className={cx(tab, "w-full", live ? "text-fg" : "text-fg-faint")}
+          >
             <span className="relative">
               <PopcornIcon size={22} weight={live ? "fill" : "regular"} />
               {live && <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-success ring-2 ring-page" />}

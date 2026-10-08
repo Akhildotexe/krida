@@ -10,8 +10,9 @@ export type MyParty = NonNullable<FunctionReturnType<typeof api.rooms.mine>>;
 const PartyContext = createContext<MyParty | null | undefined>(undefined);
 
 /**
- * The party you're in follows you around the app. While you browse, a slower heartbeat keeps you
- * "in the party" without counting you as watching.
+ * The party you're in follows you around the app. While it's picking, browsing is how you pick, so
+ * the heartbeat counts you as here (that's who "everyone's in" waits for). While something plays,
+ * browsing keeps you in the party without counting you as watching.
  */
 export function PartyProvider({ children }: { children: ReactNode }) {
   const { token } = useAuthed();
@@ -19,14 +20,16 @@ export function PartyProvider({ children }: { children: ReactNode }) {
   const heartbeat = useMutation(api.rooms.heartbeat);
   const { pathname } = useLocation();
   const onPartyPage = !!party && pathname === `/watch/${party._id}`;
+  const picking = party?.status === "idle";
 
   useEffect(() => {
     if (!party || onPartyPage) return;
-    const beat = () => void heartbeat({ token, roomId: party._id, watching: false }).catch(() => {});
+    const beat = () => void heartbeat({ token, roomId: party._id, watching: picking }).catch(() => {});
     beat();
-    const id = setInterval(beat, 10_000);
+    // Picking beats as often as the player did, so presence never flickers mid-vote.
+    const id = setInterval(beat, picking ? 5000 : 10_000);
     return () => clearInterval(id);
-  }, [party?._id, onPartyPage, heartbeat, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [party?._id, onPartyPage, picking, heartbeat, token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <PartyContext.Provider value={party}>{children}</PartyContext.Provider>;
 }

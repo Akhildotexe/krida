@@ -122,6 +122,11 @@
   }
 }
 
+/* The Party panel docked beside the page: the page and the toasts make room for it. */
+html[data-dock] {
+  --dock-width: 384px;
+}
+
 @utility img-outline {
   outline: 1px solid oklch(1 0 0 / 0.1);
   outline-offset: -1px;

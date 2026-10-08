@@ -1,39 +1,90 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
 import { useParty, type MyParty } from "../lib/party";
-import { useStartParty, type Media } from "../lib/play";
+import { errorMessage, useStartParty, type Media } from "../lib/play";
 import { useNow } from "../party/shared";
 import { StartPartySheet } from "./together";
 import { Avatar, cx } from "./ui";
 
-type Ctx = { openStartParty: (media?: Media, startAt?: number) => void };
+type Ctx = {
+  openStartParty: (media?: Media, startAt?: number) => void;
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean | ((open: boolean) => boolean)) => void;
+};
 const PartyUIContext = createContext<Ctx | null>(null);
 
-/** Owns the "Start a watch party" sheet so any button in the app can open it. */
+// The panel stays as you left it across a refresh.
+const PANEL_KEY = "krida.partyPanel";
+
+/** Owns the "Start a watch party" sheet and the Party panel, so any part of the app can open them. */
 export function PartyUIProvider({ children }: { children: ReactNode }) {
   const start = useStartParty();
   const [state, setState] = useState<{ open: boolean; media?: Media; startAt?: number }>({ open: false });
+  const [panelOpen, setPanelOpen] = useState(() => sessionStorage.getItem(PANEL_KEY) === "open");
+  useEffect(() => {
+    sessionStorage.setItem(PANEL_KEY, panelOpen ? "open" : "closed");
+  }, [panelOpen]);
   const openStartParty = useCallback((media?: Media, startAt?: number) => setState({ open: true, media, startAt }), []);
   return (
-    <PartyUIContext.Provider value={{ openStartParty }}>
+    <PartyUIContext.Provider value={{ openStartParty, panelOpen, setPanelOpen }}>
       {children}
       <StartPartySheet
         open={state.open}
         media={state.media}
         onClose={() => setState((s) => ({ ...s, open: false }))}
-        onStart={(inviteIds) => start(inviteIds, state.media, state.startAt)}
+        onStart={async (inviteIds) => {
+          const roomId = await start(inviteIds, state.media, state.startAt);
+          if (roomId && !state.media) setPanelOpen(true);
+        }}
       />
     </PartyUIContext.Provider>
   );
 }
 
-export function useOpenStartParty() {
+function usePartyUI() {
   const ctx = useContext(PartyUIContext);
-  if (!ctx) throw new Error("useOpenStartParty outside PartyUIProvider");
-  return ctx.openStartParty;
+  if (!ctx) throw new Error("Party UI used outside PartyUIProvider");
+  return ctx;
+}
+
+export function useOpenStartParty() {
+  return usePartyUI().openStartParty;
+}
+
+/** Whether the Party panel is showing beside the page (or over it, on smaller screens). */
+export function usePartyPanel() {
+  const { panelOpen, setPanelOpen } = usePartyUI();
+  return [panelOpen, setPanelOpen] as const;
+}
+
+/**
+ * Into a party from an invite or the header: a party that's still picking is picked from right
+ * here, with the panel open; one that's already watching opens the player.
+ */
+export function useEnterParty() {
+  const { token } = useAuthed();
+  const convex = useConvex();
+  const navigate = useNavigate();
+  const join = useMutation(api.rooms.join);
+  const { setPanelOpen } = usePartyUI();
+  return useCallback(
+    async (roomId: Id<"rooms">) => {
+      try {
+        await join({ token, roomId });
+        const room = await convex.query(api.rooms.get, { token, roomId });
+        if (room && room.kind === "party" && room.status === "idle") setPanelOpen(true);
+        else navigate(`/watch/${roomId}`);
+      } catch (error) {
+        toast.error(errorMessage(error, "Couldn't join this party"));
+      }
+    },
+    [token, convex, join, navigate, setPanelOpen],
+  );
 }
 
 type Profile = { _id: string; name: string; hue: number };
@@ -63,9 +114,9 @@ export function usePartyEntry() {
   const party = useParty();
   const live = useLiveRooms();
   const profiles = useQuery(api.profiles.list);
-  const navigate = useNavigate();
   const start = useStartParty();
-  const openStartParty = useOpenStartParty();
+  const enter = useEnterParty();
+  const { openStartParty, panelOpen, setPanelOpen } = usePartyUI();
   const others = (profiles ?? []).filter((p) => p._id !== me._id);
 
   const entry: PartyEntry = party
@@ -75,22 +126,26 @@ export function usePartyEntry() {
       : { kind: "none", others };
 
   const go = () => {
-    if (entry.kind === "mine") navigate(`/watch/${entry.party._id}`);
-    else if (entry.kind === "theirs") navigate(`/watch/${entry.room._id}`);
+    // Your own party lives in the panel, wherever you are.
+    if (entry.kind === "mine") setPanelOpen((o) => !o);
+    else if (entry.kind === "theirs") void enter(entry.room._id);
     // With one friend there's nobody to choose: start and invite them.
-    else if (others.length === 1) void start([others[0]._id]);
+    else if (others.length === 1)
+      void start([others[0]._id]).then((roomId) => {
+        if (roomId) setPanelOpen(true);
+      });
     else openStartParty();
   };
-  return { entry, go, loading: party === undefined };
+  return { entry, go, panelOpen, loading: party === undefined };
 }
 
 function whatLabel(media?: { name: string } | null) {
   return media ? media.name : "picking";
 }
 
-/** Header button: where the party lives while you browse. */
+/** Header button: your party (it opens and closes the panel), your friend's, or a new one. */
 export function PartyNavButton() {
-  const { entry, go, loading } = usePartyEntry();
+  const { entry, go, panelOpen, loading } = usePartyEntry();
   if (loading) return null;
   const base =
     "press flex h-10 max-w-[360px] min-w-0 items-center gap-2 rounded-full bg-white/8 pr-4 pl-1.5 text-body font-medium hover:bg-white/12";
@@ -98,7 +153,13 @@ export function PartyNavButton() {
   if (entry.kind === "mine") {
     const { party } = entry;
     return (
-      <button onClick={go} className={base} aria-label={`Back to your party, ${whatLabel(party.media)}`}>
+      <button
+        onClick={go}
+        className={cx(base, panelOpen && "bg-white/16 hover:bg-white/20")}
+        aria-expanded={panelOpen}
+        aria-controls="party-panel"
+        aria-label={`Party, ${whatLabel(party.media)}`}
+      >
         <span className="flex shrink-0 -space-x-2">
           {party.members.slice(0, 3).map((m) => (
             <Avatar key={m._id} name={m.name} hue={m.hue} size={28} ring />
@@ -106,7 +167,7 @@ export function PartyNavButton() {
         </span>
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
         <span className="truncate">
-          Back to party <span className="text-fg-muted">· {whatLabel(party.media)}</span>
+          Party <span className="text-fg-muted">· {whatLabel(party.media)}</span>
         </span>
       </button>
     );
