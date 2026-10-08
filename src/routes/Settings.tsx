@@ -6,10 +6,9 @@ import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
 import { LANGUAGE_CHOICES } from "../lib/format";
 import { errorMessage } from "../lib/play";
-import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
+import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { allRowsInOrder } from "../lib/homeRows";
 import { simklRedirectUri } from "./ConnectSimkl";
-import { StarterSheet } from "../components/taste";
 
 const HUES: { hue: number; name: string }[] = [
   { hue: 28, name: "Orange" },
@@ -344,7 +343,6 @@ function HomeRows() {
 function Ratings() {
   const { token } = useAuthed();
   const summary = useQuery(api.feedback.summary, { token });
-  const [open, setOpen] = useState(false);
   const total = summary?.rated ?? 0;
   const parts = summary
     ? [
@@ -365,9 +363,8 @@ function Ratings() {
         <p className="min-h-5 text-caption text-fg-muted tabular-nums">
           {summary === undefined ? "Loading your ratings…" : parts.length ? parts.join(" · ") : "Your next favorite starts with your taste."}
         </p>
-        <Button className="min-h-11" onClick={() => setOpen(true)}>Rate watched titles</Button>
+        <ButtonLink to="/library?tab=rate" className="min-h-11">Rate watched titles</ButtonLink>
       </div>
-      <StarterSheet open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }

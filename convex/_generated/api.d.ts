@@ -23,6 +23,7 @@ import type * as lib_rank from "../lib/rank.js";
 import type * as lib_ratings from "../lib/ratings.js";
 import type * as lib_simkl from "../lib/simkl.js";
 import type * as lib_stats from "../lib/stats.js";
+import type * as lib_statsCache from "../lib/statsCache.js";
 import type * as lib_statsShape from "../lib/statsShape.js";
 import type * as lib_tags from "../lib/tags.js";
 import type * as lib_tmdb from "../lib/tmdb.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ratings": typeof lib_ratings;
   "lib/simkl": typeof lib_simkl;
   "lib/stats": typeof lib_stats;
+  "lib/statsCache": typeof lib_statsCache;
   "lib/statsShape": typeof lib_statsShape;
   "lib/tags": typeof lib_tags;
   "lib/tmdb": typeof lib_tmdb;

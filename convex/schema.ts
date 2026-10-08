@@ -468,7 +468,7 @@ export default defineSchema({
     profileId: v.id("profiles"), id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
     name: v.string(), at: v.number(),
     // Simkl has already removed it from history.
-    sent: v.optional(v.boolean()),
+    sent: v.optional(v.boolean()), syncError: v.optional(v.string()),
   }).index("by_title", ["profileId", "id"]),
 
   // Genres, people and country for titles in someone's history, for stats.
@@ -480,7 +480,7 @@ export default defineSchema({
   // Each profile's stats and Wrapped, recomputed nightly and when Stats is opened after a while.
   wrapped: defineTable({
     profileId: v.id("profiles"), version: v.number(), computedAt: v.number(), timeZone: v.optional(v.string()),
-    jobId: v.optional(v.id("_scheduled_functions")), stats: v.optional(statsValidator),
+    jobId: v.optional(v.id("_scheduled_functions")), stats: v.optional(statsValidator), revision: v.optional(v.number()),
   }).index("by_profile", ["profileId"]),
 
   messages: defineTable({

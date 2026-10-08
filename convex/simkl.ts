@@ -932,9 +932,10 @@ export const settle = internalMutation({
           ...(!error && (op.op === "status" || op.item.status === "completed" || op.item.type === "movie") ? { syncedAt: Date.now() } : {}) });
       }
       await ctx.db.delete(id);
-      if (op.op === "unwatch" && !error) {
+      if (op.op === "unwatch") {
         const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
-        if (row && row.at <= op.at) await ctx.db.patch(row._id, { sent: true });
+        if (row && row.at <= op.at) await ctx.db.patch(row._id, { sent: !error,
+          syncError: error ? "Simkl couldn't remove this title. It is still hidden in Krida." : undefined });
       }
       // On the Simkl watchlist now: My list keeps it in step from here on.
       if ((op.op === "plan" || op.op === "status" && op.item.status === "plantowatch") && !error) {
@@ -949,7 +950,13 @@ export const settle = internalMutation({
       const op = await ctx.db.get(id);
       if (!op) continue;
       // After about a day of trying, a change is dropped rather than retried forever.
-      if (op.attempts >= 8) await ctx.db.delete(id);
+      if (op.attempts >= 8) {
+        if (op.op === "unwatch") {
+          const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
+          if (row && row.at <= op.at) await ctx.db.patch(row._id, { syncError: "Simkl removal failed after several attempts. It is still hidden in Krida." });
+        }
+        await ctx.db.delete(id);
+      }
       else
         await ctx.db.patch(id, {
           attempts: op.attempts + 1,

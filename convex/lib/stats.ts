@@ -151,7 +151,7 @@ function scoresOf(titles: StatTitle[]) {
 }
 
 function period(key: string, all: Ev[], titles: StatTitle[], facts: Map<string, Facts>, now: number, tz?: string): Period {
-  const inYear = (e: Ev) => key === "all" || (e.t !== undefined && !e.bulk && String(yearOf(e.t, tz)) === key);
+  const inYear = (e: Ev) => key === "all" || (e.t !== undefined && !e.bulk && String(yearOf(e.t, e.dateOnly ? "UTC" : tz)) === key);
   const evs = all.filter(inYear);
   const real = evs.filter((e) => !e.bulk && e.t !== undefined);
   const minutes = evs.reduce((a, e) => a + e.minutes, 0);
@@ -169,7 +169,7 @@ function period(key: string, all: Ev[], titles: StatTitle[], facts: Map<string, 
     months.push({ month: `${y}-${String(m).padStart(2, "0")}`, anime: 0, show: 0, movie: 0 });
   }
   const byMonth = new Map(months.map((m) => [m.month, m]));
-  for (const e of real) { const m = byMonth.get(monthKey(e.t!, tz)); if (m) m[e.kind] += e.minutes; }
+  for (const e of real) { const m = byMonth.get(monthKey(e.t!, e.dateOnly ? "UTC" : tz)); if (m) m[e.kind] += e.minutes; }
   for (const m of months) { m.anime = Math.round(m.anime); m.show = Math.round(m.show); m.movie = Math.round(m.movie); }
 
   // A session starts after three hours without watching anything.
@@ -243,7 +243,7 @@ function period(key: string, all: Ev[], titles: StatTitle[], facts: Map<string, 
     minutes: Math.round(minutes),
     estimatedShare: minutes ? round1((evs.filter((e) => e.estimated).reduce((a, e) => a + e.minutes, 0) / minutes) * 100) / 100 : 0,
     episodes: evs.filter((e) => e.title.type === "series").length,
-    movies: evs.filter((e) => e.title.type === "movie").length,
+    movies: evs.filter((e) => e.title.type === "movie" && e.title.status === "completed").length,
     showsFinished: inPeriod.filter((t) => t.type === "series" && t.status === "completed").length,
     titles: inPeriod.length,
     animeShare: minutes ? round1((evs.filter((e) => e.kind === "anime").reduce((a, e) => a + e.minutes, 0) / minutes) * 100) / 100 : 0,
@@ -325,7 +325,7 @@ function insightsFor(input: StatsInput, all: Period, year: Period | undefined, t
   // Every film 10 from one country.
   const movieTens = tens.filter((t) => t.type === "movie" && facts.get(t.id)?.country);
   const countries = new Set(movieTens.map((t) => facts.get(t.id)!.country!.split(",")[0].trim()));
-  if (movieTens.length >= 4 && countries.size === 1) {
+  if (movieTens.length >= 4 && movieTens.length === tens.filter((t) => t.type === "movie").length && countries.size === 1) {
     const [country] = countries;
     const best = Math.max(0, ...scored.filter((t) => t.type === "movie" && facts.get(t.id)?.country && !facts.get(t.id)!.country!.startsWith(country)).map((t) => t.score!));
     out.push({ key: "tensCountry", title: `Every film you’ve given a 10 is from ${country}.`,
@@ -360,12 +360,12 @@ function insightsFor(input: StatsInput, all: Period, year: Period | undefined, t
 
   // How often you finish.
   if (finish.animeStarted >= 10 && finish.animeFinished / finish.animeStarted >= 0.8)
-    out.push({ key: "finish", title: `You finish ${Math.round((finish.animeFinished / finish.animeStarted) * 100)}% of the anime you start.`,
-      detail: finish.showsStarted >= 4 ? `Live-action shows: ${finish.showsFinished} of ${finish.showsStarted}.` : undefined });
+    out.push({ key: "finish", title: `${finish.animeFinished} of ${finish.animeStarted} settled anime are finished.`,
+      detail: "Counts finished, paused, dropped and long-inactive series. Recent in-progress shows are left out." });
 
   const recent = year ?? all;
   if (recent.gap && recent.gap.days >= 28)
-    out.push({ key: "gap", title: `${cap(words(Math.round(recent.gap.days / 7)))} weeks of nothing.`,
+    out.push({ key: "gap", title: `${cap(words(Math.round(recent.gap.days / 7)))} weeks without a watch logged.`,
       detail: `Between ${dayLabel(recent.gap.from, tz)} and ${dayLabel(recent.gap.to, tz)}, nothing new in your history.` });
   if (recent.binge && recent.binge.episodes >= 10)
     out.push({ key: "binge", title: `Longest binge: ${recent.binge.episodes} episodes of ${recent.binge.name}.`,
@@ -407,11 +407,11 @@ function personaFor(all: Period, finish: Stats["finish"], tensCountry?: string):
   if (all.binge && all.binge.episodes >= 30) tags.push("Binger");
   const name = finishRate >= 0.85 ? "The Finisher" : night ? "The Night Owl" : all.binge && all.binge.episodes >= 30 ? "The Binger"
     : avg !== undefined && avg <= 6.5 && all.scores.count >= 20 ? "The Tough Critic" : all.genres.length >= 6 && all.genres[0].share < 0.25 ? "The Explorer" : "The Regular";
-  const line = name === "The Finisher" ? `You finish ${Math.round(finishRate * 100)}% of what you start${avg ? `, and a ${Math.round(avg)} is a good score from you` : ""}.`
-    : name === "The Night Owl" ? `Most of what you watch starts after 10 p.m.`
+  const line = name === "The Finisher" ? `You finished ${Math.round(finishRate * 100)}% of completed, paused, dropped or long-inactive shows${avg ? `, and a ${Math.round(avg)} is a good score from you` : ""}.`
+    : name === "The Night Owl" ? `At least 40% of your estimated sessions start between 10 p.m. and 4 a.m.`
       : name === "The Binger" ? `${all.binge!.episodes} episodes of ${all.binge!.name} in ${words(all.binge!.days)} days.`
         : name === "The Tough Critic" ? `Your average score is ${avg}. A 10 from you means something.`
-          : name === "The Explorer" ? `No genre takes more than a quarter of your time.` : `A bit of everything, a few evenings a week.`;
+          : name === "The Explorer" ? `No genre takes more than a quarter of your time.` : `Your recorded watches are still building a picture of your taste.`;
   return { name, line, tags: tags.slice(0, 4) };
 }
 
@@ -421,7 +421,7 @@ export function buildStats(input: StatsInput): Stats {
   const evs = events(titles, facts);
   const all = period("all", evs, titles, facts, now, tz);
   const thisYear = localParts(now, tz).year;
-  const years = [...new Set(evs.filter((e) => e.t !== undefined && !e.bulk).map((e) => yearOf(e.t!, tz)))]
+  const years = [...new Set(evs.filter((e) => e.t !== undefined && !e.bulk).map((e) => yearOf(e.t!, e.dateOnly ? "UTC" : tz)))]
     .filter((y) => y >= thisYear - 2).sort((a, b) => b - a);
   if (!years.includes(thisYear)) years.unshift(thisYear);
   const periods = [all, ...years.map((y) => period(String(y), evs, titles, facts, now, tz))];
@@ -458,7 +458,7 @@ export function buildStats(input: StatsInput): Stats {
   const points: Stats["taste"]["points"] = [];
   const perYear = new Map<number, { x: number; y: number; n: number }>();
   const realYear = new Map<string, number>();
-  for (const e of evs) if (e.t !== undefined && !e.bulk) realYear.set(e.title.id, Math.max(realYear.get(e.title.id) ?? 0, yearOf(e.t, tz)));
+  for (const e of evs) if (e.t !== undefined && !e.bulk) realYear.set(e.title.id, Math.max(realYear.get(e.title.id) ?? 0, yearOf(e.t, e.dateOnly ? "UTC" : tz)));
   for (const t of enough) {
     const g = facts.get(t.id)?.genres;
     if (!g?.length) continue;

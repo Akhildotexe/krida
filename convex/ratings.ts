@@ -7,6 +7,7 @@ import { bandOf, scoreOf } from "./lib/ratings";
 import { enqueue } from "./simkl";
 import { viewingStateValidator } from "./schema";
 import { changeStatus } from "./library";
+import { invalidateStats } from "./lib/statsCache";
 
 const itemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()) });
@@ -25,6 +26,7 @@ export const save = mutation({
       throw new ConvexError("That season, episode or watch status is not valid for this title.");
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     const now = Date.now();
+    await invalidateStats(ctx, me._id);
     const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     // Scoring a movie or a season means you watched it. Scoring a whole show you don't track doesn't start it.
@@ -53,11 +55,10 @@ export const save = mutation({
     }
     // Clearing a score never removes watch history. Status is an independent choice.
     if (state !== undefined) await changeStatus(ctx, me, item, state);
-    else if (rating !== undefined && rating !== null && nextState !== undefined) {
-      const doc = { profileId: me._id, ...item, state: nextState, at: now,
-        ...(viewing?.syncedAt !== undefined ? { syncedAt: viewing.syncedAt } : {}) };
-      if (viewing) await ctx.db.replace(viewing._id, doc);
-      else await ctx.db.insert("viewing", doc);
+    else if (rating !== undefined && rating !== null && nextState !== undefined && !viewing &&
+      (item.type === "movie" ? tracked?.status !== "completed" : !tracked && season !== undefined)) {
+      // A score does not change the date or ownership of an existing watch status.
+      await ctx.db.insert("viewing", { profileId: me._id, ...item, state: nextState, at: now });
     }
     const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
     if (job?.state.kind !== "pending") {

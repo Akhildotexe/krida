@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
 import { scoreOf } from "./lib/ratings";
-import { expandWatchedAt } from "./lib/simkl";
+import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
@@ -88,7 +88,7 @@ export const trackedPage = internalQuery({
       ...page,
       page: page.page.map((t) => ({
         id: t.id, type: t.type, name: t.name, poster: t.poster, year: t.year, status: t.status, rating: t.rating,
-        watchedEpisodes: t.watchedEpisodes, totalEpisodes: t.totalEpisodes, watchedAt: t.watchedAt, runtime: t.runtime,
+        watchedEpisodes: t.watchedEpisodes, totalEpisodes: t.totalEpisodes, watched: t.watched, watchedAt: t.watchedAt, runtime: t.runtime,
         lastWatchedAt: t.lastWatchedAt, addedAt: t.addedAt,
       })),
     };
@@ -144,7 +144,7 @@ export const rest = internalQuery({
       feedback: feedback.map((f) => ({ id: f.id, type: f.type, name: f.name, poster: f.poster, score: scoreOf(f) })),
       viewing: viewing.map((r) => ({ id: r.id, type: r.type, name: r.name, poster: r.poster, state: r.state, at: r.at })),
       library: library.map((l) => ({ id: l.imdbId, type: l.type, name: l.name, poster: l.poster, year: l.year, addedAt: l.addedAt })),
-      unwatched, timeZone: row?.timeZone, friend,
+      unwatched, timeZone: row?.timeZone, revision: row?.revision ?? 0, friend,
     };
   },
 });
@@ -182,10 +182,15 @@ export const putFacts = internalMutation({
 });
 
 export const save = internalMutation({
-  args: { profileId: v.id("profiles"), stats: statsValidator },
+  args: { profileId: v.id("profiles"), stats: statsValidator, revision: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { profileId, stats }) => {
+  handler: async (ctx, { profileId, stats, revision }) => {
     const row = await ctx.db.query("wrapped").withIndex("by_profile", (q) => q.eq("profileId", profileId)).first();
+    if ((row?.revision ?? 0) !== (revision ?? 0)) {
+      const jobId = await ctx.scheduler.runAfter(0, internal.wrapped.compute, { profileId });
+      if (row) await ctx.db.patch(row._id, { jobId });
+      return null;
+    }
     const doc = { version: STATS_VERSION, computedAt: Date.now(), stats };
     if (row) await ctx.db.patch(row._id, { ...doc, jobId: undefined });
     else await ctx.db.insert("wrapped", { profileId, ...doc });
@@ -238,9 +243,9 @@ export const compute = internalAction({
   returns: v.null(),
   handler: async (ctx, { profileId }) => {
     const now = Date.now();
+    const rest = await ctx.runQuery(internal.wrapped.rest, { profileId });
     const tracked = await pages((cursor) => ctx.runQuery(internal.wrapped.trackedPage, { profileId, cursor }));
     const progress = await pages((cursor) => ctx.runQuery(internal.wrapped.progressPage, { profileId, cursor }));
-    const rest = await ctx.runQuery(internal.wrapped.rest, { profileId });
     const titles = assemble(tracked, progress, rest);
     const facts = await gatherFacts(ctx, titles);
     const stats = buildStats({
@@ -248,14 +253,14 @@ export const compute = internalAction({
       friend: rest.friend ? { ...rest.friend, scores: new Map(rest.friend.scores) } : undefined,
       kridaSince: progress.reduce<number | undefined>((a, p) => (a === undefined || p.startedAt < a ? p.startedAt : a), undefined),
     });
-    await ctx.runMutation(internal.wrapped.save, { profileId, stats });
+    await ctx.runMutation(internal.wrapped.save, { profileId, stats, revision: rest.revision });
     return null;
   },
 });
 
 type TrackedRow = {
   id: string; type: "movie" | "series"; name: string; poster?: string; year?: string; status: Doc<"tracked">["status"];
-  rating?: number; watchedEpisodes?: number; totalEpisodes?: number; watchedAt?: string; runtime?: number;
+  rating?: number; watchedEpisodes?: number; totalEpisodes?: number; watched?: string; watchedAt?: string; runtime?: number;
   lastWatchedAt?: number; addedAt?: number;
 };
 type ProgressRow = {
@@ -281,9 +286,13 @@ export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: R
   for (const t of tracked) {
     if (t.status === "plantowatch" || hiddenBy(unwatched, t.id, t.lastWatchedAt)) continue;
     const dated = expandWatchedAt(t.watchedAt).map((e): WatchEvent => ({ t: e.t, key: `${t.id}:${e.key}` }));
+    const datedByKey = new Map(dated.map((e) => [e.key, e]));
+    const keys = [...new Set([...expandEpisodes(t.watched).map((k) => `${t.id}:${k}`), ...datedByKey.keys()])];
+    const seriesEvents: WatchEvent[] = keys.map((key) => datedByKey.get(key) ?? { key });
+    for (let i = seriesEvents.length; i < (t.watchedEpisodes ?? 0); i++) seriesEvents.push({ key: `${t.id}:?${i}` });
     const events: WatchEvent[] = t.type === "movie"
       ? t.status === "completed" ? [{ t: t.lastWatchedAt, key: t.id }] : []
-      : dated.length ? dated : Array.from({ length: t.watchedEpisodes ?? 0 }, (_, i) => ({ key: `${t.id}:?${i}` }));
+      : seriesEvents;
     titles.set(t.id, {
       id: t.id, type: t.type, name: t.name, poster: t.id.startsWith("tt") ? undefined : t.poster, year: t.year,
       anime: t.id.startsWith("kitsu:"), status: t.status, score: scoreFor(t.id, t.rating),
@@ -303,8 +312,12 @@ export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: R
       status: p.type === "movie" ? (p.finished ? "completed" : "watching") : "watching", score: scoreFor(p.imdbId), events: [],
       lastWatchedAt: p.updatedAt,
     } satisfies StatTitle;
-    title.events = [...title.events.filter((e) => e.key !== key), event];
-    if (!titles.has(p.imdbId) && p.type === "series") title.watchedEpisodes = new Set(title.events.map((e) => e.key)).size;
+    // Without episode identities, preserve the imported count and use Krida to date one unknown entry.
+    const unknown = p.type === "series" && !title.events.some((e) => e.key === key)
+      ? title.events.find((e) => e.key.startsWith(`${p.imdbId}:?`))?.key : undefined;
+    title.events = [...title.events.filter((e) => e.key !== key && e.key !== unknown), event];
+    if (p.type === "series") title.watchedEpisodes = Math.max(title.watchedEpisodes ?? 0,
+      title.events.filter((e) => !e.krida || progress.some((r) => r.finished && episodeKey(r.imdbId, r.season, r.episode) === e.key)).length);
     if (p.type === "movie" && p.finished) title.status = "completed";
     title.lastWatchedAt = Math.max(title.lastWatchedAt ?? 0, p.updatedAt);
     titles.set(p.imdbId, title);

@@ -11,11 +11,14 @@ import { viewingStateValidator } from "./schema";
 import { syncableStatus } from "./lib/watchStatus";
 import { watchedEnough } from "./lib/stats";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
+import { invalidateStats } from "./lib/statsCache";
+import { expandEpisodes } from "./lib/simkl";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
 
 export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: Infer<typeof statusItemValidator>, state: Doc<"viewing">["state"]) {
+  await invalidateStats(ctx, me._id);
   if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
   const now = Date.now();
   const row = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
@@ -422,6 +425,25 @@ export const toRate = query({
       .map((f) => [f.id, scoreOf(f)]));
     const tracked = (await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl")).collect())
       .filter((t) => t.status !== "plantowatch" && !hiddenBy(unwatched, t.id, t.lastWatchedAt));
+    const progress = await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", me._id)).order("desc").take(400);
+    const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect();
+    const statuses = new Map(viewing.map((row) => [row.id, row]));
+    // Imported counts can lag local playback. Merge episode identities before deciding whether to ask.
+    for (const t of tracked) {
+      const local = progress.filter((p) => p.media.imdbId === t.id && p.finished && !hiddenBy(unwatched, t.id, p.updatedAt));
+      if (local.length) {
+        const known = new Set(expandEpisodes(t.watched));
+        for (const p of local) if (p.media.episode !== undefined) known.add(`${t.id.startsWith("kitsu:") ? 1 : p.media.season ?? 1}:${p.media.episode}`);
+        t.watchedEpisodes = Math.max(t.watchedEpisodes ?? 0, known.size, local.length);
+        if (t.type === "movie") t.status = "completed";
+        t.lastWatchedAt = Math.max(t.lastWatchedAt ?? 0, ...local.map((p) => p.updatedAt));
+      }
+      const view = statuses.get(t.id);
+      if (view && !hiddenBy(unwatched, t.id, view.at)) {
+        t.status = view.state === "rewatching" ? "completed" : view.state;
+        if (!t.lastWatchedAt && view.state === "completed") t.lastWatchedAt = view.at;
+      }
+    }
     // A day with this many titles was a bulk import, not a day of watching.
     const perDay = new Map<string, number>();
     for (const t of tracked) if (t.lastWatchedAt) {
@@ -448,7 +470,6 @@ export const toRate = query({
       });
     }
     // Finished in Krida (or marked finished there) but not on Simkl.
-    const progress = await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", me._id)).order("desc").take(400);
     const local = new Map<string, { media: Doc<"progress">["media"]; episodes: Set<string>; at: number; finished: boolean }>();
     for (const p of progress) {
       if (seen.has(p.media.imdbId) || hiddenBy(unwatched, p.media.imdbId, p.updatedAt)) continue;
@@ -456,21 +477,22 @@ export const toRate = query({
       if (p.finished) { cur.episodes.add(p.media.videoId); cur.finished = true; }
       local.set(p.media.imdbId, cur);
     }
-    const viewing = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect();
     for (const view of viewing) {
       if (seen.has(view.id) || view.state !== "completed" || hiddenBy(unwatched, view.id, view.at) || local.has(view.id)) continue;
       local.set(view.id, { media: { type: view.type, imdbId: view.id, videoId: view.id, name: view.name, poster: view.poster }, episodes: new Set(), at: view.at, finished: true });
     }
     for (const [id, l] of local) {
       if (!unrated(id)) continue;
-      const done = viewing.some((view) => view.id === id && view.state === "completed");
+      const view = statuses.get(id);
+      if (view?.state === "plantowatch") continue;
+      const done = view?.state === "completed" || view?.state === "rewatching";
       const enough = l.media.type === "movie" ? l.finished : done || l.episodes.size >= 3;
       if (!enough) {
         if (l.media.type === "series") tooFew.push(l.media.name);
         continue;
       }
-      items.push({ id, type: l.media.type, name: l.media.name, poster: l.media.poster, year: l.media.year, group: "recent",
-        status: "completed", watchedEpisodes: l.media.type === "series" ? l.episodes.size || undefined : undefined, at: l.at, onSimkl: false });
+      items.push({ id, type: l.media.type, name: l.media.name, poster: l.media.poster, year: l.media.year, group: l.media.type === "movie" || done ? "recent" : "partway",
+        status: l.media.type === "movie" || done ? "completed" : view?.state === "dropped" ? "dropped" : view?.state === "hold" ? "hold" : "watching", watchedEpisodes: l.media.type === "series" ? l.episodes.size || undefined : undefined, at: l.at, onSimkl: false });
     }
     items.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
     const days = [...bulkDays].sort();
@@ -481,7 +503,18 @@ export const toRate = query({
 const unwatchItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), year: v.optional(v.string()) });
 
+export const unwatchWarnings = query({
+  args: { token: v.string() },
+  returns: v.array(v.object({ ...unwatchItemValidator.fields, error: v.string() })),
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    const rows = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", me._id)).take(2000);
+    return rows.filter((r) => r.syncError).map((r) => ({ id: r.id, type: r.type, name: r.name, error: r.syncError! }));
+  },
+});
+
 async function refreshPicks(ctx: MutationCtx, me: Doc<"profiles">) {
+  await invalidateStats(ctx, me._id);
   const job = me.recsJobId ? await ctx.db.system.get(me.recsJobId) : null;
   if (job?.state.kind !== "pending") {
     const recsJobId = await ctx.scheduler.runAfter(8_000, internal.recs.computeAll, {});

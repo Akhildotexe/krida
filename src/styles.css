@@ -26,6 +26,10 @@
   /* Orange, kept clear of the marigold accent so a warning never reads as "selected". */
   --color-warning: oklch(0.78 0.14 50);
   --color-danger: oklch(0.7 0.17 25);
+  /* Chart series for Library stats (anime, shows, movies), in this order. Checked for color-blind separation. */
+  --color-anime: #d55181;
+  --color-show: #3987e5;
+  --color-movie: #199e70;
 
   --font-sans: "Inter Variable", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Fraunces Variable", Georgia, serif;

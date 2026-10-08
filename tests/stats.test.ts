@@ -78,6 +78,12 @@ describe("bulk marking", () => {
 });
 
 describe("time zones", () => {
+  test("date-only marks keep their calendar month in a western time zone", () => {
+    const movie = title({ id: "tt11", type: "movie", runtime: 100, events: [{ key: "tt11", t: at("2026-01-01T00:00:00Z") }] });
+    const result = stats([movie], new Map(), "America/New_York");
+    expect(result.periods.find((p) => p.key === "2026")!.months[0].movie).toBe(100);
+    expect(result.periods[0].sessions).toBe(0);
+  });
   test("hours are local to the profile", () => {
     expect(localParts(at("2026-04-24T03:00:00Z"), "America/Chicago").hour).toBe(22);
     const show = title({ id: "tt1", runtime: 25, events: evening("tt1", "2026-04-24T03:25:00Z", 2) });
@@ -98,11 +104,16 @@ describe("streaks and gaps", () => {
     const b = title({ id: "tt2", type: "movie", runtime: 100, events: [{ t: at("2026-08-24T02:00:00Z"), key: "tt2" }] });
     const s = stats([a, b]);
     expect(s.periods.find((p) => p.key === "2026")!.gap).toMatchObject({ days: 77 });
-    expect(s.insights.find((i) => i.key === "gap")!.title).toBe("Eleven weeks of nothing.");
+    expect(s.insights.find((i) => i.key === "gap")!.title).toBe("Eleven weeks without a watch logged.");
   });
 });
 
 describe("insights", () => {
+  test("unknown countries cannot support an every-film claim", () => {
+    const films = Array.from({ length: 5 }, (_, i) => title({ id: `tt${i}`, type: "movie", score: 10, events: [{ key: `tt${i}` }] }));
+    const facts = new Map(films.slice(0, 4).map((t): [string, Facts] => [t.id, { genres: ["Drama"], cast: [], director: [], country: "India" }]));
+    expect(stats(films, facts).insights.some((i) => i.key === "tensCountry")).toBe(false);
+  });
   const aot = ["Attack on Titan", "Attack on Titan Season 2", "Attack on Titan Season 3 (part 1)", "Attack on Titan Season 3 (part 2)",
     "Attack on Titan Final Season", "Attack on Titan The Final Season"].map((name, i) => title({ id: `kitsu:${100 + i}`, name, anime: true, score: 10, watchedEpisodes: 12 }));
   const others = Array.from({ length: 13 }, (_, i) => title({ id: `tt9${i}`, name: ["Up", "Jersey", "Fidaa", "Majili", "Dookudu", "Maharaja", "Ninnu Kori", "Mazaka", "Dragon", "Court", "Mathu Vadalara", "Lucky Baskhar", "Tourist Family"][i], type: "movie", score: 10, events: [{ key: `tt9${i}` }] }));
@@ -141,7 +152,7 @@ describe("insights", () => {
     ];
     const s = stats(anime);
     expect(s.finish).toMatchObject({ animeStarted: 20, animeFinished: 19 });
-    expect(s.insights.find((i) => i.key === "finish")!.title).toBe("You finish 95% of the anime you start.");
+    expect(s.insights.find((i) => i.key === "finish")!.title).toBe("19 of 20 settled anime are finished.");
     expect(s.persona.name).toBe("The Finisher");
   });
 
@@ -200,5 +211,25 @@ describe("assembling history", () => {
   test("a scored title with no other history still counts as seen", () => {
     const [t] = assemble([], [], { ...rest, feedback: [{ id: "tt7", type: "movie", name: "Rated", score: 8 }] });
     expect(t).toMatchObject({ status: "completed", score: 8 });
+  });
+
+  test("partial episode dates keep undated episodes and deduplicate local playback", () => {
+    const mixed = { ...tracked, watchedEpisodes: 3, watched: "1:1-3", watchedAt: tracked.watchedAt.split(",")[0] };
+    const progress = [{ imdbId: "tt1", type: "series" as const, name: "Show", season: 1, episode: 2,
+      position: 2400, duration: 2400, finished: true, startedAt: now, updatedAt: now }];
+    const [t] = assemble([mixed], progress, rest);
+    expect(t.events).toHaveLength(3);
+    expect(t.events.filter((e) => e.t === undefined)).toHaveLength(1);
+    expect(stats([t]).periods[0].minutes).toBe(120);
+  });
+
+  test("local episode counts accumulate and partial movies are not finished movies", () => {
+    const progress = [1, 2, 3].map((episode) => ({ imdbId: "tt8", type: "series" as const, name: "Show", season: 1, episode,
+      position: 2400, duration: 2400, finished: true, startedAt: now, updatedAt: now }));
+    const [t] = assemble([], progress, rest);
+    expect(t.watchedEpisodes).toBe(3);
+    expect(watchedEnough(t)).toBe(true);
+    const [movie] = assemble([], [{ ...progress[0], imdbId: "tt9", type: "movie", finished: false }], rest);
+    expect(stats([movie]).periods[0]).toMatchObject({ movies: 0, minutes: 40 });
   });
 });

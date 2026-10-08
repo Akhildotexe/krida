@@ -5,6 +5,7 @@ import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { enqueue } from "../convex/simkl";
+import { buildStats } from "../convex/lib/stats";
 import type { Doc } from "../convex/_generated/dataModel";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -68,6 +69,18 @@ describe("to rate", () => {
 });
 
 describe("didn't watch it", () => {
+  test("a rejected removal stays visible with a retry warning", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ id: movie.id, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    vi.setSystemTime(now + 50_000);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ not_found: { movies: [{ ids: { imdb: movie.id } }] } })));
+    await t.action(internal.simkl.flush, { profileId });
+    expect(await t.query(api.library.unwatchWarnings, { token })).toMatchObject([{ id: movie.id, error: expect.stringContaining("couldn't remove") }]);
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect(await t.query(api.library.unwatchWarnings, { token })).toEqual([]);
+  });
+
   test("hides the title everywhere and asks Simkl to forget it, replacing a pending watch", async () => {
     const { t, profileId, tracked, outbox } = await fixture();
     await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
@@ -125,6 +138,15 @@ describe("didn't watch it", () => {
 });
 
 describe("scores and statuses", () => {
+  test("rating an imported completed title preserves its diary date", async () => {
+    const { t, tracked } = await fixture();
+    const at = now - 90 * 86_400_000;
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: at });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).watched[0].at).toBe(at);
+    expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toEqual([]);
+  });
+
   test("scoring a show you don't track doesn't put it in Watching", async () => {
     const { t } = await fixture();
     await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, rating: 8 });
@@ -148,6 +170,34 @@ describe("scores and statuses", () => {
 });
 
 describe("stats", () => {
+  test("correcting history hides the cache and rejects a computation started before the correction", async () => {
+    const { t, profileId, tracked } = await fixture();
+    const stats = buildStats({ now, titles: [], facts: new Map() });
+    await t.mutation(internal.wrapped.save, { profileId, stats, revision: 0 });
+    await tracked({ id: movie.id, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect((await t.query(api.wrapped.get, { token, now })).stats).toBeUndefined();
+    await t.mutation(internal.wrapped.save, { profileId, stats, revision: 0 });
+    expect((await t.query(api.wrapped.get, { token, now })).stats).toBeUndefined();
+    await t.mutation(internal.wrapped.save, { profileId, stats, revision: 1 });
+    expect((await t.query(api.wrapped.get, { token, now })).stats).toBeDefined();
+  });
+
+  test("local episodes supplement imported history without presenting a whole show as finished", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ id: "tt12", type: "series", status: "watching", watchedEpisodes: 1, totalEpisodes: 8, watched: "1:1" });
+    await t.run(async (ctx) => {
+      for (const episode of [1, 2, 3]) await ctx.db.insert("progress", { profileId,
+        media: { imdbId: "tt12", videoId: `tt12:1:${episode}`, type: "series", name: "Local show", season: 1, episode },
+        position: 2400, duration: 2400, finished: true, updatedAt: now,
+      });
+    });
+    const result = await t.query(api.library.toRate, { token });
+    expect(result.items).toMatchObject([{ id: "tt12", status: "watching", group: "partway", watchedEpisodes: 3 }]);
+    await t.mutation(api.library.setStatus, { token, item: { id: "tt12", type: "series", name: "Local show" }, state: "plantowatch" });
+    expect((await t.query(api.library.toRate, { token })).items).toEqual([]);
+  });
+
   test("compute stores stats the query can read, and opening Stats only recomputes when stale", async () => {
     const { t, profileId, tracked } = await fixture();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ meta: { genres: ["Drama"], cast: ["Toshiro Mifune"], director: ["Akira Kurosawa"], country: "Japan", runtime: "207 min" } })));

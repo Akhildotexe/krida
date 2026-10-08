@@ -1,126 +1,68 @@
-import { useState } from "react";
-import { useQuery } from "convex/react";
+﻿import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, PlayCircleIcon } from "@phosphor-icons/react";
+import { SparkleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
-import { art } from "../lib/cinemeta";
-import { PosterCard, TypeBadge } from "../components/artwork";
-import { CardActions } from "../components/actions";
-import { ButtonLink, EmptyState, Segmented, Spinner } from "../components/ui";
+import type { Kind } from "../lib/library";
+import { Button } from "../components/ui";
+import { KindFilter, LibraryTabs } from "../components/library/shared";
+import { UpNext } from "../components/library/UpNext";
+import { MyList, Watched } from "../components/library/Watched";
+import { ToRate } from "../components/library/ToRate";
+import { UnwatchWarnings } from "../components/library/UnwatchWarnings";
+import { StatsView } from "../components/library/Stats";
+import { Wrapped } from "../components/library/Wrapped";
 
-type Tab = "all" | "list" | "watching" | "watched" | "rewatching" | "hold" | "dropped";
-type Kind = "all" | "movie" | "series";
-
-const EMPTY: Record<Tab, { icon: React.ReactNode; title: string; description: string }> = {
-  all: { icon: <BookmarkSimpleIcon />, title: "Your library starts here", description: "Use + on any title to choose a watch status, or connect Simkl in Settings to bring your history here." },
-  rewatching: { icon: <PlayCircleIcon />, title: "Nothing you're rewatching", description: "Choose Rewatching on a title to keep it here. Your original watched history is kept." },
-  hold: { icon: <PlayCircleIcon />, title: "Nothing on hold", description: "Choose On hold when you want to take a break. Your progress will be kept." },
-  dropped: { icon: <CheckCircleIcon />, title: "Nothing dropped", description: "Titles you mark Dropped, here or on Simkl, show up here." },
-  list: {
-    icon: <BookmarkSimpleIcon />,
-    title: "Nothing saved yet",
-    description: "Choose Plan to watch from + on a title to save it for later. Your Simkl watchlist shows up here too once it’s connected.",
-  },
-  watching: {
-    icon: <PlayCircleIcon />,
-    title: "Nothing in progress",
-    description: "Shows and movies you’ve started, here or on Simkl, wait here with where you left off.",
-  },
-  watched: {
-    icon: <CheckCircleIcon />,
-    title: "Nothing watched yet",
-    description: "What you finish here, and everything you’ve marked watched on Simkl, collects here.",
-  },
-};
-
-/** My list, what you're in the middle of, and what you've watched, from Krida and Simkl together. */
+type Tab = "next" | "list" | "watched" | "rate" | "stats";
+const tabs: Tab[] = ["next", "list", "watched", "rate", "stats"];
 export function Library() {
-  const { token } = useAuthed();
+  const { token, me } = useAuthed();
   const data = useQuery(api.library.overview, { token, separateStatuses: true });
-  return <LibraryView data={data} />;
+  return <LibraryView key={me._id} data={data} />;
 }
-
 export function LibraryView({ data }: { data: FunctionReturnType<typeof api.library.overview> | undefined }) {
-  const [tab, setTab] = useState<Tab>("all");
+  const { token, me } = useAuthed();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab") as Tab;
+  const tab = tabs.includes(requested) ? requested : "next";
+  const setTab = (next: Tab) => setParams({ tab: next }, { replace: true });
   const [kind, setKind] = useState<Kind>("all");
-
-  const all = data ? [...new Map([data.list, data.watched, data.hold, data.dropped, data.watching, data.rewatching].flat().map((item) => [item.id, item])).values()].sort((a, b) => b.at - a.at) : [];
-  const items = tab === "all" ? all : data?.[tab] ?? [];
-  const shown = items.filter((i) => kind === "all" || i.type === kind);
-  const label = { all: "your library", list: "My list", watching: "Watching", watched: "Watched", rewatching: "Rewatching", hold: "On hold", dropped: "Dropped" }[tab];
-
-  return (
-    <main className="flex flex-col gap-6 px-4 pt-20 pb-16 md:px-12 md:pt-24">
-      <h1 className="text-display font-semibold">Library</h1>
-      <div className="flex min-w-0 flex-col gap-3">
-        <Segmented
-          label="Library section"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "all", label: "All", count: data ? all.length : undefined },
-            { value: "list", label: "My list", count: data?.list.length },
-            { value: "watching", label: "Watching", count: data?.watching.length },
-            { value: "watched", label: "Watched", count: data?.watched.length },
-            { value: "rewatching", label: "Rewatching", count: data?.rewatching.length },
-            { value: "hold", label: "On hold", count: data?.hold.length },
-            { value: "dropped", label: "Dropped", count: data?.dropped.length },
-          ]}
-        />
-        <Segmented
-          label="Type"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "all", label: "All" },
-            { value: "movie", label: "Movies" },
-            { value: "series", label: "Shows" },
-          ]}
-        />
-      </div>
-
-      {data === undefined ? (
-        <div className="grid h-64 place-items-center">
-          <Spinner className="text-fg-faint" />
-        </div>
-      ) : shown.length === 0 ? (
-        items.length > 0 ? (
-          <EmptyState
-            title={`No ${kind === "movie" ? "movies" : "shows"} here`}
-            description={`Everything in ${label} is the other type.`}
-          />
-        ) : (
-          <EmptyState
-            icon={EMPTY[tab].icon}
-            title={EMPTY[tab].title}
-            description={EMPTY[tab].description}
-            action={
-              tab === "list" || tab === "all" ? (
-                <ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>
-                  Find something
-                </ButtonLink>
-              ) : undefined
-            }
-          />
-        )
-      ) : (
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7">
-          {shown.map((i, n) => (
-            <li key={i.id} className="rise-in" style={{ ["--i" as string]: Math.min(n, 10) }}>
-              <PosterCard
-                to={`/title/${i.type}/${i.id}`}
-                poster={i.poster ?? art.poster(i.id)}
-                title={i.name}
-                subtitle={i.note}
-                progress={"progress" in i ? i.progress : undefined}
-                badge={kind === "all" ? <TypeBadge type={i.type} /> : undefined}
-                actions={<CardActions item={i} undo={tab === "list"} />}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
-  );
+  const [wrapped, setWrapped] = useState(false);
+  const [now] = useState(Date.now);
+  const [refreshError, setRefreshError] = useState(false);
+  const backlog = useQuery(api.library.toRate, { token });
+  const result = useQuery(api.wrapped.get, { token, now });
+  const refresh = useMutation(api.wrapped.refreshSoon);
+  const refreshStats = () => {
+    setRefreshError(false);
+    void refresh({ token, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => setRefreshError(true));
+  };
+  useEffect(() => {
+    if (tab === "stats" || wrapped) void refresh({ token, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => setRefreshError(true));
+  }, [tab, wrapped, refresh, token]);
+  const total = data ? new Set([data.watched, data.watching, data.list, data.rewatching, data.hold, data.dropped].flat().map((i) => i.id)).size : undefined;
+  return <main className="mx-auto flex max-w-[1600px] flex-col gap-7 px-4 pt-20 pb-16 md:px-12 md:pt-24">
+    <header className="flex flex-wrap items-end justify-between gap-5">
+      <div><p className="mb-2 text-caption text-fg-faint">{me.name}'s collection</p>
+        <h1 className="font-display text-display font-semibold">Your Library</h1>
+        <p className="mt-2 text-body text-fg-muted">{total === undefined ? "Gathering your titles…" : total ? `${total.toLocaleString()} titles. The ones you finish, the ones you return to, and what comes next.` : "A place for everything you watch."}</p></div>
+      <Button icon={<SparkleIcon />} onClick={() => setWrapped(true)}>Your Wrapped</Button>
+    </header>
+    <LibraryTabs value={tab} onChange={setTab} options={[
+      { value: "next", label: "Up next", count: data ? data.watching.length + data.rewatching.length : undefined },
+      { value: "list", label: "My list", count: data?.list.length }, { value: "watched", label: "Watched", count: data?.watched.length },
+      { value: "rate", label: "To rate", count: backlog?.items.length }, { value: "stats", label: "Stats" },
+    ]} />
+    {tab !== "stats" && <div className="self-start"><KindFilter value={kind} onChange={setKind} /></div>}
+    <div role="tabpanel" id={`library-panel-${tab}`} aria-labelledby={`library-tab-${tab}`} className="min-w-0">
+      {tab === "stats" ? <StatsView result={result} error={refreshError} onRefresh={refreshStats} onWrapped={() => setWrapped(true)} />
+        : tab === "rate" ? <><UnwatchWarnings /><ToRate kind={kind} /></>
+          : data === undefined ? <div aria-busy="true" className="space-y-5"><p role="status" className="text-body text-fg-muted">Loading your Library…</p><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton aspect-video rounded-card" />)}</div></div>
+            : tab === "next" ? <UpNext data={data} kind={kind} /> : tab === "list" ? <MyList data={data} kind={kind} />
+              : <Watched data={data} kind={kind} unrated={backlog?.items.length} onRate={() => setTab("rate")} />}
+    </div>
+    {wrapped && <Wrapped stats={result?.stats} name={me.name} computing={result?.computing} onClose={() => setWrapped(false)} onRefresh={refreshStats} />}
+  </main>;
 }
