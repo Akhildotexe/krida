@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { animate, motion, useMotionValue } from "motion/react";
+import { animate, AnimatePresence, motion, useMotionValue } from "motion/react";
 import { PlayIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
 import { AmbientTrailer } from "./ambientTrailer";
@@ -12,15 +12,24 @@ import { trailerIds } from "../lib/trailers";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
 
-// Resting this long on a poster opens it; once one is open, its neighbours open almost at once.
-const DWELL_MS = 900;
+// Resting this long on a poster opens it; once one is open, its neighbours open almost at once. Resting means
+// settling on the artwork: drifting further than REST_PX starts the wait over, so travelling across a poster
+// to its buttons never opens it (hover intent; 700 ms is Radix's hover card delay, for content this rich).
+const DWELL_MS = 700;
+const REST_PX = 12;
+// Leaving keeps it open this long, so slipping off an edge and back doesn't fold the row and open it again.
+const CLOSE_DELAY_MS = 300;
 const WARM_MS = 180;
 const WARM_FOR_MS = 600;
-// YouTube's player starts loading partway through the rest, out of sight, so the trailer is further along when it opens.
-const PRIME_MS = 400;
+// YouTube's player starts loading early in the rest, out of sight: its own overlay only fades about 3 s after
+// playback starts, so every moment before the poster opens is waiting the viewer doesn't see.
+const PRIME_MS = 150;
 // Grows with a little give and settles quietly; closing is quicker and doesn't bounce.
 const OPEN = { type: "spring", visualDuration: 0.42, bounce: 0.25 } as const;
 const CLOSE = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
+// Buttons arriving with the preview settle from 0.9 by its right edge; leaving, they just fade, twice as fast.
+const ARRIVE = { initial: { opacity: 0, scale: 0.9 }, animate: { opacity: 1, scale: 1 } } as const;
+const LEAVE = { opacity: 0, transition: { duration: 0.1, ease: "easeIn" } } as const;
 
 export type PreviewItem = {
   id: string;
@@ -61,6 +70,11 @@ export function ExpandingPoster({
   const geometry = useRef({ base: 0, target: 0, shift: 0 });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const primer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const closer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Where the current rest began.
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  // Closes it now, while it's waiting out CLOSE_DELAY_MS.
+  const closeNow = useRef<(() => void) | null>(null);
   const [warm, setWarm] = useState(false);
   const [primed, setPrimed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -95,6 +109,8 @@ export function ExpandingPoster({
     return () => {
       clearTimeout(timer.current);
       clearTimeout(primer.current);
+      clearTimeout(closer.current);
+      if (closeNow.current) leaving.delete(closeNow.current);
       motionRef.current?.stop();
       if (!el) return;
       if (scroller) setShift(scroller, el, 0);
@@ -103,13 +119,18 @@ export function ExpandingPoster({
   }, []);
 
   const expand = () => {
+    // One open poster at a time: another one still waiting to close goes now.
+    for (const close of [...leaving]) close();
     const el = root.current;
     const scroller = el?.closest<HTMLElement>("[data-rail]");
     if (!el || !scroller) return;
     const base = opened.get(el) ?? el.offsetWidth;
     const target = Math.round(((base * 3) / 2) * (16 / 9));
     const shift = shiftFor(el, scroller, target);
-    if (shift === null) return;
+    if (shift === null) {
+      setPrimed(false);
+      return;
+    }
     geometry.current = { base, target, shift };
     if (!opened.has(el)) width.set(base);
     setRest(base);
@@ -138,24 +159,48 @@ export function ExpandingPoster({
     });
   };
 
+  /** Forgets the rest so far, and the trailer loading for it. */
+  const cancelOpening = () => {
+    clearTimeout(timer.current);
+    clearTimeout(primer.current);
+    timer.current = undefined;
+    anchor.current = null;
+    if (!open) setPrimed(false);
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     // Only a moving mouse counts: a poster that slides under a still pointer as the row makes room stays shut.
     if (!enabled || e.pointerType !== "mouse" || (e.movementX === 0 && e.movementY === 0)) return;
     if (!warm) setWarm(true);
-    if (open || timer.current) return;
+    if (open) return;
+    // The buttons act on the title without opening it, however long the pointer stays on them.
+    if ((e.target as Element).closest("[data-card-actions]")) return cancelOpening();
+    const at = { x: e.clientX, y: e.clientY };
+    const from = anchor.current;
+    if (timer.current && from && Math.hypot(at.x - from.x, at.y - from.y) <= REST_PX) return;
+    clearTimeout(timer.current);
+    clearTimeout(primer.current);
+    anchor.current = at;
     const warmRow = opened.size > 0 || performance.now() - lastClosedAt < WARM_FOR_MS;
-    primer.current = setTimeout(() => setPrimed(true), warmRow ? 0 : PRIME_MS);
+    if (!primed) primer.current = setTimeout(() => setPrimed(true), warmRow ? 0 : PRIME_MS);
     timer.current = setTimeout(() => {
       timer.current = undefined;
+      // Not under a status or rating menu that's open.
+      if (root.current?.querySelector("[aria-expanded=true]")) return cancelOpening();
       expand();
     }, warmRow ? WARM_MS : DWELL_MS);
   };
 
+  /** Calls off a close that's waiting, when the pointer comes back in time. */
+  const stay = () => {
+    if (!closeNow.current) return;
+    leaving.delete(closeNow.current);
+    closeNow.current = null;
+    clearTimeout(closer.current);
+  };
+
   const onPointerLeave = () => {
-    clearTimeout(timer.current);
-    clearTimeout(primer.current);
-    timer.current = undefined;
-    if (!open) setPrimed(false);
+    cancelOpening();
     // A rating or status menu opened from the card keeps it open until the pointer is really gone.
     if (root.current?.querySelector("[aria-expanded=true]")) {
       const watch = (e: PointerEvent) => {
@@ -167,7 +212,14 @@ export function ExpandingPoster({
       document.addEventListener("pointermove", watch);
       return;
     }
-    collapse();
+    if (!open) return collapse();
+    const close = () => {
+      stay();
+      collapse();
+    };
+    closeNow.current = close;
+    leaving.add(close);
+    closer.current = setTimeout(close, CLOSE_DELAY_MS);
   };
 
   const restHeight = (rest * 3) / 2;
@@ -184,7 +236,10 @@ export function ExpandingPoster({
       style={sized ? { width } : undefined}
       data-preview={open ? "open" : "closed"}
       onPointerMove={onPointerMove}
+      onPointerEnter={stay}
       onPointerLeave={onPointerLeave}
+      // A click anywhere on a closed poster (a button, or on the way to the title page) means it shouldn't open.
+      onPointerDown={() => !open && cancelOpening()}
     >
       <Link
         to={to}
@@ -226,7 +281,7 @@ export function ExpandingPoster({
             />
           </div>
           {(primed || sized) && ids.length > 0 && (
-            <AmbientTrailer ids={ids} active={primed || open} muted={!sound} onShown={setShown} className={open ? undefined : "opacity-0!"} />
+            <AmbientTrailer ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
           )}
           <div
             aria-hidden
@@ -275,36 +330,55 @@ export function ExpandingPoster({
         {!sized && (
           <>
             <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
-            {score && hasScores && <ScoreStack source={score} className="absolute bottom-2 left-2 [@media(hover:none)]:hidden" />}
+            {/* With previews, scores wait for the preview, which shows them beside the title. */}
+            {score && hasScores && !enabled && <ScoreStack source={score} className="absolute bottom-2 left-2 [@media(hover:none)]:hidden" />}
           </>
         )}
         <div
+          data-card-actions
           className={cx(
             "absolute right-2 bottom-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
             "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
           )}
         >
-          {shown && (
-            <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" className="min-h-11 min-w-11" onClick={() => setSound(!sound)}>
-              {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
-            </IconButton>
-          )}
-          {open && (
-            <button
-              aria-label={`Play ${item.name}`}
-              title="Play"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                await onPlay();
-                setBusy(false);
-              }}
-              className="press grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
-            >
-              {busy ? <Spinner /> : <PlayIcon weight="fill" className="translate-x-px" />}
-            </button>
-          )}
+          <AnimatePresence initial={false}>
+            {shown && (
+              <motion.div key="sound" {...ARRIVE} exit={LEAVE} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+                <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" className="min-h-11 min-w-11" onClick={() => setSound(!sound)}>
+                  {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
+                </IconButton>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {actions}
+          {/* Play comes in last, in the corner: it grows its own room with the poster's spring, so the buttons
+              beside it slide aside instead of jumping. The motion sits on the wrapper so the button keeps its press. */}
+          <AnimatePresence initial={false}>
+            {open && (
+              <motion.div
+                key="play"
+                className="flex shrink-0 origin-right justify-end"
+                initial={{ ...ARRIVE.initial, width: 0, marginLeft: -6 }}
+                animate={{ ...ARRIVE.animate, width: 44, marginLeft: 0 }}
+                exit={{ ...LEAVE, width: 0, marginLeft: -6, transition: { ...CLOSE, opacity: LEAVE.transition } }}
+                transition={OPEN}
+              >
+                <button
+                  aria-label={`Play ${item.name}`}
+                  title="Play"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    await onPlay();
+                    setBusy(false);
+                  }}
+                  className="press grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
+                >
+                  {busy ? <Spinner /> : <PlayIcon weight="fill" className="translate-x-px" />}
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </motion.div>
@@ -334,6 +408,8 @@ function PreviewLogo({ item }: { item: PreviewItem }) {
 /** Posters open or still closing, with their resting width, so a neighbour knows to open quickly and where it will end up. */
 const opened = new Map<HTMLElement, number>();
 let lastClosedAt = -Infinity;
+/** Open posters waiting out their close delay, each with what closes it now. */
+const leaving = new Set<() => void>();
 
 /**
  * How far the row has to scroll for a poster growing to `target` to end up fully inside it (negative
