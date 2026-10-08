@@ -53,9 +53,9 @@ export function Art({
 }
 
 /**
- * A poster that opens its title. `actions` (save, rate) sit in its corner and show on hover or keyboard
- * focus, instantly, with the title's public `score` opposite them; touch screens never see them and open the
- * title instead. `corner` is for taking a card off its row, so small screens always show it.
+ * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
+ * focus, instantly, with the title's public `score` opposite them. Phones always show the actions; the
+ * score is left to the title page there, since two buttons fill a narrow card.
  */
 export function PosterCard({
   to,
@@ -66,7 +66,6 @@ export function PosterCard({
   progress,
   score,
   actions,
-  corner,
   style,
   className,
 }: {
@@ -78,7 +77,6 @@ export function PosterCard({
   progress?: number;
   score?: { rating?: number; ratingSource?: "tmdb" };
   actions?: ReactNode;
-  corner?: ReactNode;
   style?: React.CSSProperties;
   className?: string;
 }) {
@@ -115,21 +113,21 @@ export function PosterCard({
         // Shown while hovered, while a key has focus inside, and while one of its menus is open.
         <div
           className={cx(
-            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0",
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 max-sm:opacity-100",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           )}
         >
           <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
           {/* Labelled so it never reads as your own score, which is on the rate button. */}
           {!!score?.rating && (
-            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs", hasProgress ? "bottom-7" : "bottom-4")}>
+            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs max-sm:hidden", hasProgress ? "bottom-[34px]" : "bottom-[22px]")}>
               {score.ratingSource === "tmdb" ? "TMDB" : "IMDb"}{" "}
               <span className="font-semibold text-fg tabular-nums">{score.rating.toFixed(1)}</span>
             </p>
           )}
           <div
             className={cx(
-              "absolute right-2 flex gap-1.5",
+              "absolute right-2 flex items-center gap-1.5 max-sm:pointer-events-auto",
               hasProgress ? "bottom-5" : "bottom-2",
               "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}
@@ -138,21 +136,11 @@ export function PosterCard({
           </div>
         </div>
       )}
-      {corner && (
-        <div
-          className={cx(
-            "absolute top-2 right-2 md:opacity-0",
-            "md:group-hover/card:opacity-100 md:group-has-focus-visible/card:opacity-100 md:group-has-[[aria-expanded=true]]/card:opacity-100",
-          )}
-        >
-          {corner}
-        </div>
-      )}
     </div>
   );
 }
 
-export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped";
+export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped" | "hold" | "rewatching";
 
 const STATUS_LABEL: Record<TitleStatus, string> = {
   watched: "Watched",
@@ -160,6 +148,8 @@ const STATUS_LABEL: Record<TitleStatus, string> = {
   saved: "In My list",
   planned: "Plan to watch",
   dropped: "Dropped",
+  hold: "On hold",
+  rewatching: "Rewatching",
 };
 
 /** Where you stand with a title (from Krida or Simkl), on its poster. */

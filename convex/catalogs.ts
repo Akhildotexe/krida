@@ -358,13 +358,9 @@ export const home = query({
       .order("desc")
       .take(200))
       started.add(p.media.imdbId);
-    // Finished, stopped or hidden here leaves the row now, not after the next Simkl round trip.
-    const movedOn = new Set([
-      ...(await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
-        .filter((v) => v.state === "completed" || v.state === "dropped").map((v) => v.id),
-      ...(await ctx.db.query("rowHidden").withIndex("by_row", (q) => q.eq("profileId", me._id).eq("row", "simkl:watching")).collect())
-        .map((h) => h.id),
-    ]);
+    // A status set here (watched, on hold, dropped…) moves the show out now, not after the Simkl round trip.
+    const movedOn = new Set((await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect())
+      .filter((v) => v.state !== "watching" && v.state !== "rewatching").map((v) => v.id));
     const watching = (await tracked("watching"))
       .filter((t) => !started.has(t.id) && !movedOn.has(t.id) && t.type === "series")
       .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))

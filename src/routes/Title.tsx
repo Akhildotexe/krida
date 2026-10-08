@@ -25,8 +25,8 @@ import { Avatar, Button, cx, EmptyState, IconButton, Spinner } from "../componen
 import { TitleArt } from "./Home";
 import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
-import { CardActions, SaveButton } from "../components/actions";
-import { useSetSaved } from "../lib/mine";
+import { CardActions } from "../components/actions";
+import { StatusButton } from "../components/watchStatus";
 
 type ProgressItem = {
   videoId: string;
@@ -98,8 +98,6 @@ function TitleView({ meta }: { meta: Meta }) {
   const { token } = useAuthed();
   const play = usePlay();
   const progress = useQuery(api.progress.forTitle, { token, imdbId: meta.id });
-  const saved = useQuery(api.library.has, { token, imdbId: meta.id });
-  const setSaved = useSetSaved();
   const [sourcesFor, setSourcesFor] = useState<Media | null>(null);
   const [starting, setStarting] = useState(false);
   const party = useParty();
@@ -115,7 +113,6 @@ function TitleView({ meta }: { meta: Meta }) {
     setOptimisticNext(null);
   };
 
-  const isSaved = saved ?? false;
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
   const target = useMemo(() => playTarget(meta, progress, simkl?.next), [meta, progress, simkl?.next]);
@@ -228,12 +225,7 @@ function TitleView({ meta }: { meta: Meta }) {
                 <UsersThreeIcon />
               </IconButton>
             )}
-            <SaveButton
-              saved={isSaved}
-              onToggle={() =>
-                void setSaved({ type: meta.type, imdbId: meta.id, name: meta.name, poster: meta.poster, year }, !isSaved)
-              }
-            />
+            <StatusButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year }} />
             <RateButton item={{ id: meta.id, type: meta.type, name: meta.name, poster: meta.poster }} />
             <IconButton
               label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
@@ -531,9 +523,9 @@ const infoCache = new Map<string, TitleInfo>();
 const SIMKL_STATUS = {
   completed: "Watched",
   watching: "Watching",
-  hold: "On hold on Simkl",
-  dropped: "Stopped watching",
-  plantowatch: "On your Simkl watchlist",
+  hold: "On hold",
+  dropped: "Dropped",
+  plantowatch: "Plan to watch",
 } as const;
 
 /**

@@ -4,6 +4,7 @@ import type { FunctionArgs } from "convex/server";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "./session";
+import type { WatchStatus } from "./watchStatus";
 
 /*
  * One shared set of paged subscriptions for every poster, rather than requests from each card.
@@ -19,6 +20,8 @@ const MineContext = createContext<{
   ratings: Map<string, number | null>;
   savedReady: boolean;
   ratingsReady: boolean;
+  statuses: Map<string, WatchStatus>;
+  statusesReady: boolean;
 } | null>(null);
 
 function useLoadAll({ status, loadMore }: { status: string; loadMore: (count: number) => void }) {
@@ -33,16 +36,23 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const saved = usePaginatedQuery(api.library.savedIds, { token }, { initialNumItems: PAGE_SIZE });
   const thumbs = usePaginatedQuery(api.ratings.mine, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
   const imported = usePaginatedQuery(api.ratings.mine, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
+  const localStatus = usePaginatedQuery(api.library.statuses, { token, source: "krida" }, { initialNumItems: PAGE_SIZE });
+  const importedStatus = usePaginatedQuery(api.library.statuses, { token, source: "simkl" }, { initialNumItems: PAGE_SIZE });
   const savedReady = useLoadAll(saved);
   const thumbsReady = useLoadAll(thumbs);
   const importedReady = useLoadAll(imported);
+  const localStatusReady = useLoadAll(localStatus);
+  const importedStatusReady = useLoadAll(importedStatus);
   const value = useMemo(() => ({
     saved: new Set(saved.results),
     // An explicit Krida score or clear overrides the imported score.
     ratings: new Map([...imported.results, ...thumbs.results].map((r) => [r.id, r.rating])),
     savedReady,
     ratingsReady: thumbsReady && importedReady,
-  }), [saved.results, thumbs.results, imported.results, savedReady, thumbsReady, importedReady]);
+    statuses: new Map([...importedStatus.results, ...localStatus.results].map((r) => [r.id, r.state])),
+    statusesReady: localStatusReady && importedStatusReady,
+  }), [saved.results, thumbs.results, imported.results, savedReady, thumbsReady, importedReady,
+    localStatus.results, importedStatus.results, localStatusReady, importedStatusReady]);
   return createElement(MineContext.Provider, { value }, children);
 }
 
@@ -62,6 +72,13 @@ export function useRating(id: string): number | null | undefined {
   return mine.ratingsReady ? mine.ratings.get(id) ?? null : undefined;
 }
 
+export function useWatchStatus(id: string): WatchStatus | null | undefined {
+  const mine = useMine();
+  if (!mine.statusesReady || !mine.savedReady) return undefined;
+  const status = mine.statuses.get(id);
+  return status === "plantowatch" && !mine.saved.has(id) ? null : status ?? (mine.saved.has(id) ? "plantowatch" : null);
+}
+
 /** Add to or remove from My list. Every place showing it changes at once; resolves to when it was added, for Undo. */
 export function useSetSaved() {
   const { token } = useAuthed();
@@ -79,8 +96,8 @@ export function useSetSaved() {
     // Removing is the one change a list can show without a server round trip.
     const list = store.getQuery(api.library.list, { token });
     if (list) store.setQuery(api.library.list, { token }, list.filter((r) => r.imdbId !== id));
-    const overview = store.getQuery(api.library.overview, { token });
-    if (overview) store.setQuery(api.library.overview, { token }, { ...overview, list: overview.list.filter((r) => r.id !== id) });
+    for (const { args, value } of store.getAllQueries(api.library.overview))
+      if (args.token === token && value) store.setQuery(api.library.overview, args, { ...value, list: value.list.filter((r) => r.id !== id) });
   });
   return (item: SaveItem, saved: boolean, addedAt?: number) =>
     toggle({ token, item, saved, addedAt }).catch(() => {

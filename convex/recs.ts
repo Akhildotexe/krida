@@ -182,7 +182,7 @@ type History = {
     addedAt?: number;
   }[];
   feedback: { id: string; type: Kind; value: "down" | "up" | "love" | null; rating?: number | null; at: number }[];
-  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed" | "dropped"; at: number }[];
+  viewing: { id: string; type: Kind; name: string; state: "watching" | "rewatching" | "completed" | "plantowatch" | "hold" | "dropped"; at: number }[];
 };
 
 async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Taste> {
@@ -215,11 +215,10 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   // Thumbs (set here, or following a Simkl rating) speak for a title; the Simkl rating is the fallback.
   const thumbed = new Set(feedback.filter((f) => scoreOf(f) !== null).map((f) => f.id));
   const cleared = new Set(feedback.filter((f) => scoreOf(f) === null).map((f) => f.id));
-  // Stopped watching here counts like dropped on Simkl, before Simkl hears about it.
-  const stopped = new Set(viewing.filter((row) => row.state === "dropped").map((row) => row.id));
   for (const row of viewing) {
     exclude.add(row.id);
-    if (!thumbed.has(row.id) && !stopped.has(row.id)) put(row.id, row.type, 0.5 * decay(row.at, IMPORTED_HALF_LIFE_DAYS), true);
+    if (row.state !== "dropped" && !thumbed.has(row.id))
+      put(row.id, row.type, (row.state === "hold" ? 0.25 : 0.5) * decay(row.at, IMPORTED_HALF_LIFE_DAYS), row.state !== "plantowatch");
   }
   for (const t of tracked) {
     exclude.add(t.id);
@@ -231,7 +230,7 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
     if (thumbed.has(t.id)) continue;
     const rating = cleared.has(t.id) ? undefined : t.rating;
     // Dropped, or rated 4 or lower: never a seed.
-    if (t.status === "dropped" || stopped.has(t.id) || (rating !== undefined && rating <= 4)) continue;
+    if (t.status === "dropped" || (rating !== undefined && rating <= 4)) continue;
     // Unrated: how you watched it is the signal. Finished counts; started long ago and never got
     // far reads as quietly abandoned.
     const abandoned =
@@ -266,6 +265,10 @@ async function tasteFor(ctx: ActionCtx, profileId: Id<"profiles">): Promise<Tast
   for (const t of tracked)
     if (!thumbed.has(t.id) && (t.status === "dropped" || (!cleared.has(t.id) && t.rating !== undefined && t.rating <= 4)))
       dislikedIds.push({ id: t.id, type: t.type });
+  for (const row of viewing) if (row.state === "dropped") {
+    weights.delete(row.id);
+    dislikedIds.push({ id: row.id, type: row.type });
+  }
   const disliked = (await mapLimit(dislikedIds.slice(0, 15), 8, (d) => featuresFor(ctx, d.id, d.type))).filter(
     (x): x is CatalogItem => x !== null,
   );

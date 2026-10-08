@@ -30,7 +30,7 @@ import {
   type SimklEntry,
 } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
-import { mediaValidator, outboxStatusValidator, trackedStatusValidator } from "./schema";
+import { mediaValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
 
 /**
@@ -402,6 +402,12 @@ export const applyEntries = internalMutation({
       if (existing && ratingsOnly) await ctx.db.patch(existing._id, { rating: e.rating, ratedAt: e.ratedAt });
       else if (existing) await ctx.db.replace(existing._id, doc);
       else await ctx.db.insert("tracked", doc);
+      if (!ratingsOnly && !(await listChangePending(ctx, profileId, e.id)) &&
+        !(await pending(ctx, profileId, `watched:${e.id}::`))) {
+        const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", e.id)).first();
+        // Accepted writes follow future Simkl edits; unsynced and local-only choices remain local.
+        if (local?.syncedAt !== undefined && local.state !== "rewatching") await ctx.db.delete(local._id);
+      }
       if (existing?.rating !== e.rating || (e.ratedAt !== undefined && existing?.ratedAt !== e.ratedAt))
         await thumbFromSimkl(ctx, profileId, e);
     }
@@ -732,7 +738,7 @@ type OutItem = {
   season?: number;
   episode?: number;
   rating?: number;
-  status?: "watching" | "completed" | "dropped";
+  status?: Doc<"tracked">["status"];
 };
 
 const listKey = (id: string) => `list:${id}`;
@@ -746,7 +752,7 @@ async function pending(ctx: QueryCtx, profileId: Id<"profiles">, key: string) {
 
 /** Whether Krida has a change for this watchlist entry that Simkl hasn't heard about yet. */
 export async function listChangePending(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
-  return await pending(ctx, profileId, listKey(id));
+  return await pending(ctx, profileId, listKey(id)) ?? await pending(ctx, profileId, `status:${id}`);
 }
 
 /**
@@ -790,15 +796,6 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
   const now = Date.now();
   await ctx.db.insert("syncOutbox", { profileId, op, key, item, at: now, attempts: 0, nextAt: now + BATCH_WAIT });
   await book(ctx, profileId);
-}
-
-/** Take back a change Simkl hasn't been sent. False when it never queued or is already on its way. */
-export async function withdraw(ctx: MutationCtx, profileId: Id<"profiles">, key: string) {
-  const row = await pending(ctx, profileId, key);
-  if (!row || row.inFlight) return false;
-  await ctx.db.delete(row._id);
-  await book(ctx, profileId);
-  return true;
 }
 
 async function cancelFlush(ctx: MutationCtx, c: Doc<"connections">) {
@@ -869,7 +866,7 @@ export const claimDue = internalMutation({
     op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
     key: v.string(), item: v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
       name: v.string(), year: v.optional(v.string()), season: v.optional(v.number()),
-      episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(outboxStatusValidator) }),
+      episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(trackedStatusValidator) }),
     at: v.number(), attempts: v.number(), nextAt: v.number(), inFlight: v.optional(v.boolean()),
   })),
   handler: async (ctx, { profileId, now, expectedConnectedAt }) => {
@@ -879,8 +876,20 @@ export const claimDue = internalMutation({
       (c.backoffUntil && c.backoffUntil > now) || usedToday(c) >= DAILY_BUDGET) return [];
     const rows = await ctx.db.query("syncOutbox")
       .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000)).take(100);
-    for (const row of rows) await ctx.db.patch(row._id, { inFlight: true });
-    return rows;
+    const claimed: Doc<"syncOutbox">[] = [];
+    for (const row of rows) {
+      if (row.op === "status" || row.op === "plan" || row.op === "unplan" || row.op === "watched" && row.item.season === undefined) {
+        const choices = (await Promise.all([`list:${row.item.id}`, `status:${row.item.id}`, `watched:${row.item.id}::`].map((key) =>
+          ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profileId).eq("key", key)).take(100)))).flat();
+        if (choices.some((newer) => newer.at > row.at || newer.at === row.at && newer._creationTime > row._creationTime)) {
+          await ctx.db.delete(row._id);
+          continue;
+        }
+      }
+      await ctx.db.patch(row._id, { inFlight: true });
+      claimed.push(row);
+    }
+    return claimed;
   },
 });
 
@@ -901,14 +910,16 @@ export const settle = internalMutation({
       const error = rejectedIds.has(id) ? "Simkl couldn't match this title. Your changes are saved in Krida." : undefined;
       if (op.op === "rate") {
         const row = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
-        if (row) await ctx.db.patch(row._id, { syncError: error });
+        if (row && row.at <= op.at) await ctx.db.patch(row._id, { syncError: error });
       } else if (op.op === "watched" || op.op === "status") {
         const row = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
-        if (row) await ctx.db.patch(row._id, { syncError: error });
+        const partWatch = op.op === "watched" && op.item.season !== undefined;
+        if (row && row.at <= op.at && row.state !== "rewatching" && (partWatch || row.state === (op.item.status ?? (op.item.type === "movie" ? "completed" : undefined)))) await ctx.db.patch(row._id, { syncError: error,
+          ...(!error && (op.op === "status" || op.item.status === "completed" || op.item.type === "movie") ? { syncedAt: Date.now() } : {}) });
       }
       await ctx.db.delete(id);
       // On the Simkl watchlist now: My list keeps it in step from here on.
-      if (op.op === "plan" && !error) {
+      if ((op.op === "plan" || op.op === "status" && op.item.status === "plantowatch") && !error) {
         const row = await ctx.db
           .query("library")
           .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", op.item.id))
@@ -1010,9 +1021,14 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
   const of = (op: Op) => ops.filter((o) => o.op === op);
   if (of("watched").length) groups.push({ ops: of("watched"), path: "/sync/history", body: historyBody(of("watched")) });
   if (of("plan").length) groups.push({ ops: of("plan"), path: "/sync/add-to-list", body: listBody(of("plan"), { to: "plantowatch" }) });
-  if (of("status").length) groups.push({ ops: of("status"), path: "/sync/add-to-list", body: {
-    movies: [], shows: of("status").map(({ item }) => ({ title: item.name, ids: idsFor(item.id), to: item.status })),
-  } });
+  if (of("status").length) {
+    const body: { movies: object[]; shows: object[] } = { movies: [], shows: [] };
+    for (const { item } of of("status")) {
+      const ids = idsFor(item.id);
+      if (ids) body[bucket(item)].push({ title: item.name, year: yearOf(item.year), ids, to: item.status });
+    }
+    groups.push({ ops: of("status"), path: "/sync/add-to-list", body });
+  }
   // Only titles that were on the watchlist and never watched get here, so nothing watched is lost.
   if (of("unplan").length) groups.push({ ops: of("unplan"), path: "/sync/history/remove", body: listBody(of("unplan")) });
   const rated = of("rate").filter((o) => (o.item.rating ?? 0) > 0);
@@ -1168,7 +1184,7 @@ export const queue = internalMutation({
       season: v.optional(v.number()),
       episode: v.optional(v.number()),
       rating: v.optional(v.number()),
-      status: v.optional(outboxStatusValidator),
+      status: v.optional(trackedStatusValidator),
     }),
   },
   handler: async (ctx, { profileId, op, item }) => await enqueue(ctx, profileId, op, item),

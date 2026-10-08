@@ -111,10 +111,7 @@ export const switchRequestValidator = v.object({
 });
 
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
-// "dropped" is Stopped watching: the show stays in your history but leaves Still watching and your picks.
-export const viewingStateValidator = v.union(v.literal("watching"), v.literal("rewatching"), v.literal("completed"), v.literal("dropped"));
-// Where a show moves to on Simkl.
-export const outboxStatusValidator = v.union(v.literal("watching"), v.literal("completed"), v.literal("dropped"));
+export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
@@ -207,11 +204,8 @@ export default defineSchema({
   viewing: defineTable({
     profileId: v.id("profiles"), id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
     name: v.string(), poster: v.optional(v.string()), state: viewingStateValidator, at: v.number(), syncError: v.optional(v.string()),
+    syncedAt: v.optional(v.number()),
   }).index("by_profile", ["profileId"]).index("by_title", ["profileId", "id"]),
-
-  // Titles a profile took off one Home row without telling Simkl anything (Still watching).
-  rowHidden: defineTable({ profileId: v.id("profiles"), row: v.string(), id: v.string(), at: v.number() })
-    .index("by_row", ["profileId", "row", "id"]),
 
   // A profile's own tracker account. Tokens never leave the server.
   connections: defineTable({
@@ -254,7 +248,7 @@ export default defineSchema({
       episode: v.optional(v.number()),
       // For "rate": 1–10, or 0 to clear the rating.
       rating: v.optional(v.number()),
-      status: v.optional(outboxStatusValidator),
+      status: v.optional(trackedStatusValidator),
     }),
     at: v.number(),
     attempts: v.number(),
