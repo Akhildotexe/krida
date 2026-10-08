@@ -30,7 +30,7 @@ import {
   type SimklEntry,
 } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
-import { mediaValidator, trackedStatusValidator } from "./schema";
+import { mediaValidator, outboxOpValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
 
 /**
@@ -380,6 +380,8 @@ const trackedFields = {
   nextSeason: v.optional(v.number()),
   nextEpisode: v.optional(v.number()),
   watched: v.optional(v.string()),
+  watchedAt: v.optional(v.string()),
+  runtime: v.optional(v.number()),
   lastWatchedAt: v.optional(v.number()),
   addedAt: v.optional(v.number()),
 };
@@ -398,7 +400,8 @@ export const applyEntries = internalMutation({
         )
         .first();
       // A ratings-only delta carries no episode list; keep the one we have.
-      const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched };
+      const doc = { profileId, source: "simkl" as const, ...e, watched: e.watched ?? existing?.watched,
+        watchedAt: e.watchedAt ?? existing?.watchedAt, runtime: e.runtime ?? existing?.runtime };
       if (existing && ratingsOnly) await ctx.db.patch(existing._id, { rating: e.rating, ratedAt: e.ratedAt });
       else if (existing) await ctx.db.replace(existing._id, doc);
       else await ctx.db.insert("tracked", doc);
@@ -620,7 +623,8 @@ function session(ctx: ActionCtx, conn: Doc<"connections">) {
 
 /** The whole library of one type, episodes included, split by status if Simkl finds it too big. */
 async function pullType(call: ReturnType<typeof session>["call"], type: string) {
-  const params = { language: "en", ...(type === "movies" ? {} : { extended: "full", include_all_episodes: "yes" }) };
+  // Runtimes and per-episode times are for Library stats.
+  const params = { language: "en", extended: "full", ...(type === "movies" ? {} : { include_all_episodes: "yes", episode_watched_at: "yes" }) };
   try {
     return parseLibrary(await call<any>(`/sync/all-items/${type}`, { params }));
   } catch (error) {
@@ -660,7 +664,7 @@ export const sync = internalAction({
         const blocks = ["tv_shows", "anime", "movies"];
         const moved = (key: string) => blocks.some((b) => activities?.[b]?.[key] !== prev?.[b]?.[key]);
         if (["watching", "plantowatch", "hold", "completed", "dropped"].some(moved)) {
-          const params = { date_from: from, language: "en", extended: "full", include_all_episodes: "yes" };
+          const params = { date_from: from, language: "en", extended: "full", include_all_episodes: "yes", episode_watched_at: "yes" };
           await store(ctx, profileId, parseLibrary(await call<any>("/sync/all-items", { params })), conn.connectedAt);
           changed = true;
         }
@@ -729,7 +733,7 @@ export const resetImport = internalMutation({
 // ---------------------------------------------------------------------------------------------
 // Krida → Simkl: an outbox, sent in batches
 
-type Op = "watched" | "plan" | "unplan" | "rate" | "status";
+type Op = Doc<"syncOutbox">["op"];
 type OutItem = {
   id: string;
   type: "movie" | "series";
@@ -776,7 +780,17 @@ export async function enqueue(ctx: MutationCtx, profileId: Id<"profiles">, op: O
       ? `watched:${item.id}:${item.season ?? ""}:${item.episode ?? ""}`
       : op === "status" ? `status:${item.id}` : op === "rate"
         ? `rate:${item.id}`
-        : listKey(item.id);
+        : op === "unwatch" ? `unwatch:${item.id}` : listKey(item.id);
+  // Watching it again, or saying you never did: whichever came last is what Simkl should hear.
+  for (const key of op === "unwatch" ? [`status:${item.id}`] : op === "watched" || op === "status" ? [`unwatch:${item.id}`] : []) {
+    const stale = await pending(ctx, profileId, key);
+    if (stale && !stale.inFlight) await ctx.db.delete(stale._id);
+  }
+  if (op === "unwatch") {
+    const watches = await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
+      q.eq("profileId", profileId).gte("key", `watched:${item.id}:`).lt("key", `watched:${item.id};`)).take(500);
+    for (const w of watches) if (!w.inFlight) await ctx.db.delete(w._id);
+  }
   const existing = await pending(ctx, profileId, key);
   // A newer rating for the same title replaces the one waiting.
   if (existing && (op === "rate" || op === "status") && !existing.inFlight) {
@@ -863,7 +877,7 @@ export const claimDue = internalMutation({
   args: { profileId: v.id("profiles"), now: v.number(), expectedConnectedAt: v.optional(v.number()) },
   returns: v.array(v.object({
     _id: v.id("syncOutbox"), _creationTime: v.number(), profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
+    op: outboxOpValidator,
     key: v.string(), item: v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
       name: v.string(), year: v.optional(v.string()), season: v.optional(v.number()),
       episode: v.optional(v.number()), rating: v.optional(v.number()), status: v.optional(trackedStatusValidator) }),
@@ -878,8 +892,8 @@ export const claimDue = internalMutation({
       .withIndex("by_profile", (q) => q.eq("profileId", profileId).lte("nextAt", now + 2_000)).take(100);
     const claimed: Doc<"syncOutbox">[] = [];
     for (const row of rows) {
-      if (row.op === "status" || row.op === "plan" || row.op === "unplan" || row.op === "watched" && row.item.season === undefined) {
-        const choices = (await Promise.all([`list:${row.item.id}`, `status:${row.item.id}`, `watched:${row.item.id}::`].map((key) =>
+      if (row.op === "status" || row.op === "plan" || row.op === "unplan" || row.op === "unwatch" || row.op === "watched" && row.item.season === undefined) {
+        const choices = (await Promise.all([`list:${row.item.id}`, `status:${row.item.id}`, `watched:${row.item.id}::`, `unwatch:${row.item.id}`].map((key) =>
           ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profileId).eq("key", key)).take(100)))).flat();
         if (choices.some((newer) => newer.at > row.at || newer.at === row.at && newer._creationTime > row._creationTime)) {
           await ctx.db.delete(row._id);
@@ -918,6 +932,10 @@ export const settle = internalMutation({
           ...(!error && (op.op === "status" || op.item.status === "completed" || op.item.type === "movie") ? { syncedAt: Date.now() } : {}) });
       }
       await ctx.db.delete(id);
+      if (op.op === "unwatch" && !error) {
+        const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", op.item.id)).first();
+        if (row && row.at <= op.at) await ctx.db.patch(row._id, { sent: true });
+      }
       // On the Simkl watchlist now: My list keeps it in step from here on.
       if ((op.op === "plan" || op.op === "status" && op.item.status === "plantowatch") && !error) {
         const row = await ctx.db
@@ -1031,6 +1049,8 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
   }
   // Only titles that were on the watchlist and never watched get here, so nothing watched is lost.
   if (of("unplan").length) groups.push({ ops: of("unplan"), path: "/sync/history/remove", body: listBody(of("unplan")) });
+  // "I didn't watch this": the whole title leaves Simkl's history.
+  if (of("unwatch").length) groups.push({ ops: of("unwatch"), path: "/sync/history/remove", body: listBody(of("unwatch")) });
   const rated = of("rate").filter((o) => (o.item.rating ?? 0) > 0);
   const cleared = of("rate").filter((o) => !o.item.rating);
   if (rated.length) groups.push({ ops: rated, path: "/sync/ratings", body: ratingsBody(rated) });
@@ -1175,7 +1195,7 @@ export const inspect = internalAction({
 export const queue = internalMutation({
   args: {
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
+    op: outboxOpValidator,
     item: v.object({
       id: v.string(),
       type: v.union(v.literal("movie"), v.literal("series")),

@@ -27,7 +27,8 @@ export const save = mutation({
     const now = Date.now();
     const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
-    const priorState = viewing?.state ?? tracked?.status ?? "watching";
+    // Scoring a movie or a season means you watched it. Scoring a whole show you don't track doesn't start it.
+    const priorState = viewing?.state ?? tracked?.status ?? (season !== undefined ? "watching" : undefined);
     const nextState = state ?? (item.type === "movie" && !viewing ? "completed" : priorState);
     if (rating !== undefined) {
       if (season !== undefined) {
@@ -52,7 +53,7 @@ export const save = mutation({
     }
     // Clearing a score never removes watch history. Status is an independent choice.
     if (state !== undefined) await changeStatus(ctx, me, item, state);
-    else if (rating !== undefined && rating !== null) {
+    else if (rating !== undefined && rating !== null && nextState !== undefined) {
       const doc = { profileId: me._id, ...item, state: nextState, at: now,
         ...(viewing?.syncedAt !== undefined ? { syncedAt: viewing.syncedAt } : {}) };
       if (viewing) await ctx.db.replace(viewing._id, doc);

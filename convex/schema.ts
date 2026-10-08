@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { statsValidator } from "./lib/statsShape";
 
 export const mediaValidator = v.object({
   type: v.union(v.literal("movie"), v.literal("series")),
@@ -106,6 +107,9 @@ export const switchRequestValidator = v.object({
   createdAt: v.number(),
   declinedBy: v.optional(v.id("profiles")),
 });
+
+export const outboxOpValidator = v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"),
+  v.literal("status"), v.literal("unwatch"));
 
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
 export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
@@ -233,7 +237,7 @@ export default defineSchema({
   // Changes made in Krida waiting to go to Simkl, batched and retried with backoff.
   syncOutbox: defineTable({
     profileId: v.id("profiles"),
-    op: v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"), v.literal("status")),
+    op: outboxOpValidator,
     // Coalescing key: one pending change per episode or per watchlist entry.
     key: v.string(),
     item: v.object({
@@ -288,6 +292,10 @@ export default defineSchema({
     nextEpisode: v.optional(v.number()),
     // Watched episodes, compact: "1:1-12,14;2:1-3".
     watched: v.optional(v.string()),
+    // When each episode was marked watched, compact: "1:1@<base36 seconds>,1:2@…". For stats.
+    watchedAt: v.optional(v.string()),
+    // Minutes per episode (or per movie), as Simkl reports it.
+    runtime: v.optional(v.number()),
     lastWatchedAt: v.optional(v.number()),
     addedAt: v.optional(v.number()),
   })
@@ -454,6 +462,26 @@ export default defineSchema({
   })
     .index("by_to_status", ["toId", "status"])
     .index("by_room", ["roomId"]),
+
+  // "I didn't watch this": hides history recorded before `at` from Library, stats, ratings and picks.
+  unwatched: defineTable({
+    profileId: v.id("profiles"), id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
+    name: v.string(), at: v.number(),
+    // Simkl has already removed it from history.
+    sent: v.optional(v.boolean()),
+  }).index("by_title", ["profileId", "id"]),
+
+  // Genres, people and country for titles in someone's history, for stats.
+  titleFacts: defineTable({
+    id: v.string(), genres: v.array(v.string()), cast: v.array(v.string()), director: v.array(v.string()),
+    country: v.optional(v.string()), runtime: v.optional(v.number()), fetchedAt: v.number(),
+  }).index("by_title", ["id"]),
+
+  // Each profile's stats and Wrapped, recomputed nightly and when Stats is opened after a while.
+  wrapped: defineTable({
+    profileId: v.id("profiles"), version: v.number(), computedAt: v.number(), timeZone: v.optional(v.string()),
+    jobId: v.optional(v.id("_scheduled_functions")), stats: v.optional(statsValidator),
+  }).index("by_profile", ["profileId"]),
 
   messages: defineTable({
     roomId: v.id("rooms"),

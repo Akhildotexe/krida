@@ -22,8 +22,12 @@ import type * as lib_providers from "../lib/providers.js";
 import type * as lib_rank from "../lib/rank.js";
 import type * as lib_ratings from "../lib/ratings.js";
 import type * as lib_simkl from "../lib/simkl.js";
+import type * as lib_stats from "../lib/stats.js";
+import type * as lib_statsShape from "../lib/statsShape.js";
 import type * as lib_tags from "../lib/tags.js";
 import type * as lib_tmdb from "../lib/tmdb.js";
+import type * as lib_unwatched from "../lib/unwatched.js";
+import type * as lib_watchStatus from "../lib/watchStatus.js";
 import type * as library from "../library.js";
 import type * as messages from "../messages.js";
 import type * as preview from "../preview.js";
@@ -35,6 +39,7 @@ import type * as rooms from "../rooms.js";
 import type * as simkl from "../simkl.js";
 import type * as sources from "../sources.js";
 import type * as titles from "../titles.js";
+import type * as wrapped from "../wrapped.js";
 
 import type {
   ApiFromModules,
@@ -57,8 +62,12 @@ declare const fullApi: ApiFromModules<{
   "lib/rank": typeof lib_rank;
   "lib/ratings": typeof lib_ratings;
   "lib/simkl": typeof lib_simkl;
+  "lib/stats": typeof lib_stats;
+  "lib/statsShape": typeof lib_statsShape;
   "lib/tags": typeof lib_tags;
   "lib/tmdb": typeof lib_tmdb;
+  "lib/unwatched": typeof lib_unwatched;
+  "lib/watchStatus": typeof lib_watchStatus;
   library: typeof library;
   messages: typeof messages;
   preview: typeof preview;
@@ -70,6 +79,7 @@ declare const fullApi: ApiFromModules<{
   simkl: typeof simkl;
   sources: typeof sources;
   titles: typeof titles;
+  wrapped: typeof wrapped;
 }>;
 
 /**

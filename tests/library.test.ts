@@ -1,0 +1,168 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { sha256 } from "../convex/lib/auth";
+import { enqueue } from "../convex/simkl";
+import type { Doc } from "../convex/_generated/dataModel";
+
+const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
+const token = "test-session";
+const now = Date.parse("2026-10-07T20:00:00Z");
+const movie = { id: "tt0047478", type: "movie" as const, name: "Seven Samurai" };
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const profileId = await t.run(async (ctx) => {
+    const profileId = await ctx.db.insert("profiles", {
+      name: "Test", hue: 145, passwordHash: "unused", salt: "unused", order: 0,
+      failedAttempts: 0, prefs: { audioLang: "en", sounds: false },
+    });
+    await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: now });
+    await ctx.db.insert("connections", {
+      profileId, provider: "simkl", accessToken: "fake-token", scope: "media:read media:write", writeBack: true, connectedAt: now,
+    });
+    return profileId;
+  });
+  let external = 1;
+  const tracked = (extra: Partial<Doc<"tracked">> & { id: string }) => t.run(async (ctx) =>
+    await ctx.db.insert("tracked", { profileId, source: "simkl", externalId: external++, type: "movie", name: extra.id, status: "completed", ...extra }));
+  const outbox = () => t.run(async (ctx) => await ctx.db.query("syncOutbox").collect());
+  return { t, profileId, tracked, outbox };
+}
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_CLIENT_ID", "fake-client"); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("to rate", () => {
+  test("one episode of a show doesn't count; three do; scored titles are done", async () => {
+    const { t, tracked } = await fixture();
+    await tracked({ id: "tt0386676", type: "series", name: "The Office", status: "watching", watchedEpisodes: 1, totalEpisodes: 195, lastWatchedAt: now - 9 * 86_400_000 });
+    await tracked({ id: "tt0460649", type: "series", name: "How I Met Your Mother", status: "watching", watchedEpisodes: 11, totalEpisodes: 208, lastWatchedAt: now - 8 * 86_400_000 });
+    await tracked({ id: "kitsu:49136", type: "series", name: "Witch Watch", status: "dropped", watchedEpisodes: 8, totalEpisodes: 25, lastWatchedAt: now - 7 * 86_400_000 });
+    await tracked({ id: "tt1049413", name: "Up", lastWatchedAt: now - 86_400_000 });
+    await tracked({ id: "tt0816692", name: "Interstellar", rating: 9, lastWatchedAt: now });
+    const result = await t.query(api.library.toRate, { token });
+    expect(result.items.map((i) => [i.name, i.group])).toEqual([["Up", "recent"], ["Witch Watch", "partway"], ["How I Met Your Mother", "partway"]]);
+    expect(result.tooFew).toEqual({ count: 1, names: ["The Office"] });
+  });
+
+  test("a day with dozens of titles is grouped as a Simkl import", async () => {
+    const { t, tracked } = await fixture();
+    const day = Date.parse("2025-05-11T10:00:00Z");
+    for (let i = 0; i < 20; i++) await tracked({ id: `tt10000${i}`, name: `Old ${i}`, lastWatchedAt: day + i * 1000 });
+    await tracked({ id: "tt1049413", name: "Up", lastWatchedAt: now });
+    const result = await t.query(api.library.toRate, { token });
+    expect(result.items.filter((i) => i.group === "import")).toHaveLength(20);
+    expect(result.items.find((i) => i.name === "Up")!.group).toBe("recent");
+    expect(new Date(result.importedOn!).toISOString().slice(0, 10)).toBe("2025-05-11");
+  });
+
+  test("a cleared score puts the title back on the list", async () => {
+    const { t, tracked } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, rating: 8, lastWatchedAt: now });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
+    expect((await t.query(api.library.toRate, { token })).items.map((i) => i.id)).toEqual([movie.id]);
+  });
+});
+
+describe("didn't watch it", () => {
+  test("hides the title everywhere and asks Simkl to forget it, replacing a pending watch", async () => {
+    const { t, profileId, tracked, outbox } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(async (ctx) => await enqueue(ctx, profileId, "watched", movie));
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    const overview = await t.query(api.library.overview, { token, separateStatuses: true });
+    expect(overview.watched).toEqual([]);
+    expect((await t.query(api.library.toRate, { token })).items).toEqual([]);
+    expect(await outbox()).toMatchObject([{ op: "unwatch", key: `unwatch:${movie.id}` }]);
+  });
+
+  test("undo before sending restores it and cancels the Simkl change", async () => {
+    const { t, tracked, outbox } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect(await t.mutation(api.library.restoreWatched, { token, id: movie.id })).toBe("restored");
+    expect(await outbox()).toEqual([]);
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).watched.map((w) => w.id)).toEqual([movie.id]);
+  });
+
+  test("it goes to Simkl as a history removal, and undo afterwards says Simkl already has it", async () => {
+    const { t, profileId, tracked } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    vi.setSystemTime(now + 50_000);
+    let request: { url: string; body: any } | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => { request = { url: String(url), body: JSON.parse(init.body as string) }; return Response.json({}); }));
+    await t.action(internal.simkl.flush, { profileId });
+    expect(new URL(request!.url).pathname).toBe("/sync/history/remove");
+    expect(request!.body.movies).toMatchObject([{ ids: { imdb: movie.id } }]);
+    expect(await t.mutation(api.library.restoreWatched, { token, id: movie.id })).toBe("simkl");
+  });
+
+  test("watching it again after saying you didn't brings it back", async () => {
+    const { t, tracked } = await fixture();
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    await tracked({ id: "tt9", name: "Unrelated" });
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("tracked").collect()).find((r) => r.id === movie.id)!;
+      await ctx.db.patch(row._id, { lastWatchedAt: now + 86_400_000 });
+    });
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).watched.map((w) => w.id)).toContain(movie.id);
+  });
+
+  test("without write-back nothing is sent, and Krida still hides it", async () => {
+    const { t, profileId, tracked, outbox } = await fixture();
+    await t.run(async (ctx) => { const c = (await ctx.db.query("connections").collect())[0]; await ctx.db.patch(c._id, { writeBack: false }); });
+    await tracked({ id: movie.id, name: movie.name, lastWatchedAt: now - 86_400_000 });
+    await t.mutation(api.library.markUnwatched, { token, item: movie });
+    expect(await outbox()).toEqual([]);
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).watched).toEqual([]);
+    void profileId;
+  });
+});
+
+describe("scores and statuses", () => {
+  test("scoring a show you don't track doesn't put it in Watching", async () => {
+    const { t } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, rating: 8 });
+    expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toEqual([]);
+    const overview = await t.query(api.library.overview, { token, separateStatuses: true });
+    expect(overview.watching).toEqual([]);
+  });
+
+  test("scoring a movie still records it as watched", async () => {
+    const { t } = await fixture();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
+    const overview = await t.query(api.library.overview, { token, separateStatuses: true });
+    expect(overview.watched).toMatchObject([{ id: movie.id, rating: 8 }]);
+  });
+
+  test("Watching carries episodes left for shows near the end", async () => {
+    const { t, tracked } = await fixture();
+    await tracked({ id: "tt4574334", type: "series", name: "Stranger Things", status: "watching", watchedEpisodes: 39, totalEpisodes: 42, lastWatchedAt: now });
+    expect((await t.query(api.library.overview, { token, separateStatuses: true })).watching).toMatchObject([{ id: "tt4574334", left: 3 }]);
+  });
+});
+
+describe("stats", () => {
+  test("compute stores stats the query can read, and opening Stats only recomputes when stale", async () => {
+    const { t, profileId, tracked } = await fixture();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ meta: { genres: ["Drama"], cast: ["Toshiro Mifune"], director: ["Akira Kurosawa"], country: "Japan", runtime: "207 min" } })));
+    await tracked({ id: movie.id, name: movie.name, rating: 10, lastWatchedAt: Date.parse("2026-03-01T02:00:00Z") });
+    await t.action(internal.wrapped.compute, { profileId });
+    const got = await t.query(api.wrapped.get, { token, now });
+    expect(got.stale).toBe(false);
+    expect(got.stats!.periods[0]).toMatchObject({ key: "all", minutes: 207, movies: 1 });
+    expect(got.stats!.coverage).toMatchObject({ titles: 1, factsFor: 1 });
+    await t.mutation(api.wrapped.refreshSoon, { token });
+    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0].jobId)).toBeFalsy();
+    // A new time zone changes the clock, so it recomputes.
+    await t.mutation(api.wrapped.refreshSoon, { token, timeZone: "America/Chicago" });
+    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0])).toMatchObject({ timeZone: "America/Chicago" });
+    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0].jobId)).toBeDefined();
+    expect((await t.query(api.wrapped.get, { token, now: now + 7 * 3_600_000 })).stale).toBe(true);
+  });
+});
