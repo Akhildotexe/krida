@@ -43,6 +43,8 @@ export const catalogItemValidator = v.object({
   year: v.optional(v.string()),
   description: v.optional(v.string()),
   rating: v.optional(v.number()),
+  // Where `rating` comes from when it isn't IMDb (Cinemeta), so cards can label it.
+  ratingSource: v.optional(v.literal("tmdb")),
   popularity: v.optional(v.number()),
   genres: v.array(v.string()),
   cast: v.array(v.string()),
@@ -60,6 +62,7 @@ export const recItemValidator = v.object({
   year: v.optional(v.string()),
   description: v.optional(v.string()),
   rating: v.optional(v.number()),
+  ratingSource: v.optional(v.literal("tmdb")),
   genres: v.array(v.string()),
   reason: v.optional(v.string()),
 });

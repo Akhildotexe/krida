@@ -185,8 +185,13 @@ export const toggle = mutation({
     const out = { id: item.imdbId, type: item.type, name: item.name, year: item.year };
     if (saved && rows.length === 0) {
       await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
-      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…).
-      if (!tracked) await enqueue(ctx, profile._id, "plan", out);
+      // On the Simkl watchlist too, unless Simkl already has it somewhere (watched, dropped…). A status
+      // or finish in Krida counts even before the next pull brings it back: "plan to watch" would move a
+      // watched title back to the watchlist on Simkl.
+      const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();
+      const finished = (await ctx.db.query("progress").withIndex("by_profile_imdb", (q) =>
+        q.eq("profileId", profile._id).eq("media.imdbId", item.imdbId)).collect()).some((p) => p.finished);
+      if (!tracked && (!local || local.state === "plantowatch") && !finished) await enqueue(ctx, profile._id, "plan", out);
     }
     if (!saved && rows.length > 0) {
       for (const r of rows) await ctx.db.delete(r._id);

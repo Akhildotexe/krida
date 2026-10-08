@@ -53,8 +53,9 @@ export function Art({
 }
 
 /**
- * A poster that opens its title. `actions` (save, rate) sit in its corner and show on hover or keyboard
- * focus, instantly; touch screens never see them and open the title instead.
+ * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
+ * focus, instantly, with the title's public `score` opposite them. Phones always show the actions; the
+ * score is left to the title page there, since two buttons fill a narrow card.
  */
 export function PosterCard({
   to,
@@ -63,6 +64,7 @@ export function PosterCard({
   subtitle,
   badge,
   progress,
+  score,
   actions,
   style,
   className,
@@ -73,6 +75,7 @@ export function PosterCard({
   subtitle?: string;
   badge?: ReactNode;
   progress?: number;
+  score?: { rating?: number; ratingSource?: "tmdb" };
   actions?: ReactNode;
   style?: React.CSSProperties;
   className?: string;
@@ -115,6 +118,13 @@ export function PosterCard({
           )}
         >
           <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
+          {/* Labelled so it never reads as your own score, which is on the rate button. */}
+          {!!score?.rating && (
+            <p className={cx("absolute left-2.5 text-caption text-fg-muted text-shadow-xs max-sm:hidden", hasProgress ? "bottom-[34px]" : "bottom-[22px]")}>
+              {score.ratingSource === "tmdb" ? "TMDB" : "IMDb"}{" "}
+              <span className="font-semibold text-fg tabular-nums">{score.rating.toFixed(1)}</span>
+            </p>
+          )}
           <div
             className={cx(
               "absolute right-2 flex items-center gap-1.5 max-sm:pointer-events-auto",

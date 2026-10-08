@@ -12,8 +12,8 @@ import { Art } from "./artwork";
 import { Avatar, Button, cx } from "./ui";
 
 /**
- * Start a watch party. With a title it starts playing right away; without one everybody lands in the
- * party and picks together.
+ * Start a watch party. With a title it starts playing right away; without one everybody picks
+ * together from the app, with the Party panel open.
  */
 export function StartPartySheet({
   open,
@@ -49,7 +49,7 @@ export function StartPartySheet({
       description={
         media
           ? "Everyone gets the same stream, in sync. You can switch to anything else once you’re in."
-          : "Pick what to watch together once you’re in. Switch titles any time, or line up what’s next."
+          : "Browse together with the Party panel open. Suggest anything, and it starts when you’re all in."
       }
       footer={
         <Button
