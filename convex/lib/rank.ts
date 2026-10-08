@@ -18,10 +18,15 @@ export type RankContext = {
 };
 
 export type SourceOption = Omit<SourceInfo, "path"> & {
-  /** Position in the stored list: what `prepare` and the room's `sourceIndex` use. */
+  /** Position in the stored list of the copy to play (a cached one when there is one). It shifts when the list is
+   * fetched again, so a pick is sent with `key` too. */
   index: number;
-  /** Every position holding the same file (several addons and indexers often list one file). */
+  /** Every position holding the same file (several addons and indexers often list one file), `index` first. */
   indices: number[];
+  /** `sourceKey` of the copy at `index`: names the file across refetches. */
+  key: string;
+  /** `sourceKey` of each position in `indices`. */
+  keys: string[];
   /** Addon and indexer pairs the file was found on. */
   foundOn: string[];
   speed: Speed;
@@ -38,6 +43,25 @@ const LANGUAGE_NAMES: Record<string, string> = {
   tur: "Turkish",
 };
 export const languageFor = (code?: string) => (code ? LANGUAGE_NAMES[code] : undefined);
+
+type Listing = { name: string; description: string; filename?: string; size?: number };
+
+/** A short id for one listing that survives the addon reordering its list: the file and its size, or the addon's
+ * text when no file is named. Built from display fields only; the playback URL carries account credentials. */
+export function sourceKey(item: Listing) {
+  const basis = item.filename ? `${item.filename.toLowerCase()}|${item.size ?? ""}` : `${item.name}|${item.description}`;
+  // cyrb53: two 32-bit lanes, plenty to tell a few dozen files apart.
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < basis.length; i++) {
+    const c = basis.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
 
 /** Labels AIOStreams uses for a mix of languages rather than one. */
 export const LANGUAGE_GROUPS = ["Multi", "Dual Audio", "Dubbed"];
@@ -64,7 +88,10 @@ export function mismatchOf(filename: string | undefined, ctx: RankContext): stri
   if (ctx.type !== "series" || !filename) return undefined;
   const base = filename.replace(/\.[a-z0-9]{2,4}$/i, "");
   const title = (ctx.name ?? "").toLowerCase();
+  // Season 0 is where OADs, OVAs and specials live, so there those words describe the right file.
+  const specials = ctx.season === 0;
   for (const [re, label] of SPIN_OFFS) {
+    if (specials && (label === "OAD" || label === "Special")) continue;
     const m = re.exec(base);
     if (m && !title.includes(m[0].toLowerCase())) return label;
   }
@@ -80,14 +107,15 @@ export function mismatchOf(filename: string | undefined, ctx: RankContext): stri
     const s = Number(se[1]);
     const e = Number(se[2]);
     if (season !== undefined && s !== season) return `Season ${s}`;
-    if (e !== episode && season !== undefined) return `Episode ${e}`;
+    if (e !== episode) return `Episode ${e}`;
     return undefined;
   }
-  // Anime numbering: "Title - 07", "Title E07". Later seasons may count on from the first.
+  // Anime numbering: "Title - 07", "Title E07". Later seasons may count on from the first, so there only a lower
+  // number is clearly wrong; without a season (Kitsu entries number their own episodes) any other number is.
   const abs = /(?:\s-\s|\bE)(\d{1,4})(?:v\d)?(?=[\s\].([]|$)/i.exec(base);
   if (abs) {
     const n = Number(abs[1]);
-    if (n !== episode && (season === 1 || n < episode)) return `Episode ${n}`;
+    if (n !== episode && (season === undefined || season === 1 || n < episode)) return `Episode ${n}`;
   }
   return undefined;
 }
@@ -131,16 +159,14 @@ function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number
  * Parses, folds duplicates (one file listed by several addons or indexers) and scores the addon's list.
  * Options keep the addon's order; `pick` is what Krida would play on its own.
  */
-export function rankSources(
-  items: { name: string; description: string; filename?: string; size?: number }[],
-  ctx: RankContext,
-) {
+export function rankSources(items: Listing[], ctx: RankContext) {
   const options: Omit<SourceOption, "score">[] = [];
   const byFile = new Map<string, Omit<SourceOption, "score">[]>();
 
   items.forEach((item, index) => {
     const { path: _path, ...info } = parseSource(item.name, item.description, item.filename, item.size);
     const key = (info.filename ?? `#${index}`).toLowerCase();
+    const listing = sourceKey(item);
     const found = info.indexer && info.indexer !== info.addon ? `${info.addon} (${info.indexer})` : info.addon;
     const same = byFile
       .get(key)
@@ -150,7 +176,17 @@ export function rankSources(
           : !!(o.packSize && info.packSize && Math.abs(o.packSize - info.packSize) / o.packSize < 0.02),
       );
     if (same) {
-      same.indices.push(index);
+      // Play a cached copy when there is one; the other copies are fallbacks.
+      if (info.cached && !same.cached) {
+        same.indices.unshift(index);
+        same.keys.unshift(listing);
+        same.index = index;
+        same.key = listing;
+        same.cached = true;
+      } else {
+        same.indices.push(index);
+        same.keys.push(listing);
+      }
       if (!same.foundOn.includes(found)) same.foundOn.push(found);
       same.seeders = Math.max(same.seeders ?? 0, info.seeders ?? 0) || undefined;
       same.size ??= info.size;
@@ -165,6 +201,8 @@ export function rankSources(
       ...info,
       index,
       indices: [index],
+      key: listing,
+      keys: [listing],
       foundOn: [found],
       speed: speedOf(info),
       mismatch: mismatchOf(info.filename, ctx),
@@ -184,10 +222,16 @@ export function rankSources(
   return { options: ranked, best, pick };
 }
 
-/** Context for a Stremio video id: "tt123:1:7" is season 1, episode 7; "kitsu:12:7" is episode 7. */
+const numberAt = (parts: string[], i: number) => {
+  const n = parts[i] ? Number(parts[i]) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+};
+
+/** Context for a Stremio video id: "tt123:1:7" is season 1, episode 7, "tt123:0:2" the second special;
+ * "kitsu:12:7" is episode 7 of an entry without seasons. */
 export function contextFor(type: "movie" | "series", videoId: string): RankContext {
   if (type === "movie") return { type };
   const parts = videoId.split(":");
-  if (parts[0] === "kitsu") return { type, episode: Number(parts[2]) || undefined };
-  return { type, season: Number(parts[1]) || undefined, episode: Number(parts[2]) || undefined };
+  if (parts[0] === "kitsu") return { type, episode: numberAt(parts, 2) };
+  return { type, season: numberAt(parts, 1), episode: numberAt(parts, 2) };
 }

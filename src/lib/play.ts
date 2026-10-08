@@ -60,17 +60,18 @@ export function usePlay() {
   const playNow = useMutation(api.rooms.playNow);
 
   return useCallback(
-    async (media: Media, options: { startAt?: number; sourceIndex?: number } = {}) => {
+    async (media: Media, options: { startAt?: number; sourceIndex?: number; sourceKey?: string } = {}) => {
       const startAt = options.startAt && options.startAt > 5 ? options.startAt : 0;
+      const { sourceIndex, sourceKey } = options;
       try {
         if (party) {
           // A specific source is a deliberate choice: just do it.
-          if (options.sourceIndex !== undefined)
-            await playNow({ token, roomId: party._id, media, startAt, sourceIndex: options.sourceIndex });
+          if (sourceIndex !== undefined)
+            await playNow({ token, roomId: party._id, media, startAt, sourceIndex, sourceKey });
           else await requestSwitch({ token, roomId: party._id, media, startAt });
           navigate(`/watch/${party._id}`);
         } else {
-          const roomId = await create({ token, media, startAt, sourceIndex: options.sourceIndex });
+          const roomId = await create({ token, media, startAt, sourceIndex, sourceKey });
           navigate(`/watch/${roomId}`);
         }
       } catch (error) {

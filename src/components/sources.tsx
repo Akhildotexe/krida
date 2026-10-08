@@ -21,17 +21,23 @@ type SourceList = FunctionReturnType<typeof api.sources.listRanked>;
 export type SourceOption = SourceList["options"][number];
 export type SourcesState = { key?: string; data?: SourceList; error?: string; loading: boolean };
 
+/** `onPick` gets the file's list position and its key; send both, the position alone can point elsewhere once the
+ * list is fetched again. */
+type Pick = (index: number, key: string) => void;
+/** What is playing: by key when the stream has one, else by list position (streams prepared before keys). */
+type Current = { currentIndex?: number; currentKey?: string };
+
 export function SourcesSheet({
   media,
   onClose,
   onPick,
   currentIndex,
+  currentKey,
 }: {
   media: Media | null;
   onClose: () => void;
-  onPick: (index: number) => void;
-  currentIndex?: number;
-}) {
+  onPick: Pick;
+} & Current) {
   const { token } = useAuthed();
   const list = useAction(api.sources.listRanked);
   const [state, setState] = useState<SourcesState>({ loading: false });
@@ -72,7 +78,7 @@ export function SourcesSheet({
           {state.data && (
             <button
               onClick={() => load(true)}
-              className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint hover:bg-white/8 hover:text-fg"
+              className="relative ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint after:absolute after:-inset-2.5 hover:bg-white/8 hover:text-fg"
             >
               <ArrowClockwiseIcon /> Refresh
             </button>
@@ -80,7 +86,14 @@ export function SourcesSheet({
         </span>
       }
     >
-      <SourcesPanel key={state.key} state={state} currentIndex={currentIndex} onPick={onPick} onRetry={() => load(true)} />
+      <SourcesPanel
+        key={state.key}
+        state={state}
+        currentIndex={currentIndex}
+        currentKey={currentKey}
+        onPick={onPick}
+        onRetry={() => load(true)}
+      />
     </Sheet>
   );
 }
@@ -89,14 +102,14 @@ export function SourcesSheet({
 export function SourcesPanel({
   state,
   currentIndex,
+  currentKey,
   onPick,
   onRetry,
 }: {
   state: SourcesState;
-  currentIndex?: number;
-  onPick: (index: number) => void;
+  onPick: Pick;
   onRetry: () => void;
-}) {
+} & Current) {
   if (state.loading || (!state.data && !state.error)) {
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3 text-fg-muted">
@@ -122,7 +135,7 @@ export function SourcesPanel({
       />
     );
   }
-  return <SourceList data={state.data!} currentIndex={currentIndex} onPick={onPick} />;
+  return <SourceList data={state.data!} currentIndex={currentIndex} currentKey={currentKey} onPick={onPick} />;
 }
 
 // ---------- labels
@@ -192,12 +205,12 @@ const ANY = "any";
 function SourceList({
   data,
   currentIndex,
+  currentKey,
   onPick,
 }: {
   data: SourceList;
-  currentIndex?: number;
-  onPick: (index: number) => void;
-}) {
+  onPick: Pick;
+} & Current) {
   const { options } = data;
   const [res, setRes] = useState("all");
   const [audio, setAudio] = useState(ANY);
@@ -206,7 +219,10 @@ function SourceList({
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
 
-  const isCurrent = (o: SourceOption) => currentIndex !== undefined && o.indices.includes(currentIndex);
+  const isCurrent = (o: SourceOption) =>
+    currentKey !== undefined
+      ? o.keys.includes(currentKey)
+      : currentIndex !== undefined && o.indices.includes(currentIndex);
   const pick = options.find((o) => o.index === data.pick);
 
   const resolutions = useMemo(() => {
@@ -252,13 +268,13 @@ function SourceList({
       current={isCurrent(o)}
       open={open === o.index}
       onToggle={() => setOpen(open === o.index ? null : o.index)}
-      onPick={() => onPick(o.index)}
+      onPick={() => onPick(o.index, o.key)}
     />
   );
 
   return (
     <div className="flex flex-col">
-      {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index)} />}
+      {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
 
       <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-raised px-6 pt-4 pb-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-raised after:to-transparent">
         {resolutions.length > 1 && (
@@ -360,7 +376,7 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
       <ResBadge resolution={o.resolution} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
-          <LightningIcon weight="fill" className="text-accent" aria-hidden />
+          <LightningIcon weight="fill" aria-hidden />
           Krida’s pick
         </p>
         <p className="truncate text-body font-medium text-fg">
@@ -381,6 +397,18 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
   );
 }
 
+type Status = { text: string; tone: "accent" | "warning" | "danger" };
+
+/** The one status a row has room for, most important first. Details tells the rest. */
+function statusOf(o: SourceOption, current: boolean): Status | undefined {
+  if (current) return { text: "Playing", tone: "accent" };
+  if (o.mismatch) return { text: mismatchLabel(o.mismatch), tone: "danger" };
+  if (o.speed === "buffer") return { text: "May buffer", tone: "warning" };
+  if (o.speed === "slow") return { text: "Slow to start", tone: "warning" };
+  if (o.upscale) return { text: "AI upscale", tone: "warning" };
+  return undefined;
+}
+
 function SourceRow({
   option: o,
   current,
@@ -397,25 +425,21 @@ function SourceRow({
   const { head, tail } = formatLine(o);
   const audio = audioLabel(o);
   const subs = subsLabel(o);
-  const source = [o.group, o.service, o.indexer ?? o.addon].filter(Boolean).join(" · ");
-  const status: { text: string; tone: "accent" | "warning" | "danger" | "faint" }[] = [];
-  if (current) status.push({ text: "Playing", tone: "accent" });
-  if (o.mismatch) status.push({ text: mismatchLabel(o.mismatch), tone: "danger" });
-  if (o.speed === "buffer") status.push({ text: "May buffer", tone: "warning" });
-  if (o.speed === "slow") status.push({ text: "Slow to start", tone: "warning" });
-  if (o.upscale) status.push({ text: "AI upscale", tone: "warning" });
+  const status = statusOf(o, current);
   const detailsId = `source-${o.index}`;
 
+  // Two lines at most, so people can scan the list: the file, then what it sounds like and the one thing to know.
+  // Where it was found, and how many copies, are in Details.
   return (
     <li>
       <div className={cx("flex rounded-control", current ? "bg-accent/10 hover:bg-accent/15" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
           aria-current={current || undefined}
-          className="press-soft flex min-w-0 flex-1 items-start gap-3 py-3 pl-2 text-left"
+          className="press-soft flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-2 text-left"
         >
           <ResBadge resolution={o.resolution} />
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-baseline gap-3">
               <span className="min-w-0 flex-1 truncate text-body font-medium text-fg">
                 {head || <span className="font-normal text-fg-muted">Format not listed</span>}
@@ -425,40 +449,34 @@ function SourceRow({
                 {o.size ? formatSize(o.size) : <span className="text-caption text-fg-faint">Size unknown</span>}
               </span>
             </span>
-            <span className="flex min-w-0 items-center gap-3 text-caption text-fg-muted">
-              {audio && (
-                <span className="flex shrink-0 items-center gap-1" title={o.languages.join(", ")}>
-                  <SpeakerHighIcon className="text-fg-faint" aria-label="Audio" />
-                  {audio}
-                </span>
-              )}
-              {subs && (
-                <span className="flex min-w-0 items-center gap-1" title={o.subtitles.join(", ")}>
-                  <SubtitlesIcon className="shrink-0 text-fg-faint" aria-label="Subtitles" />
-                  <span className="truncate">{subs}</span>
-                </span>
-              )}
-              {o.bitrate && <span className="ml-auto hidden shrink-0 text-fg-faint tabular-nums sm:inline">{mbps(o.bitrate)}</span>}
-            </span>
-            <span className="flex min-w-0 items-center gap-3 text-caption text-fg-faint">
-              {status.map((s) => (
-                <span
-                  key={s.text}
-                  className={cx(
-                    "shrink-0 font-medium",
-                    s.tone === "accent" && "text-accent",
-                    s.tone === "warning" && "text-warning",
-                    s.tone === "danger" && "text-danger",
-                  )}
-                >
-                  {s.text}
-                </span>
-              ))}
-              <span className="truncate">
-                {source}
-                {o.indices.length > 1 && ` · ${o.indices.length} copies`}
+            {(audio || subs || status) && (
+              <span className="flex min-w-0 items-center gap-3 text-caption text-fg-muted">
+                {audio && (
+                  <span className="flex shrink-0 items-center gap-1" title={o.languages.join(", ")}>
+                    <SpeakerHighIcon className="text-fg-faint" aria-label="Audio" />
+                    {audio}
+                  </span>
+                )}
+                {subs && (
+                  <span className="flex min-w-0 items-center gap-1" title={o.subtitles.join(", ")}>
+                    <SubtitlesIcon className="shrink-0 text-fg-faint" aria-label="Subtitles" />
+                    <span className="truncate">{subs}</span>
+                  </span>
+                )}
+                {status && (
+                  <span
+                    className={cx(
+                      "ml-auto shrink-0 font-medium",
+                      status.tone === "accent" && "text-accent",
+                      status.tone === "warning" && "text-warning",
+                      status.tone === "danger" && "text-danger",
+                    )}
+                  >
+                    {status.text}
+                  </span>
+                )}
               </span>
-            </span>
+            )}
           </span>
         </button>
         <button
@@ -487,11 +505,21 @@ function SourceDetails({
   current: boolean;
   onPick: () => void;
 }) {
-  const video = [resLabel(o.resolution), o.codec, o.tenBit && "10-bit", ...o.hdr, o.bitrate && mbps(o.bitrate)]
+  const video = [
+    resLabel(o.resolution),
+    o.codec,
+    o.tenBit && "10-bit",
+    ...o.hdr,
+    o.bitrate && mbps(o.bitrate),
+    o.upscale && "AI upscale",
+  ]
     .filter(Boolean)
     .join(" · ");
   const audio = [realLanguages(o).join(", "), o.audio.join(", "), o.channels.join(", ")].filter(Boolean).join(" · ");
+  const found = `${o.foundOn.join(", ")}${o.indices.length > 1 ? ` · ${plural(o.indices.length, "copy", "copies")}` : ""}`;
+  // Rows without a value are left out.
   const rows: [string, ReactNode][] = [
+    ["Episode", o.mismatch && mismatchLabel(o.mismatch)],
     ["Video", video],
     ["Audio", audio || "Not listed"],
     ["Subtitles", o.subtitles.join(", ") || "None listed"],
@@ -510,13 +538,15 @@ function SourceDetails({
         {o.packSize && ` from a ${formatSize(o.packSize)} pack`}
       </span>,
     ],
-    ["Found on", o.foundOn.join(", ")],
+    ["Release group", o.group],
+    ["Service", o.service],
+    ["Found on", found],
     ["File", <span key="file" className="[overflow-wrap:anywhere]">{o.filename ?? "Unknown"}</span>],
   ];
   return (
     <div id={id} className="mb-2 ml-[68px] flex flex-col gap-3 pt-1 pb-2">
       <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-caption">
-        {rows.map(([label, value]) => (
+        {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-fg-faint">{label}</dt>
             <dd className="text-fg-muted">{value}</dd>
@@ -559,10 +589,12 @@ function FilterMenu<T extends string>({
   const all = anyLabel ? [{ value: ANY as T, label: anyLabel }, ...choices] : choices;
   const current = all.find((c) => c.value === value);
   const active = !!anyLabel && value !== ANY;
+  const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])];
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>("[aria-checked=true], button")?.focus();
+    // Focus moves in, onto the current choice.
+    (items().find((b) => b.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -576,14 +608,27 @@ function FilterMenu<T extends string>({
   };
 
   return (
-    <div ref={root} className={cx("relative", className)}>
+    <div
+      ref={root}
+      className={cx("relative", className)}
+      // Tabbing out closes it, like a click outside.
+      onBlur={(e) => {
+        if (open && !root.current?.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <button
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          setOpen(true);
+        }}
+        // The pill stays 32px; the target grows to 44px tall for fingers.
         className={cx(
-          "press flex h-8 items-center gap-1 rounded-full px-3 text-caption",
+          "press relative flex h-8 items-center gap-1 rounded-full px-3 text-caption after:absolute after:inset-x-0 after:-inset-y-1.5",
           active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-muted hover:bg-white/8 hover:text-fg",
         )}
       >
@@ -598,22 +643,30 @@ function FilterMenu<T extends string>({
         data-open={open || undefined}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
+            // Closes the menu, not the sheet around it.
             e.stopPropagation();
             e.preventDefault();
             close();
+            return;
           }
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-            const at = items.indexOf(document.activeElement as HTMLButtonElement);
-            items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-          }
+          const list = items();
+          const at = list.indexOf(document.activeElement as HTMLButtonElement);
+          const to =
+            e.key === "ArrowDown" ? (at + 1) % list.length
+            : e.key === "ArrowUp" ? (at - 1 + list.length) % list.length
+            : e.key === "Home" ? 0
+            : e.key === "End" ? list.length - 1
+            : null;
+          if (to === null) return;
+          e.preventDefault();
+          list[to]?.focus();
         }}
         className={cx(
           "absolute top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-card bg-overlay p-1 shadow-overlay",
           align === "start" ? "left-0 origin-top-left" : "right-0 origin-top-right",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
-          "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:duration-200 data-open:ease-snappy",
+          // Visible at once on open (only the fade and scale animate), or focus can't move in.
+          "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:transition-[opacity,scale] data-open:duration-200 data-open:ease-snappy",
         )}
       >
         {all.map((c) => {
@@ -628,7 +681,7 @@ function FilterMenu<T extends string>({
                 onChange(c.value);
                 close();
               }}
-              className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-left text-body hover:bg-white/8 focus-visible:bg-white/8"
+              className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-left text-body pointer-coarse:h-11 hover:bg-white/8 focus-visible:bg-white/8"
             >
               <span className="grid size-4 shrink-0 place-items-center text-accent">
                 {selected && <CheckIcon weight="bold" />}
