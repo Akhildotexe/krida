@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CheckIcon } from "@phosphor-icons/react";
-import { publicScores, ScoreStack, type ScoreSource } from "./scores";
+import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
 import { art as artUrls } from "../lib/cinemeta";
 import { usePrefetchTitle } from "../lib/prefetch";
@@ -84,7 +84,7 @@ export function PosterCard({
   className?: string;
 }) {
   const hasProgress = progress !== undefined && progress > 0;
-  const hasScores = !!score && publicScores(score).length > 0;
+  const hasScores = !!score && cardScores(score).length > 0;
   const prefetch = usePrefetchTitle(to);
   // Pressing the poster gives under the pointer; pressing a button on it doesn't.
   return (

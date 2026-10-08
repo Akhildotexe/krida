@@ -15,7 +15,7 @@ import { useHome, type HomeData } from "../lib/useHome";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useNow } from "../party/shared";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
-import { publicScores, ScoreStack, type ScoreSource } from "../components/scores";
+import { cardScores, ScoreStack, type ScoreSource } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
 import { POSTER_WIDTH, Rail } from "../components/rail";
@@ -351,7 +351,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
       <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">{eyebrow}</p>
       <TitleArt imdbId={item.id} name={item.name} logo={item.logo} />
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-fg-muted">
-        {publicScores(scoreSource(item)).slice(0, 4).map((s) => (
+        {cardScores(scoreSource(item)).slice(0, 4).map((s) => (
           <span key={s.key} title={s.label}>
             <span className="font-medium text-fg tabular-nums">{s.value}</span> {s.short}
           </span>
@@ -526,7 +526,7 @@ function PartyAction() {
 /** A card's line under its title: why it's here, else its year and best-known score. */
 function itemMeta(item: RowItem): React.ReactNode {
   if (item.reason) return item.reason;
-  const best = publicScores(scoreSource(item))[0];
+  const best = cardScores(scoreSource(item))[0];
   if (!best) return item.year;
   return (
     <>
