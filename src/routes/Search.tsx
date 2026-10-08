@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useAction } from "convex/react";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../convex/lib/tags";
-import { useAuthed } from "../lib/session";
-import { searchAll, useAsync } from "../lib/cinemeta";
-import { Button, cx, EmptyState, IconButton, Kbd, Segmented } from "../components/ui";
+import { addRecent, clearRecent, useRecentSearches } from "../lib/recentSearches";
+import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { BrowseAll, RecentLine, TagBar } from "../components/search/Browse";
 import {
   BestMatch,
@@ -20,151 +17,10 @@ import {
 } from "../components/search/Results";
 import { alsoMatching, pickTopResult } from "../components/search/topResult";
 import { keepLoading } from "../components/search/paging";
+import { paramsFor, useSearch, type SearchState } from "../components/search/useSearch";
+import { useSearchDraft } from "../components/search/draft";
 
-const RECENT_KEY = "krida.recentSearches";
 type Filter = "all" | "movie" | "series";
-const NO_BATCHES: Result[][] = [];
-
-function useRecent() {
-  const [recent, setRecent] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    } catch {
-      return [];
-    }
-  });
-  useEffect(() => localStorage.setItem(RECENT_KEY, JSON.stringify(recent)), [recent]);
-  // Searching the latest query again (Back, a refresh) leaves the list as it is.
-  const add = useCallback((q: string) => setRecent((list) =>
-    list[0]?.toLowerCase() === q.toLowerCase() ? list : [q, ...list.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, 8)), []);
-  const clear = useCallback(() => setRecent([]), []);
-  return { recent, add, clear };
-}
-
-// Going back to a recent search is instant, with every page it had loaded. Statuses on the cards are
-// live (useWatchStatus), so a cached search never shows an old one.
-const CACHED_QUERIES = 20;
-const cache = new Map<string, Promise<Found>>();
-function cachePut(key: string, value: Promise<Found>) {
-  cache.delete(key);
-  cache.set(key, value);
-  for (const oldest of cache.keys()) {
-    if (cache.size <= CACHED_QUERIES) break;
-    cache.delete(oldest);
-  }
-}
-function remember(key: string, load: () => Promise<Found>): Promise<Found> {
-  let hit = cache.get(key);
-  if (!hit) {
-    const loading = load();
-    loading.catch(() => cache.get(key) === loading && cache.delete(key));
-    hit = loading;
-  }
-  cachePut(key, hit);
-  return hit;
-}
-
-/** Search through Krida's server (TMDB, Cinemeta, Kitsu); straight to Cinemeta if the server can't answer. */
-function useSearch(query: string) {
-  const { token } = useAuthed();
-  const run = useAction(api.titles.search);
-  const runPage = useAction(api.titles.searchPage);
-  const [attempt, setAttempt] = useState(0);
-  const key = query.length >= 2 ? `search:${token}:${query.toLowerCase()}:${attempt}` : null;
-  const state = useAsync<Found>(key, () =>
-    remember(key!, () =>
-      run({ token, q: query })
-        .then((found) => {
-          if (parseTags(query) && !found.tags) throw new Error("Tag search is unavailable");
-          return found;
-        })
-        .catch(async (error: unknown) => {
-          // Cinemeta searches names, so it cannot recover a language/genre discovery request.
-          if (parseTags(query)) throw error;
-          return {
-            results: (await searchAll(query)).map((m) => ({ id: m.id, type: m.type, name: m.name, poster: m.poster, year: m.releaseInfo })),
-            person: null,
-            anime: [],
-            genre: null,
-          };
-        }),
-    ),
-  );
-  // `batches` holds what each later batch added, newest last, so auto-loading can tell when they stop adding anything.
-  const [more, setMore] = useState<{ key: string | null; data?: Found; batches: Result[][]; loading: boolean; error?: Error }>({
-    key: null,
-    batches: [],
-    loading: false,
-  });
-  const lifetime = useRef({ active: true });
-  const pending = useRef<object | null>(null);
-  useEffect(() => {
-    const session = { active: true };
-    lifetime.current = session;
-    pending.current = null;
-    return () => { session.active = false; };
-  }, [key]);
-  const data = more.key === key && more.data ? more.data : state.data;
-  const batches = more.key === key ? more.batches : NO_BATCHES;
-  const loadingMore = more.key === key && more.loading;
-  const moreError = more.key === key ? more.error : undefined;
-  const loadMore = useCallback(async () => {
-    if (!key || !data?.nextCursor || pending.current) return;
-    const session = lifetime.current;
-    const request = {};
-    pending.current = request;
-    setMore({ key, data, batches, loading: true });
-    try {
-      const batch = await runPage({ token, q: query, cursor: data.nextCursor });
-      if (!session.active) return;
-      const seen = new Set([
-        ...(data.genre?.results ?? []), ...data.results, ...(data.person?.titles ?? []), ...data.anime,
-      ].map((r) => `${r.type}:${r.id}`));
-      const added = batch.results.filter((r) => {
-        const id = `${r.type}:${r.id}`;
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      });
-      const next: Found = {
-        ...data, nextCursor: batch.nextCursor,
-        ...(data.tags
-          ? { genre: { title: tagsTitle(data.tags), results: [...(data.genre?.results ?? []), ...added] } }
-          : { results: [...data.results, ...added] }),
-      };
-      cachePut(key, Promise.resolve(next));
-      setMore({ key, data: next, batches: [...batches, added], loading: false });
-    } catch (error) {
-      if (session.active) setMore({ key, data, batches, loading: false, error: error instanceof Error ? error : new Error("Couldn't load more titles") });
-    } finally {
-      if (pending.current === request) pending.current = null;
-    }
-  }, [key, data, batches, runPage, token, query]);
-  return { ...state, data, batches, loadingMore, moreError, loadMore, hasMore: !!data?.nextCursor, retry: () => setAttempt((n) => n + 1) };
-}
-type SearchState = ReturnType<typeof useSearch>;
-
-/** Focus the search with "/" from anywhere on the page, unless someone is typing somewhere else. */
-function useSlashToFocus(input: React.RefObject<HTMLInputElement | null>) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
-      e.preventDefault();
-      input.current?.focus();
-      input.current?.select();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [input]);
-}
-
-/** The URL for a query; the Movies/Shows filter stays as it was. */
-const paramsFor = (q: string) => (current: URLSearchParams): Record<string, string> => {
-  const type = current.get("type");
-  return q ? { q, ...(type ? { type } : {}) } : {};
-};
 
 export function Search() {
   const [params, setParams] = useSearchParams();
@@ -173,13 +29,13 @@ export function Search() {
   // In the URL like the query, so Back and refresh keep it.
   const typeParam = params.get("type");
   const filter: Filter = typeParam === "movie" || typeParam === "series" ? typeParam : "all";
-  const [input, setInput] = useState(urlQuery);
+  // Shared with the nav's field, which is the one on screen from 768px up.
+  const [input, setInput] = useSearchDraft();
   const inputRef = useRef<HTMLInputElement>(null);
-  const { recent, add, clear } = useRecent();
-  useSlashToFocus(inputRef);
+  const recent = useRecentSearches();
 
   // A URL update from our own typing must keep the draft's trailing space.
-  useEffect(() => setInput((draft) => draft.trim() === urlQuery ? draft : urlQuery), [urlQuery]);
+  useEffect(() => setInput((draft) => draft.trim() === urlQuery ? draft : urlQuery), [urlQuery, setInput]);
 
   // Keep the URL in step with typing, so back and refresh land on the same results.
   useEffect(() => {
@@ -204,8 +60,8 @@ export function Search() {
   const d = found.data;
   const answered = !!d && (d.results.length > 0 || !!d.person || !!d.genre || d.anime.length > 0);
   useEffect(() => {
-    if (query && answered) add(query);
-  }, [query, answered, add]);
+    if (query && answered) addRecent(query);
+  }, [query, answered]);
 
   /** Tiles, chips and the Movies/Shows switch rewrite the query, so typing and tapping are one system. */
   const setQuery = (q: string) => {
@@ -235,7 +91,7 @@ export function Search() {
             inputRef.current?.blur();
           }}
           className={cx(
-            "group/search flex h-15 w-full max-w-5xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised",
+            "group/search flex h-15 w-full max-w-5xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised md:hidden",
             // The field is focused on arrival, so its focus is a lighter fill and edge, not a gold ring.
             // The transparent outline still paints in forced-colors mode.
             "outline-2 outline-transparent focus-within:bg-raised focus-within:ring-1 focus-within:ring-white/25",
@@ -246,6 +102,13 @@ export function Search() {
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && input) {
+                e.preventDefault();
+                setQuery("");
+              }
+            }}
+            data-search-field
             placeholder="Movies, shows, people, or “telugu comedy”"
             aria-label="Search titles, people, genres and languages"
             aria-keyshortcuts="/"
@@ -254,7 +117,7 @@ export function Search() {
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent text-subhead text-fg outline-hidden placeholder:text-fg-faint"
           />
-          {input ? (
+          {input && (
             <IconButton
               type="button"
               label="Clear search"
@@ -266,15 +129,10 @@ export function Search() {
             >
               <XIcon />
             </IconButton>
-          ) : (
-            // A hint for keyboards only: gone on touch screens and once the field has focus.
-            <span aria-hidden className="mr-3 pointer-coarse:hidden group-focus-within/search:hidden">
-              <Kbd>/</Kbd>
-            </span>
           )}
         </form>
         {!input.trim() ? (
-          <RecentLine recent={recent} onPick={setQuery} onClear={clear} />
+          <RecentLine recent={recent} onPick={setQuery} onClear={clearRecent} />
         ) : (
           !browsing && looksLikeTags(input) && <TagBar tags={typedTags} onEdit={editTags} />
         )}
@@ -366,7 +224,12 @@ function TitleResults({
   filter: Filter;
   onFilter: (filter: Filter) => void;
 }) {
-  const results = found.data?.results;
+  // While a refined search loads, the last one stays, dimmed, instead of blanking the page.
+  const stale = found.stale && !found.stale.data.tags ? found.stale : undefined;
+  const shown = found.data ?? stale?.data;
+  const results = shown?.results;
+  // Counts only when they're final: every page loaded, and not the previous search's.
+  const exact = !!found.data && !found.hasMore;
   const counts = useMemo(
     () => ({
       movie: (results ?? []).filter((m) => m.type === "movie").length,
@@ -384,9 +247,9 @@ function TitleResults({
             value={filter}
             onChange={onFilter}
             options={[
-              { value: "all", label: "All", count: found.hasMore ? undefined : results.length },
-              { value: "movie", label: "Movies", count: found.hasMore ? undefined : counts.movie },
-              { value: "series", label: "Shows", count: found.hasMore ? undefined : counts.series },
+              { value: "all", label: "All", count: exact ? results.length : undefined },
+              { value: "movie", label: "Movies", count: exact ? counts.movie : undefined },
+              { value: "series", label: "Shows", count: exact ? counts.series : undefined },
             ]}
           />
         ) : (
@@ -405,10 +268,14 @@ function TitleResults({
           description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
           action={<Button onClick={found.retry}>Try again</Button>}
         />
-      ) : found.loading || !found.data ? (
-        <ResultsSkeleton />
-      ) : (
+      ) : found.data ? (
         <TitleMatches query={query} data={found.data} filter={filter} hasMore={found.hasMore} onFilter={onFilter} />
+      ) : stale ? (
+        <div aria-busy="true" className="pointer-events-none flex flex-col gap-8 opacity-50">
+          <TitleMatches query={stale.query} data={stale.data} filter={filter} hasMore onFilter={onFilter} />
+        </div>
+      ) : (
+        <ResultsSkeleton />
       )}
     </section>
   );

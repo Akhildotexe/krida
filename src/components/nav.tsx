@@ -14,6 +14,7 @@ import {
 import { useSession } from "../lib/session";
 import { canGoBack } from "../party/shared";
 import { PartyNavButton, usePartyEntry } from "./partyEntry";
+import { NavSearch } from "./search/NavSearch";
 import { Avatar, cx, IconButton } from "./ui";
 
 export function Wordmark({ className }: { className?: string }) {
@@ -64,7 +65,8 @@ export function TopNav() {
           </Link>
         </div>
         <ul className="hidden items-center gap-1 md:flex">
-          {links.map((l) => (
+          {/* Search is the field in the middle, so it isn't a link up here. */}
+          {links.filter((l) => l.to !== "/search").map((l) => (
             <li key={l.to}>
               <NavLink
                 to={l.to}
@@ -86,7 +88,10 @@ export function TopNav() {
             </li>
           ))}
         </ul>
-        <div className="ml-auto flex min-w-0 items-center gap-2">
+        <div className="hidden min-w-0 flex-1 justify-center md:flex">
+          <NavSearch />
+        </div>
+        <div className="ml-auto flex min-w-0 items-center gap-2 md:ml-0">
           <span className="hidden min-w-0 md:flex">
             <PartyNavButton />
           </span>
@@ -153,12 +158,12 @@ function ProfileMenu() {
         aria-label={`${me.name}, profile menu`}
         onClick={() => setOpen((o) => !o)}
         className={cx(
-          "press flex h-10 max-w-[220px] items-center gap-2 rounded-full pr-2.5 pl-1 hover:bg-white/8",
+          "press flex h-10 items-center gap-1.5 rounded-full pr-2 pl-1 hover:bg-white/8",
           (open || inSettings) && "bg-white/8",
         )}
       >
+        {/* Just your face. With a name it read like a second person beside the party button; the menu says who. */}
         <Avatar name={me.name} hue={me.hue} size={32} />
-        <span className={cx("min-w-0 truncate text-body font-medium", inSettings ? "text-fg" : "text-fg-muted")}>{me.name}</span>
         <CaretDownIcon aria-hidden className={cx("shrink-0 text-fg-faint", open && "rotate-180")} />
       </button>
       <div
@@ -170,6 +175,11 @@ function ProfileMenu() {
           "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:duration-200 data-open:ease-snappy",
         )}
       >
+        <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
+          <Avatar name={me.name} hue={me.hue} size={28} />
+          <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
+        </div>
+        <div className="mb-1 h-px bg-line" />
         <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
           Settings
         </MenuItem>

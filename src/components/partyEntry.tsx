@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
+import { PopcornIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
@@ -152,7 +153,8 @@ export function PartyNavButton() {
   if (loading) return null;
   // Frosted over artwork, a quiet fill once the bar has its own background.
   const base = cx(
-    "press relative flex h-10 max-w-[min(360px,32vw)] min-w-0 items-center gap-2 rounded-full pr-4 pl-1.5 text-body font-medium",
+    // Below 1024px only the faces or icon show, so the search field in the middle keeps its room.
+    "press relative flex h-10 max-w-[min(360px,32vw)] min-w-0 items-center gap-2 rounded-full pl-1.5 text-body font-medium max-lg:pr-1.5 lg:pr-4",
     "bg-black/35 backdrop-blur-md hover:bg-black/55 group-data-scrolled/nav:bg-white/8 group-data-scrolled/nav:hover:bg-white/12",
   );
 
@@ -172,7 +174,7 @@ export function PartyNavButton() {
             <Avatar key={m._id} name={m.name} hue={m.hue} size={28} className="ring-2 ring-black/40" />
           ))}
         </span>
-        <span className="truncate">
+        <span className="truncate max-lg:sr-only">
           Party <span className="text-fg-muted">· {whatLabel(party.media)}</span>
         </span>
         {news && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-accent ring-2 ring-page" />}
@@ -184,9 +186,9 @@ export function PartyNavButton() {
     const names = room.members.map((m) => m.name).join(" and ");
     const what = room.media ? `is watching ${room.media.name}` : "is in a party";
     return (
-      <button onClick={go} className={cx(base, "pr-1.5")}>
+      <button onClick={go} className={cx(base, "pr-1.5!")}>
         <Avatar name={room.members[0].name} hue={room.members[0].hue} size={28} className="ring-2 ring-success" />
-        <span className="truncate">
+        <span className="truncate max-lg:sr-only">
           {names} <span className="text-fg-muted">{what}</span>
         </span>
         <span className="grid h-7 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
@@ -194,18 +196,11 @@ export function PartyNavButton() {
     );
   }
   const friend = entry.others.length === 1 ? entry.others[0] : undefined;
+  // Nobody's here yet, so no face: beside your own avatar, theirs read as a second you.
   return (
-    <button onClick={go} className={base}>
-      {friend ? (
-        <Avatar name={friend.name} hue={friend.hue} size={28} />
-      ) : (
-        <span className="flex -space-x-2">
-          {entry.others.slice(0, 3).map((p) => (
-            <Avatar key={p._id} name={p.name} hue={p.hue} size={28} ring />
-          ))}
-        </span>
-      )}
-      <span className="truncate">{friend ? `Watch with ${friend.name}` : "Watch together"}</span>
+    <button onClick={go} className={cx(base, "lg:pl-3! max-lg:w-10 max-lg:justify-center max-lg:px-0!")}>
+      <PopcornIcon aria-hidden className="shrink-0 text-[18px] text-fg-muted" />
+      <span className="truncate max-lg:sr-only">{friend ? `Watch with ${friend.name}` : "Watch together"}</span>
     </button>
   );
 }
