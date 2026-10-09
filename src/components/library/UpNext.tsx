@@ -5,7 +5,7 @@ import type { api } from "../../../convex/_generated/api";
 import { shortDate, sortBy, titleLink, type Sort } from "../../lib/library";
 import { CardActions } from "../actions";
 import { ButtonLink, EmptyState } from "../ui";
-import { SectionHead, WIDE_GRID, WideCard } from "./shared";
+import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 
 type Overview = FunctionReturnType<typeof api.library.overview>;
 type Entry = Overview["watching"][number];
@@ -53,7 +53,7 @@ export function UpNext({ data, status, sort = "recent", show, noMatch }: { data:
         </section>}
         {rest.length > 0 && <section className="flex flex-col gap-4">
           {almost.length > 0 && <SectionHead title="Still going" note="Most recent first" />}
-          <ul className={WIDE_GRID}>{rest.map((e) => card(e, false))}</ul>
+          <Growing id={status} items={rest} render={(e) => card(e, false)} className={WIDE_GRID} />
         </section>}
       </>}
     </div>
