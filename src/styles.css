@@ -276,17 +276,33 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 @utility fold {
   display: grid;
   grid-template-columns: 1fr;
+  /* Opening, the words come into focus as their space opens, sliding in with it. */
   transition:
     grid-template-columns 360ms var(--ease-spring),
-    opacity 160ms var(--ease-snappy);
+    opacity 220ms var(--ease-snappy);
   & > * {
     min-width: 0;
     overflow: clip;
     overflow-clip-margin: 6px;
+    white-space: nowrap;
+    transition:
+      translate 360ms var(--ease-spring),
+      filter 220ms var(--ease-snappy);
   }
+  /* Folding, they blur away at once, faster than they came, and the space closes behind them. */
   &[data-folded] {
     grid-template-columns: 0fr;
     opacity: 0;
+    transition:
+      grid-template-columns 360ms var(--ease-spring),
+      opacity 120ms ease-out;
+    & > * {
+      translate: -6px 0;
+      filter: blur(2px);
+      transition:
+        translate 360ms var(--ease-spring),
+        filter 120ms ease-out;
+    }
   }
 }
 
@@ -471,7 +487,14 @@ html[data-dock] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fold {
+  /* Folds still fade and blur, but don't slide. */
+  .fold,
+  .fold[data-folded] {
+    transition-duration: 1ms, 150ms;
+  }
+  .fold > *,
+  .fold[data-folded] > * {
+    translate: none;
     transition-duration: 1ms, 150ms;
   }
   .rise-in {

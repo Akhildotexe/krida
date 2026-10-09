@@ -113,9 +113,11 @@ export function NavSearch({
   // On the Search page the page's own field (right above the results) is the one you type in.
   const expanded = !onSearchPage && (focused || !!draft);
   const dock = useAnchorRect(anchor, open);
-  useEffect(() => {
-    onTyping?.(focused);
-  }, [focused, onTyping]);
+  // Told in the same event, not an effect after it, so the places fold in the same frame the field opens.
+  const focus = (on: boolean) => {
+    setFocused(on);
+    onTyping?.(on);
+  };
 
   // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
   useEffect(() => {
@@ -257,7 +259,7 @@ export function NavSearch({
         className={cx(
           "flex h-[46px] cursor-text items-center rounded-full",
           // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
-          expanded ? "pr-1 pl-[15px] text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-[13px] text-fg-muted hover:bg-white/8 hover:text-fg",
+          expanded ? "pr-1 pl-[13px] text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-[13px] text-fg-muted hover:bg-white/8 hover:text-fg",
           // On the Search page it's where you are, so it wears the selection's lens.
           onSearchPage && "lens text-fg",
         )}
@@ -267,8 +269,8 @@ export function NavSearch({
           ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => focus(true)}
+          onBlur={() => focus(false)}
           onKeyDown={onKeyDown}
           data-search-field={onSearchPage ? undefined : true}
           tabIndex={onSearchPage ? -1 : undefined}
@@ -285,7 +287,7 @@ export function NavSearch({
           spellCheck={false}
           className={cx(
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
-            "transition-[width,opacity,padding] duration-[380ms] ease-spring motion-reduce:duration-[1ms]",
+            "transition-[width,opacity,padding] duration-[360ms] ease-spring motion-reduce:duration-[1ms]",
             // 296px makes the open dock 440px, the width of the suggestions above it.
             expanded ? "w-74 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
           )}
