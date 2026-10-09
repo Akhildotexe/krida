@@ -89,8 +89,7 @@ export function Search() {
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="sr-only">Search</h1>
-      {/* From 768px the field is the nav's, so with nothing under it this is only on phones. */}
-      <div className={cx("flex flex-col gap-3", !underField && "md:hidden")}>
+      <div className="flex flex-col gap-3">
         <form
           role="search"
           onSubmit={(e) => {

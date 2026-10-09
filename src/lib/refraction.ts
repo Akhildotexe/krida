@@ -1,0 +1,205 @@
+/**
+ * Refraction for liquid glass: the backdrop bends at a glass control's rim and stays straight in the middle,
+ * like a lens, instead of only blurring. Chromium is the only engine that renders an SVG filter in
+ * `backdrop-filter` (Safari and Firefox accept it and draw nothing), so everywhere else glass stays frosted.
+ *
+ * Add `refract` to a `glass` element and it gets a displacement map drawn for its size and corner radius:
+ * `--lens` holds the filter and `data-lensed` switches the glass to it (see styles.css). Maps are built once
+ * per size, and the filter is sized to the element, so while a control changes shape (the dock folding) the
+ * last map stretches with it until the new size settles. Keep `refract` on small floating controls: panels you
+ * read (`glass-thick`) stay frosted, where a rim would cost texture memory and nobody could see it.
+ */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Filters kept for sizes no element uses any more, so a control that comes back doesn't redraw its map.
+const SPARE = 12;
+const SETTLE_MS = 140;
+
+type Lens = { id: string; users: number; node: SVGFilterElement; lastUsed: number };
+
+const lenses = new Map<string, Lens>();
+const keyOf = new WeakMap<Element, string>();
+const timers = new WeakMap<Element, number>();
+let defs: SVGSVGElement | null = null;
+let next = 0;
+
+/** Chromium only: it's the one engine that applies an SVG filter to the backdrop. */
+export function canRefract() {
+  const brands = (navigator as Navigator & { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands;
+  return !!brands?.some((b) => b.brand === "Chromium");
+}
+
+/**
+ * A displacement map for a rounded rectangle: red moves pixels across, green moves them down, 128 is still.
+ * Only a band along the rim bends (the slope of a rounded edge), so the middle reads untouched.
+ */
+function drawMap(w: number, h: number, r: number, band: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  const image = ctx.createImageData(w, h);
+  const d = image.data;
+  // Signed distance to the rounded rectangle's edge: negative inside.
+  const sdf = (x: number, y: number) => {
+    const qx = Math.abs(x - w / 2) - (w / 2 - r);
+    const qy = Math.abs(y - h / 2) - (h / 2 - r);
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      d[i] = 128;
+      d[i + 1] = 128;
+      d[i + 2] = 128;
+      d[i + 3] = 255;
+      // Most of a wide control is its flat middle.
+      if (x > band && x < w - band && y > band && y < h - band) continue;
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const inside = -sdf(px, py);
+      if (inside <= 0 || inside >= band) continue;
+      const t = 1 - inside / band;
+      const m = t * t * t;
+      const nx = sdf(px + 1, py) - sdf(px - 1, py);
+      const ny = sdf(px, py + 1) - sdf(px, py - 1);
+      const l = Math.hypot(nx, ny) || 1;
+      d[i] = 128 - (nx / l) * m * 127;
+      d[i + 1] = 128 - (ny / l) * m * 127;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL();
+}
+
+function lensFor(w: number, h: number, r: number) {
+  const key = `${w}x${h}r${r}`;
+  const found = lenses.get(key);
+  if (found) return found;
+  if (!defs) {
+    defs = document.createElementNS(SVG_NS, "svg");
+    defs.setAttribute("aria-hidden", "true");
+    defs.setAttribute("width", "0");
+    defs.setAttribute("height", "0");
+    defs.style.position = "absolute";
+    document.body.append(defs);
+  }
+  const band = Math.min(22, Math.round(h * 0.42), Math.round(w * 0.42));
+  // How far the rim bends, in pixels, kept to what reads as glass rather than a fisheye.
+  const scale = Math.min(34, Math.round(h * 0.55));
+  const id = `lens-${next++}`;
+  const filter = document.createElementNS(SVG_NS, "filter");
+  // Sized to the element: if it changes shape, this map stretches with it until its own is drawn.
+  Object.entries({
+    id,
+    x: "0",
+    y: "0",
+    width: "1",
+    height: "1",
+    filterUnits: "objectBoundingBox",
+    primitiveUnits: "objectBoundingBox",
+    "color-interpolation-filters": "sRGB",
+  }).forEach(([k, v]) => filter.setAttribute(k, v));
+  const image = document.createElementNS(SVG_NS, "feImage");
+  Object.entries({ href: drawMap(w, h, r, band), x: "0", y: "0", width: "1", height: "1", preserveAspectRatio: "none", result: "map" }).forEach(
+    ([k, v]) => image.setAttribute(k, v),
+  );
+  const displace = document.createElementNS(SVG_NS, "feDisplacementMap");
+  // In bounding-box units the scale is a fraction of the width.
+  Object.entries({ in: "SourceGraphic", in2: "map", scale: String(scale / w), xChannelSelector: "R", yChannelSelector: "G" }).forEach(
+    ([k, v]) => displace.setAttribute(k, v),
+  );
+  filter.append(image, displace);
+  defs.append(filter);
+  const lens = { id, users: 0, node: filter, lastUsed: 0 };
+  lenses.set(key, lens);
+  return lens;
+}
+
+function release(el: Element) {
+  const key = keyOf.get(el);
+  if (!key) return;
+  keyOf.delete(el);
+  const lens = lenses.get(key);
+  if (!lens) return;
+  lens.users--;
+  lens.lastUsed = performance.now();
+  // Drop the least recently used maps nobody wears.
+  const spare = [...lenses.entries()].filter(([, l]) => l.users <= 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+  for (const [k, l] of spare.slice(0, Math.max(0, spare.length - SPARE))) {
+    l.node.remove();
+    lenses.delete(k);
+  }
+}
+
+function fit(el: HTMLElement) {
+  const w = Math.round(el.offsetWidth);
+  const h = Math.round(el.offsetHeight);
+  if (w < 8 || h < 8) return;
+  const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  const r = Math.round(Math.min(radius, w / 2, h / 2));
+  const key = `${w}x${h}r${r}`;
+  if (keyOf.get(el) === key) return;
+  release(el);
+  const lens = lensFor(w, h, r);
+  lens.users++;
+  keyOf.set(el, key);
+  el.style.setProperty("--lens", `url(#${lens.id})`);
+  el.dataset.lensed = "";
+}
+
+function forget(el: HTMLElement) {
+  window.clearTimeout(timers.get(el));
+  release(el);
+  el.style.removeProperty("--lens");
+  delete el.dataset.lensed;
+}
+
+/**
+ * Watches the page for `.refract` glass and keeps each one's lens fitted to its size. Call once at startup;
+ * it does nothing outside Chromium or with reduced transparency on, and undoes itself if that turns on.
+ */
+export function startRefraction() {
+  if (!canRefract()) return;
+  const reduced = matchMedia("(prefers-reduced-transparency: reduce)");
+  const watched = new Set<HTMLElement>();
+  const sizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const el = target as HTMLElement;
+      // A size we have a map for applies at once; a new one waits until the shape stops changing.
+      window.clearTimeout(timers.get(el));
+      timers.set(el, window.setTimeout(() => el.isConnected && fit(el), keyOf.has(el) ? SETTLE_MS : 0));
+    }
+  });
+  const add = (el: HTMLElement) => {
+    if (watched.has(el)) return;
+    watched.add(el);
+    sizes.observe(el);
+  };
+  const remove = (el: HTMLElement) => {
+    if (!watched.delete(el)) return;
+    sizes.unobserve(el);
+    forget(el);
+  };
+  const each = (node: Node, f: (el: HTMLElement) => void) => {
+    if (!(node instanceof HTMLElement)) return;
+    if (node.classList.contains("refract")) f(node);
+    node.querySelectorAll<HTMLElement>(".refract").forEach(f);
+  };
+  const tree = new MutationObserver((records) => {
+    for (const record of records) {
+      record.removedNodes.forEach((n) => each(n, remove));
+      record.addedNodes.forEach((n) => each(n, add));
+    }
+  });
+  const start = () => {
+    tree.observe(document.body, { childList: true, subtree: true });
+    each(document.body, add);
+  };
+  const stop = () => {
+    tree.disconnect();
+    [...watched].forEach(remove);
+  };
+  if (!reduced.matches) start();
+  reduced.addEventListener("change", () => (reduced.matches ? stop() : start()));
+}

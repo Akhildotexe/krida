@@ -11,6 +11,7 @@ import { MineProvider } from "./lib/mine";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
+import { startRefraction } from "./lib/refraction";
 import { ProfileGate } from "./routes/ProfileGate";
 import { JoinTemporary } from "./routes/JoinTemporary";
 import { Home } from "./routes/Home";
@@ -20,7 +21,7 @@ import { Library } from "./routes/Library";
 import { Settings } from "./routes/Settings";
 import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
-import { BottomNav, NavDock, TopNav } from "./components/nav";
+import { BottomEdge, BottomNav, NavDock, TopNav } from "./components/nav";
 import { SearchDraftProvider } from "./components/search/draft";
 import { InviteListener } from "./components/invites";
 import { PartyUIProvider } from "./components/partyEntry";
@@ -48,6 +49,7 @@ function reloadOntoNewBuild(error: unknown): Promise<never> {
 
 const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();
+startRefraction();
 
 function Gate() {
   const { token, me, setToken } = useSession();
@@ -110,6 +112,7 @@ function Shell() {
         <Outlet />
       </div>
       <PartyDock />
+      <BottomEdge />
       <NavDock />
       <BottomNav />
     </SearchDraftProvider>

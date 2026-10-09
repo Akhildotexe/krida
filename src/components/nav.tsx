@@ -94,14 +94,8 @@ export function TopNav() {
   const scrolled = useScrolled();
   return (
     <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-0 z-40">
-      {/* Over artwork, a soft scrim keeps the wordmark readable; it goes with the wordmark. */}
-      <div
-        aria-hidden
-        className={cx(
-          "absolute inset-x-0 top-0 h-24 bg-linear-to-b from-page/70 to-transparent transition-opacity duration-200",
-          scrolled && "opacity-0",
-        )}
-      />
+      {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them. */}
+      <div aria-hidden className="absolute inset-x-0 top-0 h-24 bg-linear-to-b from-page/80 via-page/40 to-transparent" />
       <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-8">
         <BackButton />
         <Link
@@ -124,6 +118,19 @@ export function TopNav() {
         )}
       </div>
     </header>
+  );
+}
+
+/**
+ * The bottom's scroll edge: rows dim as they pass under the dock (the tab bar on phones), so its glass can stay
+ * clear and its labels still read over the brightest poster. A still gradient, so scrolling costs nothing.
+ */
+export function BottomEdge() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-28 bg-linear-to-t from-page/75 via-page/30 to-transparent"
+    />
   );
 }
 
@@ -167,8 +174,8 @@ export function NavDock() {
       onFocus={() => setFocusWithin(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocusWithin(false)}
     >
-      {/* Darker glass than buttons on artwork: its labels have to read over the brightest poster in a row. */}
-      <div ref={ref} className="glass relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.62)]">
+      {/* A little darker than buttons on artwork: its labels read over the brightest poster in a row. */}
+      <div ref={ref} className="glass refract relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -404,7 +411,7 @@ export function BottomNav() {
         e.stopPropagation();
       }}
     >
-      <ul ref={ref} className="glass relative grid h-16 touch-pan-y grid-cols-5 rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.62)]">
+      <ul ref={ref} className="glass refract relative grid h-16 touch-pan-y grid-cols-5 rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         {lens}
         {links.map((l) => (
           <li key={l.to}>

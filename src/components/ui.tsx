@@ -16,9 +16,9 @@ const variants: Record<Variant, string> = {
   ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
   // Sits on top of video: glass a shade darker than the controls, readable on bright and dark frames alike.
-  overlay: "glass text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
+  overlay: "glass refract text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
   // On artwork, beside glass IconButtons: liquid glass with a label.
-  glass: "glass text-fg hover:bg-white/14!",
+  glass: "glass refract glass-hover text-fg",
 };
 
 const sizes: Record<Size, string> = {
@@ -116,7 +116,7 @@ export const IconButton = forwardRef<
         size === "md" && "size-10 text-[20px]",
         size === "lg" && "size-12 text-[24px]",
         tone === "plain" && "hover:bg-white/10",
-        tone === "glass" && "glass hover:bg-white/14!",
+        tone === "glass" && "glass refract glass-hover",
         // On every card in a row: dark and edged like glass, without a blur per card.
         tone === "scrim" && "bg-black/60 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)] hover:bg-black/75",
         className,
