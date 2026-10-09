@@ -1,11 +1,13 @@
 import { bookRecs } from "./lib/recsJob";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
 import { mediaValidator } from "./schema";
 import { enqueue } from "./simkl";
 import { changeStatus } from "./library";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
+import { expandEpisodes, withoutEpisodes } from "./lib/simkl";
+import { invalidateStats } from "./lib/statsCache";
 
 const FINISHED_RATIO = 0.93;
 
@@ -55,6 +57,75 @@ export const save = mutation({
         season: media.season,
         episode: media.episode,
       });
+  },
+});
+
+/**
+ * Episodes marked watched, or not, from the episode list. Simkl hears it too, except while rewatching:
+ * a rewatch is Krida's own and never touches Simkl's history.
+ */
+export const mark = mutation({
+  args: { token: v.string(), episodes: v.array(mediaValidator), watched: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { token, episodes, watched }) => {
+    const profile = await requireProfile(ctx, token);
+    const first = episodes[0];
+    if (!first) return null;
+    if (episodes.length > 500) throw new ConvexError("Mark at most 500 episodes at a time.");
+    if (!/^tt\d+$|^kitsu:\d+$/.test(first.imdbId) || episodes.some((m) => m.imdbId !== first.imdbId || m.type !== "series" ||
+      m.season === undefined || m.episode === undefined))
+      throw new ConvexError("Those aren’t episodes of one show.");
+    const id = first.imdbId;
+    const rows = await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("media.imdbId", id)).collect();
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", id)).first();
+    const rewatching = viewing?.state === "rewatching";
+    // Plays from before a rewatch (or before "I didn't watch this") don't count as watched now.
+    const since = rewatching ? viewing.at : (await unwatchedFor(ctx, profile._id)).get(id) ?? 0;
+    const current = (r: (typeof rows)[number]) => r.updatedAt > since;
+    const item = { id, type: "series" as const, name: first.name, year: first.year };
+    const now = Date.now();
+    const order = (m: { season?: number; episode?: number }) => (m.season ? m.season * 100_000 + (m.episode ?? 0) : -1);
+    if (watched) {
+      // Furthest first, each landing just before what comes after it, so Play still carries on from
+      // the furthest episode rather than from an old one marked today.
+      const marked: typeof episodes = [];
+      for (const m of [...episodes].sort((a, b) => order(b) - order(a))) {
+        const row = rows.find((r) => r.media.videoId === m.videoId);
+        if (row?.finished && current(row)) continue;
+        const later = rows.filter((r) => current(r) && order(r.media) > order(m)).map((r) => r.updatedAt - 1);
+        const updatedAt = Math.max(since + 1, Math.min(now, ...later));
+        if (row) {
+          await ctx.db.patch(row._id, { finished: true, hidden: false, updatedAt });
+          Object.assign(row, { finished: true, updatedAt });
+        } else {
+          const doc = { profileId: profile._id, media: m, position: 0, duration: 0, finished: true, hidden: false, updatedAt };
+          rows.push({ _id: await ctx.db.insert("progress", doc), _creationTime: now, ...doc });
+        }
+        marked.unshift(m);
+      }
+      if (!rewatching)
+        for (const m of marked)
+          await enqueue(ctx, profile._id, "watched", { ...item, season: m.season, episode: m.episode });
+    } else {
+      const tracked = rewatching ? null : await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", id)).first();
+      const onSimkl = new Set(expandEpisodes(tracked?.watched));
+      const drop = new Set<string>();
+      for (const m of episodes) {
+        const row = rows.find((r) => r.media.videoId === m.videoId);
+        if (row && current(row)) await ctx.db.delete(row._id);
+        if (rewatching) continue;
+        const key = `${m.season}:${m.episode}`;
+        if (onSimkl.has(key)) drop.add(key);
+        const queued = await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
+          q.eq("profileId", profile._id).eq("key", `watched:${id}:${m.season}:${m.episode}`)).first();
+        if (row?.finished || onSimkl.has(key) || queued) await enqueue(ctx, profile._id, "unwatch", { ...item, season: m.season, episode: m.episode });
+      }
+      // Shown unwatched right away; the next Simkl sync agrees once the removal is sent.
+      if (tracked && drop.size) await ctx.db.patch(tracked._id, withoutEpisodes(tracked, drop));
+    }
+    await invalidateStats(ctx, profile._id);
+    await bookRecs(ctx, 15_000);
+    return null;
   },
 });
 

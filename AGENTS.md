@@ -94,6 +94,10 @@ All of it lives in `convex/simkl.ts`.
   - Plan-to-watch titles are mirrored into My list (`library.source = "simkl"`).
 - **Krida → Simkl.** These changes go into the `syncOutbox` table:
   - finishing a movie or episode
+  - marking or unmarking episodes in a title's episode list (`progress.mark`; the check on each row, "Mark season
+    watched"). Unmarking removes just that play (`/sync/history/remove` with seasons and episodes), and a pull
+    before it's sent keeps the episode unmarked. While rewatching, plays and marks stay in Krida and the list
+    counts only this time through.
   - adding to My list
   - removing from My list, only if the title is just planned on Simkl, so no history is lost
 

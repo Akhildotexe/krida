@@ -234,6 +234,28 @@ export function expandWatchedAt(compact: string | undefined): { key: string; t: 
   }).filter((e) => e.key && Number.isFinite(e.t));
 }
 
+/** A tracked row's episode fields with some "season:episode" keys taken out (unmarked in Krida). */
+export function withoutEpisodes(row: { watched?: string; watchedAt?: string; watchedEpisodes?: number }, drop: Set<string>) {
+  const seasons = new Map<number, { number: number }[]>();
+  let removed = 0;
+  for (const key of expandEpisodes(row.watched)) {
+    if (drop.has(key)) {
+      removed++;
+      continue;
+    }
+    const [season, episode] = key.split(":").map(Number);
+    const list = seasons.get(season) ?? [];
+    list.push({ number: episode });
+    seasons.set(season, list);
+  }
+  const watchedAt = row.watchedAt?.split(",").filter((part) => !drop.has(part.split("@")[0])).join(",");
+  return {
+    watched: compactEpisodes([...seasons].map(([number, episodes]) => ({ number, episodes }))),
+    watchedAt: watchedAt || undefined,
+    watchedEpisodes: row.watchedEpisodes === undefined ? undefined : Math.max(0, row.watchedEpisodes - removed),
+  };
+}
+
 /** "1:1-3;2:2" → ["1:1", "1:2", "1:3", "2:2"]. */
 export function expandEpisodes(compact: string | undefined): string[] {
   if (!compact) return [];
