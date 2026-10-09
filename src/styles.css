@@ -307,6 +307,21 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 }
 
 /*
+ * In the dock the layout jumps to its new shape and useDockFlip (nav.tsx) plays the movement, so a fold there
+ * only fades. Folding, the words stay drawn past their collapsed edge while they fade, gliding with their place.
+ */
+.dock-pill .fold {
+  transition: opacity 220ms var(--ease-snappy);
+}
+.dock-pill .fold[data-folded] {
+  transition: opacity 120ms ease-out;
+  & > * {
+    overflow: visible;
+    pointer-events: none;
+  }
+}
+
+/*
  * Card sizes. From 1024px a poster follows the screen's height, so every screen keeps about two and a half rows
  * in view and a wider one shows more titles: 184px on a laptop, up to 288px on a 1440p or ultrawide monitor.
  * Small viewport units, so a tablet's toolbars showing and hiding never resize the cards.
