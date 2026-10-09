@@ -53,7 +53,7 @@ export function UpNext({ data, status, sort = "recent", show, noMatch }: { data:
         </section>}
         {rest.length > 0 && <section className="flex flex-col gap-4">
           {almost.length > 0 && <SectionHead title="Still going" note="Most recent first" />}
-          <Growing items={rest} render={(e) => card(e, false)} className={WIDE_GRID} />
+          <Growing id={status} items={rest} render={(e) => card(e, false)} className={WIDE_GRID} />
         </section>}
       </>}
     </div>

@@ -131,7 +131,7 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
           <section key={g.key} className="flex flex-col gap-3">
             <SectionHead title={g.title} note={note} />
             {g.key === "import" && <p className="-mt-1 text-body text-fg-faint">These came in all at once. If one isn’t really yours, choose Didn’t watch it.</p>}
-            <Growing items={rows} step={30} className="flex flex-col" render={(i) => <Row key={i.id} item={i} done={done[i.id]} onScore={(n) => void score(i, n)}
+            <Growing id={`rate-${g.key}`} items={rows} step={30} className="flex flex-col" render={(i) => <Row key={i.id} item={i} done={done[i.id]} onScore={(n) => void score(i, n)}
               onUnwatch={() => void notWatched(i)} onUndo={() => void ("score" in (done[i.id] ?? {}) ? undoScore(i) : undoUnwatch(i))}
               onOpen={() => setFocus(i.id)} />} />
           </section>

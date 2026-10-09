@@ -69,13 +69,13 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
     group.items.push(e);
   }
   // Six months at a time, more as the last comes into reach.
-  const { shown: months, sentinel } = useGrowing(groups.length, 6);
+  const { shown: months, sentinel } = useGrowing(groups.length, 6, "months");
   if (data.watched.length === 0) return <EmptyState icon={<CheckCircleIcon />} title="Nothing watched yet"
     description="What you finish here, and everything you’ve marked watched on Simkl, collects here." />;
   return (
     <div className="flex flex-col gap-10">
       {!!toRate?.count && <RatePrompt count={toRate.count} posters={toRate.posters} onRate={onRate} />}
-      {list.length === 0 ? noMatch : sort !== "recent" ? <Growing items={sortBy(list, sort)} render={(e) => card(e)} className={POSTER_GRID} /> : <div className="relative flex flex-col gap-10">
+      {list.length === 0 ? noMatch : sort !== "recent" ? <Growing id="watched" items={sortBy(list, sort)} render={(e) => card(e)} className={POSTER_GRID} /> : <div className="relative flex flex-col gap-10">
         {groups.slice(0, months).map((g) => {
           const cap = g.bulk ? 12 : 30;
           const items = open[g.key] ? g.items : g.items.slice(0, cap);
@@ -100,5 +100,5 @@ export function PlanToWatch({ data, sort, show, noMatch }: { data: Overview; sor
     description="Choose Plan to watch on any title to keep it here for later. Your Simkl watchlist shows up here too once it’s connected."
     action={<ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>Find something to watch</ButtonLink>} />;
   const list = data.list.filter(show);
-  return list.length === 0 ? noMatch : <Growing items={sortBy(list, sort)} render={(e) => card(e, true)} className={POSTER_GRID} />;
+  return list.length === 0 ? noMatch : <Growing id="plan" items={sortBy(list, sort)} render={(e) => card(e, true)} className={POSTER_GRID} />;
 }
