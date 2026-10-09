@@ -81,19 +81,17 @@ function Marked({ name, query }: { name: string; query: string }) {
 }
 
 /**
- * Search in the dock, the same on every page. Resting, it's a Search button; focused (click, Tab, / or
- * ⌘K) it stretches into the field while the rest of the dock folds away. Elsewhere it suggests as you
- * type, your Library first, in a panel that rises above the dock; on the Search page it drives the page
- * itself. The button at its end opens Browse (the Search page).
+ * Search in the dock, the same on every page. Resting, it's a round search button beside the places;
+ * focused (click, Tab, / or ⌘K) it stretches into the field. It suggests as you type, your Library first,
+ * in a panel that rises above the dock; on the Search page it hands over to the page's own field. The button
+ * at its end opens Browse (the Search page).
  */
 export function NavSearch({
   anchor,
-  compact = false,
   onTyping,
 }: {
   /** The dock: suggestions rise above it and match its width. */
   anchor: RefObject<HTMLElement | null>;
-  compact?: boolean;
   onTyping?: (typing: boolean) => void;
 }) {
   const { token } = useAuthed();
@@ -241,7 +239,7 @@ export function NavSearch({
   const titlesLoading = q.length >= 2 && !found.data;
 
   return (
-    <div className="relative" data-lens="search">
+    <div className="relative">
       <form
         role="search"
         onSubmit={(e) => e.preventDefault()}
@@ -255,21 +253,16 @@ export function NavSearch({
             field?.select();
           } else input.current?.focus();
         }}
+        title={expanded ? undefined : "Search (/)"}
         className={cx(
-          "flex h-[46px] cursor-text items-center rounded-full pr-1 pl-[15px]",
+          "flex h-[46px] cursor-text items-center rounded-full",
           // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
-          expanded ? "text-fg ring-1 ring-white/15 ring-inset" : "press-soft text-fg-muted hover:text-fg",
+          expanded ? "pr-1 pl-[15px] text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-[13px] text-fg-muted hover:bg-white/8 hover:text-fg",
+          // On the Search page it's where you are, so it wears the selection's lens.
+          onSearchPage && "lens text-fg",
         )}
       >
         <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[20px]" weight={onSearchPage ? "bold" : "regular"} />
-        <span aria-hidden className="fold font-medium" data-folded={expanded || compact || undefined}>
-          <span className="flex items-center gap-2 pr-2.5 pl-2">
-            Search
-            <span className="pointer-coarse:hidden">
-              <Kbd>/</Kbd>
-            </span>
-          </span>
-        </span>
         <input
           ref={input}
           value={draft}

@@ -152,28 +152,35 @@ function BackButton() {
 }
 
 /**
- * The nav on wide screens: one glass dock at the bottom, the same on every page, like the tab bar on
- * phones. Home and Library, search (it stretches into the field and the rest folds away while you type),
- * the party and you. Scrolling down folds the labels; scrolling up or reaching it with the keyboard opens it.
- * Hovering doesn't: the dock would grow around its centre and slide the item you aimed at from under the pointer.
+ * The nav on wide screens: a glass dock at the bottom, the same on every page, like the tab bar on phones.
+ * One pill holds the places (Home, Library, the party and you) with the lens on where you are; search is its own
+ * round button beside it. Focused (click, Tab, / or ⌘K), search stretches into a field and the pill shrinks to
+ * the place you're on, so you never lose where you are. Scrolling down folds the labels; scrolling up or reaching
+ * the dock with the keyboard opens them. Hovering doesn't: the dock would grow around its centre and slide the
+ * item you aimed at from under the pointer.
  */
 export function NavDock() {
   const place = usePlace();
   const down = useScrollingDown();
   const [typing, setTyping] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
-  const compact = down && !typing && !keyboard;
+  const compact = down && !keyboard;
   const [pressed, press] = usePressed();
+  const nav = useRef<HTMLElement>(null);
   const { entry, panelOpen } = usePartyEntry();
   const party = entry.kind === "mine" && panelOpen ? "party" : null;
-  // While you type, everything but search folds away, and so does a lens sitting on it.
-  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing && place !== "search" ? null : (pressed ?? party ?? place));
+  const here = pressed ?? party ?? place;
+  // While you type, the pill keeps only where you are (Home on pages that belong to no tab).
+  const kept = here && here !== "search" ? here : "home";
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing ? (kept === here ? kept : null) : here === "search" ? null : here);
+  const folds = (id: string) => typing && id !== kept;
 
   return (
     <nav
+      ref={nav}
       aria-label="Main"
       // w-max: centred with left 50%, it would otherwise get only half the window and squeeze its labels.
-      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max max-w-[calc(100vw-var(--dock-width,0px)-32px)] -translate-x-1/2 md:block"
+      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max max-w-[calc(100vw-var(--dock-width,0px)-32px)] -translate-x-1/2 items-center gap-2.5 md:flex"
       onFocus={(e) => setKeyboard(e.target.matches(":focus-visible"))}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setKeyboard(false)}
     >
@@ -183,17 +190,19 @@ export function NavDock() {
         {links
           .filter((l) => l.id !== "search")
           .map((l) => (
-            <Fold key={l.id} folded={typing}>
-              <DockLink {...l} compact={compact} onPress={press} />
+            <Fold key={l.id} folded={folds(l.id)}>
+              <DockLink {...l} compact={compact || typing} onPress={press} />
             </Fold>
           ))}
-        <NavSearch anchor={ref} compact={compact} onTyping={setTyping} />
-        <Fold folded={typing}>
-          <PartyNavButton compact={compact} />
+        <Fold folded={folds("party")}>
+          <PartyNavButton compact={compact || typing} />
         </Fold>
-        <Fold folded={typing}>
+        <Fold folded={folds("you")}>
           <ProfileMenu />
         </Fold>
+      </div>
+      <div className="glass refract relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+        <NavSearch anchor={nav} onTyping={setTyping} />
       </div>
     </nav>
   );

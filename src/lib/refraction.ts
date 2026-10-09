@@ -4,10 +4,11 @@
  * `backdrop-filter` (Safari and Firefox accept it and draw nothing), so everywhere else glass stays frosted.
  *
  * Add `refract` to a `glass` element and it gets a displacement map drawn for its size and corner radius:
- * `--lens` holds the filter and `data-lensed` switches the glass to it (see styles.css). Maps are built once
- * per size, and the filter is sized to the element, so while a control changes shape (the dock folding) the
- * last map stretches with it until the new size settles. Keep `refract` on small floating controls: panels you
- * read (`glass-thick`) stay frosted, where a rim would cost texture memory and nobody could see it.
+ * `--lens` holds the filter and `data-lensed` switches the glass to it (see styles.css). The filter is sized to
+ * the element, so while a control changes shape (the dock folding) the last map stretches with it; a new map is
+ * drawn only once the size has settled, in idle time, and encoded off the main thread. Keep `refract` on small
+ * floating controls: panels you read (`glass-thick`) stay frosted, where a rim would cost texture memory and
+ * nobody could see it.
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -15,10 +16,12 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const SPARE = 12;
 const SETTLE_MS = 140;
 
-type Lens = { id: string; users: number; node: SVGFilterElement; lastUsed: number };
+type Lens = { id: string; users: number; node: SVGFilterElement; lastUsed: number; ready: Promise<void>; url?: string };
 
 const lenses = new Map<string, Lens>();
+// The lens an element wears, and the one being drawn for it.
 const keyOf = new WeakMap<Element, string>();
+const wanted = new WeakMap<Element, string>();
 const timers = new WeakMap<Element, number>();
 let defs: SVGSVGElement | null = null;
 let next = 0;
@@ -69,11 +72,13 @@ function drawMap(w: number, h: number, r: number, band: number) {
     }
   }
   ctx.putImageData(image, 0, 0);
-  return canvas.toDataURL();
+  // toBlob encodes off the main thread; toDataURL blocked it for up to a quarter second on first use.
+  return new Promise<string>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error("No lens map"))), "image/png"),
+  );
 }
 
-function lensFor(w: number, h: number, r: number) {
-  const key = `${w}x${h}r${r}`;
+function lensFor(key: string, w: number, h: number, r: number) {
   const found = lenses.get(key);
   if (found) return found;
   if (!defs) {
@@ -101,8 +106,8 @@ function lensFor(w: number, h: number, r: number) {
     "color-interpolation-filters": "sRGB",
   }).forEach(([k, v]) => filter.setAttribute(k, v));
   const image = document.createElementNS(SVG_NS, "feImage");
-  Object.entries({ href: drawMap(w, h, r, band), x: "0", y: "0", width: "1", height: "1", preserveAspectRatio: "none", result: "map" }).forEach(
-    ([k, v]) => image.setAttribute(k, v),
+  Object.entries({ x: "0", y: "0", width: "1", height: "1", preserveAspectRatio: "none", result: "map" }).forEach(([k, v]) =>
+    image.setAttribute(k, v),
   );
   const displace = document.createElementNS(SVG_NS, "feDisplacementMap");
   // In bounding-box units the scale is a fraction of the width.
@@ -111,9 +116,29 @@ function lensFor(w: number, h: number, r: number) {
   );
   filter.append(image, displace);
   defs.append(filter);
-  const lens = { id, users: 0, node: filter, lastUsed: 0 };
+  const lens: Lens = { id, users: 0, node: filter, lastUsed: 0, ready: Promise.resolve() };
+  // Nobody wears it until the map is in: a filter without its map would shift the whole backdrop.
+  lens.ready = drawMap(w, h, r, band)
+    .then((url) => {
+      lens.url = url;
+      image.setAttribute("href", url);
+    })
+    // Without a map the glass just stays frosted.
+    .catch(() => {});
   lenses.set(key, lens);
   return lens;
+}
+
+function unuse(lens: Lens) {
+  lens.users--;
+  lens.lastUsed = performance.now();
+  // Drop the least recently used maps nobody wears.
+  const spare = [...lenses.entries()].filter(([, l]) => l.users <= 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+  for (const [k, l] of spare.slice(0, Math.max(0, spare.length - SPARE))) {
+    l.node.remove();
+    if (l.url) URL.revokeObjectURL(l.url);
+    lenses.delete(k);
+  }
 }
 
 function release(el: Element) {
@@ -121,35 +146,38 @@ function release(el: Element) {
   if (!key) return;
   keyOf.delete(el);
   const lens = lenses.get(key);
-  if (!lens) return;
-  lens.users--;
-  lens.lastUsed = performance.now();
-  // Drop the least recently used maps nobody wears.
-  const spare = [...lenses.entries()].filter(([, l]) => l.users <= 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
-  for (const [k, l] of spare.slice(0, Math.max(0, spare.length - SPARE))) {
-    l.node.remove();
-    lenses.delete(k);
-  }
+  if (lens) unuse(lens);
 }
 
 function fit(el: HTMLElement) {
-  const w = Math.round(el.offsetWidth);
-  const h = Math.round(el.offsetHeight);
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
   if (w < 8 || h < 8) return;
+  // Sizes snap to a small grid. The map stretches with the element, so a few pixels either way look the same,
+  // and a dock that settles a pixel off doesn't draw another map.
+  const qw = Math.round(w / 8) * 8;
+  const qh = Math.round(h / 2) * 2;
   const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
-  const r = Math.round(Math.min(radius, w / 2, h / 2));
-  const key = `${w}x${h}r${r}`;
-  if (keyOf.get(el) === key) return;
-  release(el);
-  const lens = lensFor(w, h, r);
+  const r = Math.round(Math.min(radius, qw / 2, qh / 2));
+  const key = `${qw}x${qh}r${r}`;
+  if (keyOf.get(el) === key || wanted.get(el) === key) return;
+  wanted.set(el, key);
+  const lens = lensFor(key, qw, qh, r);
   lens.users++;
-  keyOf.set(el, key);
-  el.style.setProperty("--lens", `url(#${lens.id})`);
-  el.dataset.lensed = "";
+  // The old lens stays on until the new one is ready, so the glass never flickers flat.
+  void lens.ready.then(() => {
+    if (!lens.url || wanted.get(el) !== key || !el.isConnected) return unuse(lens);
+    wanted.delete(el);
+    release(el);
+    keyOf.set(el, key);
+    el.style.setProperty("--lens", `url(#${lens.id})`);
+    el.dataset.lensed = "";
+  });
 }
 
 function forget(el: HTMLElement) {
   window.clearTimeout(timers.get(el));
+  wanted.delete(el);
   release(el);
   el.style.removeProperty("--lens");
   delete el.dataset.lensed;
@@ -166,9 +194,13 @@ export function startRefraction() {
   const sizes = new ResizeObserver((entries) => {
     for (const { target } of entries) {
       const el = target as HTMLElement;
-      // A size we have a map for applies at once; a new one waits until the shape stops changing.
+      // Wait until the shape stops changing, then fit in idle time: refraction can arrive a moment late,
+      // a page switch or a scroll can't.
       window.clearTimeout(timers.get(el));
-      timers.set(el, window.setTimeout(() => el.isConnected && fit(el), keyOf.has(el) ? SETTLE_MS : 0));
+      timers.set(
+        el,
+        window.setTimeout(() => requestIdleCallback(() => el.isConnected && fit(el), { timeout: 500 }), SETTLE_MS),
+      );
     }
   });
   const add = (el: HTMLElement) => {
