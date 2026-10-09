@@ -265,6 +265,27 @@ export const artwork = action({
   },
 });
 
+/**
+ * TMDB's backdrop for an anime the page has matched exactly (ani.zip maps its AniList id to TMDB's). The best
+ * voted one without text on it, as Hayase picks, since the title sits over it; else TMDB's default.
+ */
+export const animeBackdrop = action({
+  args: { token: v.string(), tmdbId: v.string(), type: v.union(v.literal("movie"), v.literal("series")) },
+  handler: async (ctx, { token, tmdbId, type }): Promise<string | null> => {
+    const profileId: Id<"profiles"> | null = await ctx.runQuery(internal.profiles.validate, { token });
+    if (!profileId || !/^\d+$/.test(tmdbId)) return null;
+    const body = await tmdb<{ backdrop_path?: string | null; images?: { backdrops?: TmdbImage[] } }>(
+      `/${tmdbTypeOf(type)}/${tmdbId}`,
+      { append_to_response: "images", include_image_language: "null" },
+    ).catch(() => null);
+    const [best] = (body?.images?.backdrops ?? [])
+      .filter((b) => b.aspect_ratio > 1.2)
+      .sort((a, b) => b.vote_average - a.vote_average);
+    return tmdbImage(best?.file_path ?? body?.backdrop_path, "w1280") ?? null;
+  },
+});
+type TmdbImage = { file_path: string; aspect_ratio: number; vote_average: number };
+
 /** Ratings for a title page. */
 export const info = action({
   args: { token: v.string(), type: v.union(v.literal("movie"), v.literal("series")), id: v.string() },

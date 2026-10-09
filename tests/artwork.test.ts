@@ -68,3 +68,36 @@ describe("artwork for anime known only to Kitsu", () => {
     expect(await t.run(async (ctx) => await ctx.db.query("titleInfo").collect())).toEqual([]);
   });
 });
+
+describe("backdrop for anime matched to TMDB by id", () => {
+  let body: object = {};
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      searches.push(new URL(input));
+      return Response.json(body);
+    }));
+  });
+  const backdrop = async (tmdbId: string) =>
+    (await fixture()).action(api.titles.animeBackdrop, { token, tmdbId, type: "series" });
+
+  test("is the best-voted wide one without text, else TMDB's default", async () => {
+    body = {
+      backdrop_path: "/default.jpg",
+      images: { backdrops: [
+        { file_path: "/ok.jpg", aspect_ratio: 1.78, vote_average: 5.2 },
+        { file_path: "/best.jpg", aspect_ratio: 1.78, vote_average: 5.6 },
+        { file_path: "/tall.jpg", aspect_ratio: 0.67, vote_average: 9 },
+      ] },
+    };
+    expect(await backdrop("335790")).toBe("https://image.tmdb.org/t/p/w1280/best.jpg");
+    expect(searches[0].pathname).toBe("/3/tv/335790");
+    expect(searches[0].searchParams.get("include_image_language")).toBe("null");
+    body = { backdrop_path: "/default.jpg", images: { backdrops: [] } };
+    expect(await backdrop("335790")).toBe("https://image.tmdb.org/t/p/w1280/default.jpg");
+  });
+
+  test("asks nothing for an id that isn't TMDB's", async () => {
+    expect(await backdrop("../movie/1")).toBeNull();
+    expect(searches).toEqual([]);
+  });
+});
