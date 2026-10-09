@@ -5,9 +5,10 @@ import { cx, IconButton } from "./ui";
 
 /**
  * A modal panel on <dialog>: focus moves in and returns to the trigger, the page behind is inert,
- * Escape and the backdrop close it. Bottom sheet on phones; from 768px a pane of glass floating at the right,
- * as tall as what's in it. `scroll={false}` hands scrolling to the children, for lists with a toolbar above; a
- * side sheet like that is full height from the start, so the list arriving or filtering never resizes it.
+ * Escape and the backdrop close it. A pane of glass floating with a margin, like the Party panel: rising from the
+ * bottom on phones, and from 768px at the right, as tall as what's in it. `scroll={false}` hands scrolling to the
+ * children, for lists with a toolbar above; a side sheet like that is full height from the start, so the list
+ * arriving or filtering never resizes it.
  * `descriptionAction` sits at the end of the description's line, outside what the dialog is described by.
  */
 export function Sheet({
@@ -87,8 +88,8 @@ export function Sheet({
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
         variant === "side" &&
-          "inset-x-0 top-auto bottom-0 max-h-[88dvh] w-full max-w-none rounded-t-sheet translate-y-6 data-shown:translate-y-0 " +
-            "md:top-3 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100dvh-24px)] md:w-[460px] md:rounded-sheet md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
+          "inset-x-3 top-auto bottom-[calc(12px+env(safe-area-inset-bottom))] max-h-[88dvh] w-auto max-w-none rounded-sheet translate-y-6 data-shown:translate-y-0 " +
+            "md:top-3 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100dvh-24px)] md:w-[460px] md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
         variant === "side" && !scroll && "h-[88dvh] md:h-[calc(100dvh-24px)]",
         variant === "center" &&
           cx(
@@ -103,7 +104,7 @@ export function Sheet({
           <h2 id={titleId} className="text-title font-semibold">{title}</h2>
           {description && (
             <div className="mt-1 flex items-center gap-2">
-              <div id={descriptionId} className="min-w-0 flex-1 text-body text-fg-muted">{description}</div>
+              <div id={descriptionId} className="min-w-0 flex-1 text-body text-pretty text-fg-muted">{description}</div>
               {descriptionAction}
             </div>
           )}

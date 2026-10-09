@@ -86,7 +86,7 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
                     Switch anyway
                   </Button>
                   <Button variant="ghost" className="h-9 px-3.5" onClick={() => void cancel({ token, roomId: room._id })}>
-                    {request.declinedBy ? "OK" : "Never mind"}
+                    {request.declinedBy ? "Keep watching" : "Never mind"}
                   </Button>
                 </>
               ) : (

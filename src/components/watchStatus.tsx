@@ -174,13 +174,17 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
       <div role="menu" aria-label={`Watch status for ${item.name}`}>
       {WATCH_STATUSES.map(({ value, label }) => {
           const Icon = icons[value];
-          return <button key={value} role="menuitemradio" aria-checked={status === value} aria-disabled={saving} tabIndex={-1}
-            onClick={() => void save(value)} className={cx("flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body hover:bg-white/8",
-              status === value ? "text-accent" : "text-fg", saving && "opacity-60")}>
-            <Icon className="shrink-0 text-[20px]" /><span className="flex-1">{label}</span>
-            {status === value && <CheckIcon weight="bold" className="shrink-0" />}
+          const selected = status === value;
+          // Inside the glass the current status is a lit drop (lens), not a fill of its own.
+          return <button key={value} role="menuitemradio" aria-checked={selected} aria-disabled={saving} tabIndex={-1}
+            onClick={() => void save(value)} className={cx("flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body",
+              selected ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg", saving && "opacity-60")}>
+            <Icon weight={selected ? "fill" : "regular"} className="shrink-0 text-[20px]" /><span className="flex-1">{label}</span>
+            {selected && <CheckIcon weight="bold" className="shrink-0" />}
           </button>;
         })}
+      {/* Adding or removing the bookmark is a different kind of choice from where you stand. */}
+      {!loading && (onAdd || onRemove) && <div role="separator" className="mx-3 my-1 h-px bg-line" />}
       {!loading && onAdd && <button role="menuitem" tabIndex={-1} aria-disabled={saving}
         onClick={() => void save("add")} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
         <BookmarkSimpleIcon className="text-[20px]" />Add to Plan to watch
@@ -190,7 +194,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         <XCircleIcon className="text-[20px]" />Remove from Plan to watch
       </button>}
       </div>
-      <div className="mx-3 my-2 border-t border-line pt-2 text-caption text-fg-muted">
+      <div className="mx-3 mt-1 mb-2 border-t border-line pt-2 text-caption text-fg-faint">
         {sync && <p>{sync === "on" ? "Changes sync to Simkl." : sync === "reconnect" ? "Reconnect Simkl in Settings to sync." : "Saved in Krida."}</p>}
         {/* Down here rather than on each option, so arriving late moves nothing under the pointer. */}
         {sync === "on" && <p className="mt-1">{nearestLists(item, simkl)}</p>}

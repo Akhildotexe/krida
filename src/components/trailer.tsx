@@ -63,8 +63,9 @@ export function TrailerDialog({
         onClose();
       }}
       className={
-        // Nearly opaque instead of blurred: a blur here would redraw under the playing video every frame.
-        "group fixed inset-0 m-0 flex h-dvh max-h-none w-full max-w-none flex-col bg-black/92 p-0 text-fg backdrop:bg-transparent " +
+        // Nearly opaque instead of blurred: a blur here would redraw under the playing video every frame. Opaque
+        // enough that the page's own words don't show through under the trailer's.
+        "group fixed inset-0 m-0 flex h-dvh max-h-none w-full max-w-none flex-col bg-black/97 p-0 text-fg backdrop:bg-transparent " +
         "opacity-0 transition-opacity duration-120 ease-in data-shown:opacity-100 data-shown:duration-240 data-shown:ease-snappy"
       }
     >

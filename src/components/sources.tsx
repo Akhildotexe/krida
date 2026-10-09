@@ -5,10 +5,14 @@ import {
   ArrowClockwiseIcon,
   CaretDownIcon,
   CheckIcon,
+  FilmSlateIcon,
+  HourglassMediumIcon,
   LightningIcon,
   PlayIcon,
+  SparkleIcon,
   SpeakerHighIcon,
   SubtitlesIcon,
+  WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
@@ -121,6 +125,7 @@ export function SourcesPanel({
     return (
       <EmptyState
         className="flex-1 pb-28"
+        icon={<WarningCircleIcon />}
         title="Couldn’t load sources"
         description={state.error}
         action={<Button onClick={onRetry}>Try again</Button>}
@@ -131,6 +136,7 @@ export function SourcesPanel({
     return (
       <EmptyState
         className="flex-1 pb-28"
+        icon={<FilmSlateIcon />}
         title="No sources found"
         description="Nothing cached on TorBox matches this yet. New releases can take a day to show up."
       />
@@ -162,6 +168,9 @@ function subsLabel(o: SourceOption) {
   if (o.subtitles.length === 1) return o.subtitles[0];
   return `${o.subtitles[0]} +${o.subtitles.length - 1}`;
 }
+
+/** Subtitle languages listed in a file's details before "and N more". */
+const SUBS_SHOWN = 6;
 
 const mbps = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)} Mbps`;
 
@@ -396,31 +405,30 @@ function PlayingTag() {
 
 function PickCard({ option: o, current, onPick }: { option: SourceOption; current: boolean; onPick: () => void }) {
   const { head, tail } = formatLine(o);
+  // The size leads the second line, so a long format can't push it out of view.
   const why = [
+    o.size && formatSize(o.size),
     audioLabel(o),
     o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
   ].filter(Boolean);
   return (
-    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/6 px-2 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
+    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/6 py-3 pr-3 pl-2 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
       <ResBadge resolution={o.resolution} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
           <LightningIcon weight="fill" aria-hidden />
           Krida’s pick
         </p>
         <p className="truncate text-body font-medium text-fg">
-          {head}
+          {head || <span className="font-normal text-fg-muted">Format not listed</span>}
           {tail && <span className="font-normal text-fg-muted"> · {tail}</span>}
-          {o.size && <span className="font-normal text-fg-muted tabular-nums"> · {formatSize(o.size)}</span>}
         </p>
-        {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted">{why.join(" · ")}</p>}
+        {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted tabular-nums">{why.join(" · ")}</p>}
       </div>
       {current ? (
-        <span className="mr-2">
-          <PlayingTag />
-        </span>
+        <PlayingTag />
       ) : (
-        <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick} className="mr-1">
+        <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick}>
           Play
         </Button>
       )}
@@ -428,15 +436,18 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
   );
 }
 
-type Status = { text: string; tone: "accent" | "warning" | "danger" };
+/**
+ * The one status a row has room for, most important first. Details tells the rest. Only a likely wrong episode
+ * is colored; speed and upscaling are notes, neutral with an icon, so a list of big remuxes isn't a column of color.
+ */
+type Status = { text: string; tone: "playing" | "note" | "danger"; icon?: typeof SparkleIcon };
 
-/** The one status a row has room for, most important first. Details tells the rest. */
 function statusOf(o: SourceOption, current: boolean): Status | undefined {
-  if (current) return { text: "Playing", tone: "accent" };
+  if (current) return { text: "Playing", tone: "playing" };
   if (o.mismatch) return { text: mismatchLabel(o.mismatch), tone: "danger" };
-  if (o.speed === "buffer") return { text: "May buffer", tone: "warning" };
-  if (o.speed === "slow") return { text: "Slow to start", tone: "warning" };
-  if (o.upscale) return { text: "AI upscale", tone: "warning" };
+  if (o.speed === "buffer") return { text: "May buffer", tone: "note", icon: HourglassMediumIcon };
+  if (o.speed === "slow") return { text: "Slow to start", tone: "note", icon: HourglassMediumIcon };
+  if (o.upscale) return { text: "AI upscale", tone: "note", icon: SparkleIcon };
   return undefined;
 }
 
@@ -462,7 +473,8 @@ function SourceRow({
   // Two lines at most, so people can scan the list: the file, then what it sounds like and the one thing to know.
   // Where it was found, and how many copies, are in Details.
   return (
-    <li>
+    // Open, the row and its details are one card, so it's clear which file they describe.
+    <li className={cx("rounded-card", open && "bg-white/4")}>
       <div className={cx("flex rounded-card", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
@@ -494,14 +506,20 @@ function SourceRow({
                     <span className="truncate">{subs}</span>
                   </span>
                 )}
-                {status?.tone === "accent" ? (
+                {status?.tone === "playing" ? (
                   // Taller than the line; the row keeps its height.
                   <span className="-my-1 ml-auto">
                     <PlayingTag />
                   </span>
                 ) : (
                   status && (
-                    <span className={cx("ml-auto shrink-0 font-medium", status.tone === "warning" ? "text-warning" : "text-danger")}>
+                    <span
+                      className={cx(
+                        "ml-auto flex shrink-0 items-center gap-1",
+                        status.tone === "danger" ? "font-medium text-danger" : "text-fg-muted",
+                      )}
+                    >
+                      {status.icon && <status.icon aria-hidden className="text-fg-faint" />}
                       {status.text}
                     </span>
                   )
@@ -546,6 +564,9 @@ function SourceDetails({
   ]
     .filter(Boolean)
     .join(" · ");
+  const [allSubs, setAllSubs] = useState(false);
+  // Packs can list thirty subtitle languages; a few, then the rest on request, keep the details scannable.
+  const subsShown = allSubs || o.subtitles.length <= SUBS_SHOWN + 1 ? o.subtitles : o.subtitles.slice(0, SUBS_SHOWN);
   const audio = [realLanguages(o).join(", "), o.audio.join(", "), o.channels.join(", ")].filter(Boolean).join(" · ");
   const found = `${o.foundOn.join(", ")}${o.indices.length > 1 ? ` · ${plural(o.indices.length, "copy", "copies")}` : ""}`;
   // Rows without a value are left out.
@@ -553,7 +574,29 @@ function SourceDetails({
     ["Episode", o.mismatch && mismatchLabel(o.mismatch)],
     ["Video", video],
     ["Audio", audio || "Not listed"],
-    ["Subtitles", o.subtitles.join(", ") || "None listed"],
+    [
+      "Subtitles",
+      o.subtitles.length === 0 ? (
+        "None listed"
+      ) : (
+        <>
+          {subsShown.join(", ")}
+          {/* The same button stays to fold the list back, so focus isn't dropped when it opens. */}
+          {o.subtitles.length > SUBS_SHOWN + 1 && (
+            <>
+              {" "}
+              <button
+                aria-expanded={allSubs}
+                onClick={() => setAllSubs(!allSubs)}
+                className="relative font-medium text-fg underline decoration-fg-faint underline-offset-2 after:absolute after:-inset-2 hover:decoration-fg"
+              >
+                {allSubs ? "Show fewer" : `and ${o.subtitles.length - SUBS_SHOWN} more`}
+              </button>
+            </>
+          )}
+        </>
+      ),
+    ],
     [
       "In the browser",
       <>
@@ -575,7 +618,8 @@ function SourceDetails({
     ["File", <span key="file" className="[overflow-wrap:anywhere]">{o.filename ?? "Unknown"}</span>],
   ];
   return (
-    <div id={id} className="mb-2 ml-[68px] flex flex-col gap-3 pt-1 pb-2">
+    // On the title's edge (badge 56 + gap 12 + row padding 8); phones keep the width for the values.
+    <div id={id} className="flex flex-col gap-3 px-2 pt-2 pb-3 sm:pl-[76px]">
       <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-caption">
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">

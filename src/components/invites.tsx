@@ -7,7 +7,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
 import { playInvite } from "../lib/sound";
 import { episodeLabel } from "../lib/format";
-import { Avatar, Button } from "./ui";
+import { Avatar, Button, cx } from "./ui";
 import { PopcornIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
 import { useEnterParty } from "./partyEntry";
@@ -39,7 +39,7 @@ export function InviteListener() {
       playInvite();
       const media = invite.media;
       const what = !media
-        ? "Nothing picked yet, choose together"
+        ? undefined
         : media.episodeTitle
           ? `${media.name} · ${episodeLabel(media.season, media.episode)}`
           : media.name;
@@ -61,19 +61,23 @@ export function InviteListener() {
                 className="aspect-2/3 w-14 shrink-0 rounded-[8px] img-outline"
               />
             ) : (
-              <span className="grid aspect-2/3 w-14 shrink-0 place-items-center rounded-[8px] bg-white/6 text-[24px] text-accent">
+              <span className="grid aspect-2/3 w-14 shrink-0 place-items-center rounded-[8px] bg-white/6 text-[24px] text-fg-muted">
                 <PopcornIcon weight="fill" />
               </span>
             )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <Avatar name={invite.from.name} hue={invite.from.hue} size={20} />
-                <p className="truncate text-body font-medium text-fg">{invite.from.name} invited you to a party</p>
-              </div>
-              <p className="truncate text-body text-fg-muted" title={what}>
-                {what}
+            {/* Who, then what: the title is what decides it, so it reads strongest and may take two lines. */}
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="flex min-w-0 items-center gap-1.5 text-caption text-fg-muted">
+                <Avatar name={invite.from.name} hue={invite.from.hue} size={18} />
+                <span className="truncate">
+                  <span className="font-medium text-fg">{invite.from.name}</span>{" "}
+                  {media ? "invited you to watch" : "invited you to a party"}
+                </span>
               </p>
-              <div className="mt-2 flex gap-2">
+              <p className={cx("line-clamp-2 text-body", what ? "font-medium text-fg" : "text-fg-muted")} title={what}>
+                {what ?? "Nothing picked yet. You’ll choose together."}
+              </p>
+              <div className="mt-2.5 flex gap-2">
                 {/* Compact in the toast; the hit area still reaches 44px. */}
                 <Button variant="primary" className="h-9! after:absolute after:-inset-1" onClick={() => join(invite._id, invite.roomId)}>
                   Join

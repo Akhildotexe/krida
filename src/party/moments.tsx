@@ -44,13 +44,15 @@ export function ArrivalBanner({ name, className }: { name: string | null; classN
           initial={{ opacity: 0, y: -8, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
+          // A long name gives way before the moment does.
           className={cx(
-            "pointer-events-none left-1/2 z-50 -translate-x-1/2 rounded-full glass px-4 py-2 text-body whitespace-nowrap",
+            "pointer-events-none left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-full glass px-4 py-2 text-body whitespace-nowrap",
             className,
           )}
         >
-          <span className="font-medium">{name} joined</span>
-          <span className="text-fg-muted"> · you’re watching together</span>
+          <span className="min-w-0 truncate font-medium">{name}</span>
+          <span className="shrink-0 font-medium">&nbsp;joined</span>
+          <span className="shrink-0 text-fg-muted">&nbsp;· you’re watching together</span>
         </motion.div>
       )}
     </AnimatePresence>
