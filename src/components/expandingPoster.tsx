@@ -10,7 +10,8 @@ import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx, IconButton, Spinner } from "./ui";
 import { art, getMeta, useAsync, type MediaType } from "../lib/cinemeta";
 import { trailerIds } from "../lib/trailers";
-import { warmTrailers } from "../lib/trailerPlayer";
+import { warmYouTube } from "../lib/trailerPlayer";
+import { useTrailerSources } from "../lib/trailerSources";
 import { needsMeta } from "../lib/warmRow";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useWarmOnHover, type Media } from "../lib/play";
@@ -25,9 +26,10 @@ const REST_PX = 12;
 const CLOSE_DELAY_MS = 400;
 const WARM_MS = 180;
 const WARM_FOR_MS = 600;
-// The trailer starts early in the rest, out of sight: YouTube's own overlay only fades about 3 s after
-// playback starts, so every moment before the poster opens is waiting the viewer doesn't see.
+// The trailer starts early in the rest, out of sight, so it is already playing when the poster opens.
 const PRIME_MS = 100;
+// The trailer file's height for an open poster (about 500 px wide, twice that on a sharp screen).
+const FILE_HEIGHT = 720;
 // Grows with a little give and settles quietly; closing is quicker and doesn't bounce.
 const OPEN = { type: "spring", visualDuration: 0.42, bounce: 0.25 } as const;
 const CLOSE = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
@@ -116,12 +118,21 @@ export function ExpandingPoster({
   useMarkPreview(open);
 
   const meta = useAsync(warm && needsMeta(item) ? `meta:${item.type}:${item.id}` : null, () => getMeta(item.type, item.id));
-  const ids = item.trailer ? [item.trailer] : meta.data ? trailerIds(meta.data) : [];
+  const youtube = item.trailer ? [item.trailer] : meta.data ? trailerIds(meta.data) : [];
+  // Anime knows its IMDb id once its details are in; null when it has none.
+  const imdbId = item.id.startsWith("tt") ? item.id : meta.data ? (meta.data.imdb_id ?? null) : meta.error ? null : undefined;
+  const sources = useTrailerSources(warm ? imdbId : undefined, youtube, FILE_HEIGHT);
+  const onYouTube = sources?.[0]?.kind === "youtube";
   const hasScores = !!score && cardScores(score).length > 0;
   const poster = item.poster ?? art.poster(item.id);
   // Anime (Kitsu ids) brings its own backdrop, or an IMDb id whose backdrop TMDB fills in when Metahub has none.
   const linked = meta.data?.imdb_id;
   const backdrop = item.background ?? art.background(item.id) ?? meta.data?.background ?? (linked ? art.background(linked) : undefined);
+
+  // Only titles IMDb has no trailer for need YouTube's player.
+  useEffect(() => {
+    if (onYouTube) warmYouTube("poster");
+  }, [onYouTube]);
 
   useEffect(() => {
     const el = root.current;
@@ -227,8 +238,6 @@ export function ExpandingPoster({
     if (!warm) {
       setWarm(true);
       if (root.current) setWide(openWidth(root.current.offsetWidth));
-      // The player gets ready while the pointer settles, so the trailer starts sooner.
-      warmTrailers("poster");
     }
     if (open) return;
     // The buttons act on the title without opening it, however long the pointer stays on them.
@@ -325,8 +334,8 @@ export function ExpandingPoster({
                     <Art src={backdrop} alt="" className="absolute inset-0 bg-transparent" />
                   </>
                 )}
-                {(primed || sized) && ids.length > 0 && (
-                  <AmbientTrailer kind="poster" ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
+                {(primed || sized) && !!sources?.length && (
+                  <AmbientTrailer kind="poster" sources={sources} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
                 )}
                 <div
                   aria-hidden
@@ -398,7 +407,7 @@ export function ExpandingPoster({
           )}
         >
           <AnimatePresence initial={false}>
-            {shown && (
+            {shown && open && (
               <motion.div key="sound" {...ARRIVE} exit={LEAVE} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
                 <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" className="min-h-11 min-w-11" onClick={() => setSound(!sound)}>
                   {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}

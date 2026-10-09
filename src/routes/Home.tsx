@@ -14,6 +14,7 @@ import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../li
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
 import { trailerIds } from "../lib/trailers";
+import { useTrailerSources } from "../lib/trailerSources";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
 import { Art, TitleArt } from "../components/artwork";
@@ -153,6 +154,8 @@ function buildSlides(continueRows: ProgressRow[] | undefined, home: HomeData | u
 const SLIDE_SECONDS = 9;
 // A slide rests this long on its backdrop before its trailer starts loading.
 const HERO_TRAILER_DELAY_MS = 2500;
+// The banner's trailer file height: it fills the width of the screen.
+const HERO_FILE_HEIGHT = 1080;
 
 function Hero({ slides }: { slides: Slide[] }) {
   const [index, setIndex] = useState(0);
@@ -176,7 +179,10 @@ function Hero({ slides }: { slides: Slide[] }) {
   const title = current.kind === "title" ? current.item : undefined;
   const shipped = trailersOn ? title?.trailer : undefined;
   const meta = useAsync(trailersOn && title && !shipped ? `meta:${title.type}:${title.id}` : null, () => getMeta(title!.type, title!.id));
-  const ids = useMemo(() => (shipped ? [shipped] : meta.data ? trailerIds(meta.data) : []), [shipped, meta.data]);
+  const youtube = useMemo(() => (shipped ? [shipped] : meta.data ? trailerIds(meta.data) : []), [shipped, meta.data]);
+  // IMDb's file first. Anime knows its IMDb id once its details are in; null when it has none.
+  const imdbId = !trailersOn || !title ? undefined : title.id.startsWith("tt") ? title.id : meta.data ? (meta.data.imdb_id ?? null) : meta.error ? null : undefined;
+  const sources = useTrailerSources(imdbId, youtube, HERO_FILE_HEIGHT);
   const [trailer, setTrailer] = useState(false);
   // Once a slide's trailer has shown, the slide waits for it to end, even while it's paused.
   const [heldFor, setHeldFor] = useState<string>();
@@ -211,11 +217,11 @@ function Hero({ slides }: { slides: Slide[] }) {
         />
       ))}
       {/* Paused while a poster below plays its own, while scrolled away, and while the tab is hidden; the slide waits for it to end. */}
-      {ids.length > 0 && (
+      {!!sources?.length && (
         <AmbientTrailer
           key={current.key}
           kind="banner"
-          ids={ids}
+          sources={sources}
           active={!hidden && inView && !previewOpen}
           muted={!sound}
           delay={HERO_TRAILER_DELAY_MS}

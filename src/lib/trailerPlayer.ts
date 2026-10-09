@@ -1,36 +1,101 @@
 import { loadYouTube, type YouTubePlayer } from "./youtube";
 
 /**
- * The YouTube players behind Home's muted trailers. Starting a player costs about a second (a page, its
- * scripts, a handshake), switching what one plays about 0.4 s, so each kind of trailer ("banner",
- * "poster") keeps one player and moves it into whichever slot plays next. `moveBefore` moves a frame
- * without reloading it; browsers without it get a new player per trailer, as before.
+ * What plays Home's muted trailers. A title's IMDb trailer file plays in a plain <video>: nothing is drawn
+ * over it, and it starts in about 0.3 s. Titles without one fall back to YouTube, cropped like Hayase does.
+ *
+ * Starting a YouTube player costs about a second (a page, its scripts, a handshake), switching what one plays
+ * about 0.4 s, so each kind of trailer ("banner", "poster") keeps one player and moves it into whichever slot
+ * plays next. `moveBefore` moves a frame without reloading it; browsers without it get a player per trailer.
  */
 
-// Most trailers open on studio logos and a rating card; the wait below plays past the rest of them.
-const START_SECONDS = 2;
-// A player nobody has used for this long is let go (it holds a process and tens of MB).
-const IDLE_MS = 60_000;
-// 16:9 scaled to cover its slot (a size container), a little larger so letterboxing and YouTube's corners fall outside it.
-const FRAME_CLASS =
-  "absolute top-1/2 left-1/2 h-[max(100cqh,56.25cqw)] w-[max(100cqw,177.78cqh)] -translate-1/2 scale-[1.12] border-0";
+/** Where a trailer plays from, best first: IMDb's file, then YouTube ids. */
+export type TrailerSource = { kind: "file"; url: string } | { kind: "youtube"; id: string };
+
+/** The same few controls over a <video> and a YouTube player. Volume is 0 to 100. */
+export type TrailerControls = { play(): void; pause(): void; mute(): void; unMute(): void; setVolume(volume: number): void };
 
 export type TrailerEvents = {
-  /** The player, once it's loading this trailer: for play, pause and sound. */
-  onReady: (player: YouTubePlayer) => void;
+  /** Its controls, once it's loading this trailer. */
+  onReady: (controls: TrailerControls) => void;
   /** -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering. Only ever about this trailer. */
   onState: (state: number) => void;
   onError: () => void;
-  /** Another trailer took the player. */
+  /** Another trailer took the shared player. */
   onLost: () => void;
 };
+
+// Most trailers open on studio logos and a rating card.
+const START_SECONDS = 2;
+// A shared player nobody has used for this long is let go (it holds a process and tens of MB).
+const IDLE_MS = 60_000;
+// Taller than the picture by 100 px each way, so YouTube's title bar and logo strip (drawn at the frame's top and
+// bottom edges, not the picture's) fall outside the slot, a size container. Only its pause button in the middle,
+// for the first 3 s of playback, can't be cropped away.
+const FRAME_CLASS =
+  "absolute top-1/2 left-1/2 h-[calc(max(100cqh,56.25cqw)+200px)] w-[max(100cqw,177.78cqh)] -translate-1/2 border-0";
+const FILE_CLASS = "absolute inset-0 size-full object-cover";
+
+const canMove = typeof Element !== "undefined" && "moveBefore" in Element.prototype;
+
+/** Plays `source` muted inside `slot` until the returned release is called (in a layout effect's cleanup). */
+export function playTrailer(kind: string, slot: HTMLElement, source: TrailerSource, events: TrailerEvents) {
+  if (source.kind === "file") return playFile(slot, source.url, events);
+  return canMove ? playShared(kind, slot, source.id, events) : playOwn(slot, source.id, events);
+}
+
+// ---------------------------------------------------------------------------------------------
+// IMDb's files
+
+function playFile(slot: HTMLElement, url: string, events: TrailerEvents) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.className = FILE_CLASS;
+  video.src = `${url}#t=${START_SECONDS}`;
+  // Released, it goes quiet: pausing it on the way out isn't news for whatever plays next.
+  const gone = new AbortController();
+  const listen = (type: string, state: number) => video.addEventListener(type, () => events.onState(state), { signal: gone.signal });
+  listen("playing", 1);
+  listen("pause", 2);
+  listen("ended", 0);
+  video.addEventListener("error", () => events.onError(), { signal: gone.signal });
+  slot.append(video);
+  events.onReady({
+    // Muted playback is always allowed; a refusal can only be the trailer going away.
+    play: () => void video.play().catch(() => {}),
+    pause: () => video.pause(),
+    mute: () => (video.muted = true),
+    unMute: () => (video.muted = false),
+    setVolume: (volume) => (video.volume = volume / 100),
+  });
+  return () => {
+    gone.abort();
+    video.pause();
+    // Stops the download too.
+    video.removeAttribute("src");
+    video.load();
+    video.remove();
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// YouTube
 
 type Owner = { events: TrailerEvents; started: boolean };
 type Shared = { frame: HTMLIFrameElement; player: YouTubePlayer | null; ready: Promise<YouTubePlayer>; owner: Owner | null; idle?: ReturnType<typeof setTimeout> };
 
-const canMove = typeof Element !== "undefined" && "moveBefore" in Element.prototype;
 const shared = new Map<string, Shared>();
 let parking: HTMLElement | null = null;
+
+const controlsOf = (p: YouTubePlayer): TrailerControls => ({
+  play: () => p.playVideo(),
+  pause: () => p.pauseVideo(),
+  mute: () => p.mute(),
+  unMute: () => p.unMute(),
+  setVolume: (volume) => p.setVolume(volume),
+});
 
 function embed(id = "") {
   const frame = document.createElement("iframe");
@@ -106,8 +171,8 @@ function idleLater(kind: string, s: Shared) {
   s.idle = setTimeout(() => !s.owner && drop(kind, s), IDLE_MS);
 }
 
-/** Gets a player of this kind ready before any trailer needs it, so the first one starts sooner. */
-export function warmTrailers(kind: string) {
+/** Gets a YouTube player of this kind ready before a trailer needs it, so the first one starts sooner. */
+export function warmYouTube(kind: string) {
   if (!canMove) {
     loadYouTube().catch(() => {});
     return;
@@ -116,12 +181,7 @@ export function warmTrailers(kind: string) {
   if (!s.owner) idleLater(kind, s);
 }
 
-/**
- * Plays trailer `id` muted inside `slot` (a size container) until `release`. Release before React
- * removes the slot (in a layout effect's cleanup), or the frame would leave the page and reload.
- */
-export function playTrailer(kind: string, slot: HTMLElement, id: string, events: TrailerEvents) {
-  if (!canMove) return ownPlayer(slot, id, events);
+function playShared(kind: string, slot: HTMLElement, id: string, events: TrailerEvents) {
   const s = sharedPlayer(kind);
   clearTimeout(s.idle);
   const previous = s.owner;
@@ -134,7 +194,7 @@ export function playTrailer(kind: string, slot: HTMLElement, id: string, events:
     // The last trailer may have left it unmuted.
     p.mute();
     p.loadVideoById({ videoId: id, startSeconds: START_SECONDS });
-    events.onReady(p);
+    events.onReady(controlsOf(p));
   };
   if (s.player) start(s.player);
   else s.ready.then(start, () => {});
@@ -151,7 +211,7 @@ export function playTrailer(kind: string, slot: HTMLElement, id: string, events:
 }
 
 /** A player for one trailer, created in place and destroyed with it. */
-function ownPlayer(slot: HTMLElement, id: string, events: TrailerEvents) {
+function playOwn(slot: HTMLElement, id: string, events: TrailerEvents) {
   const frame = embed(id);
   slot.append(frame);
   let alive = true;
@@ -160,7 +220,7 @@ function ownPlayer(slot: HTMLElement, id: string, events: TrailerEvents) {
     (p) => {
       if (!alive) return p.destroy();
       player = p;
-      events.onReady(p);
+      events.onReady(controlsOf(p));
     },
     // Without the API there's no way to know it's playing, so the artwork stays.
     () => {},
