@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEventH
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
-export const POSTER_WIDTH = "w-[38vw] sm:w-[160px] lg:w-[184px]";
+/** A poster's width in a row, from `--poster-w` (styles.css): it grows with the screen's height. */
+export const POSTER_WIDTH = "w-(--poster-w)";
 /** Cards a row renders at first and adds at a time: more than the widest screen shows. */
 const BATCH = 12;
 

@@ -6,10 +6,10 @@ import { Art } from "../artwork";
 import { Button, cx } from "../ui";
 import { activeFilters, ERAS, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../../lib/library";
 
-/** Poster grids across the Library: 184px posters at 1280, the same as Home's rails. */
-export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 min-[106rem]:grid-cols-8 min-[118rem]:grid-cols-9";
+/** Poster grids across the Library: two on phones, then posters at least as wide as Home's, as many as fit beside the side list. */
+export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-posters";
 /** Things in progress: rows on phones, 16:9 cards from 640px. */
-export const WIDE_GRID = "grid grid-cols-1 gap-y-3 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-7 lg:grid-cols-3 xl:grid-cols-4 min-[106rem]:grid-cols-5";
+export const WIDE_GRID = "grid grid-cols-1 gap-y-3 sm:grid-wide sm:gap-x-4 sm:gap-y-7";
 
 export function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
