@@ -125,7 +125,7 @@
   button:disabled {
     cursor: default;
   }
-  html:has(dialog:modal),
+  html[data-modal],
   html[data-player] {
     overflow: hidden;
   }
@@ -225,7 +225,7 @@
  * Under an open sheet the page is dimmed and inert, so its glass stops blurring: otherwise every frame the
  * sheet scrolls, the nav behind it is blurred again for nothing.
  */
-html:has(dialog:modal) :is(.glass, .glass-thick, .glass.refract[data-lensed]):not(dialog, dialog *) {
+html[data-modal] :is(.glass, .glass-thick, .glass.refract[data-lensed]):not(dialog, dialog *) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }

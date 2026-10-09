@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useModalMark } from "../lib/modal";
 import { ArrowUpRightIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { loadYouTube, youtubeError } from "../lib/youtube";
 import { Art } from "./artwork";
@@ -41,6 +42,7 @@ export function TrailerDialog({
     return () => clearTimeout(t);
   }, [open]);
 
+  useModalMark(mounted);
   useEffect(() => {
     const el = ref.current;
     if (!mounted || !open || !el) return;

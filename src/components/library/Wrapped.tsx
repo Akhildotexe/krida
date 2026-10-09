@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useModalMark } from "../../lib/modal";
 import { ArrowDownIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import type { Stats } from "../../../convex/lib/statsShape";
@@ -15,6 +16,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
+  useModalMark(true);
   useEffect(() => {
     const el = ref.current;
     const trigger = document.activeElement as HTMLElement | null;
@@ -37,7 +39,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
       if (!ctx) throw new Error("Canvas unavailable");
       // Opaque export colors match the dark theme; no remote art or account identifiers enter the card.
       ctx.fillStyle = "#191916"; ctx.fillRect(0, 0, 1080, 1350);
-      ctx.fillStyle = "#ddb864"; ctx.font = '500 28px "Inter Variable", sans-serif'; ctx.fillText("KRIDA / WRAPPED", 80, 110);
+      ctx.fillStyle = "#bdbbb3"; ctx.font = '500 28px "Inter Variable", sans-serif'; ctx.fillText("KRIDA / WRAPPED", 80, 110);
       const wrap = (text: string, y: number, font: string, line = 72) => {
         ctx.font = font;
         let row = "";
