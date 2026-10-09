@@ -8,9 +8,15 @@ import { usePrefetchTitle } from "../lib/prefetch";
 import { metahubRef, useArtFallback, type ArtLookup } from "../lib/artFallback";
 
 /**
+ * The surface missing art falls back to: the page's neutral, a step lighter at the top, so a card without a
+ * picture still reads as a card. For boxes that set their own text over it.
+ */
+export const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.23_0.009_60),oklch(0.17_0.006_60))]";
+
+/**
  * An image that never leaves a grey hole. A Metahub image that fails (it has nothing for many regional
  * films) is replaced by TMDB's; `titleId` asks TMDB when there's no image at all. When neither has one,
- * `fallbackTitle` is set on a warm surface instead. TMDB is searched by `lookup` (else `fallbackTitle`), for
+ * `fallbackTitle` is set on a neutral surface instead. TMDB is searched by `lookup` (else `fallbackTitle`), for
  * titles it has no IMDb link for.
  */
 export function Art({
@@ -67,7 +73,7 @@ export function Art({
         />
       )}
       {!showImage && fallbackTitle && (
-        <div className="absolute inset-0 grid place-items-center bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))] p-3">
+        <div className={cx("absolute inset-0 grid place-items-center p-3", ART_FALLBACK)}>
           <span className="line-clamp-4 text-center font-display text-subhead text-fg-muted">{fallbackTitle}</span>
         </div>
       )}
@@ -77,7 +83,8 @@ export function Art({
 
 /**
  * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
- * focus, instantly, with the title's public scores stacked opposite them. Touch input shows the actions.
+ * focus, instantly, with the title's public scores stacked opposite them. Touch screens, which can't hover,
+ * leave them to the title page instead of covering every poster's art.
  */
 export function PosterCard({
   to,
@@ -141,7 +148,7 @@ export function PosterCard({
         <div
           data-hover-reveal
           className={cx(
-            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:hidden",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           )}
         >
@@ -149,12 +156,12 @@ export function PosterCard({
           {score && (
             <ScoreStack
               source={score}
-              className={cx("absolute left-2 [@media(hover:none)]:hidden", hasProgress ? "bottom-5" : "bottom-2")}
+              className={cx("absolute left-2", hasProgress ? "bottom-5" : "bottom-2")}
             />
           )}
           <div
             className={cx(
-              "absolute right-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
+              "absolute right-2 flex items-center gap-1.5",
               hasProgress ? "bottom-5" : "bottom-2",
               "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}
@@ -182,7 +189,7 @@ const STATUS_LABEL: Record<TitleStatus, string> = {
 /** Where you stand with a title (from Krida or Simkl), on its poster. */
 export function StatusBadge({ status }: { status: TitleStatus }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+    <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg">
       {status === "watched" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
       {STATUS_LABEL[status]}
     </span>
@@ -191,7 +198,7 @@ export function StatusBadge({ status }: { status: TitleStatus }) {
 
 export function TypeBadge({ type }: { type: "movie" | "series" }) {
   return (
-    <span className="rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-fg-muted backdrop-blur-md">
+    <span className="rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg-muted">
       {type === "movie" ? "Movie" : "Show"}
     </span>
   );

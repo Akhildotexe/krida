@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useModalMark } from "../../lib/modal";
 import { ArrowDownIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import type { Stats } from "../../../convex/lib/statsShape";
@@ -15,6 +16,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
+  useModalMark(true);
   useEffect(() => {
     const el = ref.current;
     const trigger = document.activeElement as HTMLElement | null;
@@ -37,7 +39,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
       if (!ctx) throw new Error("Canvas unavailable");
       // Opaque export colors match the dark theme; no remote art or account identifiers enter the card.
       ctx.fillStyle = "#191916"; ctx.fillRect(0, 0, 1080, 1350);
-      ctx.fillStyle = "#ddb864"; ctx.font = '500 28px "Inter Variable", sans-serif'; ctx.fillText("KRIDA / WRAPPED", 80, 110);
+      ctx.fillStyle = "#bdbbb3"; ctx.font = '500 28px "Inter Variable", sans-serif'; ctx.fillText("KRIDA / WRAPPED", 80, 110);
       const wrap = (text: string, y: number, font: string, line = 72) => {
         ctx.font = font;
         let row = "";
@@ -88,7 +90,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
         <p className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">{name}’s Krida Wrapped</p>
         <h1 id="wrapped-title" className="mt-4 max-w-[14ch] font-display text-[clamp(3rem,8vw,5.5rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-balance">
           <span className="tabular-nums">{Math.round(all!.minutes / 60).toLocaleString()}</span> hours in other worlds.</h1>
-        <p className="mt-6 max-w-[44ch] text-title font-normal text-fg-muted">{plural(all!.episodes, "episode", "episodes")} and {plural(all!.movies, "movie", "movies")}. Scroll to see what stayed with you.</p>
+        <p className="mt-6 max-w-[44ch] text-title font-normal text-fg-muted">{[all!.episodes && plural(all!.episodes, "episode", "episodes"), all!.movies && plural(all!.movies, "movie", "movies")].filter(Boolean).join(" and ")}{all!.episodes || all!.movies ? ". " : ""}Scroll to see what stayed with you.</p>
         <ArrowDownIcon aria-hidden className="mt-10 text-2xl text-fg-faint" />
       </section>
       {top && <section className={chapter}>

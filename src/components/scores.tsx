@@ -34,7 +34,7 @@ export function ScoreStack({ source, max = 3, className }: { source: ScoreSource
         <li
           key={s.key}
           title={`${s.label} ${s.value}`}
-          className="inline-flex items-baseline gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption leading-4 backdrop-blur-md"
+          className="inline-flex items-baseline gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption leading-4"
         >
           <span className="text-fg-muted">{s.short}</span>
           <span className="font-semibold text-fg tabular-nums">{s.value}</span>

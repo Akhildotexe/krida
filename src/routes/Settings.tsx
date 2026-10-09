@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, SignOutIcon, StarIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, EyeIcon, EyeSlashIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed, useSession } from "../lib/session";
 import { useUpdateProfile } from "../lib/profile";
@@ -11,6 +11,7 @@ import { errorMessage } from "../lib/play";
 import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { allRowsInOrder } from "../lib/homeRows";
 import { useHome } from "../lib/useHome";
+import { useSolidSurfaces } from "../lib/surfaces";
 import { simklRedirectUri } from "./ConnectSimkl";
 
 const HUES: { hue: number; name: string }[] = [
@@ -27,13 +28,13 @@ const AUTO_SETTINGS = [
   { key: "skipIntro", label: "Skip intros", hint: "Jumps past opening titles, with a moment to undo." },
   { key: "skipRecap", label: "Skip recaps", hint: "Jumps past “Previously on…”." },
   { key: "autoNext", label: "Play next episode", hint: "Starts the next one 10 seconds into the credits." },
-  { key: "trailers", label: "Play trailers on Home", hint: "Muted, behind the banner and on a poster you rest on." },
 ] as const;
 
 export function Settings() {
   const { token, me } = useAuthed();
   const { signOut } = useSession();
   const update = useUpdateProfile();
+  const [solid, setSolid] = useSolidSurfaces();
   // Back from Simkl: land on the connection, not the top of the page.
   useEffect(() => {
     if (location.hash !== "#connections") return;
@@ -46,7 +47,7 @@ export function Settings() {
       <div className="flex items-center gap-4">
         <Avatar name={me.name} hue={me.hue} size={64} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-display font-semibold">{me.name}</h1>
+          <h1 className="truncate font-display text-display font-semibold md:text-hero">{me.name}</h1>
           <p className="text-body text-fg-muted">Your profile, taste, playback and home screen</p>
         </div>
       </div>
@@ -96,27 +97,36 @@ export function Settings() {
           />
         </Field>
         {AUTO_SETTINGS.map(({ key, label, hint }) => (
-          <label key={key} className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
-            <span>
-              <span className="block text-body font-medium">{label}</span>
-              <span className="block text-body text-fg-muted">{hint}</span>
-            </span>
-            <Toggle
-              checked={me.prefs[key] !== false}
-              onChange={(on) => void update({ token, prefsPatch: { [key]: on } })}
-            />
-          </label>
-        ))}
-        <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
-          <span>
-            <span className="block text-body font-medium">Sounds</span>
-            <span className="block text-body text-fg-muted">Quiet cues for invites, people joining, messages and Up next. Never during playback controls.</span>
-          </span>
-          <Toggle
-            checked={me.prefs.sounds}
-            onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
+          <Switch
+            key={key}
+            label={label}
+            hint={hint}
+            checked={me.prefs[key] !== false}
+            onChange={(on) => void update({ token, prefsPatch: { [key]: on } })}
           />
-        </label>
+        ))}
+        <Switch
+          label="Sounds"
+          hint="Quiet cues for invites, people joining, messages and Up next. Never during playback controls."
+          checked={me.prefs.sounds}
+          onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
+        />
+      </Section>
+
+      <Section title="Display">
+        <Switch
+          label="Play trailers on Home"
+          hint="Muted, behind the banner and on a poster you rest on."
+          checked={me.prefs.trailers !== false}
+          onChange={(trailers) => void update({ token, prefsPatch: { trailers } })}
+        />
+        {/* Kept on this device, not the profile: it's about the screen and the machine. */}
+        <Switch
+          label="Solid surfaces"
+          hint="Glass becomes solid, for easier reading and a lighter load on older machines. Just on this device."
+          checked={solid}
+          onChange={setSolid}
+        />
       </Section>
 
       <Section title="Home rows">
@@ -182,8 +192,9 @@ function SimklConnection() {
 
   if (status === null)
     return (
-      <div className="flex flex-col items-start gap-4">
-        <div className="flex flex-col gap-1">
+      // The name and what it does, then the action beside it: the same shape as Your ratings below.
+      <div className="flex flex-col items-start gap-4 sm:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-body font-medium">Simkl</p>
           <p className="max-w-[56ch] text-body text-fg-muted">
             Brings in what you’ve watched, rated and plan to watch. Your picks start from your real taste, and your Simkl
@@ -243,20 +254,16 @@ function SimklConnection() {
           </Button>
         )}
       </div>
-      <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
-        <span>
-          <span className="block text-body font-medium">Keep Simkl up to date</span>
-          <span className="block text-body text-fg-muted">
-            {status.canWrite
-              ? "What you finish here is marked watched, and Plan to watch and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
-              : "Simkl only allowed reading. Connect again to let Krida update it."}
-          </span>
-        </span>
-        <Toggle
-          checked={status.writeBack && status.canWrite}
-          onChange={(writeBack) => void setWriteBack({ token, writeBack })}
-        />
-      </label>
+      <Switch
+        label="Keep Simkl up to date"
+        hint={
+          status.canWrite
+            ? "What you finish here is marked watched, and Plan to watch and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
+            : "Simkl only allowed reading. Connect again to let Krida update it."
+        }
+        checked={status.writeBack && status.canWrite}
+        onChange={(writeBack) => void setWriteBack({ token, writeBack })}
+      />
       <div>
         <Button
           variant="ghost"
@@ -364,21 +371,31 @@ function Ratings() {
       ].filter(Boolean)
     : [];
   return (
-    <div className="flex flex-col gap-4 border-t border-line pt-6">
-      <div className="flex items-start gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-accent/10 text-[20px] text-accent"><StarIcon /></span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="text-subhead font-medium">Your ratings</p>
-          <p className="text-body text-fg-muted">Rate what you've watched to find more of what you love. Give movies, shows, seasons and episodes a score from 1 to 10.</p>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-h-5 text-caption text-fg-muted tabular-nums">
-          {summary === undefined ? "Loading your ratings…" : parts.length ? parts.join(" · ") : "Your next favorite starts with your taste."}
+    // Laid out like the Simkl block above it: the name, what it does and where you stand, then the action.
+    <div className="flex flex-col items-start gap-4 border-t border-line pt-6 sm:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="text-body font-medium">Your ratings</p>
+        <p className="max-w-[56ch] text-body text-fg-muted">
+          Rate what you’ve watched to find more of what you love. Give movies, shows, seasons and episodes a score from 1 to 10.
         </p>
-        <ButtonLink to="/library?tab=rate" className="min-h-11">Rate watched titles</ButtonLink>
+        <p className="min-h-5 text-body text-fg-faint tabular-nums">
+          {summary === undefined ? "Loading your ratings…" : parts.length ? parts.join(" · ") : "Nothing rated yet."}
+        </p>
       </div>
+      <ButtonLink to="/library?tab=rate">Rate watched titles</ButtonLink>
     </div>
+  );
+}
+
+function Switch({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
+      <span>
+        <span className="block text-body font-medium">{label}</span>
+        <span className="block text-body text-fg-muted">{hint}</span>
+      </span>
+      <Toggle checked={checked} onChange={onChange} />
+    </label>
   );
 }
 
@@ -418,8 +435,9 @@ function Field({
   );
 }
 
+// The same field as the Library's and Search's: 44px, a faint fill and a hairline edge that lights on focus.
 const inputClass =
-  "h-12 w-full rounded-control bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint outline-none ring-1 ring-line ring-inset focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "h-11 w-full rounded-full bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint ring-1 ring-line ring-inset hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent";
 
 function NameField() {
   const { token, me } = useAuthed();
@@ -455,7 +473,7 @@ function NameField() {
             className={inputClass}
           />
           {dirty && (
-            <Button type="submit" variant="primary" className="h-12" loading={saving}>
+            <Button type="submit" variant="primary" className="h-11" loading={saving}>
               Save
             </Button>
           )}
@@ -539,12 +557,15 @@ function Select({
   options: { value: string; label: string }[];
 }) {
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={cx(inputClass, "appearance-auto")}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <span className="relative block">
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={cx(inputClass, "cursor-pointer appearance-none pr-10")}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value} className="bg-overlay text-fg">
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <CaretDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[14px] text-fg-faint" />
+    </span>
   );
 }

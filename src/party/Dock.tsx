@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
@@ -12,17 +12,7 @@ import { BrowsePanel, useUnread } from "./panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
 import { useReactionSounds } from "./soundboard";
 import { ONLINE_MS, useNow, type RoomData } from "./shared";
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const list = matchMedia(query);
-    const onChange = () => setMatches(list.matches);
-    list.addEventListener("change", onChange);
-    return () => list.removeEventListener("change", onChange);
-  }, [query]);
-  return matches;
-}
+import { useMedia } from "../lib/media";
 
 /**
  * Your party while you browse. On wide screens it sits beside the page, which makes room for it; on
@@ -121,13 +111,13 @@ function DockFor({ room }: { room: RoomData }) {
             animate={{ opacity: 1, x: 0, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, x: from.x / 2, y: from.y / 2, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "fixed z-30 flex flex-col overflow-hidden bg-surface",
+              "glass-thick fixed z-30 flex flex-col overflow-hidden",
               // Phones: a sheet above the tab bar.
-              "inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-136px))] rounded-t-sheet shadow-overlay",
-              // Tablets: a drawer over the page, the full height of the window.
-              "md:inset-x-auto md:inset-y-0 md:right-0 md:z-50 md:h-auto md:w-[384px] md:rounded-none",
-              // Desktops: a column beside the page (and the top nav), with a hairline between them.
-              "lg:z-30 lg:shadow-[inset_1px_0_0_var(--color-line)]",
+              "inset-x-3 bottom-[calc(88px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-168px))] rounded-sheet",
+              // Tablets: a pane of glass floating over the page, the height of the window.
+              "md:inset-x-auto md:inset-y-3 md:right-3 md:z-50 md:h-auto md:w-[372px]",
+              // Desktops: the same pane beside the page, which makes room for it (--dock-width).
+              "lg:z-30",
             )}
           >
             <BrowsePanel room={room} online={online} onClose={close} />

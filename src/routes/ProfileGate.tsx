@@ -8,6 +8,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { useSession } from "../lib/session";
 import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { Wordmark } from "../components/nav";
+import { isPreviewBuild, onProduction, switchBackend } from "../lib/backend";
 
 export function ProfileGate() {
   const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);
@@ -16,7 +17,7 @@ export function ProfileGate() {
 
   return (
     <main className="relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16">
-      <Glow hue={profile?.hue ?? 60} />
+      <Glow hue={profile?.hue} />
       <div className="relative flex w-full max-w-md flex-col items-center gap-12">
         <Wordmark className="text-display" />
         {profiles === undefined ? (
@@ -51,8 +52,43 @@ export function ProfileGate() {
             )}
           </div>
         )}
+        {isPreviewBuild && <BackendSwitch />}
       </div>
     </main>
+  );
+}
+
+/** Branch previews only: try the branch with throwaway preview profiles, or with your real account. */
+function BackendSwitch() {
+  return (
+    <div className="flex w-full flex-col items-center gap-3 text-center">
+      <div role="radiogroup" aria-label="Which account to use in this preview" className="flex rounded-full bg-surface p-1 shadow-raised">
+        {(
+          [
+            ["preview", "Preview profiles"],
+            ["production", "My real account"],
+          ] as const
+        ).map(([value, label]) => {
+          const on = (value === "production") === onProduction;
+          return (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={on}
+              onClick={() => !on && switchBackend(value)}
+              className={cx("press h-10 rounded-full px-4 text-body font-medium", on ? "lens text-fg" : "text-fg-muted hover:text-fg")}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="max-w-[44ch] text-caption text-fg-faint">
+        {onProduction
+          ? "This branch, on your real Krida: ratings, My list and what you watch are saved for real. If the branch changes the backend, use preview profiles."
+          : "This branch, with its own throwaway profiles and data. Switch to try it on your real account."}
+      </p>
+    </div>
   );
 }
 
@@ -124,10 +160,12 @@ function PasswordStep({
             placeholder="Password"
             aria-invalid={!!error}
             aria-describedby="password-error"
+            // The same field as Search's and Settings': it's focused on arrival, so focus lights its fill and edge
+            // rather than drawing a ring. A wrong password turns the edge red until you type again.
             className={cx(
-              "h-12 min-w-0 flex-1 rounded-full bg-white/8 px-5 text-subhead text-fg placeholder:text-fg-faint",
-              "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-              error && "outline-2 outline-danger/70",
+              "h-12 min-w-0 flex-1 rounded-full bg-white/6 px-5 text-subhead text-fg ring-1 ring-inset placeholder:text-fg-faint",
+              "outline-2 outline-transparent hover:bg-white/8 focus:bg-white/8",
+              error ? "ring-danger/70" : "ring-line focus:ring-white/25",
             )}
           />
           <IconButton
@@ -151,14 +189,14 @@ function PasswordStep({
   );
 }
 
-/** A soft wash of the profile's color behind the gate. */
-function Glow({ hue }: { hue: number }) {
+/** A soft wash of light behind the gate: neutral until a profile is chosen, then that profile's color. */
+function Glow({ hue }: { hue?: number }) {
   return (
     <div
       aria-hidden
       className="pointer-events-none absolute inset-0 transition-[background] duration-500"
       style={{
-        background: `radial-gradient(60% 50% at 50% 0%, oklch(0.4 0.08 ${hue} / 0.35), transparent 70%)`,
+        background: `radial-gradient(60% 50% at 50% 0%, ${hue === undefined ? "oklch(0.4 0.01 60 / 0.3)" : `oklch(0.4 0.08 ${hue} / 0.35)`}, transparent 70%)`,
       }}
     />
   );

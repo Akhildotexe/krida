@@ -6,7 +6,12 @@ if (url.protocol !== "https:" || !url.hostname.endsWith(".convex.cloud")) {
   throw new Error("Convex must supply the backend URL before building the frontend");
 }
 // The HLS proxy must use the same deployment as queries and mutations.
-const env = { ...process.env, VITE_CONVEX_SITE_URL: url.origin.replace(/\.cloud$/, ".site") };
+const env = {
+  ...process.env,
+  VITE_CONVEX_SITE_URL: url.origin.replace(/\.cloud$/, ".site"),
+  // Previews offer a switch to production on the profile screen (src/lib/backend.ts).
+  VITE_KRIDA_PREVIEW: process.env.VERCEL_ENV === "preview" ? "true" : "",
+};
 for (const [file, args] of [
   ["node_modules/typescript/bin/tsc", ["-b"]],
   ["node_modules/vite/bin/vite.js", ["build"]],

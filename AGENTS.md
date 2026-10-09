@@ -33,14 +33,16 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Party reactions (meme sounds, played on every device in the party) | `src/party/soundboard.tsx`, clips in `src/party/sounds/` (trimmed, normalized to -16 LUFS) |
 | Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
 | Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
-| Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the top bar on every page from 768px: suggestions with your Library first, `/` and Ctrl+K), `src/components/search/useSearch.ts` (shared query cache) |
+| Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
 | Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `convex/trailers.ts` + `convex/lib/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Nav (glass dock on wide screens, tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
+| Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/lib/refraction.ts`; Settings → Solid surfaces in `src/lib/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way |
 
 ## How recommendations work
 
@@ -180,8 +182,14 @@ written rows, so:
     about 80 ms later (median 0.55 s; 3.9 s with YouTube alone, which hid until its overlay faded).
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
+- Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
+  page is half built, so the browser lays it out twice. The lens (`lens.tsx`) measures on the next frame, and
+  only the nav the screen shows is mounted (the dock from 768px, the tab bar below).
+- The dock folds on scroll without animating its width (`useDockFlip` in `nav.tsx`): the layout jumps and
+  transforms play the movement. Animating the width dropped frames while scrolling Home.
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
-  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays.
+  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
+  or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.
 
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
 `titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through
@@ -200,7 +208,9 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
 - **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
-  frontend together. PR branches use isolated Convex previews with separate profiles and data. Never give a preview
+  frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
+  profile screen can switch to "My real account", which runs the branch's frontend against production
+  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
   the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
@@ -252,7 +262,7 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
   reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
   page fetching its sources once. Takes a disposable dev profile with a long My list.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
-- `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
+- `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
 
 Gotchas:

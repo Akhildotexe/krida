@@ -24,7 +24,8 @@ export function StartPartySheet({
   open: boolean;
   media?: Media | null;
   onClose: () => void;
-  onStart: (inviteIds: Id<"profiles">[]) => Promise<void>;
+  /** Whether the party started; a failed start has already said why. */
+  onStart: (inviteIds: Id<"profiles">[]) => Promise<boolean>;
 }) {
   const { me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
@@ -38,7 +39,9 @@ export function StartPartySheet({
   }, [open, profiles?.length]);
 
   const names = others.filter((o) => picked.has(o._id)).map((o) => o.name);
-  const label = names.length ? `Start and invite ${names.join(" and ")}` : "Start the party";
+  // Two names fit on the button; more become a count.
+  const label = names.length > 2 ? `Start and invite ${names.length} people`
+    : names.length ? `Start and invite ${names.join(" and ")}` : "Start the party";
 
   return (
     <Sheet
@@ -48,8 +51,8 @@ export function StartPartySheet({
       title="Start a watch party"
       description={
         media
-          ? "Everyone gets the same stream, in sync. You can switch to anything else once you’re in."
-          : "Browse together with the Party panel open. Suggest anything, and it starts when you’re all in."
+          ? "Everyone gets the same stream, in sync. You can switch titles once you’re in."
+          : "Pick something together with the Party panel open. It starts when you’re all in."
       }
       footer={
         <Button
@@ -60,12 +63,15 @@ export function StartPartySheet({
           icon={<UsersThreeIcon weight="bold" />}
           onClick={async () => {
             setBusy(true);
-            await onStart(others.filter((o) => picked.has(o._id)).map((o) => o._id));
-            setBusy(false);
-            onClose();
+            // A start that fails keeps the sheet open, with the button ready to try again.
+            try {
+              if (await onStart(others.filter((o) => picked.has(o._id)).map((o) => o._id))) onClose();
+            } finally {
+              setBusy(false);
+            }
           }}
         >
-          {label}
+          <span className="truncate">{label}</span>
         </Button>
       }
     >

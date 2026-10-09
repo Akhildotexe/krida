@@ -26,6 +26,7 @@ import {
   SmileyIcon,
   SquaresFourIcon,
   StopCircleIcon,
+  UserPlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
@@ -44,7 +45,7 @@ import { ReactionPicker } from "./soundboard";
 import { TemporaryProfile } from "./TemporaryProfile";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
-export const PANEL_WIDTH = "md:w-[380px]";
+export const PANEL_WIDTH = "md:w-[372px]";
 
 /** Header buttons: 32px for a mouse, 44px under a finger. */
 const HEADER_ICON = "text-fg-muted pointer-coarse:size-11";
@@ -94,13 +95,23 @@ function partyLink(roomId: string) {
   return `${location.origin}/watch/${roomId}`;
 }
 
-/** A menu that drops down from its button and closes on Escape or a click outside. */
+/**
+ * A menu that drops down from its button: focus moves in, arrows move between the options, and Escape, Tab or a
+ * click outside closes it. Solid, since it opens inside the panel's glass.
+ */
 function Menu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
+  // Choosing something hands focus back to the button, since the option it was on disappears.
+  useLayoutEffect(() => {
+    if (!open && menu.current?.contains(document.activeElement)) trigger.current?.focus();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
+    items()[0]?.focus();
     const onDown = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -119,7 +130,15 @@ function Menu({ label, children }: { label: string; children: (close: () => void
     };
   }, [open]);
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onBlur={(e) => {
+        // Only when focus went somewhere: Safari and Firefox on macOS don't focus a clicked button, so a click
+        // inside blurs to nothing, and clicks outside are already handled on pointerdown.
+        if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <IconButton
         ref={trigger}
         label={label}
@@ -132,12 +151,28 @@ function Menu({ label, children }: { label: string; children: (close: () => void
         <DotsThreeIcon weight="bold" />
       </IconButton>
       <div
+        ref={menu}
         role="menu"
+        aria-label={label}
         data-open={open || undefined}
+        onKeyDown={(e) => {
+          const list = items();
+          const at = list.indexOf(document.activeElement as HTMLButtonElement);
+          const to =
+            e.key === "ArrowDown" ? (at + 1) % list.length
+            : e.key === "ArrowUp" ? (at - 1 + list.length) % list.length
+            : e.key === "Home" ? 0
+            : e.key === "End" ? list.length - 1
+            : null;
+          if (to === null) return;
+          e.preventDefault();
+          list[to]?.focus();
+        }}
         className={cx(
-          "absolute top-full right-0 z-10 mt-2 w-60 origin-top-right rounded-card bg-overlay p-1 shadow-overlay",
+          "absolute top-full right-0 z-10 mt-2 w-60 origin-top-right rounded-menu bg-overlay p-1 shadow-overlay",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
-          "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:duration-200 data-open:ease-snappy",
+          // Visible at once on open (only the fade and scale animate), or focus can't move in.
+          "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:transition-[opacity,scale] data-open:duration-200 data-open:ease-snappy",
         )}
       >
         {children(() => setOpen(false))}
@@ -165,8 +200,9 @@ function MenuItem({
       aria-checked={checked}
       onClick={onClick}
       className={cx(
-        "flex h-10 w-full items-center gap-3 rounded-[8px] px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg",
-        danger && "hover:text-danger",
+        "flex h-10 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted pointer-coarse:h-11",
+        "hover:bg-white/8 hover:text-fg focus-visible:bg-white/8 focus-visible:text-fg",
+        danger && "hover:text-danger focus-visible:text-danger",
       )}
     >
       <span className="text-[18px]">{icon}</span>
@@ -260,32 +296,46 @@ function CopyLinkButton({ roomId }: { roomId: string }) {
 // ---------------------------------------------------------------------------------------------
 // The Party button
 
-/** Who's here, in one button, with a dot when there's chat you haven't read. */
+/**
+ * Who's here, in one button, with a dot when there's chat you haven't read. In the player's controls it's an
+ * icon in the capsule's glass, not glass of its own.
+ */
 export function PartyButton({
   room,
   online,
   active,
   onClick,
   tone = "glass",
+  className,
 }: {
   room: RoomData;
   online: Member[];
   active: boolean;
   onClick: () => void;
-  tone?: "glass" | "plain";
+  tone?: "glass" | "capsule";
+  className?: string;
 }) {
   const unread = useUnread(room._id, active, true);
   const label = unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : "Party";
+  const dot = unread > 0 && <span className="absolute top-1 right-1 size-2.5 rounded-full bg-accent ring-2 ring-black/60" />;
+  if (tone === "capsule")
+    return (
+      <IconButton
+        label={label}
+        aria-pressed={active}
+        onClick={onClick}
+        className={cx("relative size-11", active ? "lens" : "hover:bg-white/14", className)}
+      >
+        <PopcornIcon weight={active ? "fill" : "regular"} />
+        {dot}
+      </IconButton>
+    );
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
       aria-label={label}
-      className={cx(
-        "press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5",
-        tone === "glass" && (active ? "bg-white/20 backdrop-blur-md" : "bg-black/40 backdrop-blur-md hover:bg-black/60"),
-        tone === "plain" && (active ? "bg-white/15" : "bg-white/8 hover:bg-white/12"),
-      )}
+      className={cx("press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5 glass", active ? "bg-white/20!" : "hover:bg-white/14!", className)}
     >
       <span className="flex -space-x-2">
         {online.slice(0, 3).map((m) => (
@@ -317,8 +367,9 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
       animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12, ease: "easeIn" } }}
       className={cx(
-        "absolute inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-t-sheet bg-surface/95 shadow-overlay backdrop-blur-xl",
-        "h-[70dvh] md:inset-y-4 md:right-4 md:left-auto md:h-auto md:max-h-none md:rounded-sheet",
+        "absolute inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-sheet glass-thick",
+        // The same pane, width and margin as the Party panel beside the app (Dock.tsx).
+        "h-[70dvh] md:inset-y-3 md:right-3 md:left-auto md:h-auto md:max-h-none",
         PANEL_WIDTH,
       )}
     >
@@ -627,7 +678,8 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
             {mediaLabel(m)}
           </span>
           <span
-            className={cx("block truncate text-caption tabular-nums", starting ? "font-semibold text-accent" : "text-fg-faint")}
+            // Two lines rather than a cut: "waiting for …" is the part that says what to do.
+            className={cx("line-clamp-2 text-caption tabular-nums", starting ? "font-semibold text-accent" : "text-fg-faint")}
             aria-live={starting ? "polite" : undefined}
           >
             {status}
@@ -639,14 +691,18 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
           Cancel
         </Button>
       ) : alone || iAmIn ? (
-        <Button
-          variant={alone && !someoneElseStarting ? "primary" : "secondary"}
-          className="h-8 shrink-0 px-3"
-          icon={<PlayIcon weight="fill" />}
+        // Round, like the way back to the player: the title and who's waiting keep the row's width.
+        <IconButton
+          label={`Play ${m.name} now`}
+          size="sm"
+          className={cx(
+            "size-9 shrink-0 text-[16px] pointer-coarse:size-11",
+            alone && !someoneElseStarting ? "bg-accent text-on-accent hover:bg-accent-hover!" : "bg-white/10 hover:bg-white/15!",
+          )}
           onClick={() => void play({ token, roomId: room._id, suggestionId: item.id })}
         >
-          Play now
-        </Button>
+          <PlayIcon weight="fill" className="translate-x-px" />
+        </IconButton>
       ) : (
         <Button
           variant={someoneElseStarting ? "secondary" : "primary"}
@@ -685,8 +741,9 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
 // Invites
 
 /**
- * Everyone who isn't in the party, with an Invite and its countdown. One person gets a row; more
- * fold behind one "Invite someone" row, so a long profile list never pushes the chat away.
+ * Everyone who isn't in the party, with an Invite and its countdown, and for the host a guest link. A lone
+ * person gets their row; anything more folds behind one "Invite someone" row, so the top of the panel stays
+ * about the party and a long profile list never pushes the chat away.
  */
 function Invites({ room }: { room: RoomData }) {
   const { token, me } = useAuthed();
@@ -713,7 +770,7 @@ function Invites({ room }: { room: RoomData }) {
       return { p, pending, status };
     });
   const temporary = room.hostId === me._id && !me.temporary ? <TemporaryProfile roomId={room._id} /> : null;
-  if (rows.length === 0) return temporary;
+  if (rows.length === 0 && !temporary) return null;
 
   const list = (
     <ul className="flex flex-col">
@@ -741,7 +798,7 @@ function Invites({ room }: { room: RoomData }) {
       ))}
     </ul>
   );
-  if (rows.length === 1) return <div className="flex flex-col">{list}{temporary}</div>;
+  if (rows.length === 1 && !temporary) return list;
 
   const invited = rows.filter((r) => r.pending).length;
   return (
@@ -749,21 +806,39 @@ function Invites({ room }: { room: RoomData }) {
       <button
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-3 rounded-card p-2 text-left hover:bg-white/5"
+        className="flex items-center gap-3 rounded-card p-2 text-left text-fg-muted hover:bg-white/5 hover:text-fg"
       >
-        <span className="flex shrink-0 -space-x-2">
-          {rows.slice(0, 3).map(({ p }) => (
-            <Avatar key={p._id} name={p.name} hue={p.hue} size={24} className="opacity-80 ring-2 ring-surface" />
-          ))}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body text-fg-muted">
-          Invite someone
+        {rows.length > 0 ? (
+          <span className="flex shrink-0 -space-x-2">
+            {rows.slice(0, 3).map(({ p }) => (
+              <Avatar key={p._id} name={p.name} hue={p.hue} size={24} className="opacity-80 ring-2 ring-surface" />
+            ))}
+          </span>
+        ) : (
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/8 text-[14px]">
+            <UserPlusIcon />
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate text-body">
+          {rows.length > 0 ? "Invite someone" : "Invite a guest"}
           {invited > 0 && <span className="text-fg-faint tabular-nums"> · {invited} invited</span>}
         </span>
-        <CaretDownIcon className={cx("shrink-0 text-fg-faint", open && "rotate-180")} />
+        <CaretDownIcon className={cx("shrink-0 text-fg-faint transition-transform duration-150 ease-out", open && "rotate-180")} />
       </button>
-      {open && list}
-      {temporary}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto", transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+            exit={{ opacity: 0, height: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+            // Clipped while it folds; the margin keeps focus rings inside the clip.
+            className="-m-1 flex flex-col overflow-hidden p-1"
+          >
+            {list}
+            {temporary}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
@@ -778,8 +853,9 @@ function NextRow({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext;
   const clearNext = useMutation(api.rooms.clearNext);
   const name = (id: string) => (id === me._id ? "You" : (profiles?.find((p) => p._id === id)?.name ?? "Someone"));
   const isSeries = room.media?.type === "series";
+  // Quiet actions: what's next leads, these only adjust it.
   const episodes = onEpisodes && (
-    <Button className="h-8 px-3" icon={<ListNumbersIcon />} onClick={onEpisodes}>
+    <Button variant="ghost" className="h-8 px-3" icon={<ListNumbersIcon />} onClick={onEpisodes}>
       Episodes
     </Button>
   );
@@ -835,11 +911,12 @@ function NextRow({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext;
       <>
         {episodes}
         {upNext.kind === "next" && (
-          <Button className="h-8 px-3" icon={<XIcon />} onClick={() => void clearNext({ token, roomId: room._id })}>
+          <Button variant="ghost" className="h-8 px-3" icon={<XIcon />} onClick={() => void clearNext({ token, roomId: room._id })}>
             Remove
           </Button>
         )}
         <Button
+          variant="ghost"
           className="h-8 px-3"
           icon={<StopCircleIcon />}
           onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: room.media!.videoId })}
@@ -852,7 +929,7 @@ function NextRow({ room, upNext, onEpisodes }: { room: RoomData; upNext: UpNext;
   return (
     <div className="flex flex-col gap-2 p-2">
       <div className="flex items-center gap-3">{head}</div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="-mx-1 flex flex-wrap gap-1">{actions}</div>}
     </div>
   );
 }
@@ -932,8 +1009,8 @@ function EpisodesView({
             aria-selected={s === season}
             onClick={() => setSeason(s)}
             className={cx(
-              "press h-8 shrink-0 rounded-full px-3 text-body font-medium",
-              s === season ? "bg-fg text-page" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+              "press h-9 shrink-0 rounded-full px-3.5 text-body font-medium pointer-coarse:h-11",
+              s === season ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
             )}
           >
             {s === 0 ? "Specials" : `Season ${s}`}
@@ -1119,7 +1196,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             label={reacting ? "Hide reactions" : "Reactions"}
             aria-pressed={reacting}
             onClick={() => setReacting((r) => !r)}
-            className={cx("size-11", reacting ? "bg-white/8 text-accent" : "text-fg-muted")}
+            className={cx("size-11", reacting ? "lens text-fg" : "text-fg-muted")}
           >
             <SmileyIcon weight={reacting ? "fill" : "regular"} />
           </IconButton>
@@ -1133,7 +1210,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             enterKeyHint="send"
             className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid"
           />
-          {/* Marigold only once there's something to send. */}
+          {/* Lit only once there's something to send. */}
           <IconButton
             type="submit"
             label="Send"
@@ -1173,7 +1250,7 @@ function TimelineRow({
         className={cx(
           "max-w-full text-body break-words whitespace-pre-wrap text-fg",
           emoji ? "px-1 text-[28px] leading-9" : "rounded-[16px] px-3 py-1.5",
-          !emoji && (item.mine ? "bg-white/14" : "bg-white/7"),
+          !emoji && (item.mine ? "bg-white/16 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]" : "bg-white/8 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]"),
           !emoji && i === 0 && (item.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
         )}
       >

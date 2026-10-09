@@ -64,6 +64,8 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
   const hours = Math.round(period.minutes / 60);
   const friend = stats.friend && (stats.friend.agreement !== undefined || stats.friend.togetherMinutes > 0) ? stats.friend : undefined;
   const dated = period.months.some((m) => m.anime + m.show + m.movie > 0);
+  // Only what there was: "4 movies", not "4 titles: 0 episodes and 4 movies".
+  const made = [period.episodes && plural(period.episodes, "episode", "episodes"), period.movies && plural(period.movies, "movie", "movies")].filter(Boolean);
   return <div className="flex flex-col gap-12">
     <header className="flex flex-wrap items-end justify-between gap-4">
       {heading}
@@ -76,7 +78,7 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
         {hours.toLocaleString()}<span className="ml-3 text-display font-semibold tracking-[-0.02em] text-fg-muted">{hours === 1 ? "hour" : "hours"}</span>
       </p>
       <p className="mt-4 max-w-[60ch] text-subhead text-fg-muted">
-        {hours >= 48 ? `About ${Math.round(hours / 24)} days of watching across ` : "Across "}{plural(period.titles, "title", "titles")}: {plural(period.episodes, "episode", "episodes")} and {plural(period.movies, "movie", "movies")}.
+        {hours >= 48 ? `About ${Math.round(hours / 24)} days of watching across ` : "Across "}{period.episodes ? `${plural(period.titles, "title", "titles")}: ${made.join(" and ")}` : plural(period.movies, "movie", "movies")}.
       </p>
       <KindBar period={period} className="mt-6 max-w-2xl" />
     </section>

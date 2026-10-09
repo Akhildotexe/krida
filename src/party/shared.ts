@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
+import { CONVEX_SITE_URL } from "../lib/backend";
 
-export const SITE = import.meta.env.VITE_CONVEX_SITE_URL as string;
+export const SITE = CONVEX_SITE_URL;
 export const ONLINE_MS = 20_000;
 
 export type RoomData = NonNullable<FunctionReturnType<typeof api.rooms.get>>;

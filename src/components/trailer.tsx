@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useModalMark } from "../lib/modal";
 import { ArrowUpRightIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { loadYouTube, youtubeError } from "../lib/youtube";
 import { Art } from "./artwork";
@@ -41,6 +42,7 @@ export function TrailerDialog({
     return () => clearTimeout(t);
   }, [open]);
 
+  useModalMark(mounted);
   useEffect(() => {
     const el = ref.current;
     if (!mounted || !open || !el) return;
@@ -61,7 +63,9 @@ export function TrailerDialog({
         onClose();
       }}
       className={
-        "group fixed inset-0 m-0 flex h-dvh max-h-none w-full max-w-none flex-col bg-black/85 p-0 text-fg backdrop-blur-xl backdrop:bg-transparent " +
+        // Nearly opaque instead of blurred: a blur here would redraw under the playing video every frame. Opaque
+        // enough that the page's own words don't show through under the trailer's.
+        "group fixed inset-0 m-0 flex h-dvh max-h-none w-full max-w-none flex-col bg-black/97 p-0 text-fg backdrop:bg-transparent " +
         "opacity-0 transition-opacity duration-120 ease-in data-shown:opacity-100 data-shown:duration-240 data-shown:ease-snappy"
       }
     >
@@ -70,7 +74,7 @@ export function TrailerDialog({
           <span className="truncate text-subhead font-semibold">{name}</span>
           <span className="shrink-0 text-body text-fg-faint">Trailer</span>
         </p>
-        <IconButton label="Close trailer" onClick={onClose}>
+        <IconButton label="Close trailer" onClick={onClose} className="size-11">
           <XIcon />
         </IconButton>
       </header>

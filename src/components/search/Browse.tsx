@@ -28,14 +28,14 @@ const GENRE_ART: [genre: string, imdbId: string][] = [
   ["Documentary", "tt5491994"],
 ];
 
-/** The languages the two of them watch in, written in their own script, each with a faint hue of its own. */
+/** The languages the two of them watch in, written in their own script: the script is what tells them apart. */
 const LANGUAGE_TILES = [
-  { code: "te", script: "తెలుగు", hue: 40 },
-  { code: "hi", script: "हिन्दी", hue: 60 },
-  { code: "ta", script: "தமிழ்", hue: 25 },
-  { code: "ml", script: "മലയാളം", hue: 150 },
-  { code: "ko", script: "한국어", hue: 250 },
-  { code: "ja", script: "日本語", hue: 350 },
+  { code: "te", script: "తెలుగు" },
+  { code: "hi", script: "हिन्दी" },
+  { code: "ta", script: "தமிழ்" },
+  { code: "ml", script: "മലയാളം" },
+  { code: "ko", script: "한국어" },
+  { code: "ja", script: "日本語" },
 ];
 
 const toggleGenre = (g: string) => (t: Tags) => ({
@@ -67,7 +67,8 @@ export function Chip({
       onClick={onClick}
       className={cx(
         "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:h-9",
-        on ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+        // Lit like the selection everywhere else; white fill is kept for Play.
+        on ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
         className,
       )}
     >
@@ -141,12 +142,10 @@ export function BrowseAll({ onEdit }: { onEdit: Edit }) {
           <p className="text-body text-fg-faint">Tap two to mix them, like Telugu + Comedy</p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {LANGUAGE_TILES.map(({ code, script, hue }) => (
+          {LANGUAGE_TILES.map(({ code, script }) => (
             <button
               key={code}
               onClick={() => onEdit(toggleLanguage(code))}
-              // Each language's hue is data, like a profile's: set inline over the surface token.
-              style={{ backgroundImage: `radial-gradient(120% 90% at 100% 0%, oklch(0.5 0.08 ${hue} / 0.28), transparent 60%)` }}
               className="press-soft flex h-21 min-w-0 flex-col justify-between rounded-card bg-surface px-3.5 py-3 text-left shadow-raised hover:bg-raised"
             >
               <span lang={code} className="truncate text-display font-medium text-fg">
@@ -156,7 +155,13 @@ export function BrowseAll({ onEdit }: { onEdit: Edit }) {
             </button>
           ))}
         </div>
-        <div role="group" aria-label="Decade" className="-mx-4 mt-1 flex gap-2 overflow-x-auto px-4 scrollbar-none md:mx-0 md:px-0">
+      </section>
+
+      <section aria-labelledby="browse-decades" className="flex flex-col gap-3">
+        <h2 id="browse-decades" className="text-title font-semibold">
+          Decades
+        </h2>
+        <div role="group" aria-labelledby="browse-decades" className="-mx-4 flex gap-2 overflow-x-auto px-4 scrollbar-none md:mx-0 md:px-0">
           {DECADES.map((from) => (
             <Chip key={from} onClick={() => onEdit(toggleDecade(from))}>
               {decadeLabel(from)}
@@ -192,7 +197,7 @@ function Trending() {
         <Delayed>
           <ul aria-hidden className={list}>
             {Array.from({ length: 10 }).map((_, i) => (
-              <li key={i} className="flex h-18 items-center gap-3.5 border-b border-line">
+              <li key={i} className="flex h-18 items-center gap-3.5 border-b border-line last:border-0 md:nth-5:border-0">
                 <span className="w-6 shrink-0" />
                 <div className="skeleton aspect-2/3 w-10 shrink-0 rounded-[8px]" />
                 <div className="skeleton h-4 w-1/2 rounded-full" />
@@ -203,7 +208,8 @@ function Trending() {
       ) : (
         <ol className={list}>
           {items.map((item, i) => (
-            <li key={item.id} className="border-b border-line">
+            // A line between rows only: none under the last in each column.
+            <li key={item.id} className="border-b border-line last:border-0 md:nth-5:border-0">
               <Link
                 to={`/title/${item.type}/${item.id}`}
                 className="-mx-2 flex h-18 items-center gap-3.5 rounded-control px-2 hover:bg-white/6"
@@ -266,7 +272,7 @@ export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit;
               {active.map((a) => (
                 <Chip key={a.key} on onClick={() => onEdit(a.remove)} label={`Remove ${a.label}`} className="pr-2.5">
                   {a.label}
-                  <XIcon aria-hidden weight="bold" className="text-page/60" />
+                  <XIcon aria-hidden weight="bold" className="text-fg-muted" />
                 </Chip>
               ))}
             </div>
@@ -383,7 +389,8 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
           if (e.key === "Tab") close();
         }}
         className={cx(
-          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 bg-overlay p-1 text-fg shadow-overlay",
+          // Glass: it opens over the results.
+          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-menu border-0 glass-thick p-1 text-fg",
           multi ? "w-80" : "w-60",
         )}
       >

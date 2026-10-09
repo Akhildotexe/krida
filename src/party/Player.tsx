@@ -12,6 +12,7 @@ import {
   ClosedCaptioningIcon,
   CornersInIcon,
   CornersOutIcon,
+  DotsThreeIcon,
   FastForwardIcon,
   FilmStripIcon,
   PauseIcon,
@@ -33,7 +34,7 @@ import { useRoomSync, type Playback } from "../player/sync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
 import { Art } from "../components/artwork";
 import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
-import { MenuRow, Popover, Seekbar, SubtitleMenu, Volume } from "./controls";
+import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import { ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
 import { ReactionPicker } from "./soundboard";
 import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "./shared";
@@ -41,7 +42,7 @@ import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "./sh
 // ---------------------------------------------------------------------------------------------
 // The player
 
-type Menu = "audio" | "subs" | "auto" | "react" | null;
+type Menu = "audio" | "subs" | "auto" | "react" | "more" | null;
 
 type AutoKey = "skipIntro" | "skipRecap" | "autoNext";
 const AUTO_ROWS: { key: AutoKey; label: string }[] = [
@@ -59,6 +60,22 @@ type SkipPart = (typeof AUTO_SKIPS)[number]["part"];
 const MIN_AUTO_SKIP = 5;
 /** How long "Skipped intro" offers Watch it. A toast with a button gets time to read and reach. */
 const RECEIPT_SECONDS = 8;
+// The controls: two small capsules of glass, not a bar across the picture. Every button is 44px, touching, so
+// there's no dead gap between targets. Narrow players fold the rarer buttons into More (see the right capsule).
+const CAPSULE = "glass refract flex shrink-0 items-center rounded-full p-1";
+const CAP = "size-11 hover:bg-white/14";
+/** A menu's button while its menu is open: lit, like the selected tab. */
+const capOpen = (open: boolean) => cx("size-11", open ? "lens" : "hover:bg-white/14");
+/**
+ * Glass can't blur under an ancestor that is fading (it only sees the picture once the fade ends), so each piece
+ * of glass fades itself. Once faded out it's hidden, so it stops blurring the video; it shows again at once.
+ * Keeps `press`'s spring on release.
+ */
+const fade = (shown: boolean) =>
+  shown
+    ? "opacity-100 [transition:opacity_200ms,transform_320ms_var(--ease-spring)]"
+    : "invisible opacity-0 [transition:opacity_200ms,visibility_0s_200ms,transform_320ms_var(--ease-spring)]";
+const MotionButton = motion.create(Button);
 /** Titles in a row that may start on their own before asking whether anyone's still there. */
 const STILL_WATCHING_AFTER = 3;
 
@@ -70,7 +87,7 @@ export function Player({
   room,
   online,
   panelOpen,
-  topBarButtons,
+  partyButton,
   upNext,
   stoppedNext,
   onExit,
@@ -80,7 +97,8 @@ export function Player({
   room: RoomData;
   online: Member[];
   panelOpen: boolean;
-  topBarButtons: ReactNode;
+  /** The Party button, drawn for the controls' capsule. */
+  partyButton: ReactNode;
   upNext: UpNext;
   /** What would have played if nobody had stopped autoplay, for "Play it anyway". */
   stoppedNext?: Media;
@@ -113,10 +131,12 @@ export function Player({
 
   // ----- playback state mirrored from the element
   const [paused, setPaused] = useState(true);
+  // Half-second steps: enough for skips and Up next, and half the re-renders. The timeline keeps the exact time.
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(stream.duration ?? 0);
-  const [buffered, setBuffered] = useState(0);
   const [waiting, setWaiting] = useState(true);
+  /** The first frames are in: until then a paused video has nothing to play yet. */
+  const [canPlay, setCanPlay] = useState(false);
   const [volume, setVolume] = useState(() => Number(localStorage.getItem("krida.volume") ?? 1));
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -205,16 +225,16 @@ export function Player({
       }),
       on("pause", () => setPaused(true)),
       on("timeupdate", () => {
-        setTime(video.currentTime);
-        const b = video.buffered;
-        for (let i = 0; i < b.length; i++) {
-          if (b.start(i) <= video.currentTime + 0.5 && b.end(i) >= video.currentTime) setBuffered(b.end(i));
-        }
+        const now = video.currentTime;
+        setTime((t) => (Math.floor(t * 2) === Math.floor(now * 2) ? t : now));
       }),
       on("durationchange", () => Number.isFinite(video.duration) && setDuration(video.duration)),
       on("waiting", () => setWaiting(true)),
       on("playing", () => setWaiting(false)),
-      on("canplay", () => setWaiting(false)),
+      on("canplay", () => {
+        setWaiting(false);
+        setCanPlay(true);
+      }),
       on("seeking", () => setWaiting(true)),
       on("seeked", () => setWaiting(false)),
       on("ended", () => setEnded(true)),
@@ -540,9 +560,14 @@ export function Player({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest("dialog")) return;
+      // Hidden controls can't take focus, so Tab brings them back before it moves.
+      if (e.key === "Tab") {
+        wake();
+        return;
+      }
       // Escape closes a menu even from a switch inside it, and hands focus back to the button that opened it.
       if (e.key === "Escape" && menu) {
-        target.closest('[role="dialog"]')?.parentElement?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+        target.closest('[role="dialog"]')?.parentElement?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
         setMenu(null);
         wake();
         return;
@@ -666,6 +691,48 @@ export function Player({
     [stream.recap, stream.intro, stream.outro],
   );
   const nextIsEpisode = !!nextUp && nextUp.media.type === "series" && nextUp.media.imdbId === m.imdbId;
+  const episode = m.season !== undefined ? [episodeLabel(m.season, m.episode), m.episodeTitle].filter(Boolean).join(" · ") : "";
+  const sourceInfo = [room.source?.resolution === "2160p" ? "4K" : room.source?.resolution, room.source?.quality, formatSize(room.source?.size)]
+    .filter(Boolean)
+    .join(" · ");
+  const manyAudios = stream.audios.length > 1;
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const autoRows = (
+    <>
+      {AUTO_ROWS.map(({ key, label }) => (
+        <label key={key} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
+          <span className="min-w-0 flex-1">
+            <span className="block text-body">{label}</span>
+            {others.length > 0 && <span className="block truncate text-caption text-fg-muted">{whoHasIt(key)}</span>}
+          </span>
+          <Toggle checked={mine(key)} onChange={(on) => setMine(key, on)} />
+        </label>
+      ))}
+      {others.length > 0 && (
+        <p className="mt-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint">
+          In a party, Krida only skips or moves on when everyone has it on.
+        </p>
+      )}
+    </>
+  );
+  const audioRows = stream.audios.map((a, i) => (
+    <MenuRow
+      key={i}
+      selected={i === audio}
+      onClick={() => {
+        setAudio(i);
+        setMenu(null);
+      }}
+      hint={[a.codec?.toUpperCase(), a.channels ? `${a.channels === 6 ? "5.1" : a.channels === 8 ? "7.1" : `${a.channels} ch`}` : undefined]
+        .filter(Boolean)
+        .join(" · ")}
+    >
+      {/* Track titles that only restate the format ("AC3 / 5.1 Ch / 640 kbps") add nothing to the hint. */}
+      {a.title && !/\b(ac-?3|e-?ac-?3|dts|aac|truehd|atmos|flac|opus|stereo|surround|kbps|\d\.\d|ch)\b/i.test(a.title)
+        ? `${languageName(a.language)} · ${a.title}`
+        : languageName(a.language)}
+    </MenuRow>
+  ));
   const doneForTonight = () => {
     if (video && !video.paused) {
       video.pause();
@@ -677,7 +744,9 @@ export function Player({
   return (
     <div
       ref={container}
-      className={cx("relative h-full w-full select-none", !visible && "cursor-none")}
+      // Over the picture the glass is clearer than elsewhere, but still dims what's behind it by about a third
+      // (Apple's figure for clear glass over bright media), so it reads over the brightest frame.
+      className={cx("relative h-full w-full select-none [--glass-tint:oklch(0.18_0.006_60/0.36)]", !visible && "cursor-none")}
       onPointerMove={wake}
       onPointerDown={wake}
     >
@@ -699,8 +768,8 @@ export function Player({
       {cueHtml && (
         <div
           className={cx(
-            "pointer-events-none absolute inset-x-0 flex justify-center px-6 text-center transition-[bottom] duration-200 ease-snappy",
-            visible ? "bottom-36" : "bottom-12",
+            "pointer-events-none absolute inset-x-0 bottom-12 flex justify-center px-6 text-center transition-transform duration-200 ease-snappy",
+            visible && "-translate-y-36",
           )}
         >
           <p className="subtitle-cue max-w-[42ch] text-white" dangerouslySetInnerHTML={{ __html: cueHtml }} />
@@ -713,42 +782,58 @@ export function Player({
         </div>
       ) : null}
 
-      {/* Scrims keep controls readable on bright frames. */}
+      {/* Scrims keep controls readable on bright frames: the bottom one reaches up behind the title. */}
       <div
         aria-hidden
         className={cx(
-          "pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,oklch(0_0_0/0.6),transparent_22%,transparent_62%,oklch(0_0_0/0.8))] transition-opacity duration-200",
+          "pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,oklch(0_0_0/0.45),transparent_20%,transparent_55%,oklch(0_0_0/0.75))] transition-opacity duration-200",
           visible ? "opacity-100" : "opacity-0",
         )}
       />
 
-      {/* Top bar */}
+      {/* Top bar: above the "Start watching" and error screens, so Back still answers there. Party is in the controls. */}
       <div
         className={cx(
-          "absolute inset-x-0 top-0 flex items-center gap-3 p-4 transition-[opacity,padding] duration-200 md:p-6",
-          panelOpen && "md:pr-[412px]",
-          visible ? "opacity-100" : "pointer-events-none opacity-0",
+          "pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-3 p-4 transition-[padding] duration-200 md:p-6",
+          panelOpen && "md:pr-[408px]",
         )}
       >
-        <IconButton label="Back" onClick={onExit}>
+        <IconButton label="Back" tone="glass" onClick={onExit} className={cx("pointer-events-auto", fade(visible))}>
           <ArrowLeftIcon />
         </IconButton>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-subhead font-semibold">{m.name}</p>
-          <p className="truncate text-caption text-fg-muted">
-            {m.episodeTitle ? `${episodeLabel(m.season, m.episode)} · ${m.episodeTitle} · ` : ""}
-            {[room.source?.resolution === "2160p" ? "4K" : room.source?.resolution, room.source?.quality, formatSize(room.source?.size)]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
+        <span className="flex-1" />
         {othersBuffering.length > 0 && (
-          <span className="hidden items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-caption text-fg-muted backdrop-blur-md sm:flex">
+          <span
+            className={cx("hidden items-center gap-2 rounded-full glass px-3 py-1.5 text-caption text-fg-muted sm:flex", fade(visible))}
+          >
             <Spinner className="size-3" /> {othersBuffering.map((o) => o.name).join(", ")} is buffering
           </span>
         )}
-        {topBarButtons}
       </div>
+
+      {/* Paused: one glass play button in the middle of the picture. Not while there's nothing to play yet, at the
+          end (its cards decide what's next), or while the party waits for someone: pressing it there would start
+          everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
+      <AnimatePresence>
+        {paused && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
+          <motion.button
+            key="paused"
+            // A big target for a pointer; keyboards and screen readers have Play in the controls.
+            aria-hidden
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.15, bounce: 0 } }}
+            exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.1, ease: "easeIn" } }}
+            onClick={togglePlay}
+            className={cx(
+              "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg",
+              panelOpen && "md:left-[calc((100%-384px)/2)]",
+            )}
+          >
+            <PlayIcon weight="fill" className="translate-x-0.5" />
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {/* Center: autoplay needs a tap, or the stream failed */}
       {blocked && !fatal && (
@@ -788,7 +873,7 @@ export function Player({
       <div
         className={cx(
           "pointer-events-none absolute inset-x-0 top-20 flex flex-col items-center gap-2 px-4",
-          panelOpen && "md:pr-[412px]",
+          panelOpen && "md:pr-[408px]",
         )}
       >
         <AnimatePresence>
@@ -798,7 +883,7 @@ export function Player({
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="flex items-center gap-2 rounded-full bg-overlay/95 px-4 py-2 text-body whitespace-nowrap shadow-overlay backdrop-blur-md"
+              className="flex items-center gap-2 rounded-full glass px-4 py-2 text-body whitespace-nowrap"
               role="status"
             >
               <Spinner className="size-3.5" />
@@ -815,7 +900,7 @@ export function Player({
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="flex max-w-full items-center gap-2 rounded-full bg-overlay/95 py-1.5 pr-4 pl-1.5 text-body shadow-overlay backdrop-blur-md"
+              className="flex max-w-full items-center gap-2 rounded-full glass py-1.5 pr-4 pl-1.5 text-body"
               role="status"
             >
               {note.who && <Avatar name={note.who.name} hue={note.who.hue} size={24} />}
@@ -828,12 +913,13 @@ export function Player({
         </AnimatePresence>
       </div>
 
-      {/* Skip buttons, and what was skipped, stay visible on their own, even with the controls hidden. */}
+      {/* Skip buttons, and what was skipped, stay visible on their own, even with the controls hidden. They make
+          room for the controls by transform: moving glass by layout would re-blur it every frame. */}
       <div
         className={cx(
-          "pointer-events-none absolute right-4 flex flex-col items-end gap-2 transition-[bottom] duration-200 md:right-6",
-          visible ? "bottom-32" : "bottom-8",
-          panelOpen && "md:right-[412px]",
+          "pointer-events-none absolute right-4 bottom-8 flex flex-col items-end gap-2 transition-transform duration-200 ease-snappy md:right-6",
+          visible && "-translate-y-36",
+          panelOpen && "md:right-[408px]",
         )}
       >
         <AnimatePresence>
@@ -849,7 +935,7 @@ export function Player({
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget)) setFocusedSeq(null);
               }}
-              className="pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-control bg-black/65 pr-1.5 pl-4 text-white ring-1 ring-white/25 backdrop-blur-md ring-inset"
+              className="glass pointer-events-auto relative flex h-12 items-center gap-1 overflow-hidden rounded-full pr-1.5 pl-4 text-white"
               role="status"
             >
               <CheckIcon weight="bold" className="text-accent" />
@@ -857,7 +943,7 @@ export function Player({
               <span aria-hidden className="mr-1 ml-2.5 h-5 w-px bg-white/20" />
               <button
                 onClick={watchSkipped}
-                className="press h-9 rounded-[calc(var(--radius-control)-6px)] px-3 text-body font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent"
+                className="press h-9 rounded-full px-3 text-body font-medium hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:h-11"
               >
                 Watch it
               </button>
@@ -874,23 +960,36 @@ export function Player({
             </motion.div>
           )}
         </AnimatePresence>
+        {/* The wrapper rises; each piece of glass fades itself, so it blurs the picture the whole time. */}
         <AnimatePresence>
           {skip && !menu && (
             <motion.div
               key={skip.label}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
-              exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              initial={{ y: 8 }}
+              animate={{ y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
               className="pointer-events-auto flex flex-col items-end gap-2"
             >
               {keepersNote && (
-                <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-caption text-white/75 backdrop-blur-md">
+                <motion.span
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+                  exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+                  className="glass rounded-full px-2.5 py-0.5 text-caption text-white/80"
+                >
                   {keepersNote}
-                </span>
+                </motion.span>
               )}
-              <Button variant="overlay" size="lg" icon={<SkipForwardIcon weight="fill" />} onClick={skipIntro}>
+              <MotionButton
+                variant="overlay"
+                size="lg"
+                icon={<SkipForwardIcon weight="fill" />}
+                onClick={skipIntro}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+                exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
+              >
                 {skip.label}
-              </Button>
+              </MotionButton>
             </motion.div>
           )}
         </AnimatePresence>
@@ -934,8 +1033,8 @@ export function Player({
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "absolute right-4 bottom-32 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-card bg-overlay/95 p-3 shadow-overlay backdrop-blur-md md:right-6",
-              panelOpen && "md:right-[412px]",
+              "absolute right-4 bottom-44 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-sheet glass-thick p-3 md:right-6",
+              panelOpen && "md:right-[408px]",
             )}
           >
             <Art
@@ -1000,8 +1099,8 @@ export function Player({
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "absolute right-4 bottom-32 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-card bg-overlay/95 p-4 shadow-overlay backdrop-blur-md md:right-6",
-              panelOpen && "md:right-[412px]",
+              "absolute right-4 bottom-44 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-sheet glass-thick p-4 md:right-6",
+              panelOpen && "md:right-[408px]",
             )}
           >
             <div>
@@ -1033,7 +1132,7 @@ export function Player({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
-            className={cx("absolute inset-0 grid place-items-center bg-black/70 px-6 backdrop-blur-sm", panelOpen && "md:pr-[396px]")}
+            className={cx("absolute inset-0 grid place-items-center bg-black/70 px-6 backdrop-blur-sm", panelOpen && "md:pr-[384px]")}
           >
             <div className="flex max-w-md flex-col items-center gap-5 text-center">
               <div className="flex flex-col gap-1">
@@ -1064,8 +1163,8 @@ export function Player({
       {overlayOn && !panelOpen && floating.length > 0 && (
         <div
           className={cx(
-            "absolute left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-[bottom] duration-200 ease-snappy md:left-6",
-            visible ? "bottom-32" : "bottom-8",
+            "absolute bottom-8 left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-transform duration-200 ease-snappy md:left-6",
+            visible && "-translate-y-36",
           )}
         >
           <AnimatePresence initial={false}>
@@ -1079,7 +1178,7 @@ export function Player({
                   animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
                   exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }}
                   onClick={onOpenParty}
-                  className="flex max-w-full items-center gap-2 rounded-full bg-overlay/90 py-1.5 pr-4 pl-1.5 text-left text-body shadow-overlay backdrop-blur-md"
+                  className="flex max-w-full items-center gap-2 rounded-full glass py-1.5 pr-4 pl-1.5 text-left text-body"
                 >
                   {who && <Avatar name={who.name} hue={who.hue} size={24} />}
                   <span className="truncate">{x.body}</span>
@@ -1090,151 +1189,188 @@ export function Player({
         </div>
       )}
 
-      {/* Bottom controls */}
+      {/* Bottom controls. Each piece fades itself (see `fade`); this wrapper only lets taps through to the video. */}
       <div
         className={cx(
-          "absolute inset-x-0 bottom-0 flex flex-col gap-2 px-4 pb-4 transition-[opacity,padding] duration-200 md:px-6 md:pb-6",
-          panelOpen && "md:pr-[412px]",
-          visible ? "opacity-100" : "pointer-events-none opacity-0",
+          "pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-2 px-3 pb-4 transition-[padding] duration-200 @container sm:px-4 md:px-6 md:pb-6",
+          panelOpen && "md:pr-[408px]",
         )}
       >
-        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} onSeek={(t) => seekTo(t)} />
-        <div className="flex items-center gap-1">
-          <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} size="lg" onClick={togglePlay}>
-            {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
-          </IconButton>
-          <IconButton label="Back 10 seconds" onClick={() => seekTo(time - 10)}>
-            <ClockCounterClockwiseIcon />
-          </IconButton>
-          <IconButton label="Forward 10 seconds" onClick={() => seekTo(time + 10)}>
-            <ClockClockwiseIcon />
-          </IconButton>
-          <Volume volume={volume} muted={muted} onVolume={setVolume} onMute={() => video && (video.muted = !video.muted)} />
-          <span className="ml-2 text-body text-fg-muted tabular-nums">
-            <span className="text-fg">{formatTime(time)}</span> / {formatTime(duration)}
-          </span>
-          <div className="ml-auto flex items-center gap-1">
-            {room.kind === "party" && (
-              <div className="relative">
+        {/* Like a cinema: the title, a thin timeline with the time at each end, then two small capsules of glass. */}
+        <div className={cx("flex min-w-0 items-baseline gap-3 px-1 [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}>
+          <p className="min-w-0 truncate text-title font-semibold">{m.name}</p>
+          {(episode || sourceInfo) && (
+            // The episode stays on phones; the file's details only where there's room.
+            <p className="min-w-0 flex-1 truncate text-body text-fg-muted">
+              {episode}
+              {sourceInfo && (
+                <span className="max-md:hidden">
+                  {episode && " · "}
+                  {sourceInfo}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+        <Timeline
+          video={video}
+          duration={duration}
+          marks={marks}
+          onSeek={seekTo}
+          className={cx("pointer-events-auto [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}
+        />
+        {/*
+          What shows depends on the room the controls get (a container query), so they fit beside the Party panel
+          too. Every button is 44px and both capsules are 52px tall:
+          - under 576px (phones from 360px): Play, ±10 | Subtitles, More, Party, Full screen: 140 + 8 + 184
+          - 576 to 672px: adds Volume (+88 while its slider shows), React and Automatic; More keeps Audio and Source
+          - from 672px: everything and no More, at most 272 + 8 + 360
+        */}
+        <div className="flex items-center gap-2">
+          <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
+            <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
+              {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
+            </IconButton>
+            <IconButton label="Back 10 seconds" onClick={() => seekTo((video?.currentTime ?? 0) - 10)} className={CAP}>
+              <ClockCounterClockwiseIcon />
+            </IconButton>
+            <IconButton label="Forward 10 seconds" onClick={() => seekTo((video?.currentTime ?? 0) + 10)} className={CAP}>
+              <ClockClockwiseIcon />
+            </IconButton>
+            <Volume
+              volume={volume}
+              muted={muted}
+              onVolume={setVolume}
+              onMute={() => video && (video.muted = !video.muted)}
+              className="hidden @xl:flex"
+              buttonClassName={CAP}
+            />
+          </div>
+          {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. */}
+          <div className="relative ml-auto">
+            <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
+              {room.kind === "party" && (
+                // Narrow players react from the Party panel, which has the same board.
                 <IconButton
                   label="React (R)"
+                  aria-haspopup="dialog"
                   aria-expanded={menu === "react"}
                   onClick={() => setMenu(menu === "react" ? null : "react")}
-                  className={cx(menu === "react" && "text-accent")}
+                  className={cx(capOpen(menu === "react"), "@max-xl:hidden")}
                 >
                   <SmileyIcon weight={menu === "react" ? "fill" : "regular"} />
                 </IconButton>
-                {menu === "react" && (
-                  <Popover title="React" onClose={() => setMenu(null)}>
-                    <ReactionPicker
-                      onReact={(emoji) => void sendMessage({ token, roomId: room._id, kind: "reaction", body: emoji })}
-                    />
-                  </Popover>
-                )}
-              </div>
-            )}
-            {nextUp && (
-              <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext}>
-                <SkipForwardIcon />
-              </IconButton>
-            )}
-            <div className="relative">
+              )}
+              {nextUp && (
+                // Narrower, the up-next card offers it.
+                <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext} className={cx(CAP, "@max-2xl:hidden")}>
+                  <SkipForwardIcon />
+                </IconButton>
+              )}
               <IconButton
                 label="Automatic (A)"
+                aria-haspopup="dialog"
                 aria-expanded={menu === "auto"}
                 onClick={() => setMenu(menu === "auto" ? null : "auto")}
+                className={cx(capOpen(menu === "auto"), "@max-xl:hidden")}
               >
                 <FastForwardIcon />
               </IconButton>
-              {menu === "auto" && (
-                <Popover title="Automatic" onClose={() => setMenu(null)}>
-                  {AUTO_ROWS.map(({ key, label }) => (
-                    <label
-                      key={key}
-                      className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[8px] px-3 py-2 hover:bg-white/8"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-body">{label}</span>
-                        {others.length > 0 && (
-                          <span className="block truncate text-caption text-fg-muted">{whoHasIt(key)}</span>
-                        )}
-                      </span>
-                      <Toggle checked={mine(key)} onChange={(on) => setMine(key, on)} />
-                    </label>
-                  ))}
-                  {others.length > 0 && (
-                    <p className="mt-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint">
-                      In a party, Krida only skips or moves on when everyone has it on.
-                    </p>
-                  )}
-                </Popover>
-              )}
-            </div>
-            <div className="relative">
               <IconButton
                 label="Subtitles (C)"
+                aria-haspopup="dialog"
                 aria-expanded={menu === "subs"}
                 onClick={() => setMenu(menu === "subs" ? null : "subs")}
-                className={cx(subId && "text-accent")}
+                className={capOpen(menu === "subs")}
               >
                 <ClosedCaptioningIcon weight={subId ? "fill" : "regular"} />
               </IconButton>
-              {menu === "subs" && (
-                <Popover title="Subtitles" onClose={() => setMenu(null)}>
-                  <SubtitleMenu
-                    options={subs}
-                    current={subId ?? null}
-                    error={subError}
-                    offset={subOffset}
-                    onOffset={setSubOffset}
-                    onPick={(id) => setSubPick(id)}
-                  />
-                </Popover>
-              )}
-            </div>
-            {stream.audios.length > 1 && (
-              <div className="relative">
+              {manyAudios && (
                 <IconButton
                   label="Audio language"
+                  aria-haspopup="dialog"
                   aria-expanded={menu === "audio"}
                   onClick={() => setMenu(menu === "audio" ? null : "audio")}
+                  className={cx(capOpen(menu === "audio"), "@max-2xl:hidden")}
                 >
                   <TranslateIcon />
                 </IconButton>
-                {menu === "audio" && (
-                  <Popover title="Audio language" onClose={() => setMenu(null)}>
-                    {stream.audios.map((a, i) => (
-                      <MenuRow
-                        key={i}
-                        selected={i === audio}
-                        onClick={() => {
-                          setAudio(i);
-                          setMenu(null);
-                        }}
-                        hint={[a.codec?.toUpperCase(), a.channels ? `${a.channels === 6 ? "5.1" : a.channels === 8 ? "7.1" : `${a.channels} ch`}` : undefined]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      >
-                        {/* Track titles that only restate the format ("AC3 / 5.1 Ch / 640 kbps") add nothing to the hint. */}
-                        {a.title && !/\b(ac-?3|e-?ac-?3|dts|aac|truehd|atmos|flac|opus|stereo|surround|kbps|\d\.\d|ch)\b/i.test(a.title)
-                          ? `${languageName(a.language)} · ${a.title}`
-                          : languageName(a.language)}
-                      </MenuRow>
-                    ))}
-                  </Popover>
-                )}
-              </div>
+              )}
+              <IconButton label="Change source" onClick={onSources} className={cx(CAP, manyAudios ? "@max-2xl:hidden" : "@max-xl:hidden")}>
+                <FilmStripIcon />
+              </IconButton>
+              <IconButton
+                label="More"
+                aria-haspopup="dialog"
+                aria-expanded={menu === "more"}
+                onClick={() => setMenu(menu === "more" ? null : "more")}
+                className={cx(capOpen(menu === "more"), manyAudios ? "@2xl:hidden" : "@xl:hidden")}
+              >
+                <DotsThreeIcon weight="bold" />
+              </IconButton>
+              {partyButton}
+              <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen} className={CAP}>
+                {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
+              </IconButton>
+            </div>
+            {menu === "react" && (
+              <Popover title="React" onClose={closeMenu}>
+                <ReactionPicker onReact={(emoji) => void sendMessage({ token, roomId: room._id, kind: "reaction", body: emoji })} />
+              </Popover>
             )}
-            <IconButton label="Change source" onClick={onSources}>
-              <FilmStripIcon />
-            </IconButton>
-            <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen}>
-              {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
-            </IconButton>
+            {menu === "auto" && (
+              <Popover title="Automatic" onClose={closeMenu}>
+                {autoRows}
+              </Popover>
+            )}
+            {menu === "subs" && (
+              <Popover title="Subtitles" onClose={closeMenu}>
+                <SubtitleMenu
+                  options={subs}
+                  current={subId ?? null}
+                  error={subError}
+                  offset={subOffset}
+                  onOffset={setSubOffset}
+                  onPick={(id) => setSubPick(id)}
+                />
+              </Popover>
+            )}
+            {menu === "audio" && (
+              <Popover title="Audio language" onClose={closeMenu}>
+                {audioRows}
+              </Popover>
+            )}
+            {menu === "more" && (
+              // What the capsule had no room for, in the same order.
+              <Popover title="More" showTitle={false} onClose={closeMenu}>
+                <div className="@xl:hidden">
+                  <MenuLabel>Automatic</MenuLabel>
+                  {autoRows}
+                </div>
+                {manyAudios && (
+                  <>
+                    <MenuLabel>Audio language</MenuLabel>
+                    {audioRows}
+                  </>
+                )}
+                <div className="mt-1 border-t border-line pt-1">
+                  <button
+                    onClick={() => {
+                      setMenu(null);
+                      onSources();
+                    }}
+                    className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11"
+                  >
+                    <FilmStripIcon className="size-4 shrink-0" />
+                    Change source
+                  </button>
+                </div>
+              </Popover>
+            )}
           </div>
         </div>
       </div>
-      <ReactionLayer room={room} className={cx("right-8 bottom-28 h-64 w-24", panelOpen && "md:right-[412px]")} />
+      <ReactionLayer room={room} className={cx("right-8 bottom-40 h-64 w-24", panelOpen && "md:right-[408px]")} />
     </div>
   );
 }

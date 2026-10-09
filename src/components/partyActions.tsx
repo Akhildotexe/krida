@@ -46,22 +46,21 @@ export function SuggestIcon({ done }: { done: boolean }) {
   );
 }
 
-/** "Watch after this": line a title up to play once the current one ends. */
+/** "Watch after this": line a title up to play once the current one ends. Small on a row, `md` in a toolbar. */
 export function AfterThisButton({
   lined,
   onLineUp,
-  size = "md",
+  size = "sm",
   className,
 }: {
   lined: boolean;
   onLineUp: () => void;
-  size?: "md" | "lg";
+  size?: "sm" | "md";
   className?: string;
 }) {
   return (
     <IconButton
-      size={size === "lg" ? "lg" : "sm"}
-      tone={size === "lg" ? "glass" : "plain"}
+      size={size}
       label={lined ? "Lined up for after this" : "Watch after this"}
       aria-pressed={lined}
       onClick={lined ? undefined : onLineUp}
@@ -93,10 +92,9 @@ export function CardSuggest({ item }: { item: { id: string; type: MediaType } })
       label={suggested ? "On the table" : "Suggest to the party"}
       aria-pressed={suggested}
       disabled={busy}
-      className={cx(
-        "min-h-11 min-w-11",
-        suggested ? "bg-black/40 text-accent backdrop-blur-md" : "bg-accent text-on-accent hover:bg-accent-hover",
-      )}
+      // On a card: the scrim once it's on the table, the white pill while it's the thing to do. No blur per card.
+      tone={suggested ? "scrim" : "plain"}
+      className={cx("min-h-11 min-w-11", !suggested && "bg-accent text-on-accent hover:bg-accent-hover!")}
       onClick={
         suggested
           ? undefined

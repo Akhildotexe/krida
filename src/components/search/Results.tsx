@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
@@ -16,7 +16,7 @@ import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../../lib/a
 import { useTitleTrailer } from "../../lib/trailerSources";
 import { useWarmRow } from "../../lib/warmRow";
 import { usePrefetchTitle } from "../../lib/prefetch";
-import { Art, TitleArt } from "../artwork";
+import { Art, ART_FALLBACK, TitleArt } from "../artwork";
 import { AmbientTrailer } from "../ambientTrailer";
 import { CardActions } from "../actions";
 import { ExpandingPoster } from "../expandingPoster";
@@ -31,9 +31,8 @@ export type Found = FunctionReturnType<typeof api.titles.search>;
 export type Result = Found["results"][number];
 type Person = NonNullable<Found["person"]>;
 
-
-/** Art's own fallback surface, for boxes that already carry the title in text. */
-export const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))]";
+// Art's own fallback surface, for boxes that already carry the title in text.
+export { ART_FALLBACK };
 
 const PERSON_ROW = "search-person";
 const kindLabel = (type: Result["type"]) => (type === "movie" ? "Movie" : "Show");
@@ -217,7 +216,7 @@ export function BestMatch({ top, also, person }: { top: Result; also: Result[]; 
 }
 
 function WatchBadge({ status }: { status: WatchStatus }) {
-  return <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+  return <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg">
     {status === "completed" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
     {statusLabel(status)}
   </span>;
@@ -282,6 +281,8 @@ function TopResult({ item }: { item: Result }) {
   const startTitle = useStartTitle();
   const [busy, setBusy] = useState<"play" | "party" | null>(null);
   const others = (profiles ?? []).filter((p) => p._id !== me._id);
+  // From 768px the buttons sit on the artwork, so they're glass; on a phone they're under it, on the flat page.
+  const onArt = useOnArt();
   const m = meta.data;
   const plan = m ? playPlan(m, progress, simkl?.next) : undefined;
   const label = plan?.label ?? "Play";
@@ -347,10 +348,18 @@ function TopResult({ item }: { item: Result }) {
           >
             {party ? `${label} in party` : label}
           </Button>
-          <ListButton item={item} />
+          {/* Both keyed by where they sit, so glass mounts fresh with its refraction instead of gaining the class later. */}
+          <ListButton key={onArt ? "list-glass" : "list-flat"} item={item} variant={onArt ? "glass" : "secondary"} />
           {/* In a party, Play already puts it on for everyone. */}
           {!party && others.length > 0 && (
-            <Button size="lg" loading={busy === "party"} icon={<UsersThreeIcon />} onClick={() => void start("party")}>
+            <Button
+              key={onArt ? "party-glass" : "party-flat"}
+              variant={onArt ? "glass" : "secondary"}
+              size="lg"
+              loading={busy === "party"}
+              icon={<UsersThreeIcon />}
+              onClick={() => void start("party")}
+            >
               {others.length === 1 ? `Watch with ${others[0].name}` : "Watch together"}
             </Button>
           )}
@@ -367,6 +376,18 @@ function TopResult({ item }: { item: Result }) {
         </div>
       </div>
     </article>
+  );
+}
+
+const artQuery = "(min-width: 768px)";
+function useOnArt() {
+  return useSyncExternalStore(
+    (changed) => {
+      const list = matchMedia(artQuery);
+      list.addEventListener("change", changed);
+      return () => list.removeEventListener("change", changed);
+    },
+    () => matchMedia(artQuery).matches,
   );
 }
 

@@ -8,6 +8,11 @@ import { errorMessage } from "../lib/play";
 import { Avatar, Button, ButtonLink, Spinner } from "../components/ui";
 import { Wordmark } from "../components/nav";
 
+/** "Sat 9:41 PM": a guest profile lasts a day, so the weekday and time say when without the seconds. */
+function until(at: number) {
+  return new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(at);
+}
+
 export function JoinTemporary() {
   // Keep the secret out of request URLs and referrers.
   const [code] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("code") ?? "");
@@ -39,18 +44,27 @@ export function JoinTemporary() {
         {code && invite === undefined ? <Spinner /> : invite ? (
           <>
             <Avatar name={invite.name} hue={invite.hue} size={80} />
-            <h1 className="max-w-full break-words text-title font-semibold">Join {invite.host}'s party</h1>
-            <p className="text-body text-fg-muted">
-              You'll join as {invite.name}. This temporary profile expires {new Date(invite.expiresAt).toLocaleString()}.
-            </p>
-            {me && <p className="text-body text-fg-muted">This switches you from {me.name} to {invite.name} on this device.</p>}
-            <Button onClick={() => void accept()} loading={busy} disabled={busy} size="lg">Join party</Button>
+            <div className="flex max-w-full flex-col gap-2">
+              <h1 className="break-words text-title font-semibold">Join {invite.host}’s party</h1>
+              <p className="text-body text-pretty text-fg-muted">
+                You’ll join as <span className="font-medium break-words text-fg">{invite.name}</span>, a guest profile that
+                lasts until {until(invite.expiresAt)}.
+                {me && ` This switches this device from ${me.name} to ${invite.name}.`}
+              </p>
+            </div>
+            <Button variant="primary" size="lg" className="w-full" onClick={() => void accept()} loading={busy}>
+              Join the party
+            </Button>
           </>
         ) : (
           <>
-            <h1 className="text-title font-semibold">This join link is unavailable</h1>
-            <p className="text-body text-fg-muted">It may have expired, been used, or the party may have ended. Ask the host for a new link.</p>
-            <ButtonLink to="/">Back to Krida</ButtonLink>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-title font-semibold">This join link doesn’t work anymore</h1>
+              <p className="text-body text-pretty text-fg-muted">
+                It may have expired or been used, or the party may have ended. Ask the host for a new link.
+              </p>
+            </div>
+            <ButtonLink to="/">Go to Krida</ButtonLink>
           </>
         )}
         <p role="alert" className="text-body text-danger">{error}</p>

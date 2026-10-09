@@ -1,9 +1,8 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { CheckCircleIcon, CloudCheckIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
+import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
@@ -12,201 +11,326 @@ import { scoreLabels } from "../lib/scores";
 import { art, getMeta, useAsync } from "../lib/cinemeta";
 import { Art } from "./artwork";
 import { Sheet } from "./sheet";
+import { useLiquidLens } from "./lens";
 import { Button, buttonClass, cx, IconButton, Spinner, EmptyState } from "./ui";
+import { toolbarItem } from "./watchStatus";
 
 type Item = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
-type Details = FunctionReturnType<typeof api.ratings.details>;
-const fieldClass = "min-h-11 w-full rounded-control bg-surface px-3 py-2 text-body text-fg outline-offset-2";
+// Fields sit inside glass sheets, so they're plain fills: glass inside glass can't see the page.
+const fieldClass = "min-h-11 w-full rounded-control bg-white/6 px-3 py-2 text-body text-fg outline-offset-2 hover:bg-white/10";
+const SCORES = Array.from({ length: 10 }, (_, i) => i + 1);
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest("input, textarea, select");
 
-export function RateButton({ item, className }: { item: Item; className?: string }) {
+/**
+ * The 1–10 scale wherever you score something. One tab stop: arrows move along it, Enter or Space picks.
+ * With `follow`, arrows change the choice as they go (a draft, saved later); otherwise they only preview,
+ * because picking saves. The picked score is the lens, sliding between numbers on the spring.
+ */
+export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow = false, disabled = false, size = "md", variant = "tiles", className }: {
+  label: string;
+  value: number | null;
+  onPick: (score: number) => void;
+  /** Enter on a score: pick it and finish (save). */
+  onCommit?: (score: number) => void;
+  /** The score under the pointer or focus, to name it where the eye already is. */
+  onPreview?: (score: number | null) => void;
+  follow?: boolean;
+  disabled?: boolean;
+  size?: "md" | "lg";
+  /** Tiles for sheets; inline for a row of plain numbers that fill up to the one you point at. */
+  variant?: "tiles" | "inline";
+  className?: string;
+}) {
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(variant === "tiles" && value !== null ? String(value) : null);
+  const [at, setAt] = useState<number | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const show = (n: number | null) => { setPreview(n); onPreview?.(n); };
+  const stop = at ?? value ?? 1;
+  // A choice made elsewhere (a number key) brings focus along when it's already on the scale.
+  useEffect(() => {
+    const root = ref.current;
+    if (!follow || value === null || !root?.contains(document.activeElement)) return;
+    root.querySelector<HTMLButtonElement>(`[data-score="${value}"]`)?.focus();
+  }, [follow, value, ref]);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const from = Number((e.target as HTMLElement).dataset.score) || stop;
+    // Following, Enter keeps what's chosen, which a number key may have changed without moving focus.
+    if (e.key === "Enter" && onCommit) { e.preventDefault(); if (!disabled) onCommit(follow && value !== null ? value : from); return; }
+    const to = e.key === "ArrowRight" || e.key === "ArrowDown" ? from + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? from - 1
+      : e.key === "Home" ? 1 : e.key === "End" ? 10 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const next = Math.min(10, Math.max(1, to));
+    ref.current?.querySelector<HTMLButtonElement>(`[data-score="${next}"]`)?.focus();
+    if (follow && !disabled) onPick(next);
+  };
+  return (
+    <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
+      onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
+      className={cx("relative", variant === "tiles" ? cx("grid grid-cols-5 gap-1.5", size === "lg" ? "[&>.lens]:rounded-card" : "[&>.lens]:rounded-control") : "flex", className)}>
+      {variant === "tiles" && lens}
+      {SCORES.map((n) => {
+        const picked = value === n;
+        return (
+          <button key={n} type="button" role="radio" data-score={n} data-lens={n} aria-checked={picked} aria-label={`${n}, ${scoreLabels[n]}`}
+            tabIndex={n === stop ? 0 : -1} aria-disabled={disabled || undefined}
+            onClick={() => { if (!disabled) onPick(n); }} onMouseEnter={() => show(n)} onFocus={() => { setAt(n); show(n); }}
+            className={cx("press relative grid place-items-center font-medium tabular-nums outline-offset-2 select-none",
+              variant === "inline" ? cx("size-11 rounded-control text-body",
+                preview === n ? "bg-white/12 text-fg" : preview !== null && n < preview ? "text-fg" : "text-fg-faint hover:text-fg")
+                : cx(size === "lg" ? "h-14 rounded-card text-title" : "h-11 rounded-control text-subhead",
+                  picked ? "text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
+              disabled && "cursor-default opacity-60")}>
+            {n}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The scale's two ends, so the numbers read as a feeling. */
+export function ScaleEnds() {
+  return <div aria-hidden className="flex justify-between text-caption text-fg-faint"><span>{scoreLabels[1]}</span><span>{scoreLabels[10]}</span></div>;
+}
+
+export function RateButton({ item, variant = "pill", className }: { item: Item; variant?: "pill" | "toolbar"; className?: string }) {
   const { token } = useAuthed();
   const saved = useQuery(api.ratings.details, { token, id: item.id });
   const rate = useRate();
-  return <RateMenu item={item} variant="pill" className={className} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)} />;
+  return <RateMenu item={item} variant={variant} className={className} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)} />;
 }
 
-/** The dialog top layer stays reachable inside clipped heroes, rails and poster cards. */
-export function RateMenu({ item, value, onChange, size = "lg", loading = false, variant = "icon", className }: {
+/**
+ * The dialog top layer stays reachable inside clipped heroes, rails and poster cards. `instant` saves a whole-title
+ * score the moment it's picked, for quick passes like the starter sheet.
+ */
+export function RateMenu({ item, value, onChange, size = "lg", loading = false, variant = "icon", instant = false, className }: {
   item: Item;
   value: number | null;
   onChange: (change: RatingChange) => Promise<unknown>;
   size?: "sm" | "lg";
   align?: "center" | "end";
   loading?: boolean;
-  variant?: "icon" | "card" | "pill";
+  variant?: "icon" | "card" | "pill" | "toolbar";
+  instant?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Counts saves, so the new score rises into its button: the confirmation lands where the sheet closes onto.
+  const [saves, setSaves] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); };
+  const save = async (change: RatingChange) => { await onChange(change); setSaves((n) => n + 1); };
+  const rated = value !== null;
+  const triggerProps = {
+    "aria-haspopup": "dialog" as const, "aria-expanded": open, "aria-busy": loading || undefined, onClick: () => setOpen(true),
+    "aria-label": rated ? `Your rating: ${value} out of 10. Change your rating for ${item.name}` : `Rate ${item.name}`,
+    title: rated ? "Your rating" : "Rate it",
+  };
+  const star = <StarIcon weight={rated ? "fill" : "regular"} />;
+  const score = (rest: string) => <span key={saves} className={cx("tabular-nums", saves > 0 && "rise-in")}>{value}<span className={rest}>/10</span></span>;
   return <>
-    {variant === "card" ? <button ref={trigger} type="button"
-      aria-label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
-      aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
+    {variant === "card" ? <button ref={trigger} type="button" {...triggerProps} title={undefined}
       className="group flex w-full min-w-0 flex-col gap-2 rounded-card text-left outline-offset-4">
       <span className="relative block w-full overflow-hidden rounded-card">
         <Art src={item.poster ?? art.poster(item.id)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-full img-outline" />
-        <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-linear-to-t from-black/90 to-transparent px-3 pt-8 pb-3">
-          <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-caption font-medium tabular-nums",
-            value !== null ? "bg-accent text-on-accent" : "bg-black/65 text-white group-hover:bg-overlay")}>
-            <StarIcon weight={value !== null ? "fill" : "regular"} />{value !== null ? `${value}/10` : "Rate"}
+        {/* A scrim, not glass: there's one of these on every card. */}
+        <span className="absolute inset-x-0 bottom-0 flex items-center bg-linear-to-t from-black/85 to-transparent px-3 pt-10 pb-3">
+          <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-full bg-black/65 px-3 text-body font-medium shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]",
+            rated ? "text-fg" : "text-fg-muted group-hover:bg-black/80 group-hover:text-fg")}>
+            <span className="inline-flex text-[16px]">{star}</span>{rated ? score("text-fg-muted") : "Rate"}
           </span>
-          {value !== null && <CheckCircleIcon weight="fill" className="text-white" aria-label="Rated" />}
         </span>
       </span>
-      <span data-rating-title className="line-clamp-2 min-h-10 w-full text-body font-medium group-hover:text-accent">{item.name}</span>
-      <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
-    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} aria-haspopup="dialog" aria-expanded={open}
-      aria-busy={loading || undefined} onClick={() => setOpen(true)}
-      aria-label={value !== null ? `Your rating: ${value} out of 10. Change your rating for ${item.name}` : `Rate ${item.name}`}
-      title={value !== null ? "Your rating" : "Rate it"}
-      icon={<StarIcon weight={value !== null ? "fill" : "regular"} className={value !== null ? "text-accent" : undefined} />}>
-      {value !== null ? <span className="tabular-nums">{value}<span className="text-fg-muted">/10</span></span> : "Rate"}
-    </Button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
-      size={size} tone="glass" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span data-rating-title className="line-clamp-2 text-body font-medium break-words underline-offset-4 group-hover:underline group-hover:decoration-white/30" title={item.name}>{item.name}</span>
+        <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
+      </span>
+    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} icon={star} {...triggerProps}>
+      {rated ? score("text-fg-muted") : "Rate"}
+    </Button> : variant === "toolbar" ? <button ref={trigger} type="button" {...triggerProps}
+      // Phones keep the score and drop the word, so the toolbar fits beside the status.
+      className={cx(toolbarItem, "pl-3.5", !rated ? "max-sm:w-10 max-sm:px-0" : "max-sm:pr-3.5", className)}>
+      <span className="inline-flex shrink-0 text-[20px]">{star}</span>
+      {rated ? score("text-fg-muted max-sm:sr-only") : <span className="max-sm:sr-only">Rate</span>}
+    </button> : <IconButton ref={trigger} label={triggerProps["aria-label"]}
+      size={size} tone="scrim" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
       onClick={() => setOpen(true)}>
-      {value !== null ? <span className="text-caption font-semibold text-accent tabular-nums">{value}</span> : <StarIcon />}
+      {rated ? <span key={saves} className={cx("text-caption font-semibold tabular-nums", saves > 0 && "rise-in")}>{value}</span> : <StarIcon />}
     </IconButton>}
-    {open && <RatingEditor item={item} onClose={close} onSave={onChange} />}
+    {open && <RatingEditor item={item} instant={instant} onClose={close} onSave={save} />}
   </>;
-}
-
-function RatingEditor({ item, onClose, onSave }: { item: Item; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
-  const { token } = useAuthed();
-  const details = useQuery(api.ratings.details, { token, id: item.id });
-  if (details === undefined) return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
-    leading={<RatingPoster item={item} />}>
-    <div className="flex min-h-64 items-center justify-center gap-3"><Spinner /> Loading your rating…</div>
-  </Sheet>;
-  return <RatingForm item={item} details={details} onClose={onClose} onSave={onSave} />;
 }
 
 function RatingPoster({ item }: { item: Item }) {
   return <Art src={item.poster ?? art.poster(item.id)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-10 rounded-control img-outline" />;
 }
 
-/** Native radios keep arrow keys, focus and selection consistent across both groups. */
-function RatingChoices<T extends string>({ label, value, options, disabled, onChange }: {
-  label: string; value: T | null; options: { value: T; label: string; icon?: typeof CheckCircleIcon }[];
-  disabled: boolean; onChange: (value: T) => void;
+/**
+ * Native radios keep arrow keys, focus and selection consistent across both groups. Inside the sheet's glass
+ * they're a plain fill, and the choice is the lens. A pill track for the scope, a grid for the statuses, so
+ * the two never read as the same control.
+ */
+function RatingChoices<T extends string>({ label, value, options, disabled, shape, onChange }: {
+  label: string; value: T | null; options: { value: T; label: string }[];
+  disabled: boolean; shape: "pill" | "grid"; onChange: (value: T) => void;
 }) {
   const name = useId();
-  return <div role="radiogroup" aria-label={label} className="@container grid grid-cols-3 gap-1 rounded-card bg-surface p-1">
+  // Narrow sheets drop to caption size so "Plan to watch" stays on one line.
+  return <div role="radiogroup" aria-label={label} className={cx("@container grid grid-cols-3 gap-1 bg-white/6 p-1", shape === "pill" ? "rounded-full" : "rounded-card")}>
     {options.map((option) => <label key={option.value} className="relative block min-w-0 cursor-pointer">
       <input type="radio" name={name} value={option.value} checked={value === option.value} disabled={disabled}
         onChange={() => onChange(option.value)} className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-      <span className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-control px-1 text-caption @min-[320px]:flex-row font-medium text-fg-muted hover:bg-white/8 peer-checked:bg-fg peer-checked:text-page peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
-        {option.icon && <option.icon className="shrink-0 text-[16px]" />}{option.label}
+      {/* Nested corners: the track's 12px less its 4px padding. */}
+      <span className={cx("flex min-h-10 items-center justify-center px-1 text-center text-body font-medium whitespace-nowrap @max-[340px]:text-caption text-fg-muted hover:bg-white/8 hover:text-fg",
+        "peer-checked:lens peer-checked:text-fg peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+        shape === "pill" ? "rounded-full" : "rounded-[8px]")}>
+        {option.label}
       </span>
     </label>)}
   </div>;
 }
 
-
-function RatingForm({ item, details, onClose, onSave }: {
-  item: Item; details: Details; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown>;
-}) {
+/** One sheet from the first frame: the form fills in under the same header once your rating arrives. */
+function RatingEditor({ item, instant, onClose, onSave }: { item: Item; instant: boolean; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
+  const { token } = useAuthed();
+  const details = useQuery(api.ratings.details, { token, id: item.id });
   const [scope, setScope] = useState<"show" | "season" | "episode">("show");
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
   const [draft, setDraft] = useState<number | null | undefined>(undefined);
-  const initialStatus = details.watchStatus === undefined ? details.state : details.watchStatus;
-  const [state, setState] = useState(initialStatus);
+  const initialStatus = details && (details.watchStatus === undefined ? details.state : details.watchStatus);
+  // Untouched until someone picks a status, so it shows the saved one whenever that arrives.
+  const [picked, setState] = useState<typeof initialStatus>(undefined);
+  const state = picked === undefined ? initialStatus : picked;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  const scale = useRef<HTMLDivElement>(null);
   const meta = useAsync(item.type === "series" ? `meta:series:${item.id}` : null, () => getMeta("series", item.id));
   const seasons = [...new Set(meta.data?.videos?.map((v) => v.season) ?? [])];
   const episodes = meta.data?.videos?.filter((v) => v.season === season) ?? [];
-  const current = scope === "show" ? details.rating : details.parts.find((r) =>
-    r.season === season && r.episode === (scope === "episode" ? episode : undefined))?.rating ?? null;
+  const current = (scope === "show" ? details?.rating : details?.parts.find((r) =>
+    r.season === season && r.episode === (scope === "episode" ? episode : undefined))?.rating) ?? null;
   const value = draft === undefined ? current : draft;
+  const changed = draft !== undefined || state !== initialStatus;
   const chooseScope = (next: typeof scope) => { setScope(next); setDraft(undefined); setError(null); };
-  const syncNote = details.sync === "on"
+  const seasonName = season === 0 ? "the specials" : `season ${season}`;
+  const target = scope === "show" ? (item.type === "series" ? "the show" : "the movie") : scope === "season" ? seasonName : `episode ${episode}`;
+  const watchNote = item.type === "movie" ? "Saving marks this movie watched, and clearing the score later keeps it watched." : undefined;
+  const syncNote = details?.sync === "on"
     ? scope === "show" ? "Your exact score syncs to Simkl." : state === "rewatching" ? "This score stays in Krida. Simkl keeps the show as Watched, with your original history."
       : "This score stays in Krida. The watched season or episode syncs to Simkl."
-    : details.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
-      : details.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
+    : details?.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
+      : details?.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
         : "Saved in Krida. Connect Simkl in Settings to sync your history.";
-  const save = async () => {
+
+  /** Saves the draft, or `score` when Enter or a quick pick names one. Nothing changed just closes. */
+  const save = async (score?: number) => {
     if (sending.current) return;
+    const rating = score ?? value;
+    const scored = score !== undefined ? score !== current : draft !== undefined;
+    const status = item.type === "series" && state !== null && state !== initialStatus ? state : undefined;
+    if (!scored && !status) { onClose(); return; }
     sending.current = true; setSaving(true); setError(null);
+    if (score !== undefined) setDraft(score);
     try {
-      await onSave({ ...(draft !== undefined || current !== null ? { rating: value } : {}),
+      await onSave({ ...(scored || current !== null ? { rating } : {}),
         ...(scope !== "show" ? { season, ...(scope === "episode" ? { episode } : {}) } : {}),
-        ...(item.type === "series" && state !== null && state !== initialStatus ? { state } : {}) });
+        ...(status ? { state: status } : {}) });
       onClose();
     } catch (e) {
       setError(e instanceof ConvexError && typeof e.data === "string" ? e.data : "Couldn't save your rating. Try again.");
     } finally { sending.current = false; setSaving(false); }
   };
-  const actions = <div className="flex flex-col gap-1">
-    <p role={error ? "alert" : "status"} className={cx("min-h-8 text-caption", error ? "text-danger" : "text-fg-muted")}>
-      {error ?? (saving ? "Saving your changes…" : draft === undefined && state === initialStatus ? "Choose a score or change the status to save." : "Ready to save")}
-    </p>
+  const pick = (n: number) => { if (instant && scope === "show") void save(n); else { setDraft(n); setError(null); } };
+
+  // The scale takes focus once it's there, so arrows and Enter work straight away.
+  const loaded = details !== undefined;
+  useEffect(() => {
+    if (!loaded) return;
+    const frame = requestAnimationFrame(() => scale.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [loaded]);
+  // Number keys pick a score from anywhere in the sheet: 1–9, and 0 for 10.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!loaded || sending.current || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || !/^[0-9]$/.test(e.key)) return;
+      e.preventDefault();
+      pick(e.key === "0" ? 10 : Number(e.key));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const actions = <div className="flex flex-col gap-3">
+    {error && <p role="alert" className="flex items-start gap-2 text-caption text-danger"><WarningCircleIcon className="mt-px shrink-0 text-[16px]" aria-hidden />{error}</p>}
     <div className="flex items-center justify-between gap-3">
-      <Button variant="ghost" className="min-h-11" disabled={saving || value === null} onClick={() => setDraft(null)}>Clear rating</Button>
-      <Button variant="primary" className="min-h-11" loading={saving} onClick={() => void save()}
-        disabled={!saving && draft === undefined && state === initialStatus}>Save changes</Button>
+      <Button variant="ghost" className="-ml-3 min-h-11" disabled={saving || value === null} onClick={() => { setDraft(null); setError(null); }}>Clear rating</Button>
+      <Button variant="primary" className="min-h-11" loading={saving} onClick={() => void save()} disabled={!saving && !changed}>Save changes</Button>
     </div>
   </div>;
   return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
-    leading={<RatingPoster item={item} />} footer={actions}>
-    <div className="@container flex flex-col gap-4" aria-busy={saving}>
-    {item.type === "series" && <div className="flex flex-col gap-3">
-      <RatingChoices label="Rating scope" value={scope} disabled={saving} onChange={chooseScope}
-        options={[{ value: "show", label: "Whole show" }, { value: "season", label: "Season" }, { value: "episode", label: "Episode" }]} />
-      {scope !== "show" && <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-2 text-caption text-fg-muted">Season
-          {seasons.length ? <select aria-label="Season" value={season} className={fieldClass} disabled={saving}
-            onChange={(e) => { setSeason(Number(e.target.value)); setEpisode(meta.data?.videos?.find((v) => v.season === Number(e.target.value))?.episode ?? 1); setDraft(undefined); }}>
-            {!seasons.includes(season) && <option value={season}>Season {season}</option>}
-            {seasons.map((s) => <option key={s} value={s}>{s === 0 ? "Specials" : `Season ${s}`}</option>)}
-          </select> : <input aria-label="Season" type="number" min={0} max={1000} value={season} className={fieldClass} disabled={saving}
-            onChange={(e) => { setSeason(Number(e.target.value)); setDraft(undefined); }} />}
-        </label>
-        {scope === "episode" && <label className="flex flex-col gap-2 text-caption text-fg-muted">Episode
-          {episodes.length ? <select aria-label="Episode" value={episode} className={fieldClass} disabled={saving}
-            onChange={(e) => { setEpisode(Number(e.target.value)); setDraft(undefined); }}>
-            {!episodes.some((v) => v.episode === episode) && <option value={episode}>Episode {episode}</option>}
-            {episodes.map((v) => <option key={v.episode} value={v.episode}>{v.episode}. {v.name ?? v.title ?? `Episode ${v.episode}`}</option>)}
-          </select> : <input aria-label="Episode" type="number" min={1} max={10000} value={episode} className={fieldClass} disabled={saving}
-            onChange={(e) => { setEpisode(Number(e.target.value)); setDraft(undefined); }} />}
-        </label>}
-      </div>}
-    </div>}
-    <div className="flex flex-col gap-2">
-      <div className="flex min-h-12 items-center justify-between gap-4">
-        <div><p className="text-body font-medium">Your score</p><p className="mt-1 text-caption text-fg-muted">{value === null ? "How was it?" : scoreLabels[value]}</p></div>
-        <div className={cx("flex items-baseline gap-1 tabular-nums", value !== null ? "text-accent" : "text-fg-faint")}>
-          <span className="text-display font-semibold">{value ?? "—"}</span><span className="text-body text-fg-muted">/10</span>
+    leading={<RatingPoster item={item} />} footer={details && actions}>
+    {details === undefined ? <div role="status" className="flex min-h-64 items-center justify-center gap-3 text-body text-fg-muted"><Spinner /> Loading your rating…</div>
+      : <div className="flex flex-col gap-6" aria-busy={saving}>
+        {item.type === "series" && <div className="flex flex-col gap-3">
+          <RatingChoices label="What you're rating" shape="pill" value={scope} disabled={saving} onChange={chooseScope}
+            options={[{ value: "show", label: "Whole show" }, { value: "season", label: "Season" }, { value: "episode", label: "Episode" }]} />
+          {scope !== "show" && <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1.5 text-caption text-fg-muted">Season
+              {seasons.length ? <select value={season} className={fieldClass} disabled={saving}
+                onChange={(e) => { setSeason(Number(e.target.value)); setEpisode(meta.data?.videos?.find((v) => v.season === Number(e.target.value))?.episode ?? 1); setDraft(undefined); }}>
+                {!seasons.includes(season) && <option value={season}>Season {season}</option>}
+                {seasons.map((s) => <option key={s} value={s}>{s === 0 ? "Specials" : `Season ${s}`}</option>)}
+              </select> : <input type="number" inputMode="numeric" min={0} max={1000} value={season} className={cx(fieldClass, "tabular-nums")} disabled={saving}
+                onChange={(e) => { setSeason(Number(e.target.value)); setDraft(undefined); }} />}
+            </label>
+            {scope === "episode" && <label className="flex min-w-0 flex-col gap-1.5 text-caption text-fg-muted">Episode
+              {episodes.length ? <select value={episode} className={cx(fieldClass, "truncate")} disabled={saving}
+                onChange={(e) => { setEpisode(Number(e.target.value)); setDraft(undefined); }}>
+                {!episodes.some((v) => v.episode === episode) && <option value={episode}>Episode {episode}</option>}
+                {episodes.map((v) => <option key={v.episode} value={v.episode}>{v.episode}. {v.name ?? v.title ?? `Episode ${v.episode}`}</option>)}
+              </select> : <input type="number" inputMode="numeric" min={1} max={10000} value={episode} className={cx(fieldClass, "tabular-nums")} disabled={saving}
+                onChange={(e) => { setEpisode(Number(e.target.value)); setDraft(undefined); }} />}
+            </label>}
+          </div>}
+        </div>}
+        <div className="flex flex-col gap-3">
+          {/* The number holds its slot while empty, so picking one moves nothing. */}
+          <div className="flex min-h-11 items-end justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-body font-medium">Your score for {target}</p>
+              <p aria-live="polite" className="mt-0.5 text-caption text-fg-muted">{value === null ? instant && scope === "show" ? "Tap a score to save it." : "How was it?" : scoreLabels[value]}</p>
+            </div>
+            <p aria-hidden className="flex shrink-0 items-baseline gap-0.5 tabular-nums">
+              <span className={cx("text-display font-semibold", value === null && "invisible")}>{value ?? 10}</span>
+              <span className={cx("text-body text-fg-faint", value === null && "invisible")}>/10</span>
+            </p>
+          </div>
+          <div ref={scale} className="flex flex-col gap-2">
+            <ScoreScale label={`Your score for ${target}, out of 10`} value={value} follow disabled={saving} onPick={pick} onCommit={(n) => void save(n)} />
+            <ScaleEnds />
+          </div>
         </div>
-      </div>
-      <div role="group" aria-label="Score out of 10" className="grid grid-cols-5 rounded-card bg-surface @min-[244px]:gap-1 @min-[244px]:p-1">
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((score) => <button key={score} type="button" aria-label={`${score} out of 10`}
-          aria-pressed={value === score} aria-disabled={saving} onClick={() => !saving && setDraft(score)}
-          className={cx("press min-h-11 rounded-control text-subhead font-medium tabular-nums outline-offset-2",
-            value === score ? "bg-accent text-on-accent hover:bg-accent-hover" : "text-fg-muted hover:bg-white/8 hover:text-fg")}>
-          {score}
-        </button>)}
-      </div>
-      <div className="flex justify-between text-caption text-fg-faint"><span>Didn't enjoy it</span><span>A favorite</span></div>
-    </div>
-    {item.type === "series" ? <div className="flex flex-col gap-2">
-      <p className="text-body font-medium">Watch status</p>
-      <RatingChoices label="Show status" value={state} disabled={saving} onChange={setState}
-        options={WATCH_STATUSES} />
-      <p className="min-h-8 text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
-        : state === "rewatching" ? "Keeps your original episode history. Shows as Watched on Simkl."
-          : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
-            : `Saving a score marks this ${scope} watched.`}</p>
-    </div> : <p className="text-caption text-fg-muted">Saving marks this movie watched. Clearing a score keeps your history.</p>}
-    <div className="flex items-start gap-2 text-caption text-fg-muted">
-      {details.sync === "on" ? <CloudCheckIcon className="mt-px shrink-0 text-[16px]" /> : <StarIcon className="mt-px shrink-0 text-[16px]" />}
-      <p>{syncNote}</p>
-    </div>
-    {details.syncError && <p role="alert" className="rounded-control bg-warning/10 p-3 text-caption text-warning">{details.syncError}</p>}
-    </div>
+        {item.type === "series" && <div className="flex flex-col gap-3">
+          <p className="text-body font-medium">Watch status</p>
+          <RatingChoices label="Watch status" shape="grid" value={state ?? null} disabled={saving} onChange={setState} options={WATCH_STATUSES} />
+          <p className="text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
+            : state === "rewatching" ? "Keeps your original episode history. Shows as Watched on Simkl."
+              : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
+                : `Saving a score marks ${target} watched.`}</p>
+        </div>}
+        <div className="flex items-start gap-2 text-caption text-fg-muted">
+          {details.sync === "on" ? <CloudCheckIcon className="mt-px shrink-0 text-[16px]" aria-hidden /> : <CloudSlashIcon className="mt-px shrink-0 text-[16px]" aria-hidden />}
+          <p>{watchNote && `${watchNote} `}{syncNote}</p>
+        </div>
+        {/* A real warning (Simkl didn't take it), so it gets the warning mark; the words stay readable grey. */}
+        {details.syncError && <p role="alert" className="flex items-start gap-2 rounded-control bg-white/6 p-3 text-caption text-fg-muted">
+          <WarningCircleIcon weight="fill" className="mt-px shrink-0 text-[16px] text-warning" aria-hidden />{details.syncError}
+        </p>}
+      </div>}
   </Sheet>;
 }
 
@@ -228,11 +352,11 @@ function StarterSession({ onClose }: { onClose: () => void }) {
   const groups = data ? (data.fromHistory ? [
     { title: "From your watch history", items: data.items.slice(0, data.fromHistory) },
     { title: "More to rate", items: data.items.slice(data.fromHistory) },
-  ] : [{ title: "Find something you've seen", items: data.items }]).filter((group) => group.items.length > 0)
+  ] : [{ title: "Find something you’ve seen", items: data.items }]).filter((group) => group.items.length > 0)
     .map((group) => ({ ...group, items: group.items.filter((x) => x.name.toLowerCase().includes(search.trim().toLowerCase())) })) : [];
   const found = groups.some((group) => group.items.length > 0);
-  return <Sheet open onClose={onClose} variant="center" wide title="Rate what you've watched"
-    description="A few scores help us find your next favorite."
+  return <Sheet open onClose={onClose} variant="center" wide title="Rate what you’ve watched"
+    description="A few scores help us find your next favorite. One tap on a score saves it."
     footer={<div className="flex items-center justify-between gap-4">
       <p role="status" className="text-body text-fg-muted tabular-nums">{data?.items.length ? <><span className="font-medium text-fg">{rated}</span> of {data.items.length} rated</> : "Rate any title from its page"}</p>
       <Button variant="primary" className="min-h-11" onClick={onClose}>Done</Button>
@@ -240,23 +364,24 @@ function StarterSession({ onClose }: { onClose: () => void }) {
     <div className="flex flex-col gap-6">
       {data && data.items.length > 0 && <label className="relative block">
         <span className="sr-only">Find a title</span>
-        <MagnifyingGlassIcon className="pointer-events-none absolute top-3.5 left-3 text-[18px] text-fg-muted" />
+        <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[18px] text-fg-muted" />
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a title in this list"
-          className={cx(fieldClass, "pl-10")} />
+          autoComplete="off" spellCheck={false} enterKeyHint="search" className={cx(fieldClass, "rounded-full pl-10")} />
       </label>}
-      {!data ? <div aria-label="Loading titles" role="status" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {Array.from({ length: 8 }, (_, i) => <div key={i} className="flex flex-col gap-2">
-          <div className="aspect-2/3 rounded-card bg-surface" /><div className="h-10 rounded-control bg-surface" />
-        </div>)}<span className="sr-only">Loading titles…</span>
+      {!data ? <div aria-busy className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
+        <span role="status" className="sr-only">Loading titles…</span>
+        {Array.from({ length: 8 }, (_, i) => <div key={i} aria-hidden className="flex flex-col gap-2">
+          <div className="aspect-2/3 rounded-card bg-white/6" /><div className="h-4 w-3/4 rounded-full bg-white/6" /><div className="h-3 w-1/2 rounded-full bg-white/6" />
+        </div>)}
       </div> : data.items.length === 0 ? <EmptyState icon={<StarIcon />} title="Nothing to rate here yet"
-        description="Find a movie or show you've seen and rate it from its page." action={<Link to="/search" onClick={onClose} className={buttonClass()}>Find a title</Link>} />
-        : !found ? <EmptyState icon={<MagnifyingGlassIcon />} title="No titles found" description="Try another name in this list."
+        description="Find a movie or show you’ve seen and rate it from its page." action={<Link to="/search" onClick={onClose} className={buttonClass()}>Find a title</Link>} />
+        : !found ? <EmptyState icon={<MagnifyingGlassIcon />} title={`Nothing here called “${search.trim()}”`} description="Try another name, or find any title from Search and rate it on its page."
           action={<Button onClick={() => setSearch("")}>Clear search</Button>} />
           : groups.filter((group) => group.items.length > 0).map((group) => <section key={group.title} className="flex flex-col gap-3">
             <h3 className="text-body font-medium text-fg-muted">{group.title}</h3>
             <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
               {group.items.map((x) => <li key={x.id} className="min-w-0">
-                <RateMenu item={x} value={x.id in local ? local[x.id] : x.rating} variant="card" onChange={async (change) => {
+                <RateMenu item={x} value={x.id in local ? local[x.id] : x.rating} variant="card" instant onChange={async (change) => {
                   await rate({ id: x.id, type: x.type, name: x.name, poster: x.poster }, change);
                   if (change.season === undefined && change.rating !== undefined) setLocal((l) => ({ ...l, [x.id]: change.rating! }));
                 }} />
@@ -269,8 +394,8 @@ function StarterSession({ onClose }: { onClose: () => void }) {
 
 export function MakeItYours({ onRate, onDismiss }: { onRate: () => void; onDismiss: () => void }) {
   return <section className="px-4 md:px-12"><div className="flex flex-wrap items-center gap-4 rounded-card bg-surface p-4 shadow-raised">
-    <span className="grid size-12 shrink-0 place-items-center rounded-full bg-accent/15 text-[24px] text-accent"><SparkleIcon weight="fill" /></span>
-    <div className="min-w-[200px] flex-1"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you've seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
-    <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" onClick={onDismiss}>Not now</Button><Link to="/settings#connections" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
+    <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg"><SparkleIcon weight="fill" /></span>
+    <div className="min-w-[200px] flex-1"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
+    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end"><Button variant="ghost" onClick={onDismiss}>Not now</Button><Link to="/settings#connections" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
   </div></section>;
 }

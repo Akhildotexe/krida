@@ -5,10 +5,14 @@ import {
   ArrowClockwiseIcon,
   CaretDownIcon,
   CheckIcon,
+  FilmSlateIcon,
+  HourglassMediumIcon,
   LightningIcon,
   PlayIcon,
+  SparkleIcon,
   SpeakerHighIcon,
   SubtitlesIcon,
+  WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
@@ -71,19 +75,18 @@ export function SourcesSheet({
     <Sheet
       open={!!media}
       onClose={onClose}
+      scroll={false}
       title="Choose a source"
-      description={
-        <span className="flex items-center gap-2">
-          <span className="truncate">{subtitle}</span>
-          {state.data && (
-            <button
-              onClick={() => load(true)}
-              className="relative ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint after:absolute after:-inset-2.5 hover:bg-white/8 hover:text-fg"
-            >
-              <ArrowClockwiseIcon /> Refresh
-            </button>
-          )}
-        </span>
+      description={<span className="block truncate">{subtitle}</span>}
+      descriptionAction={
+        state.data && (
+          <button
+            onClick={() => load(true)}
+            className="relative inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint after:absolute after:-inset-2.5 hover:bg-white/8 hover:text-fg"
+          >
+            <ArrowClockwiseIcon /> Refresh
+          </button>
+        )
       }
     >
       <SourcesPanel
@@ -112,7 +115,7 @@ export function SourcesPanel({
 } & Current) {
   if (state.loading || (!state.data && !state.error)) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-3 text-fg-muted">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-12 text-fg-muted">
         <Spinner />
         <p className="text-body">Asking AIOStreams for cached sources…</p>
       </div>
@@ -121,6 +124,8 @@ export function SourcesPanel({
   if (state.error) {
     return (
       <EmptyState
+        className="flex-1 pb-28"
+        icon={<WarningCircleIcon />}
         title="Couldn’t load sources"
         description={state.error}
         action={<Button onClick={onRetry}>Try again</Button>}
@@ -130,6 +135,8 @@ export function SourcesPanel({
   if (state.data!.options.length === 0) {
     return (
       <EmptyState
+        className="flex-1 pb-28"
+        icon={<FilmSlateIcon />}
         title="No sources found"
         description="Nothing cached on TorBox matches this yet. New releases can take a day to show up."
       />
@@ -142,7 +149,7 @@ export function SourcesPanel({
 
 const RES_ORDER = ["2160p", "1440p", "1080p", "720p", "SD"];
 const resKey = (o: SourceOption) => o.resolution ?? "other";
-const resLabel = (r?: string) => (r === "2160p" ? "4K" : (r ?? "Other"));
+const resLabel = (r?: string) => (r === "2160p" ? "4K" : (r ?? "Unknown"));
 const GROUPS = ["Multi", "Dual Audio", "Dubbed"];
 const realLanguages = (o: SourceOption) => o.languages.filter((l) => !GROUPS.includes(l));
 
@@ -161,6 +168,9 @@ function subsLabel(o: SourceOption) {
   if (o.subtitles.length === 1) return o.subtitles[0];
   return `${o.subtitles[0]} +${o.subtitles.length - 1}`;
 }
+
+/** Subtitle languages listed in a file's details before "and N more". */
+const SUBS_SHOWN = 6;
 
 const mbps = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)} Mbps`;
 
@@ -218,6 +228,15 @@ function SourceList({
   const [sort, setSort] = useState<Sort>("best");
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
+  // A tab picked at the clipped edge scrolls fully into view.
+  const resTabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    resTabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [res]);
 
   const isCurrent = (o: SourceOption) =>
     currentKey !== undefined
@@ -273,17 +292,22 @@ function SourceList({
   );
 
   return (
-    <div className="flex flex-col">
+    // The pick and the filters stay put; only the list under them scrolls.
+    <div className="flex min-h-0 flex-1 flex-col">
       {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
 
-      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-2 bg-raised px-6 pt-4 pb-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-raised after:to-transparent">
+      <div className="flex shrink-0 flex-col gap-2 pt-4 pb-2">
         {resolutions.length > 1 && (
-          <Segmented
-            label="Filter by resolution"
-            value={res}
-            onChange={setRes}
-            options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
-          />
+          <div ref={resTabs} className="flex flex-col">
+            <Segmented
+              label="Filter by resolution"
+              value={res}
+              onChange={setRes}
+              // Scrolls under the pane's edge, where it fades, with the tabs on the content's edge.
+              className="-mx-6 px-6 scroll-px-6"
+              options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
+            />
+          </div>
         )}
         <div className="flex flex-wrap items-center gap-1">
           <FilterMenu label="Audio" value={audio} onChange={setAudio} anyLabel="Any" choices={audioChoices} />
@@ -294,18 +318,20 @@ function SourceList({
             onChange={(v) => setSort(v as Sort)}
             choices={SORTS}
             align="end"
+            quiet
             className="ml-auto"
           />
         </div>
       </div>
 
+      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 scroll-fade-y">
       {likely.length === 0 && odd.length === 0 ? (
         <EmptyState
           title="No files match"
           description={`Nothing here has ${[
             audio !== ANY && `${audio} audio`,
             subs !== ANY && `${subs} subtitles`,
-            res !== "all" && `in ${resLabel(res === "other" ? undefined : res)}`,
+            res !== "all" && (res === "other" ? "without a listed resolution" : `in ${resLabel(res)}`),
           ]
             .filter(Boolean)
             .join(", ")}.`}
@@ -344,20 +370,27 @@ function SourceList({
           )}
         </>
       )}
+      </div>
     </div>
   );
 }
 
 // ---------- pieces
 
+/** A quiet tag, the same on the pick and every row: 4K reads brighter, nothing louder. */
 function ResBadge({ resolution }: { resolution?: string }) {
+  if (!resolution)
+    return (
+      <span title="Resolution not listed" className="inline-grid h-6 w-14 shrink-0 place-items-center text-caption text-fg-faint">
+        <span aria-hidden>–</span>
+        <span className="sr-only">Resolution not listed</span>
+      </span>
+    );
   return (
     <span
       className={cx(
-        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-[6px] text-caption font-semibold tabular-nums",
-        resolution === "2160p" && "bg-fg text-page",
-        resolution && resolution !== "2160p" && "bg-white/10 text-fg",
-        !resolution && "text-fg-faint ring-1 ring-white/12 ring-inset",
+        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-full bg-white/8 text-caption font-semibold tabular-nums",
+        resolution === "2160p" ? "text-fg" : "text-fg-muted",
       )}
     >
       {resLabel(resolution)}
@@ -365,31 +398,37 @@ function ResBadge({ resolution }: { resolution?: string }) {
   );
 }
 
+/** What's on now: a small lit drop, since the accent alone is the same white as the text. */
+function PlayingTag() {
+  return <span className="lens inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-caption font-medium text-fg">Playing</span>;
+}
+
 function PickCard({ option: o, current, onPick }: { option: SourceOption; current: boolean; onPick: () => void }) {
   const { head, tail } = formatLine(o);
+  // The size leads the second line, so a long format can't push it out of view.
   const why = [
+    o.size && formatSize(o.size),
     audioLabel(o),
     o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
   ].filter(Boolean);
   return (
-    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-overlay px-2 py-3 shadow-raised">
+    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/6 py-3 pr-3 pl-2 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
       <ResBadge resolution={o.resolution} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
           <LightningIcon weight="fill" aria-hidden />
           Krida’s pick
         </p>
         <p className="truncate text-body font-medium text-fg">
-          {head}
+          {head || <span className="font-normal text-fg-muted">Format not listed</span>}
           {tail && <span className="font-normal text-fg-muted"> · {tail}</span>}
-          {o.size && <span className="font-normal text-fg-muted tabular-nums"> · {formatSize(o.size)}</span>}
         </p>
-        {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted">{why.join(" · ")}</p>}
+        {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted tabular-nums">{why.join(" · ")}</p>}
       </div>
       {current ? (
-        <span className="shrink-0 px-3 text-caption font-medium text-accent">Playing</span>
+        <PlayingTag />
       ) : (
-        <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick} className="mr-1">
+        <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick}>
           Play
         </Button>
       )}
@@ -397,15 +436,18 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
   );
 }
 
-type Status = { text: string; tone: "accent" | "warning" | "danger" };
+/**
+ * The one status a row has room for, most important first. Details tells the rest. Only a likely wrong episode
+ * is colored; speed and upscaling are notes, neutral with an icon, so a list of big remuxes isn't a column of color.
+ */
+type Status = { text: string; tone: "playing" | "note" | "danger"; icon?: typeof SparkleIcon };
 
-/** The one status a row has room for, most important first. Details tells the rest. */
 function statusOf(o: SourceOption, current: boolean): Status | undefined {
-  if (current) return { text: "Playing", tone: "accent" };
+  if (current) return { text: "Playing", tone: "playing" };
   if (o.mismatch) return { text: mismatchLabel(o.mismatch), tone: "danger" };
-  if (o.speed === "buffer") return { text: "May buffer", tone: "warning" };
-  if (o.speed === "slow") return { text: "Slow to start", tone: "warning" };
-  if (o.upscale) return { text: "AI upscale", tone: "warning" };
+  if (o.speed === "buffer") return { text: "May buffer", tone: "note", icon: HourglassMediumIcon };
+  if (o.speed === "slow") return { text: "Slow to start", tone: "note", icon: HourglassMediumIcon };
+  if (o.upscale) return { text: "AI upscale", tone: "note", icon: SparkleIcon };
   return undefined;
 }
 
@@ -431,8 +473,9 @@ function SourceRow({
   // Two lines at most, so people can scan the list: the file, then what it sounds like and the one thing to know.
   // Where it was found, and how many copies, are in Details.
   return (
-    <li>
-      <div className={cx("flex rounded-control", current ? "bg-accent/10 hover:bg-accent/15" : "hover:bg-white/6")}>
+    // Open, the row and its details are one card, so it's clear which file they describe.
+    <li className={cx("rounded-card", open && "bg-white/4")}>
+      <div className={cx("flex rounded-card", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
           aria-current={current || undefined}
@@ -463,17 +506,23 @@ function SourceRow({
                     <span className="truncate">{subs}</span>
                   </span>
                 )}
-                {status && (
-                  <span
-                    className={cx(
-                      "ml-auto shrink-0 font-medium",
-                      status.tone === "accent" && "text-accent",
-                      status.tone === "warning" && "text-warning",
-                      status.tone === "danger" && "text-danger",
-                    )}
-                  >
-                    {status.text}
+                {status?.tone === "playing" ? (
+                  // Taller than the line; the row keeps its height.
+                  <span className="-my-1 ml-auto">
+                    <PlayingTag />
                   </span>
+                ) : (
+                  status && (
+                    <span
+                      className={cx(
+                        "ml-auto flex shrink-0 items-center gap-1",
+                        status.tone === "danger" ? "font-medium text-danger" : "text-fg-muted",
+                      )}
+                    >
+                      {status.icon && <status.icon aria-hidden className="text-fg-faint" />}
+                      {status.text}
+                    </span>
+                  )
                 )}
               </span>
             )}
@@ -484,7 +533,7 @@ function SourceRow({
           aria-expanded={open}
           aria-controls={detailsId}
           aria-label="Details"
-          className="grid w-11 shrink-0 place-items-center self-stretch rounded-control text-fg-faint hover:text-fg"
+          className="grid w-11 shrink-0 place-items-center self-stretch rounded-card text-fg-faint hover:text-fg"
         >
           <CaretDownIcon className={cx("transition-transform duration-150 ease-out", open && "rotate-180")} />
         </button>
@@ -515,6 +564,9 @@ function SourceDetails({
   ]
     .filter(Boolean)
     .join(" · ");
+  const [allSubs, setAllSubs] = useState(false);
+  // Packs can list thirty subtitle languages; a few, then the rest on request, keep the details scannable.
+  const subsShown = allSubs || o.subtitles.length <= SUBS_SHOWN + 1 ? o.subtitles : o.subtitles.slice(0, SUBS_SHOWN);
   const audio = [realLanguages(o).join(", "), o.audio.join(", "), o.channels.join(", ")].filter(Boolean).join(" · ");
   const found = `${o.foundOn.join(", ")}${o.indices.length > 1 ? ` · ${plural(o.indices.length, "copy", "copies")}` : ""}`;
   // Rows without a value are left out.
@@ -522,7 +574,29 @@ function SourceDetails({
     ["Episode", o.mismatch && mismatchLabel(o.mismatch)],
     ["Video", video],
     ["Audio", audio || "Not listed"],
-    ["Subtitles", o.subtitles.join(", ") || "None listed"],
+    [
+      "Subtitles",
+      o.subtitles.length === 0 ? (
+        "None listed"
+      ) : (
+        <>
+          {subsShown.join(", ")}
+          {/* The same button stays to fold the list back, so focus isn't dropped when it opens. */}
+          {o.subtitles.length > SUBS_SHOWN + 1 && (
+            <>
+              {" "}
+              <button
+                aria-expanded={allSubs}
+                onClick={() => setAllSubs(!allSubs)}
+                className="relative font-medium text-fg underline decoration-fg-faint underline-offset-2 after:absolute after:-inset-2 hover:decoration-fg"
+              >
+                {allSubs ? "Show fewer" : `and ${o.subtitles.length - SUBS_SHOWN} more`}
+              </button>
+            </>
+          )}
+        </>
+      ),
+    ],
     [
       "In the browser",
       <>
@@ -544,7 +618,8 @@ function SourceDetails({
     ["File", <span key="file" className="[overflow-wrap:anywhere]">{o.filename ?? "Unknown"}</span>],
   ];
   return (
-    <div id={id} className="mb-2 ml-[68px] flex flex-col gap-3 pt-1 pb-2">
+    // On the title's edge (badge 56 + gap 12 + row padding 8); phones keep the width for the values.
+    <div id={id} className="flex flex-col gap-3 px-2 pt-2 pb-3 sm:pl-[76px]">
       <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-caption">
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
@@ -571,6 +646,7 @@ function FilterMenu<T extends string>({
   choices,
   anyLabel,
   align = "start",
+  quiet = false,
   className,
 }: {
   label: string;
@@ -580,9 +656,13 @@ function FilterMenu<T extends string>({
   /** Offers an "any" choice first, with this label. */
   anyLabel?: string;
   align?: "start" | "end";
+  /** On phones only the value shows, so a row of three menus fits on one line. */
+  quiet?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Opens upward when the screen ends before the menu would.
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -606,6 +686,12 @@ function FilterMenu<T extends string>({
     setOpen(false);
     trigger.current?.focus();
   };
+  const show = () => {
+    const rect = trigger.current?.getBoundingClientRect();
+    const height = menu.current?.offsetHeight ?? 0;
+    if (rect) setUp(rect.bottom + 4 + height > window.innerHeight - 8 && rect.top - 4 - height >= 8);
+    setOpen(true);
+  };
 
   return (
     <div
@@ -620,18 +706,18 @@ function FilterMenu<T extends string>({
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
           e.preventDefault();
-          setOpen(true);
+          show();
         }}
         className={cx(
           "press relative flex h-11 items-center gap-1 rounded-full px-3 text-caption whitespace-nowrap",
           active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-muted hover:bg-white/8 hover:text-fg",
         )}
       >
-        <span className={active ? "text-fg-muted" : "text-fg-faint"}>{label}</span>
+        <span className={cx(active ? "text-fg-muted" : "text-fg-faint", quiet && "max-sm:sr-only")}>{label}</span>
         <span className="font-medium">{current?.label}</span>
         <CaretDownIcon className="text-fg-faint" aria-hidden />
       </button>
@@ -661,8 +747,10 @@ function FilterMenu<T extends string>({
           list[to]?.focus();
         }}
         className={cx(
-          "absolute top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-card bg-overlay p-1 shadow-overlay",
-          align === "start" ? "left-0 origin-top-left" : "right-0 origin-top-right",
+          // Solid: it opens inside the glass sheet, and glass inside glass can't see the page.
+          "absolute z-20 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-menu bg-overlay p-1 shadow-overlay",
+          up ? "bottom-full mb-1" : "top-full mt-1",
+          align === "start" ? (up ? "left-0 origin-bottom-left" : "left-0 origin-top-left") : up ? "right-0 origin-bottom-right" : "right-0 origin-top-right",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
           // Visible at once on open (only the fade and scale animate), or focus can't move in.
           "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:transition-[opacity,scale] data-open:duration-200 data-open:ease-snappy",
@@ -680,7 +768,7 @@ function FilterMenu<T extends string>({
                 onChange(c.value);
                 close();
               }}
-              className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-left text-body pointer-coarse:h-11 hover:bg-white/8 focus-visible:bg-white/8"
+              className="flex h-9 w-full items-center gap-2 rounded-control px-2 text-left text-body pointer-coarse:h-11 hover:bg-white/8 focus-visible:bg-white/8"
             >
               <span className="grid size-4 shrink-0 place-items-center text-accent">
                 {selected && <CheckIcon weight="bold" />}

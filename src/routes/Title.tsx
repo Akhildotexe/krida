@@ -33,7 +33,7 @@ import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } fr
 import { SourcesSheet } from "../components/sources";
 import { RateButton } from "../components/taste";
 import { CardActions } from "../components/actions";
-import { ListButton } from "../components/watchStatus";
+import { ListButton, toolbarItem } from "../components/watchStatus";
 import { RatingsStrip } from "../components/ratings";
 import { TrailerDialog } from "../components/trailer";
 import { trailerIds } from "../lib/trailers";
@@ -81,9 +81,9 @@ function TitleSkeleton() {
             <div className="skeleton h-4 rounded-full" />
             <div className="skeleton h-4 w-2/3 rounded-full" />
           </div>
-          <div className="mt-2 flex gap-3">
-            <div className="skeleton h-12 w-40 rounded-full" />
-            <div className="skeleton h-12 w-32 rounded-full" />
+          <div className="mt-2 flex flex-col gap-3 md:flex-row">
+            <div className="skeleton h-12 rounded-full md:w-32" />
+            <div className="skeleton h-12 rounded-full md:w-[440px]" />
           </div>
           <span role="status" className="sr-only">Loading title…</span>
         </div>
@@ -231,7 +231,8 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
 
   return (
     <main className="pb-16">
-      <section className="relative isolate flex min-h-[78dvh] items-end overflow-hidden">
+      {/* The artwork runs on under the docked Party panel, so its glass has a picture behind it. */}
+      <section className="relative isolate -mr-(--dock-width) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width)">
         <Backdrop meta={meta} filling={filling} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
@@ -267,12 +268,12 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
             </p>
           )}
           {/*
-            One solid action leads (Play, or Suggest while picking with someone), Trailer beside it. The rest
-            are quiet glass: where you stand with the title, your rating, watching together, and sources.
-            Phones give each group its own row.
+            One solid action leads (Play, or Suggest while picking with someone). Everything else is one capsule of
+            glass beside it: the trailer, where you stand with the title, your rating, watching together, and
+            sources. Phones give Play its own row and keep only the status's words in the capsule.
           */}
           <div className="mt-2 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-            <div className="flex flex-wrap gap-3 *:max-md:flex-1">
+            <div className="flex gap-3 *:flex-1 md:*:flex-none">
               {picking && pickingWith.length ? (
                 <>
                   {suggestButton(true)}
@@ -286,35 +287,31 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               ) : (
                 playButton()
               )}
-              {trailers.length > 0 && (
-                <Button variant="glass" size="lg" icon={<MonitorPlayIcon />} onClick={() => setTrailerOpen(true)} className="max-md:flex-none!">
-                  Trailer
-                </Button>
-              )}
             </div>
-            <div className="flex items-center gap-2 md:gap-3">
-              <ListButton item={item} className="max-md:flex-1 max-md:pr-4 max-md:pl-3.5" />
-              <RateButton item={item} className="max-md:pr-4 max-md:pl-3.5" />
+            <div role="group" aria-label={`${meta.name} actions`} className="glass refract flex h-12 items-center gap-1 self-stretch rounded-full p-1 md:self-auto">
+              {trailers.length > 0 && (
+                <button type="button" onClick={() => setTrailerOpen(true)} className={cx(toolbarItem, "pl-3.5 max-sm:w-10 max-sm:px-0")}>
+                  <MonitorPlayIcon aria-hidden className="shrink-0 text-[20px]" />
+                  <span className="max-sm:sr-only">Trailer</span>
+                </button>
+              )}
+              <ListButton item={item} variant="toolbar" className="max-md:flex-1" />
+              <RateButton item={item} variant="toolbar" />
               {picking ? null : party ? (
                 <AfterThisButton
-                  size="lg"
+                  size="md"
                   lined={nextId === targetMedia.videoId}
                   onLineUp={() => void lineUp(targetMedia)}
+                  className={toolbarIcon}
                 />
               ) : (
-                <IconButton
-                  label="Watch together"
-                  size="lg"
-                  tone="glass"
-                  onClick={() => openStartParty(targetMedia, startAt)}
-                >
+                <IconButton label="Watch together" className={toolbarIcon} onClick={() => openStartParty(targetMedia, startAt)}>
                   <UsersThreeIcon />
                 </IconButton>
               )}
               <IconButton
                 label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
-                size="lg"
-                tone="glass"
+                className={toolbarIcon}
                 onClick={() => setSourcesFor(targetMedia)}
               >
                 <FilmStripIcon />
@@ -375,6 +372,9 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   );
 }
 
+/** An icon button in the title's toolbar: its hit area reaches the capsule's top and bottom. */
+const toolbarIcon = "relative after:absolute after:inset-x-0 after:-inset-y-1";
+
 /** "166 min" as "2 h 46 min", the way the rest of Krida writes durations. */
 function runtimeLabel(runtime?: string) {
   const minutes = Number(/^(\d+)\s*min$/i.exec(runtime?.trim() ?? "")?.[1]);
@@ -424,7 +424,8 @@ function Credits({ meta }: { meta: Meta }) {
   const cast = meta.cast?.slice(0, 5) ?? [];
   if (!directors.length && !cast.length) return null;
   return (
-    <dl className="grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
+    // A step further from the buttons than they are from each other: it's reading, not doing.
+    <dl className="mt-2 grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
       {directors.length > 0 && (
         <>
           <dt className="text-fg-faint">{directors.length > 1 ? "Directors" : "Director"}</dt>
@@ -564,8 +565,9 @@ function Episodes({
           }))}
         />
       )}
-      {/* More columns on wide screens, so a synopsis stays a readable length. */}
-      <ol className="grid gap-x-6 gap-y-2 lg:grid-cols-2 min-[120rem]:grid-cols-3 min-[180rem]:grid-cols-4">
+      {/* Rows are padded for their hover; the list steps out by as much, so thumbnails line up with the page.
+          More columns on wide screens, so a synopsis stays a readable length. */}
+      <ol className="-mx-2 grid gap-x-6 gap-y-2 lg:grid-cols-2 min-[120rem]:grid-cols-3 min-[180rem]:grid-cols-4">
         {episodes.map((v) => (
           <EpisodeRow
             key={v.id}
@@ -679,7 +681,7 @@ function EpisodeRow({
         />
         {!upcoming && (
           <span className="absolute inset-0 grid place-items-center rounded-[8px] bg-black/30 opacity-0 group-hover:opacity-100">
-            <span className="grid size-10 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md">
+            <span className="grid size-10 place-items-center rounded-full bg-black/60 text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
               <PlayIcon weight="fill" className="translate-x-px" />
             </span>
           </span>
@@ -722,7 +724,8 @@ function EpisodeRow({
             </IconButton>
           )}
         </div>
-        <div className="flex min-h-8 items-center gap-2">
+        {/* Tall enough for the party buttons only when they're there; otherwise the date sits right under the name. */}
+        <div className={cx("flex items-center gap-2", partyMode && !upcoming && "min-h-8")}>
           <p className="min-w-0 flex-1 truncate text-caption text-fg-faint">
             {upcoming ? `Airs ${released}` : released}
             {row && !row.finished && ` · ${timeLeft(row.position, row.duration)}`}
@@ -752,7 +755,7 @@ function EpisodeRow({
             </div>
           )}
         </div>
-        {overview && <p className="line-clamp-2 text-body text-fg-muted">{overview}</p>}
+        {overview && <p className="mt-1 line-clamp-2 text-body text-fg-muted">{overview}</p>}
       </div>
     </li>
   );

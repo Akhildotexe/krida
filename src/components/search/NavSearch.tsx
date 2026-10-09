@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
+import { AnimatePresence, motion } from "motion/react";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
@@ -10,9 +11,11 @@ import { allEntries, libraryFilter } from "../../lib/library";
 import { addRecent, clearRecent, removeRecent, useRecentSearches } from "../../lib/recentSearches";
 import { Art } from "../artwork";
 import { cx, Kbd, Spinner } from "../ui";
+import { useAnchorRect } from "../../lib/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
-import { paramsFor, useSearch } from "./useSearch";
+import { useSearch } from "./useSearch";
 import { useSearchDraft } from "./draft";
+import { visibleSearchField } from "./shortcut";
 
 type Kind = Result["type"];
 type Option =
@@ -28,11 +31,6 @@ const TITLE_ROWS = 4;
 const RECENT_ROWS = 5;
 const kindLabel = (type: Kind) => (type === "movie" ? "Movie" : "Show");
 
-/** The search field on screen right now: this one on wide screens, the Search page's on phones. */
-function visibleSearchField() {
-  return [...document.querySelectorAll<HTMLInputElement>("[data-search-field]")].find((el) => el.offsetParent !== null);
-}
-
 function useDebounced<T>(value: T, ms: number) {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
@@ -40,29 +38,6 @@ function useDebounced<T>(value: T, ms: number) {
     return () => clearTimeout(t);
   }, [value, ms]);
   return settled;
-}
-
-/** "/" from anywhere, and Ctrl+K or ⌘K, put the cursor in search: the nav's field, or the page's on phones. */
-function useSearchShortcut() {
-  const navigate = useNavigate();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey;
-      const k = e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
-      if (!slash && !k) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (slash && target?.closest("input, textarea, select, [contenteditable]")) return;
-      e.preventDefault();
-      const field = visibleSearchField();
-      if (field) {
-        field.focus();
-        field.select();
-      } else navigate("/search");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
 }
 
 /** What's typed stays light and the rest of the name carries the weight, so similar names are told apart. */
@@ -79,14 +54,22 @@ function Marked({ name, query }: { name: string; query: string }) {
 }
 
 /**
- * Search in the top bar, the same on every page. Elsewhere it suggests as you type, your Library first;
- * on the Search page it drives the page itself. The button at its end opens Browse (the Search page).
+ * Search in the dock, the same on every page. Resting, it's a round search button beside the places;
+ * focused (click, Tab, / or ⌘K) it stretches into the field. It suggests as you type, your Library first,
+ * in a panel that rises above the dock; on the Search page it hands over to the page's own field. The button
+ * at its end opens Browse (the Search page).
  */
-export function NavSearch() {
+export function NavSearch({
+  anchor,
+  onTyping,
+}: {
+  /** The dock: suggestions rise above it and match its width. */
+  anchor: RefObject<HTMLElement | null>;
+  onTyping?: (typing: boolean) => void;
+}) {
   const { token } = useAuthed();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useSearchDraft();
   const [focused, setFocused] = useState(false);
   const [selection, setSelection] = useState({ key: "", index: -1 });
@@ -95,12 +78,18 @@ export function NavSearch() {
   const listId = useId();
   const recent = useRecentSearches();
   const startTitle = useStartTitle();
-  useSearchShortcut();
 
   const onSearchPage = pathname === "/search";
-  const browsing = onSearchPage && !params.get("q") && !params.get("genre");
   const q = draft.trim();
   const open = focused && !onSearchPage;
+  // On the Search page the page's own field (right above the results) is the one you type in.
+  const expanded = !onSearchPage && (focused || !!draft);
+  const dock = useAnchorRect(anchor, open);
+  // Told in the same event, not an effect after it, so the places fold in the same frame the field opens.
+  const focus = (on: boolean) => {
+    setFocused(on);
+    onTyping?.(on);
+  };
 
   // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
   useEffect(() => {
@@ -173,13 +162,6 @@ export function NavSearch() {
       else input.current?.blur();
       return;
     }
-    if (onSearchPage) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        setParams(paramsFor(q), { replace: true });
-      }
-      return;
-    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -209,7 +191,7 @@ export function NavSearch() {
       aria-selected={i === active}
       onClick={() => choose(options[i])}
       onMouseMove={() => i !== active && setActive(i)}
-      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-2.5 py-2", i === active && "bg-white/8", className)}
+      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "bg-white/8", className)}
     >
       {children}
     </div>
@@ -231,25 +213,39 @@ export function NavSearch() {
   const titlesLoading = q.length >= 2 && !found.data;
 
   return (
-    <div className="relative w-full max-w-105">
+    <div className="relative">
       <form
         role="search"
         onSubmit={(e) => e.preventDefault()}
+        // Anywhere on the resting button puts the cursor in the field.
+        onMouseDown={(e) => {
+          if (e.target === input.current || (e.target as HTMLElement).closest("a, button")) return;
+          e.preventDefault();
+          if (onSearchPage) {
+            const field = visibleSearchField();
+            field?.focus();
+            field?.select();
+          } else input.current?.focus();
+        }}
+        title={expanded ? undefined : "Search (/)"}
         className={cx(
-          "flex h-10 items-center gap-2.5 rounded-full pr-1 pl-3.5 ring-1 ring-white/10 ring-inset",
-          "bg-black/35 backdrop-blur-md group-data-scrolled/nav:bg-white/8",
-          "focus-within:bg-raised! focus-within:ring-white/25",
+          "flex h-[46px] cursor-text items-center rounded-full",
+          // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
+          expanded ? "pr-1 pl-[13px] text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-[13px] text-fg-muted hover:bg-white/8 hover:text-fg",
+          // On the Search page it's where you are, so it wears the selection's lens.
+          onSearchPage && "lens text-fg",
         )}
       >
-        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[18px] text-fg-muted" />
+        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[20px]" weight={onSearchPage ? "bold" : "regular"} />
         <input
           ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => focus(true)}
+          onBlur={() => focus(false)}
           onKeyDown={onKeyDown}
-          data-search-field
+          data-search-field={onSearchPage ? undefined : true}
+          tabIndex={onSearchPage ? -1 : undefined}
           role="combobox"
           aria-label="Search titles, people, genres and languages"
           aria-keyshortcuts="/ Control+K Meta+K"
@@ -261,50 +257,75 @@ export function NavSearch() {
           enterKeyHint="search"
           autoComplete="off"
           spellCheck={false}
-          className="peer min-w-0 flex-1 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint"
+          className={cx(
+            "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
+            "transition-[width,opacity,padding] duration-[360ms] ease-spring motion-reduce:duration-[1ms]",
+            // 296px makes the open dock 440px, the width of the suggestions above it.
+            expanded ? "w-74 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
+          )}
         />
-        {draft ? (
+        {/* On the Search page the draft is the page's query, and its own field has the clear button. */}
+        {expanded && draft && (
           <button
             type="button"
             aria-label="Clear search"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setDraft("");
-              if (onSearchPage) setParams(paramsFor(""), { replace: true });
               input.current?.focus();
             }}
             className="grid size-8 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-white/10 hover:text-fg"
           >
             <XIcon className="text-[14px]" />
           </button>
-        ) : (
-          // For keyboards only: gone on touch screens and once the field has focus.
-          <span aria-hidden className="pointer-coarse:hidden peer-focus:hidden">
-            <Kbd>/</Kbd>
-          </span>
         )}
-        <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
-        <Link
-          to="/search"
-          onClick={() => setDraft("")}
-          aria-label="Browse genres, languages and trending"
-          title="Browse"
-          aria-current={browsing ? "page" : undefined}
-          className={cx(
-            "grid size-8 shrink-0 place-items-center rounded-full text-[18px]",
-            browsing ? "bg-white/12 text-fg" : "text-fg-muted hover:bg-white/10 hover:text-fg",
-          )}
-        >
-          <SquaresFourIcon weight={browsing ? "fill" : "regular"} />
-        </Link>
+        <span className="fold" data-folded={!expanded || undefined} inert={!expanded}>
+          <span>
+            <span className="flex items-center gap-1 pl-1">
+              <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
+              <Link
+                to="/search"
+                // Pressing it would take focus from the field, which folds this away before the click lands.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={done}
+                aria-label="Browse genres, languages and trending"
+                title="Browse"
+                className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"
+              >
+                <SquaresFourIcon />
+              </Link>
+            </span>
+          </span>
+        </span>
       </form>
 
-      {open && createPortal(<div aria-hidden className="fixed inset-0 z-30 bg-page/60" />, document.body)}
-      {open && (
-        <div
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              key="scrim"
+              aria-hidden
+              className="fixed inset-0 z-30 bg-page/45"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transition: { duration: 0.15 } }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+            />
+          )}
+          {open && dock && (
+        <motion.div
+          key="panel"
           // Keeps the cursor in the field while rows are clicked.
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute top-full left-1/2 mt-2 w-[max(100%,27.5rem)] -translate-x-1/2 overflow-hidden rounded-sheet bg-overlay p-2 shadow-overlay"
+          initial={{ opacity: 0, scale: 0.97, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+          className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"
+          style={{
+            bottom: window.innerHeight - dock.top + 10,
+            left: dock.left,
+            width: dock.width,
+            maxHeight: dock.top - 24,
+          }}
         >
           <div id={listId} role="listbox" aria-label="Suggestions">
             {options.map((o, i) => {
@@ -405,7 +426,10 @@ export function NavSearch() {
               )}
             </div>
           )}
-        </div>
+        </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
       )}
     </div>
   );

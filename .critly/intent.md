@@ -15,8 +15,9 @@ the player; browsing is short and goal-directed ("put on Dune", "next episode").
   (people scan them), so rows there are compact but still 48px tall.
 - **Pace: instant for frequent, animated for rare.** Hover, tabs, player controls: instant or ≤150ms. Opening a title,
   the source sheet, joining a party: 200–300ms with `--ease-snappy`. Exits are half as long.
-- **Tone: quiet, artwork leads.** Neutrals tinted warm (hue 60, chroma ≤0.012). One accent (marigold) only for the
-  primary action (Play) and the current selection. Status colors only for status.
+- **Tone: quiet, artwork leads.** Neutrals tinted warm (hue 60, chroma ≤0.012). No hue for the brand: the accent is
+  light, a white pill for the primary action (Play) and a white glow for the current selection, so the only color in
+  the frame is the artwork's. Status colors only for status.
 
 ## Novelty budget
 
@@ -32,3 +33,17 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   fallback, never a grey hole.
 - Every wait over 1s says what it is doing ("Finding sources…", "Adding to TorBox…", "Starting stream…").
 - Secrets (TorBox key, AIOStreams credentials, playback URLs) never reach the browser.
+- Liquid glass only floats: the nav dock and phone tab bar, buttons on artwork, menus, sheets, toasts and player
+  chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
+  Panels float with a margin and rounded corners (sheets, the Party panel), with artwork running on beneath them.
+  Over video the glass is clearer and the controls are two small capsules, never a bar across the picture.
+- Small glass controls refract (`refract`): the picture bends at their rim and stays straight in the middle. Panels
+  you read stay frosted. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a
+  row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
+  Settings → Solid surfaces turns all glass into the plain overlay surface.
+- Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use
+  a scrim), hidden glass isn't drawn (`hidden`/`invisible`, never just `opacity-0`), fades go on the glass itself
+  (an opacity ancestor stops its blur), things that move inside glass move on transforms on their own layer (the
+  lens), and the page's glass stops blurring under an open sheet. Over playing video: at most three panes.
+- The selected item in bars and segmented controls is a lens that slides on a spring (`useLiquidLens`). Things that
+  change shape use `--ease-spring`; hover and tab text stay instant.
