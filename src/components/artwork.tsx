@@ -5,17 +5,19 @@ import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
 import { art as artUrls } from "../lib/cinemeta";
 import { usePrefetchTitle } from "../lib/prefetch";
-import { metahubRef, useArtFallback } from "../lib/artFallback";
+import { metahubRef, useArtFallback, type ArtLookup } from "../lib/artFallback";
 
 /**
  * An image that never leaves a grey hole. A Metahub image that fails (it has nothing for many regional
  * films) is replaced by TMDB's; `titleId` asks TMDB when there's no image at all. When neither has one,
- * the title is set on a warm surface instead.
+ * `fallbackTitle` is set on a warm surface instead. TMDB is searched by `lookup` (else `fallbackTitle`), for
+ * titles it has no IMDb link for.
  */
 export function Art({
   src,
   alt,
   fallbackTitle,
+  lookup,
   titleId,
   className,
   imgClassName,
@@ -25,6 +27,7 @@ export function Art({
   src?: string;
   alt: string;
   fallbackTitle?: string;
+  lookup?: ArtLookup;
   titleId?: string;
   className?: string;
   imgClassName?: string;
@@ -35,7 +38,7 @@ export function Art({
   const [failed, setFailed] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string>();
   const ref = metahubRef(src) ?? (!src && titleId?.startsWith("tt") ? { kind: "poster" as const, id: titleId } : null);
-  const fallback = useArtFallback(ref, !src || failed.includes(src), fallbackTitle);
+  const fallback = useArtFallback(ref, !src || failed.includes(src), lookup ?? { name: fallbackTitle });
   const current = [src, fallback].find((u): u is string => !!u && !failed.includes(u));
   const showImage = !!current;
   // Callers may position the frame themselves (a full-bleed backdrop); don't fight their classes.
