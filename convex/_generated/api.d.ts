@@ -31,6 +31,7 @@ import type * as lib_tags from "../lib/tags.js";
 import type * as lib_tmdb from "../lib/tmdb.js";
 import type * as lib_unwatched from "../lib/unwatched.js";
 import type * as lib_watchStatus from "../lib/watchStatus.js";
+import type * as lib_youtube from "../lib/youtube.js";
 import type * as library from "../library.js";
 import type * as messages from "../messages.js";
 import type * as preview from "../preview.js";
@@ -74,6 +75,7 @@ declare const fullApi: ApiFromModules<{
   "lib/tmdb": typeof lib_tmdb;
   "lib/unwatched": typeof lib_unwatched;
   "lib/watchStatus": typeof lib_watchStatus;
+  "lib/youtube": typeof lib_youtube;
   library: typeof library;
   messages: typeof messages;
   preview: typeof preview;

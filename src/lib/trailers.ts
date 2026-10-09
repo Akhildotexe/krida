@@ -1,24 +1,7 @@
 import type { Meta } from "./cinemeta";
+import { isYoutubeId, youtubeId } from "../../convex/lib/youtube";
 
-const YOUTUBE_ID = /^[\w-]{11}$/;
-
-/** The video id in a YouTube link (watch, youtu.be, embed or shorts), or null for anything else. */
-export function youtubeId(url: string) {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  const host = parsed.hostname.replace(/^(www|m)\./, "");
-  const id =
-    host === "youtu.be"
-      ? parsed.pathname.slice(1)
-      : host === "youtube.com" || host === "youtube-nocookie.com"
-        ? (parsed.searchParams.get("v") ?? parsed.pathname.match(/^\/(?:embed|shorts)\/([^/]+)/)?.[1])
-        : null;
-  return id && YOUTUBE_ID.test(id) ? id : null;
-}
+export { youtubeId };
 
 /**
  * YouTube ids of a title's trailers, best first: Cinemeta's and Kitsu's own (newest first, real
@@ -32,5 +15,5 @@ export function trailerIds(meta: Pick<Meta, "trailers" | "trailerStreams">, mdbl
     ...listed.map((t) => t.source),
     mdblist ? youtubeId(mdblist) : null,
   ];
-  return [...new Set(ids.filter((id): id is string => typeof id === "string" && YOUTUBE_ID.test(id)))];
+  return [...new Set(ids.filter(isYoutubeId))];
 }

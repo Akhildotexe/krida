@@ -50,6 +50,7 @@ type Facts = {
   rated: (x: CatalogItem) => number | undefined;
   langOf: (x: CatalogItem) => string | undefined;
   scores: (id: string) => RecItem["scores"];
+  trailer: (id: string) => string | undefined;
 };
 
 const jaccard = (a: string[], b: string[]) => {
@@ -154,9 +155,9 @@ function qualityFrom(ratings: Map<string, Ratings>): Quality {
   };
 }
 
-function toRec(item: CatalogItem, reason?: string, scores?: RecItem["scores"]): RecItem {
+function toRec(item: CatalogItem, reason?: string, scores?: RecItem["scores"], trailer?: string): RecItem {
   const { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres } = item;
-  return { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres, reason, scores };
+  return { id, type, name, poster, background, logo, year, description, rating, ratingSource, genres, reason, scores, trailer };
 }
 
 /**
@@ -224,7 +225,7 @@ export const computeAll = internalAction({
     }
     const pool = [...pool0, ...extra.values()];
     const known = await infoFor(ctx, pool.map((x) => x.id));
-    const ratings = await ensureRatings(ctx, pool, 8, known);
+    const { ratings, trailers } = await ensureRatings(ctx, pool, 8, known);
     const poolLangs = await langsFor(ctx, pool.filter((x) => !x.lang).map((x) => x.id), 150, known);
     const simLang = new Map([...similars.values()].flatMap((m) => [...m.values()].flat()).flatMap((x) => (x.lang ? [[x.id, x.lang] as const] : [])));
     const facts: Facts = {
@@ -235,6 +236,7 @@ export const computeAll = internalAction({
       },
       langOf: (x) => x.lang ?? simLang.get(x.id) ?? poolLangs.get(x.id) ?? seedLangs.get(x.id),
       scores: (id) => scoresFrom(ratings.get(id)),
+      trailer: (id) => trailers.get(id),
     };
     for (const p of profiles) {
       const others = profiles.filter((o) => o._id !== p._id).map((o) => ({ name: o.name, taste: tastes.get(o._id)! }));
@@ -469,7 +471,7 @@ function buildRows(
 ): BuiltRow[] {
   const { seeds, exclude, disliked, aliases, seenFranchises } = taste;
   const { quality, rated, langOf } = facts;
-  const rec = (item: CatalogItem, reason?: string) => toRec(item, reason, facts.scores(item.id));
+  const rec = (item: CatalogItem, reason?: string) => toRec(item, reason, facts.scores(item.id), facts.trailer(item.id));
   // Close to something you turned down: pushed down the list, not hidden.
   const penalty = (c: CatalogItem) => {
     if (disliked.length === 0) return 0;
@@ -779,7 +781,7 @@ export const moreLikeThis = action({
     const targetLang = target.lang ?? (await langsFor(ctx, [id], 1)).get(id);
     const fanRank = new Map(fans.map((f, i) => [f.id, (1 - i / 25) * fanTrust(targetLang, f)]));
     const fanLang = new Map(fans.flatMap((f) => (f.lang ? [[f.id, f.lang] as const] : [])));
-    const ratings = await ensureRatings(ctx, fans, 1);
+    const { ratings } = await ensureRatings(ctx, fans, 1);
     const quality = qualityFrom(ratings);
     const world = cultureOf(target, targetLang);
     const sameWorld = (c: CatalogItem) => {
@@ -802,8 +804,8 @@ export const moreLikeThis = action({
       .filter((r) => r.fan > 0.1 || (fans.length ? r.sim > 0.3 : r.score > 0.25))
       .sort((a, b) => b.score - a.score);
     const picked = diversify(ranked, 18, 0.85).map((r) => r.item);
-    const scores = await ensureRatings(ctx, picked, 1);
-    const items = picked.map((item) => toRec(item, undefined, scoresFrom(scores.get(item.id))));
+    const { ratings: scores, trailers } = await ensureRatings(ctx, picked, 1);
+    const items = picked.map((item) => toRec(item, undefined, scoresFrom(scores.get(item.id)), trailers.get(item.id)));
     await ctx.runMutation(internal.recs.putMoreLike, { id, items });
     return items;
   },

@@ -299,10 +299,13 @@ export const refresh = internalAction({
   },
 });
 
+// Changing this decorates every row again at the next refresh (2: trailers).
+const DECORATION = 2;
+
 /** A cheap digest of a row's items; the week number makes every row refresh its scores weekly. */
 function digestOf(items: CatalogItem[]) {
   let h = 2166136261;
-  const text = JSON.stringify(items) + Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000));
+  const text = JSON.stringify(items) + Math.floor(Date.now() / (7 * 24 * 60 * 60 * 1000)) + DECORATION;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36) + ":" + items.length;
 }
@@ -353,22 +356,25 @@ export const put = internalMutation({
   },
 });
 
-/** Scores and missing posters for a row's titles, found after it changed. */
+/** Scores, trailers and missing posters for a row's titles, found after it changed. */
 export const decorate = internalMutation({
   args: {
     key: v.string(),
     scores: v.array(v.object({ id: v.string(), scores: recItemValidator.fields.scores })),
     posters: v.array(v.object({ id: v.string(), poster: v.string(), background: v.optional(v.string()) })),
+    trailers: v.optional(v.array(v.object({ id: v.string(), trailer: v.string() }))),
   },
-  handler: async (ctx, { key, scores, posters }) => {
+  handler: async (ctx, { key, scores, posters, trailers = [] }) => {
     const row = await ctx.db.query("catalogRows").withIndex("by_key", (q) => q.eq("key", key)).first();
     if (!row) return;
     const s = new Map(scores.map((x) => [x.id, x.scores]));
     const p = new Map(posters.map((x) => [x.id, x]));
+    const t = new Map(trailers.map((x) => [x.id, x.trailer]));
     await ctx.db.patch(row._id, {
       items: row.items.map((i) => ({
         ...i,
         scores: s.get(i.id) ?? i.scores,
+        trailer: t.get(i.id) ?? i.trailer,
         poster: i.poster ?? p.get(i.id)?.poster,
         background: i.background ?? (row.items.length <= 10 ? p.get(i.id)?.background : undefined),
       })),
@@ -386,10 +392,14 @@ export function scoresFrom(r: Ratings | undefined): RecItem["scores"] {
 /** After a row changed: MDBList scores for its titles, and TMDB artwork for the ones the addon gave none. */
 async function decorateRow(ctx: ActionCtx, key: string, items: CatalogItem[], title: string) {
   const shown = items.slice(0, isTop10(title) ? 10 : 24);
-  const ratings = await ensureRatings(ctx, shown, 1);
+  const { ratings, trailers: found } = await ensureRatings(ctx, shown, 1);
   const scores = shown.flatMap((i) => {
     const s = scoresFrom(ratings.get(i.id));
     return s ? [{ id: i.id, scores: s }] : [];
+  });
+  const trailers = shown.flatMap((i) => {
+    const trailer = found.get(i.id);
+    return trailer ? [{ id: i.id, trailer }] : [];
   });
   const posters = (await mapLimit(shown.filter((i) => !i.poster && i.id.startsWith("tt")), 4, async (i) => {
     const found = await findByImdb(i.id).catch(() => null);
@@ -403,7 +413,7 @@ async function decorateRow(ctx: ActionCtx, key: string, items: CatalogItem[], ti
     }
     return null;
   })).filter((x) => x !== null);
-  if (scores.length || posters.length) await ctx.runMutation(internal.catalogs.decorate, { key, scores, posters });
+  if (scores.length || posters.length || trailers.length) await ctx.runMutation(internal.catalogs.decorate, { key, scores, posters, trailers });
 }
 
 /** Every cached title, for the recommender's candidate pool. */

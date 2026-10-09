@@ -10,21 +10,22 @@ import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx, IconButton, Spinner } from "./ui";
 import { art, getMeta, useAsync, type MediaType } from "../lib/cinemeta";
 import { trailerIds } from "../lib/trailers";
-import { loadYouTube } from "../lib/youtube";
+import { warmTrailers } from "../lib/trailerPlayer";
+import { needsMeta } from "../lib/warmRow";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useWarmOnHover, type Media } from "../lib/play";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
 
-// Resting this long on a poster opens it; once one is open, its neighbours open almost at once. Resting means
-// settling on the artwork: drifting further than REST_PX starts the wait over, so travelling across a poster
-// to its buttons never opens it (hover intent).
-const DWELL_MS = 600;
+// Resting this long on a poster opens it (hover-intent guidance is 300-500 ms); once one is open, its
+// neighbours open almost at once. Resting means settling on the artwork: drifting further than REST_PX starts
+// the wait over, so travelling across a poster to its buttons never opens it.
+const DWELL_MS = 450;
 const REST_PX = 12;
 // Leaving keeps it open this long, so slipping off an edge and back doesn't fold the row and open it again.
-const CLOSE_DELAY_MS = 300;
+const CLOSE_DELAY_MS = 400;
 const WARM_MS = 180;
 const WARM_FOR_MS = 600;
-// YouTube's player starts loading early in the rest, out of sight: its own overlay only fades about 3 s after
+// The trailer starts early in the rest, out of sight: YouTube's own overlay only fades about 3 s after
 // playback starts, so every moment before the poster opens is waiting the viewer doesn't see.
 const PRIME_MS = 100;
 // Grows with a little give and settles quietly; closing is quicker and doesn't bounce.
@@ -50,6 +51,8 @@ export type PreviewItem = {
   logo?: string;
   year?: string;
   genres?: string[];
+  /** The trailer's YouTube id, when the row carries it. */
+  trailer?: string;
 };
 
 /**
@@ -100,6 +103,8 @@ export function ExpandingPoster({
   const closeNow = useRef<(() => void) | null>(null);
   const [warm, setWarm] = useState(false);
   const [primed, setPrimed] = useState(false);
+  // Rested on at least once: only then is the open artwork worth loading.
+  const [rested, setRested] = useState(false);
   const [open, setOpen] = useState(false);
   const [sized, setSized] = useState(false);
   // The poster's resting width, and its width open. The artwork takes the open size as soon as the pointer
@@ -110,8 +115,8 @@ export function ExpandingPoster({
   const [sound, setSound] = useTrailerSound();
   useMarkPreview(open);
 
-  const meta = useAsync(warm ? `meta:${item.type}:${item.id}` : null, () => getMeta(item.type, item.id));
-  const ids = meta.data ? trailerIds(meta.data) : [];
+  const meta = useAsync(warm && needsMeta(item) ? `meta:${item.type}:${item.id}` : null, () => getMeta(item.type, item.id));
+  const ids = item.trailer ? [item.trailer] : meta.data ? trailerIds(meta.data) : [];
   const hasScores = !!score && cardScores(score).length > 0;
   const poster = item.poster ?? art.poster(item.id);
   // Anime (Kitsu ids) brings its own backdrop, or an IMDb id whose backdrop TMDB fills in when Metahub has none.
@@ -222,8 +227,8 @@ export function ExpandingPoster({
     if (!warm) {
       setWarm(true);
       if (root.current) setWide(openWidth(root.current.offsetWidth));
-      // YouTube's script loads while the pointer settles, so the trailer's player starts sooner.
-      loadYouTube().catch(() => {});
+      // The player gets ready while the pointer settles, so the trailer starts sooner.
+      warmTrailers("poster");
     }
     if (open) return;
     // The buttons act on the title without opening it, however long the pointer stays on them.
@@ -235,7 +240,11 @@ export function ExpandingPoster({
     clearTimeout(primer.current);
     anchor.current = at;
     const warmRow = opened.size > 0 || performance.now() - lastClosedAt < WARM_FOR_MS;
-    if (!primed) primer.current = setTimeout(() => setPrimed(true), warmRow ? 0 : PRIME_MS);
+    if (!primed)
+      primer.current = setTimeout(() => {
+        setPrimed(true);
+        setRested(true);
+      }, warmRow ? 0 : PRIME_MS);
     timer.current = setTimeout(() => {
       timer.current = undefined;
       // Not under a status or rating menu that's open.
@@ -309,7 +318,7 @@ export function ExpandingPoster({
               style={sized ? { width: wide } : undefined}
             >
               <div className="absolute inset-y-0 left-0 w-full" style={warm && wide ? { width: wide } : undefined}>
-                {warm && (
+                {rested && (
                   <>
                     {/* With no backdrop the poster itself fills the frame, cropped toward its top, where faces usually are. */}
                     <img src={poster} alt="" aria-hidden decoding="async" className="absolute inset-0 size-full object-cover object-[50%_22%]" />
@@ -317,7 +326,7 @@ export function ExpandingPoster({
                   </>
                 )}
                 {(primed || sized) && ids.length > 0 && (
-                  <AmbientTrailer ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
+                  <AmbientTrailer kind="poster" ids={ids} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
                 )}
                 <div
                   aria-hidden

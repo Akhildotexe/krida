@@ -8,6 +8,10 @@
     <meta name="color-scheme" content="dark" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Krida</title>
+    <!-- Trailers on Home: YouTube's player API, and Cinemeta for titles whose row doesn't carry a trailer. The
+         players themselves can't use these connections (a cross-site frame gets its own); a warm player does that. -->
+    <link rel="preconnect" href="https://www.youtube.com" />
+    <link rel="preconnect" href="https://v3-cinemeta.strem.io" crossorigin />
   </head>
   <body>
     <div id="root"></div>
