@@ -64,7 +64,7 @@ export function Home() {
       all.push({
         key: "continue",
         node: (
-          <Rail title="Continue watching" itemWidth="w-[72vw] sm:w-[300px] lg:w-[340px]">
+          <Rail title="Continue watching" itemWidth="w-(--wide-w)">
             {continueRows.map((row) => (
               <ContinueCard key={row._id} row={row} />
             ))}
@@ -539,7 +539,7 @@ function HomeRail({ row }: { row: HomeRow }) {
     );
   if (row.key.startsWith("together"))
     return (
-      <Rail title={row.title} subtitle={subtitle} action={<PartyAction />} itemWidth="w-[80vw] sm:w-[300px] lg:w-[340px]">
+      <Rail title={row.title} subtitle={subtitle} action={<PartyAction />} itemWidth="w-[80vw] sm:w-(--wide-w)">
         {row.items.map((item) => (
           <TogetherCard key={item.id} item={item} people={row.people} />
         ))}
@@ -668,10 +668,10 @@ function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
   const target = useTitleTarget();
   return (
     <div className="group flex items-end">
-      {/* About 1.2x the poster's width, so the digits stand a little over half its height at every breakpoint. */}
+      {/* 1.2x the poster's width, so the digits stand a little over half its height at every size. */}
       <span
         aria-hidden
-        className="-mr-[0.13em] shrink-0 font-display text-[45vw] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)] sm:text-[190px] lg:text-[220px]"
+        className="-mr-[0.13em] shrink-0 font-display text-[length:calc(var(--poster-w)*1.2)] leading-[0.74] font-bold tracking-[-0.06em] text-page [-webkit-text-stroke:2px_oklch(0.6_0.012_60)] group-hover:[-webkit-text-stroke-color:var(--color-fg)]"
       >
         {rank}
       </span>

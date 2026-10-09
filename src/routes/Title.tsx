@@ -564,7 +564,8 @@ function Episodes({
           }))}
         />
       )}
-      <ol className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
+      {/* More columns on wide screens, so a synopsis stays a readable length. */}
+      <ol className="grid gap-x-6 gap-y-2 lg:grid-cols-2 min-[120rem]:grid-cols-3 min-[180rem]:grid-cols-4">
         {episodes.map((v) => (
           <EpisodeRow
             key={v.id}
