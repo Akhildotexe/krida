@@ -1,24 +1,34 @@
 import type { PreviewItem } from "../components/expandingPoster";
 import { useAmbientTrailers } from "./ambient";
 import { getMeta } from "./cinemeta";
-import { warmTrailers } from "./trailerPlayer";
+import { warmYouTube } from "./trailerPlayer";
+import { useAskImdb } from "./trailerSources";
 
-// Titles in a row whose details are fetched as the pointer enters it: about what a screen shows.
+// Titles in a row got ready as the pointer enters it: about what a screen shows.
 const WARM_ROW = 10;
 
-/** Whether a poster needs the title's details to preview it: for its trailer, or anime for its backdrop. */
-export const needsMeta = (item: PreviewItem) => !item.trailer || !item.id.startsWith("tt");
-
 /**
- * Gets a row's previews ready as a mouse enters it, before any poster is rested on: the poster player,
- * and the details of titles whose trailer the row doesn't carry. Undefined where posters don't preview.
+ * Gets a row's previews ready as a mouse enters it, before any poster is rested on: which titles IMDb has a
+ * trailer file for (anime once its details give its IMDb id), the details of titles that will need YouTube
+ * instead, and a YouTube player when any will. Undefined where posters don't preview.
  */
 export function useWarmRow(items: PreviewItem[]) {
   const enabled = useAmbientTrailers("(hover: hover) and (pointer: fine)");
+  const askImdb = useAskImdb();
   if (!enabled) return undefined;
   return (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse") return;
-    warmTrailers("poster");
-    for (const item of items.filter(needsMeta).slice(0, WARM_ROW)) getMeta(item.type, item.id).catch(() => {});
+    const hasFile = (id: string) => askImdb(id).then((files) => files.length > 0);
+    // Asked together in one request; anime joins once its details say its IMDb id.
+    const found = items.slice(0, WARM_ROW).map((item) => {
+      const details = () => getMeta(item.type, item.id);
+      if (!item.id.startsWith("tt")) return details().then((m) => (m.imdb_id ? hasFile(m.imdb_id) : false), () => false);
+      return hasFile(item.id).then((has) => {
+        // Its YouTube ids are in its details, unless its row carries one.
+        if (!has && !item.trailer) details().catch(() => {});
+        return has;
+      });
+    });
+    void Promise.all(found).then((has) => has.includes(false) && warmYouTube("poster"));
   };
 }
