@@ -95,7 +95,7 @@ export function TopNav() {
   return (
     <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-0 z-40">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them. */}
-      <div aria-hidden className="absolute inset-x-0 top-0 h-24 bg-linear-to-b from-page/80 via-page/40 to-transparent" />
+      <div aria-hidden className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
       <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-12">
         <BackButton />
         <Link

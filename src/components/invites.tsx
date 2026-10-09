@@ -50,7 +50,8 @@ export function InviteListener() {
       };
       toast.custom(
         () => (
-          <div className="flex w-[min(380px,calc(100vw-32px))] gap-3 rounded-[20px] glass-thick p-3">
+          // The toast around it is already the glass (main.tsx), so the card itself is plain.
+          <div className="flex w-full gap-3 p-3">
             {media ? (
               <Art
                 src={media.poster}
@@ -73,12 +74,13 @@ export function InviteListener() {
                 {what}
               </p>
               <div className="mt-2 flex gap-2">
-                <Button variant="primary" className="h-8 px-3" onClick={() => join(invite._id, invite.roomId)}>
+                {/* Compact in the toast; the hit area still reaches 44px. */}
+                <Button variant="primary" className="h-9! after:absolute after:-inset-1" onClick={() => join(invite._id, invite.roomId)}>
                   Join
                 </Button>
                 <Button
                   variant="ghost"
-                  className="h-8 px-3"
+                  className="h-9! after:absolute after:-inset-1"
                   onClick={() => {
                     toast.dismiss(invite._id);
                     void respond({ token, inviteId: invite._id, accept: false });

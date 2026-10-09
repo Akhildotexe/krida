@@ -11,6 +11,13 @@ import { simklListFor, syncableStatus, type TrackedStatus } from "../../convex/l
 import { Button, cx, IconButton } from "./ui";
 
 export type StatusItem = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
+/**
+ * A button inside a glass toolbar (the title page's actions). Plain, because glass inside glass can't see the
+ * page: 40px in the 48px capsule, round like it, with the hit area reaching the capsule's top and bottom.
+ */
+export const toolbarItem =
+  "press relative inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-body font-medium " +
+  "whitespace-nowrap text-fg select-none hover:bg-white/10 disabled:opacity-40 after:absolute after:inset-x-0 after:-inset-y-1";
 const icons = { plantowatch: BookmarkSimpleIcon, watching: PlayCircleIcon, completed: CheckCircleIcon,
   rewatching: ArrowClockwiseIcon, hold: PauseCircleIcon, dropped: XCircleIcon };
 
@@ -36,9 +43,12 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
 
 /**
  * The title page's one list control. It names where you stand (Plan to watch, Watching, Watched…) and opens
- * the status menu, which can also add or remove the bookmark.
+ * the status menu, which can also add or remove the bookmark. Glass on artwork, solid on a flat page, plain
+ * inside a glass toolbar.
  */
-export function ListButton({ item, className }: { item: StatusItem; className?: string }) {
+export function ListButton({ item, variant = "glass", className }: {
+  item: StatusItem; variant?: "glass" | "secondary" | "toolbar"; className?: string;
+}) {
   const { token } = useAuthed();
   const status = useWatchStatus(item.id);
   const saved = useSaved(item.id);
@@ -53,7 +63,7 @@ export function ListButton({ item, className }: { item: StatusItem; className?: 
     if (addedAt !== null) toast(`Removed ${item.name} from Plan to watch`, { duration: 6000,
       action: { label: "Undo", onClick: () => void setSaved(savedItem, true, addedAt) } });
   };
-  return <StatusMenu item={item} variant="labelled" className={className} status={status} open={open} onOpenChange={setOpen}
+  return <StatusMenu item={item} variant={variant} className={className} status={status} open={open} onOpenChange={setOpen}
     sync={details?.sync} syncError={details?.syncError} simkl={details?.simkl}
     onAdd={saved === false && status ? add : undefined}
     onRemove={saved ? remove : undefined}
@@ -74,7 +84,7 @@ function nearestLists(item: StatusItem, simkl?: TrackedStatus) {
 
 /** Native popovers escape poster clipping and dismiss on outside click or Escape. */
 export function StatusMenu({ item, size = "lg", variant = "icon", className, status, open, onOpenChange, loading, sync, syncError, simkl, onChange, onAdd, onRemove }: {
-  item: StatusItem; size?: "sm" | "lg"; variant?: "icon" | "labelled"; className?: string; status: WatchStatus | null | undefined; open: boolean;
+  item: StatusItem; size?: "sm" | "lg"; variant?: "icon" | "glass" | "secondary" | "toolbar"; className?: string; status: WatchStatus | null | undefined; open: boolean;
   onOpenChange: (open: boolean) => void; loading?: boolean; sync?: "on" | "off" | "disconnected" | "reconnect";
   syncError?: string; simkl?: TrackedStatus; onChange: (status: WatchStatus) => Promise<unknown>;
   onAdd?: () => Promise<unknown>;
@@ -86,20 +96,26 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const close = () => { menu.current?.hidePopover(); trigger.current?.focus(); };
+  // Below the trigger, or above it when there's no room, and grown from the trigger's side.
+  const place = () => {
+    if (!menu.current || !trigger.current) return;
+    const rect = trigger.current.getBoundingClientRect();
+    const height = menu.current.offsetHeight;
+    const width = menu.current.offsetWidth;
+    const below = rect.bottom + 8 + height <= window.innerHeight - 8;
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(below ? rect.bottom + 8 : rect.top - height - 8, window.innerHeight - height - 8));
+    menu.current.style.left = `${left}px`;
+    menu.current.style.top = `${top}px`;
+    menu.current.style.transformOrigin = `${Math.max(0, Math.min(width, rect.left + rect.width / 2 - left))}px ${below ? "0" : "100%"}`;
+  };
   useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
-      if (!menu.current || !trigger.current) return;
-      const rect = trigger.current.getBoundingClientRect();
-      const height = menu.current.offsetHeight;
-      const width = menu.current.offsetWidth;
-      menu.current.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
-      menu.current.style.top = `${Math.max(8, Math.min(rect.bottom + 8 + height <= window.innerHeight - 8 ? rect.bottom + 8 : rect.top - height - 8, window.innerHeight - height - 8))}px`;
-    };
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, loading, syncError, sync]);
   useLayoutEffect(() => {
     if (open && !loading) (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
@@ -116,20 +132,28 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
   const icon = <CurrentIcon weight={status ? "fill" : "bold"} className={status ? "text-accent" : undefined} />;
   const triggerProps = {
     "aria-haspopup": "menu" as const, "aria-controls": id, "aria-expanded": open,
-    onClick: () => menu.current?.togglePopover(),
-    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); } },
+    // Placed as it opens, before the first frame, so the entrance grows from the right spot.
+    onClick: () => { menu.current?.togglePopover(); place(); },
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); place(); } },
+  };
+  const where = <span className="truncate">{status ? statusLabel(status) : "Plan to watch"}</span>;
+  const caret = <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />;
+  const labelledProps = {
+    "aria-busy": saving || undefined, title: "Watch status",
+    "aria-label": status ? `${statusLabel(status)}. Change watch status for ${item.name}` : `Add ${item.name} to Plan to watch or set a watch status`,
   };
   return <>
-    {variant === "labelled" ? <Button ref={trigger} size="lg" variant="glass" icon={icon} aria-busy={saving || undefined}
-      aria-label={status ? `${statusLabel(status)}. Change watch status for ${item.name}` : `Add ${item.name} to Plan to watch or set a watch status`}
-      title="Watch status" className={cx("min-w-0", className)} {...triggerProps}>
-      <span className="truncate">{status ? statusLabel(status) : "Plan to watch"}</span>
-      <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />
-    </Button> : <IconButton ref={trigger} size={size} tone="scrim" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
+    {variant === "icon" ? <IconButton ref={trigger} size={size} tone="scrim" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
       aria-busy={saving} {...triggerProps}>
       {icon}
-    </IconButton>}
+    </IconButton> : variant === "toolbar" ? <button ref={trigger} type="button" className={cx(toolbarItem, "min-w-0 pl-3.5", className)}
+      {...labelledProps} {...triggerProps}>
+      <span className="inline-flex shrink-0 text-[20px]">{icon}</span>{where}{caret}
+    </button> : <Button ref={trigger} size="lg" variant={variant} icon={icon} className={cx("min-w-0", className)}
+      {...labelledProps} {...triggerProps}>
+      {where}{caret}
+    </Button>}
     <div ref={menu} id={id} popover="auto" aria-busy={saving || loading}
       onToggle={(e) => onOpenChange(e.newState === "open")}
       onKeyDown={(e) => {
@@ -141,7 +165,11 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         if (e.key === "Escape") { e.preventDefault(); close(); }
         if (e.key === "Tab") close();
       }}
-      className="pointer-events-auto fixed m-0 max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 glass-thick p-1 text-fg">
+      className={cx("pointer-events-auto fixed m-0 max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-menu border-0 glass-thick p-1 text-fg",
+        // Grows in from the trigger and leaves in half the time; display and overlay wait for the fade out.
+        "scale-96 opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-100 ease-in",
+        "open:scale-100 open:opacity-100 open:duration-200 open:ease-snappy starting:open:scale-96 starting:open:opacity-0",
+        "motion-reduce:transition-[opacity,display,overlay]")}>
       <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>
       <div role="menu" aria-label={`Watch status for ${item.name}`}>
       {WATCH_STATUSES.map(({ value, label }) => {

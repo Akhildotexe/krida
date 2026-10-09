@@ -38,7 +38,9 @@ export function StartPartySheet({
   }, [open, profiles?.length]);
 
   const names = others.filter((o) => picked.has(o._id)).map((o) => o.name);
-  const label = names.length ? `Start and invite ${names.join(" and ")}` : "Start the party";
+  // Two names fit on the button; more become a count.
+  const label = names.length > 2 ? `Start and invite ${names.length} people`
+    : names.length ? `Start and invite ${names.join(" and ")}` : "Start the party";
 
   return (
     <Sheet
@@ -65,7 +67,7 @@ export function StartPartySheet({
             onClose();
           }}
         >
-          {label}
+          <span className="truncate">{label}</span>
         </Button>
       }
     >

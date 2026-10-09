@@ -73,18 +73,16 @@ export function SourcesSheet({
       onClose={onClose}
       scroll={false}
       title="Choose a source"
-      description={
-        <span className="flex items-center gap-2">
-          <span className="truncate">{subtitle}</span>
-          {state.data && (
-            <button
-              onClick={() => load(true)}
-              className="relative ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint after:absolute after:-inset-2.5 hover:bg-white/8 hover:text-fg"
-            >
-              <ArrowClockwiseIcon /> Refresh
-            </button>
-          )}
-        </span>
+      description={<span className="block truncate">{subtitle}</span>}
+      descriptionAction={
+        state.data && (
+          <button
+            onClick={() => load(true)}
+            className="relative inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption text-fg-faint after:absolute after:-inset-2.5 hover:bg-white/8 hover:text-fg"
+          >
+            <ArrowClockwiseIcon /> Refresh
+          </button>
+        )
       }
     >
       <SourcesPanel
@@ -113,7 +111,7 @@ export function SourcesPanel({
 } & Current) {
   if (state.loading || (!state.data && !state.error)) {
     return (
-      <div className="flex h-48 flex-col items-center justify-center gap-3 text-fg-muted">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-12 text-fg-muted">
         <Spinner />
         <p className="text-body">Asking AIOStreams for cached sources…</p>
       </div>
@@ -122,6 +120,7 @@ export function SourcesPanel({
   if (state.error) {
     return (
       <EmptyState
+        className="flex-1 pb-28"
         title="Couldn’t load sources"
         description={state.error}
         action={<Button onClick={onRetry}>Try again</Button>}
@@ -131,6 +130,7 @@ export function SourcesPanel({
   if (state.data!.options.length === 0) {
     return (
       <EmptyState
+        className="flex-1 pb-28"
         title="No sources found"
         description="Nothing cached on TorBox matches this yet. New releases can take a day to show up."
       />
@@ -219,6 +219,15 @@ function SourceList({
   const [sort, setSort] = useState<Sort>("best");
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
+  // A tab picked at the clipped edge scrolls fully into view.
+  const resTabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    resTabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [res]);
 
   const isCurrent = (o: SourceOption) =>
     currentKey !== undefined
@@ -280,12 +289,16 @@ function SourceList({
 
       <div className="flex shrink-0 flex-col gap-2 pt-4 pb-2">
         {resolutions.length > 1 && (
-          <Segmented
-            label="Filter by resolution"
-            value={res}
-            onChange={setRes}
-            options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
-          />
+          <div ref={resTabs} className="flex flex-col">
+            <Segmented
+              label="Filter by resolution"
+              value={res}
+              onChange={setRes}
+              // Scrolls under the pane's edge, where it fades, with the tabs on the content's edge.
+              className="-mx-6 px-6 scroll-px-6"
+              options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
+            />
+          </div>
         )}
         <div className="flex flex-wrap items-center gap-1">
           <FilterMenu label="Audio" value={audio} onChange={setAudio} anyLabel="Any" choices={audioChoices} />
@@ -355,6 +368,7 @@ function SourceList({
 
 // ---------- pieces
 
+/** A quiet tag, the same on the pick and every row: 4K reads brighter, nothing louder. */
 function ResBadge({ resolution }: { resolution?: string }) {
   if (!resolution)
     return (
@@ -366,14 +380,18 @@ function ResBadge({ resolution }: { resolution?: string }) {
   return (
     <span
       className={cx(
-        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-full text-caption font-semibold tabular-nums",
-        "shadow-[inset_0_1px_0_oklch(1_0_0/0.14),inset_0_0_0_1px_oklch(1_0_0/0.08)]",
-        resolution === "2160p" ? "bg-white/22 text-fg" : "bg-white/8 text-fg-muted",
+        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-full bg-white/8 text-caption font-semibold tabular-nums",
+        resolution === "2160p" ? "text-fg" : "text-fg-muted",
       )}
     >
       {resLabel(resolution)}
     </span>
   );
+}
+
+/** What's on now: a small lit drop, since the accent alone is the same white as the text. */
+function PlayingTag() {
+  return <span className="lens inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-caption font-medium text-fg">Playing</span>;
 }
 
 function PickCard({ option: o, current, onPick }: { option: SourceOption; current: boolean; onPick: () => void }) {
@@ -383,7 +401,7 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
     o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
   ].filter(Boolean);
   return (
-    <section aria-label="Krida's pick" className="lens -mx-2 flex items-center gap-3 rounded-[18px] px-2 py-3">
+    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/6 px-2 py-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
       <ResBadge resolution={o.resolution} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="flex items-center gap-1 text-caption text-fg-faint">
@@ -398,7 +416,9 @@ function PickCard({ option: o, current, onPick }: { option: SourceOption; curren
         {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted">{why.join(" · ")}</p>}
       </div>
       {current ? (
-        <span className="shrink-0 px-3 text-caption font-medium text-accent">Playing</span>
+        <span className="mr-2">
+          <PlayingTag />
+        </span>
       ) : (
         <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick} className="mr-1">
           Play
@@ -443,7 +463,7 @@ function SourceRow({
   // Where it was found, and how many copies, are in Details.
   return (
     <li>
-      <div className={cx("flex rounded-[14px]", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
+      <div className={cx("flex rounded-card", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
           aria-current={current || undefined}
@@ -474,17 +494,17 @@ function SourceRow({
                     <span className="truncate">{subs}</span>
                   </span>
                 )}
-                {status && (
-                  <span
-                    className={cx(
-                      "ml-auto shrink-0 font-medium",
-                      status.tone === "accent" && "text-accent",
-                      status.tone === "warning" && "text-warning",
-                      status.tone === "danger" && "text-danger",
-                    )}
-                  >
-                    {status.text}
+                {status?.tone === "accent" ? (
+                  // Taller than the line; the row keeps its height.
+                  <span className="-my-1 ml-auto">
+                    <PlayingTag />
                   </span>
+                ) : (
+                  status && (
+                    <span className={cx("ml-auto shrink-0 font-medium", status.tone === "warning" ? "text-warning" : "text-danger")}>
+                      {status.text}
+                    </span>
+                  )
                 )}
               </span>
             )}
@@ -495,7 +515,7 @@ function SourceRow({
           aria-expanded={open}
           aria-controls={detailsId}
           aria-label="Details"
-          className="grid w-11 shrink-0 place-items-center self-stretch rounded-[14px] text-fg-faint hover:text-fg"
+          className="grid w-11 shrink-0 place-items-center self-stretch rounded-card text-fg-faint hover:text-fg"
         >
           <CaretDownIcon className={cx("transition-transform duration-150 ease-out", open && "rotate-180")} />
         </button>
@@ -597,6 +617,8 @@ function FilterMenu<T extends string>({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Opens upward when the screen ends before the menu would.
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -620,6 +642,12 @@ function FilterMenu<T extends string>({
     setOpen(false);
     trigger.current?.focus();
   };
+  const show = () => {
+    const rect = trigger.current?.getBoundingClientRect();
+    const height = menu.current?.offsetHeight ?? 0;
+    if (rect) setUp(rect.bottom + 4 + height > window.innerHeight - 8 && rect.top - 4 - height >= 8);
+    setOpen(true);
+  };
 
   return (
     <div
@@ -634,11 +662,11 @@ function FilterMenu<T extends string>({
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
           e.preventDefault();
-          setOpen(true);
+          show();
         }}
         className={cx(
           "press relative flex h-11 items-center gap-1 rounded-full px-3 text-caption whitespace-nowrap",
@@ -675,8 +703,10 @@ function FilterMenu<T extends string>({
           list[to]?.focus();
         }}
         className={cx(
-          "absolute top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-[16px] bg-overlay p-1 shadow-overlay",
-          align === "start" ? "left-0 origin-top-left" : "right-0 origin-top-right",
+          // Solid: it opens inside the glass sheet, and glass inside glass can't see the page.
+          "absolute z-20 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-menu bg-overlay p-1 shadow-overlay",
+          up ? "bottom-full mb-1" : "top-full mt-1",
+          align === "start" ? (up ? "left-0 origin-bottom-left" : "left-0 origin-top-left") : up ? "right-0 origin-bottom-right" : "right-0 origin-top-right",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
           // Visible at once on open (only the fade and scale animate), or focus can't move in.
           "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:transition-[opacity,scale] data-open:duration-200 data-open:ease-snappy",
@@ -694,7 +724,7 @@ function FilterMenu<T extends string>({
                 onChange(c.value);
                 close();
               }}
-              className="flex h-9 w-full items-center gap-2 rounded-[8px] px-2 text-left text-body pointer-coarse:h-11 hover:bg-white/8 focus-visible:bg-white/8"
+              className="flex h-9 w-full items-center gap-2 rounded-control px-2 text-left text-body pointer-coarse:h-11 hover:bg-white/8 focus-visible:bg-white/8"
             >
               <span className="grid size-4 shrink-0 place-items-center text-accent">
                 {selected && <CheckIcon weight="bold" />}

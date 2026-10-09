@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { CheckCircleIcon, CloudCheckIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
@@ -13,16 +12,16 @@ import { art, getMeta, useAsync } from "../lib/cinemeta";
 import { Art } from "./artwork";
 import { Sheet } from "./sheet";
 import { Button, buttonClass, cx, IconButton, Spinner, EmptyState } from "./ui";
+import { toolbarItem } from "./watchStatus";
 
 type Item = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
-type Details = FunctionReturnType<typeof api.ratings.details>;
 const fieldClass = "min-h-11 w-full rounded-control bg-surface px-3 py-2 text-body text-fg outline-offset-2";
 
-export function RateButton({ item, className }: { item: Item; className?: string }) {
+export function RateButton({ item, variant = "pill", className }: { item: Item; variant?: "pill" | "toolbar"; className?: string }) {
   const { token } = useAuthed();
   const saved = useQuery(api.ratings.details, { token, id: item.id });
   const rate = useRate();
-  return <RateMenu item={item} variant="pill" className={className} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)} />;
+  return <RateMenu item={item} variant={variant} className={className} value={saved?.rating ?? null} loading={saved === undefined} onChange={(change) => rate({ id: item.id, type: item.type, name: item.name, poster: item.poster }, change)} />;
 }
 
 /** The dialog top layer stays reachable inside clipped heroes, rails and poster cards. */
@@ -33,12 +32,18 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
   size?: "sm" | "lg";
   align?: "center" | "end";
   loading?: boolean;
-  variant?: "icon" | "card" | "pill";
+  variant?: "icon" | "card" | "pill" | "toolbar";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); };
+  const triggerProps = {
+    "aria-haspopup": "dialog" as const, "aria-expanded": open, "aria-busy": loading || undefined, onClick: () => setOpen(true),
+    "aria-label": value !== null ? `Your rating: ${value} out of 10. Change your rating for ${item.name}` : `Rate ${item.name}`,
+    title: value !== null ? "Your rating" : "Rate it",
+  };
+  const star = <StarIcon weight={value !== null ? "fill" : "regular"} className={value !== null ? "text-accent" : undefined} />;
   return <>
     {variant === "card" ? <button ref={trigger} type="button"
       aria-label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
@@ -54,15 +59,17 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
           {value !== null && <CheckCircleIcon weight="fill" className="text-white" aria-label="Rated" />}
         </span>
       </span>
-      <span data-rating-title className="line-clamp-2 min-h-10 w-full text-body font-medium group-hover:text-accent">{item.name}</span>
+      <span data-rating-title className="line-clamp-2 min-h-10 w-full text-body font-medium underline-offset-4 group-hover:underline">{item.name}</span>
       <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
-    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} aria-haspopup="dialog" aria-expanded={open}
-      aria-busy={loading || undefined} onClick={() => setOpen(true)}
-      aria-label={value !== null ? `Your rating: ${value} out of 10. Change your rating for ${item.name}` : `Rate ${item.name}`}
-      title={value !== null ? "Your rating" : "Rate it"}
-      icon={<StarIcon weight={value !== null ? "fill" : "regular"} className={value !== null ? "text-accent" : undefined} />}>
+    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} icon={star} {...triggerProps}>
       {value !== null ? <span className="tabular-nums">{value}<span className="text-fg-muted">/10</span></span> : "Rate"}
-    </Button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
+    </Button> : variant === "toolbar" ? <button ref={trigger} type="button" {...triggerProps}
+      // Phones keep the score and drop the word, so the toolbar fits beside the status.
+      className={cx(toolbarItem, "pl-3.5", value === null ? "max-sm:w-10 max-sm:px-0" : "max-sm:pr-3.5", className)}>
+      <span className="inline-flex shrink-0 text-[20px]">{star}</span>
+      {value !== null ? <span className="tabular-nums">{value}<span className="text-fg-muted max-sm:sr-only">/10</span></span>
+        : <span className="max-sm:sr-only">Rate</span>}
+    </button> : <IconButton ref={trigger} label={value !== null ? `Your rating: ${value}/10. Rate ${item.name}` : `Rate ${item.name}`}
       size={size} tone="scrim" className="min-h-11 min-w-11" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading}
       onClick={() => setOpen(true)}>
       {value !== null ? <span className="text-caption font-semibold text-accent tabular-nums">{value}</span> : <StarIcon />}
@@ -71,15 +78,6 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
   </>;
 }
 
-function RatingEditor({ item, onClose, onSave }: { item: Item; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
-  const { token } = useAuthed();
-  const details = useQuery(api.ratings.details, { token, id: item.id });
-  if (details === undefined) return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
-    leading={<RatingPoster item={item} />}>
-    <div className="flex min-h-64 items-center justify-center gap-3"><Spinner /> Loading your rating…</div>
-  </Sheet>;
-  return <RatingForm item={item} details={details} onClose={onClose} onSave={onSave} />;
-}
 
 function RatingPoster({ item }: { item: Item }) {
   return <Art src={item.poster ?? art.poster(item.id)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-10 rounded-control img-outline" />;
@@ -95,38 +93,40 @@ function RatingChoices<T extends string>({ label, value, options, disabled, onCh
     {options.map((option) => <label key={option.value} className="relative block min-w-0 cursor-pointer">
       <input type="radio" name={name} value={option.value} checked={value === option.value} disabled={disabled}
         onChange={() => onChange(option.value)} className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-      <span className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-control px-1 text-caption @min-[320px]:flex-row font-medium text-fg-muted hover:bg-white/8 peer-checked:bg-fg peer-checked:text-page peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
+      <span className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-[8px] px-1 text-caption @min-[320px]:flex-row font-medium text-fg-muted hover:bg-white/8 hover:text-fg peer-checked:lens peer-checked:text-fg peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
         {option.icon && <option.icon className="shrink-0 text-[16px]" />}{option.label}
       </span>
     </label>)}
   </div>;
 }
 
-
-function RatingForm({ item, details, onClose, onSave }: {
-  item: Item; details: Details; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown>;
-}) {
+/** One sheet from the first frame: the form fills in under the same header once your rating arrives. */
+function RatingEditor({ item, onClose, onSave }: { item: Item; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
+  const { token } = useAuthed();
+  const details = useQuery(api.ratings.details, { token, id: item.id });
   const [scope, setScope] = useState<"show" | "season" | "episode">("show");
   const [season, setSeason] = useState(1);
   const [episode, setEpisode] = useState(1);
   const [draft, setDraft] = useState<number | null | undefined>(undefined);
-  const initialStatus = details.watchStatus === undefined ? details.state : details.watchStatus;
-  const [state, setState] = useState(initialStatus);
+  const initialStatus = details && (details.watchStatus === undefined ? details.state : details.watchStatus);
+  // Untouched until someone picks a status, so it shows the saved one whenever that arrives.
+  const [picked, setState] = useState<typeof initialStatus>(undefined);
+  const state = picked === undefined ? initialStatus : picked;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
   const meta = useAsync(item.type === "series" ? `meta:series:${item.id}` : null, () => getMeta("series", item.id));
   const seasons = [...new Set(meta.data?.videos?.map((v) => v.season) ?? [])];
   const episodes = meta.data?.videos?.filter((v) => v.season === season) ?? [];
-  const current = scope === "show" ? details.rating : details.parts.find((r) =>
-    r.season === season && r.episode === (scope === "episode" ? episode : undefined))?.rating ?? null;
+  const current = (scope === "show" ? details?.rating : details?.parts.find((r) =>
+    r.season === season && r.episode === (scope === "episode" ? episode : undefined))?.rating) ?? null;
   const value = draft === undefined ? current : draft;
   const chooseScope = (next: typeof scope) => { setScope(next); setDraft(undefined); setError(null); };
-  const syncNote = details.sync === "on"
+  const syncNote = details?.sync === "on"
     ? scope === "show" ? "Your exact score syncs to Simkl." : state === "rewatching" ? "This score stays in Krida. Simkl keeps the show as Watched, with your original history."
       : "This score stays in Krida. The watched season or episode syncs to Simkl."
-    : details.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
-      : details.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
+    : details?.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
+      : details?.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
         : "Saved in Krida. Connect Simkl in Settings to sync your history.";
   const save = async () => {
     if (sending.current) return;
@@ -151,8 +151,9 @@ function RatingForm({ item, details, onClose, onSave }: {
     </div>
   </div>;
   return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
-    leading={<RatingPoster item={item} />} footer={actions}>
-    <div className="@container flex flex-col gap-4" aria-busy={saving}>
+    leading={<RatingPoster item={item} />} footer={details && actions}>
+    {details === undefined ? <div className="flex min-h-64 items-center justify-center gap-3"><Spinner /> Loading your rating…</div>
+      : <div className="@container flex flex-col gap-4" aria-busy={saving}>
     {item.type === "series" && <div className="flex flex-col gap-3">
       <RatingChoices label="Rating scope" value={scope} disabled={saving} onChange={chooseScope}
         options={[{ value: "show", label: "Whole show" }, { value: "season", label: "Season" }, { value: "episode", label: "Episode" }]} />
@@ -185,7 +186,7 @@ function RatingForm({ item, details, onClose, onSave }: {
       <div role="group" aria-label="Score out of 10" className="grid grid-cols-5 rounded-card bg-surface @min-[244px]:gap-1 @min-[244px]:p-1">
         {Array.from({ length: 10 }, (_, i) => i + 1).map((score) => <button key={score} type="button" aria-label={`${score} out of 10`}
           aria-pressed={value === score} aria-disabled={saving} onClick={() => !saving && setDraft(score)}
-          className={cx("press min-h-11 rounded-control text-subhead font-medium tabular-nums outline-offset-2",
+          className={cx("press min-h-11 rounded-[8px] text-subhead font-medium tabular-nums outline-offset-2",
             value === score ? "bg-accent text-on-accent hover:bg-accent-hover" : "text-fg-muted hover:bg-white/8 hover:text-fg")}>
           {score}
         </button>)}
@@ -194,7 +195,7 @@ function RatingForm({ item, details, onClose, onSave }: {
     </div>
     {item.type === "series" ? <div className="flex flex-col gap-2">
       <p className="text-body font-medium">Watch status</p>
-      <RatingChoices label="Show status" value={state} disabled={saving} onChange={setState}
+      <RatingChoices label="Show status" value={state ?? null} disabled={saving} onChange={setState}
         options={WATCH_STATUSES} />
       <p className="min-h-8 text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
         : state === "rewatching" ? "Keeps your original episode history. Shows as Watched on Simkl."
@@ -206,7 +207,7 @@ function RatingForm({ item, details, onClose, onSave }: {
       <p>{syncNote}</p>
     </div>
     {details.syncError && <p role="alert" className="rounded-control bg-warning/10 p-3 text-caption text-warning">{details.syncError}</p>}
-    </div>
+    </div>}
   </Sheet>;
 }
 

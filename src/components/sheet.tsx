@@ -5,13 +5,16 @@ import { cx, IconButton } from "./ui";
 /**
  * A modal panel on <dialog>: focus moves in and returns to the trigger, the page behind is inert,
  * Escape and the backdrop close it. Bottom sheet on phones; from 768px a pane of glass floating at the right,
- * as tall as what's in it. `scroll={false}` hands scrolling to the children, for lists with a toolbar above.
+ * as tall as what's in it. `scroll={false}` hands scrolling to the children, for lists with a toolbar above; a
+ * side sheet like that is full height from the start, so the list arriving or filtering never resizes it.
+ * `descriptionAction` sits at the end of the description's line, outside what the dialog is described by.
  */
 export function Sheet({
   open,
   onClose,
   title,
   description,
+  descriptionAction,
   leading,
   children,
   footer,
@@ -23,6 +26,7 @@ export function Sheet({
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
+  descriptionAction?: ReactNode;
   leading?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
@@ -83,6 +87,7 @@ export function Sheet({
         variant === "side" &&
           "inset-x-0 top-auto bottom-0 max-h-[88dvh] w-full max-w-none rounded-t-sheet translate-y-6 data-shown:translate-y-0 " +
             "md:top-3 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100dvh-24px)] md:w-[460px] md:rounded-sheet md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
+        variant === "side" && !scroll && "h-[88dvh] md:h-[calc(100dvh-24px)]",
         variant === "center" &&
           cx(
             "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] rounded-sheet scale-95 data-shown:scale-100",
@@ -94,7 +99,12 @@ export function Sheet({
         {leading && <div className="shrink-0">{leading}</div>}
         <div className={cx("min-w-0 flex-1", !!leading && "self-center")}>
           <h2 id={titleId} className="text-title font-semibold">{title}</h2>
-          {description && <div id={descriptionId} className="mt-1 text-body text-fg-muted">{description}</div>}
+          {description && (
+            <div className="mt-1 flex items-center gap-2">
+              <div id={descriptionId} className="min-w-0 flex-1 text-body text-fg-muted">{description}</div>
+              {descriptionAction}
+            </div>
+          )}
         </div>
         <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2 min-h-11 min-w-11">
           <XIcon />
