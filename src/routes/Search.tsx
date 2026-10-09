@@ -79,10 +79,18 @@ export function Search() {
   const editTags = (edit: (t: Tags) => Tags) => setQuery(formatTags(edit(typedTags ?? { genres: [] })));
   const visible = useCallback((r: Result) => filter === "all" || r.type === filter, [filter]);
 
+  const underField = !input.trim() ? (
+    recent.length > 0 && <RecentLine recent={recent} onPick={setQuery} onClear={clearRecent} />
+  ) : (
+    // Once the search reads as tags, the bar moves under their heading, beside Movies or Shows.
+    !browsing && !tags && looksLikeTags(input) && <TagBar tags={typedTags} onEdit={editTags} />
+  );
+
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="sr-only">Search</h1>
-      <div className="flex flex-col gap-3">
+      {/* From 768px the field is the nav's, so with nothing under it this is only on phones. */}
+      <div className={cx("flex flex-col gap-3", !underField && "md:hidden")}>
         <form
           role="search"
           onSubmit={(e) => {
@@ -131,11 +139,7 @@ export function Search() {
             </IconButton>
           )}
         </form>
-        {!input.trim() ? (
-          <RecentLine recent={recent} onPick={setQuery} onClear={clearRecent} />
-        ) : (
-          !browsing && looksLikeTags(input) && <TagBar tags={typedTags} onEdit={editTags} />
-        )}
+        {underField}
       </div>
 
       {browsing ? (
@@ -143,6 +147,8 @@ export function Search() {
       ) : tags ? (
         <TagResults
           tags={tags}
+          typed={typedTags}
+          onEdit={editTags}
           found={found}
           onType={(type) => setQuery(formatTags({ ...tags, type: type === "all" ? undefined : type }))}
         />
@@ -155,7 +161,20 @@ export function Search() {
 }
 
 /** What a tag query found: a heading that says what Krida understood, Movies or Shows, and the grid. */
-function TagResults({ tags, found, onType }: { tags: Tags; found: SearchState; onType: (type: Filter) => void }) {
+function TagResults({
+  tags,
+  typed,
+  onEdit,
+  found,
+  onType,
+}: {
+  tags: Tags;
+  /** The tags as typed so far, which the chips follow before the search catches up. */
+  typed: Tags | null;
+  onEdit: (edit: (t: Tags) => Tags) => void;
+  found: SearchState;
+  onType: (type: Filter) => void;
+}) {
   const items = found.data?.genre?.results;
   // A title that is also named like the tags ("Scary Movie") comes first, in a row of its own. Only
   // from Krida's server: the Cinemeta fallback matches loosely.
@@ -164,23 +183,29 @@ function TagResults({ tags, found, onType }: { tags: Tags; found: SearchState; o
   return (
     <>
       {named.length > 0 && <TitleRail title="Titles with this name" items={named} />}
-      <section className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <section className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-title font-semibold md:text-display">{tagsTitle(tags)}</h2>
+            <h2 className="text-title font-semibold text-balance md:text-display">{tagsTitle(tags)}</h2>
             <p role="status" className="h-5 text-body text-fg-muted">
               {found.error ? "" : found.loading ? "Finding them on TMDB…" : order}
             </p>
           </div>
-          <Segmented
-            label="Movies or shows"
-            value={tags.type ?? "all"}
-            onChange={onType}
-            options={[
-              { value: "all", label: "All" },
-              { value: "movie", label: "Movies" },
-              { value: "series", label: "Shows" },
-            ]}
+          <TagBar
+            tags={typed ?? tags}
+            onEdit={onEdit}
+            end={
+              <Segmented
+                label="Movies or shows"
+                value={tags.type ?? "all"}
+                onChange={onType}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "movie", label: "Movies" },
+                  { value: "series", label: "Shows" },
+                ]}
+              />
+            }
           />
         </div>
         {found.error ? (
