@@ -155,12 +155,12 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
   const { entry, go, panelOpen, unread, loading } = usePartyEntry();
   if (loading) return null;
   const base = cx(
-    // Below 1024px only the faces or icon show, so the search field keeps its room.
-    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-2 text-body font-medium text-fg hover:bg-white/8",
-    compact ? "pr-2" : "max-lg:pr-2 lg:pr-4",
+    // Below 1024px, or below 1280px beside the docked Party panel, only the faces or icon show, so the dock fits.
+    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-2 text-body font-medium text-fg",
+    compact ? "pr-2" : "max-lg:pr-2 lg:pr-4 [html[data-dock]_&]:max-xl:pr-2",
   );
   const label = (children: ReactNode) => (
-    <span className="fold max-lg:hidden" data-folded={compact || undefined}>
+    <span className="fold max-lg:hidden [html[data-dock]_&]:max-xl:hidden" data-folded={compact || undefined}>
       <span className="truncate pl-2">{children}</span>
     </span>
   );
@@ -171,7 +171,9 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     return (
       <button
         onClick={go}
-        className={cx(base, panelOpen && "bg-white/16! hover:bg-white/20!")}
+        // The dock's lens sits here while the panel is open.
+        data-lens="party"
+        className={cx(base, !panelOpen && "hover:bg-white/8")}
         aria-expanded={panelOpen}
         aria-controls="party-panel"
         aria-label={`Party, ${whatLabel(party.media)}${news ? `, ${unread} new message${unread === 1 ? "" : "s"}` : ""}`}
@@ -191,7 +193,7 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     const names = room.members.map((m) => m.name).join(" and ");
     const what = room.media ? `is watching ${room.media.name}` : "is in a party";
     return (
-      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "pr-[7px]!")}>
+      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "pr-[7px]! hover:bg-white/8")}>
         <Avatar name={room.members[0].name} hue={room.members[0].hue} size={30} className="ring-2 ring-success" />
         {label(<>{names} <span className="text-fg-muted">{what}</span></>)}
         <span className="ml-2 grid h-8 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
@@ -204,7 +206,7 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     <button
       onClick={go}
       aria-label={friend ? `Watch with ${friend.name}` : "Watch together"}
-      className={cx(base, "pl-[15px]! text-fg-muted hover:text-fg", compact ? "pr-[15px]!" : "max-lg:pr-[15px]!")}
+      className={cx(base, "pl-[15px]! text-fg-muted hover:bg-white/8 hover:text-fg", compact ? "pr-[15px]!" : "max-lg:pr-[15px]! [html[data-dock]_&]:max-xl:pr-[15px]!")}
     >
       <PopcornIcon aria-hidden className="shrink-0 text-[20px]" />
       {label(friend ? `Watch with ${friend.name}` : "Watch together")}

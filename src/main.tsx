@@ -156,7 +156,7 @@ createRoot(document.getElementById("root")!).render(
               theme="dark"
               position="bottom-right"
               offset={{ bottom: 96, right: "calc(24px + var(--dock-width, 0px))" }}
-              mobileOffset={{ bottom: 100 }}
+              mobileOffset={{ bottom: "calc(88px + env(safe-area-inset-bottom))" }}
               toastOptions={{
                 className: "glass-thick! text-fg! border-0! rounded-[20px]! font-sans!",
               }}

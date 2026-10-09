@@ -50,6 +50,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const rest = useRef<{ start: number; end: number } | null>(null);
   const flight = useRef<{ starts: number[]; ends: number[]; t0: number; animation: Animation } | null>(null);
   const last = useRef(active);
+  const mounted = useRef(false);
 
   useLayoutEffect(() => {
     const root = ref.current;
@@ -93,6 +94,12 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     };
 
     const el = find();
+    // Mounting with an item already selected (a tab bar in a sheet that just opened), the lens is simply there.
+    if (!mounted.current && el) {
+      lens.style.transition = "none";
+      requestAnimationFrame(() => lens.style.removeProperty("transition"));
+    }
+    mounted.current = true;
     setShown(!!el);
     if (!el) rest.current = null;
     else {

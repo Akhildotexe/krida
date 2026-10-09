@@ -62,7 +62,7 @@ export function ProfileGate() {
 function BackendSwitch() {
   return (
     <div className="flex w-full flex-col items-center gap-3 text-center">
-      <div role="radiogroup" aria-label="Which account to use in this preview" className="glass flex rounded-full p-1">
+      <div role="radiogroup" aria-label="Which account to use in this preview" className="flex rounded-full bg-surface p-1 shadow-raised">
         {(
           [
             ["preview", "Preview profiles"],

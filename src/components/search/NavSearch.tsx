@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
@@ -13,7 +13,7 @@ import { Art } from "../artwork";
 import { cx, Kbd, Spinner } from "../ui";
 import { useAnchorRect } from "../../lib/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
-import { paramsFor, useSearch } from "./useSearch";
+import { useSearch } from "./useSearch";
 import { useSearchDraft } from "./draft";
 
 type Kind = Result["type"];
@@ -99,7 +99,6 @@ export function NavSearch({
   const { token } = useAuthed();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useSearchDraft();
   const [focused, setFocused] = useState(false);
   const [selection, setSelection] = useState({ key: "", index: -1 });
@@ -111,7 +110,6 @@ export function NavSearch({
   useSearchShortcut();
 
   const onSearchPage = pathname === "/search";
-  const browsing = onSearchPage && !params.get("q") && !params.get("genre");
   const q = draft.trim();
   const open = focused && !onSearchPage;
   // On the Search page the page's own field (right above the results) is the one you type in.
@@ -192,13 +190,6 @@ export function NavSearch({
       else input.current?.blur();
       return;
     }
-    if (onSearchPage) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        setParams(paramsFor(q), { replace: true });
-      }
-      return;
-    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -228,7 +219,7 @@ export function NavSearch({
       aria-selected={i === active}
       onClick={() => choose(options[i])}
       onMouseMove={() => i !== active && setActive(i)}
-      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-2.5 py-2", i === active && "bg-white/8", className)}
+      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "bg-white/8", className)}
     >
       {children}
     </div>
@@ -265,8 +256,9 @@ export function NavSearch({
           } else input.current?.focus();
         }}
         className={cx(
-          "press-soft flex h-[46px] cursor-text items-center rounded-full pr-1 pl-[15px]",
-          expanded ? "text-fg" : "text-fg-muted hover:text-fg",
+          "flex h-[46px] cursor-text items-center rounded-full pr-1 pl-[15px]",
+          // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
+          expanded ? "text-fg ring-1 ring-white/15 ring-inset" : "press-soft text-fg-muted hover:text-fg",
         )}
       >
         <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[20px]" weight={onSearchPage ? "bold" : "regular"} />
@@ -300,18 +292,18 @@ export function NavSearch({
           spellCheck={false}
           className={cx(
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
-            "transition-[width,opacity,padding] duration-[380ms] ease-spring",
-            expanded ? "w-70 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
+            "transition-[width,opacity,padding] duration-[380ms] ease-spring motion-reduce:duration-[1ms]",
+            // 296px makes the open dock 440px, the width of the suggestions above it.
+            expanded ? "w-74 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
           )}
         />
-        {draft && !onSearchPage && (
+        {draft && (
           <button
             type="button"
             aria-label="Clear search"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setDraft("");
-              if (onSearchPage) setParams(paramsFor(""), { replace: true });
               input.current?.focus();
             }}
             className="grid size-8 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-white/10 hover:text-fg"
@@ -327,30 +319,39 @@ export function NavSearch({
           onClick={() => setDraft("")}
           aria-label="Browse genres, languages and trending"
           title="Browse"
-          aria-current={browsing ? "page" : undefined}
-          className={cx(
-            "grid size-9 shrink-0 place-items-center rounded-full text-[18px]",
-            browsing ? "bg-white/12 text-fg" : "text-fg-muted hover:bg-white/10 hover:text-fg",
-          )}
+          className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"
         >
-          <SquaresFourIcon weight={browsing ? "fill" : "regular"} />
+          <SquaresFourIcon />
         </Link>
           </span>
         </span>
       </form>
 
-      {open && createPortal(<div aria-hidden className="fixed inset-0 z-30 bg-page/45" />, document.body)}
-      {open && dock && createPortal(
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              key="scrim"
+              aria-hidden
+              className="fixed inset-0 z-30 bg-page/45"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transition: { duration: 0.15 } }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+            />
+          )}
+          {open && dock && (
         <motion.div
+          key="panel"
           // Keeps the cursor in the field while rows are clicked.
           onMouseDown={(e) => e.preventDefault()}
           initial={{ opacity: 0, scale: 0.97, y: 8 }}
-          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.3, bounce: 0.2 } }}
-          className="glass-thick fixed z-50 origin-bottom -translate-x-1/2 overflow-y-auto overscroll-contain rounded-[28px] p-2"
+          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+          className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"
           style={{
             bottom: window.innerHeight - dock.top + 10,
-            left: dock.left + dock.width / 2,
-            width: Math.max(dock.width, 440),
+            left: dock.left,
+            width: dock.width,
             maxHeight: dock.top - 24,
           }}
         >
@@ -453,7 +454,9 @@ export function NavSearch({
               )}
             </div>
           )}
-        </motion.div>,
+        </motion.div>
+          )}
+        </AnimatePresence>,
         document.body,
       )}
     </div>

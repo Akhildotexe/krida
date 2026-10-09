@@ -244,6 +244,19 @@ html[data-surfaces="solid"] :is(.glass, .glass-thick, .glass.refract[data-lensed
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* Toasts get their glass from the toaster's options, with !important to beat Sonner's own styles. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-sonner-toast] {
+    background: var(--color-overlay) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+html[data-surfaces="solid"] [data-sonner-toast] {
+  background: var(--color-overlay) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
 
 /* The selected item's highlight in tab bars and segmented controls: a lit drop of glass (see lens.tsx). */
 @utility lens {

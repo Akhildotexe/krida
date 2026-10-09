@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeftIcon,
   BooksIcon,
@@ -96,14 +96,14 @@ export function TopNav() {
     <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-0 z-40">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them. */}
       <div aria-hidden className="absolute inset-x-0 top-0 h-24 bg-linear-to-b from-page/80 via-page/40 to-transparent" />
-      <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-8">
+      <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-12">
         <BackButton />
         <Link
           to="/"
           aria-label="Krida home"
           tabIndex={scrolled ? -1 : undefined}
           className={cx(
-            "flex h-10 items-center rounded-control px-1 text-title transition-[opacity,translate] duration-300 ease-snappy",
+            "-ml-1 flex h-10 items-center rounded-control px-1 text-title transition-[opacity,translate] duration-300 ease-snappy",
             scrolled ? "pointer-events-none -translate-y-2 opacity-0" : "pointer-events-auto",
           )}
         >
@@ -141,7 +141,11 @@ function BackButton() {
   const topLevel = ["/", "/search", "/library", "/settings"].includes(pathname);
   if (topLevel) return null;
   return (
-    <IconButton label="Back" tone="glass" className="pointer-events-auto" onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
+    <IconButton
+      label="Back"
+      tone="glass"
+      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.5)]"
+      onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
       <ArrowLeftIcon />
     </IconButton>
   );
@@ -150,29 +154,28 @@ function BackButton() {
 /**
  * The nav on wide screens: one glass dock at the bottom, the same on every page, like the tab bar on
  * phones. Home and Library, search (it stretches into the field and the rest folds away while you type),
- * the party and you. Scrolling down folds the labels; scrolling up, hovering or focusing opens it.
+ * the party and you. Scrolling down folds the labels; scrolling up or reaching it with the keyboard opens it.
+ * Hovering doesn't: the dock would grow around its centre and slide the item you aimed at from under the pointer.
  */
 export function NavDock() {
   const place = usePlace();
   const down = useScrollingDown();
   const [typing, setTyping] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [focusWithin, setFocusWithin] = useState(false);
-  const compact = down && !hovered && !typing && !menuOpen && !focusWithin;
+  const [keyboard, setKeyboard] = useState(false);
+  const compact = down && !typing && !keyboard;
   const [pressed, press] = usePressed();
+  const { entry, panelOpen } = usePartyEntry();
+  const party = entry.kind === "mine" && panelOpen ? "party" : null;
   // While you type, everything but search folds away, and so does a lens sitting on it.
-  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing && place !== "search" ? null : (pressed ?? place));
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(typing && place !== "search" ? null : (pressed ?? party ?? place));
 
   return (
     <nav
       aria-label="Main"
       // w-max: centred with left 50%, it would otherwise get only half the window and squeeze its labels.
-      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 md:block"
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      onFocus={() => setFocusWithin(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocusWithin(false)}
+      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max max-w-[calc(100vw-var(--dock-width,0px)-32px)] -translate-x-1/2 md:block"
+      onFocus={(e) => setKeyboard(e.target.matches(":focus-visible"))}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setKeyboard(false)}
     >
       {/* A little darker than buttons on artwork: its labels read over the brightest poster in a row. */}
       <div ref={ref} className="glass refract relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.5)]">
@@ -189,7 +192,7 @@ export function NavDock() {
           <PartyNavButton compact={compact} />
         </Fold>
         <Fold folded={typing}>
-          <ProfileMenu anchor={ref} onOpenChange={setMenuOpen} />
+          <ProfileMenu />
         </Fold>
       </div>
     </nav>
@@ -220,6 +223,7 @@ function DockLink({
       end={end}
       data-lens={id}
       onClick={() => onPress(id)}
+      title={compact ? label : undefined}
       className={({ isActive }) =>
         cx("press relative flex h-[46px] items-center rounded-full px-[15px] font-medium", isActive ? "text-fg" : "text-fg-muted hover:text-fg")
       }
@@ -227,30 +231,28 @@ function DockLink({
       {({ isActive }) => (
         <>
           <Icon aria-hidden size={20} weight={isActive ? "fill" : "regular"} className="shrink-0" />
+          {/* Folded, the label stays in the accessibility tree, so it's still the link's name. */}
           <span className="fold" data-folded={compact || undefined}>
             <span className="pl-2">{label}</span>
           </span>
-          {compact && <span className="sr-only">{label}</span>}
         </>
       )}
     </NavLink>
   );
 }
 
-function ProfileMenu({ anchor, onOpenChange }: { anchor: React.RefObject<HTMLElement | null>; onOpenChange: (open: boolean) => void }) {
+function ProfileMenu() {
   const { me, signOut } = useSession();
   const navigate = useNavigate();
-  // Settings lives in this menu, so the menu shows where you are while you're there.
-  const inSettings = useLocation().pathname === "/settings";
-  const [open, setOpenState] = useState(false);
-  const [button, setButton] = useState<DOMRect | null>(null);
+  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const dock = useAnchorRect(anchor, open);
-  const setOpen = (value: boolean) => {
-    if (value) setButton(trigger.current?.getBoundingClientRect() ?? null);
-    setOpenState(value);
-    onOpenChange(value);
+  // Following the button keeps the menu over it if the dock changes shape while it's open.
+  const at = useAnchorRect(trigger, open);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
   };
 
   useEffect(() => {
@@ -259,24 +261,36 @@ function ProfileMenu({ anchor, onOpenChange }: { anchor: React.RefObject<HTMLEle
       const t = e.target as Node;
       if (!menu.current?.contains(t) && !trigger.current?.contains(t)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    };
     document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  });
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+  // Focus goes into the menu once it's on screen, so arrow keys and Tab work from the first item.
+  const shown = open && !!at;
+  useEffect(() => {
+    if (shown) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [shown]);
 
   if (!me) return null;
   const go = (to: string) => {
-    setOpen(false);
+    close(false);
     navigate(to);
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const to =
+      e.key === "ArrowDown" ? (i + 1) % items.length
+        : e.key === "ArrowUp" ? (i - 1 + items.length) % items.length
+          : e.key === "Home" ? 0
+            : e.key === "End" ? items.length - 1
+              : null;
+    if (to !== null) {
+      e.preventDefault();
+      items[to]?.focus();
+    } else if (e.key === "Escape" || e.key === "Tab") {
+      e.preventDefault();
+      close();
+    }
   };
 
   return (
@@ -290,53 +304,57 @@ function ProfileMenu({ anchor, onOpenChange }: { anchor: React.RefObject<HTMLEle
         onClick={() => setOpen(!open)}
         className={cx("press relative flex h-[46px] items-center rounded-full px-1.5", open ? "bg-white/10" : "hover:bg-white/8")}
       >
-        <Avatar name={me.name} hue={me.hue} size={36} className={cx(inSettings && "ring-2 ring-accent ring-offset-2 ring-offset-page")} />
+        <Avatar name={me.name} hue={me.hue} size={36} />
       </button>
-      {open &&
-        dock &&
-        button &&
-        createPortal(
-          <motion.div
-            ref={menu}
-            role="menu"
-            initial={{ opacity: 0, scale: 0.95, y: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.3, bounce: 0.2 } }}
-            className="glass-thick fixed z-50 w-60 origin-bottom rounded-sheet p-1.5"
-            style={{
-              bottom: window.innerHeight - dock.top + 10,
-              left: Math.min(window.innerWidth - 16 - 240, Math.max(16, button.left + button.width / 2 - 120)),
-            }}
-          >
-            <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
-              <Avatar name={me.name} hue={me.hue} size={32} />
-              <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
-            </div>
-            <div className="mb-1 h-px bg-line" />
-            <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
-              Settings
-            </MenuItem>
-            <MenuItem
-              icon={<UserSwitchIcon />}
-              onClick={() => {
-                setOpen(false);
-                void signOut();
+      {createPortal(
+        <AnimatePresence>
+          {open && at && (
+            <motion.div
+              ref={menu}
+              role="menu"
+              aria-label={me.name}
+              onKeyDown={onKeyDown}
+              initial={{ opacity: 0, scale: 0.96, y: 6 }}
+              animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+              exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+              className="glass-thick fixed z-50 w-60 origin-bottom rounded-sheet p-1.5"
+              style={{
+                bottom: window.innerHeight - at.top + 18,
+                left: Math.min(window.innerWidth - 16 - 240, Math.max(16, at.left + at.width / 2 - 120)),
               }}
             >
-              Switch profile
-            </MenuItem>
-            <div className="my-1 h-px bg-line" />
-            <MenuItem
-              icon={<SignOutIcon />}
-              onClick={() => {
-                setOpen(false);
-                void signOut();
-              }}
-            >
-              Sign out
-            </MenuItem>
-          </motion.div>,
-          document.body,
-        )}
+              <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
+                <Avatar name={me.name} hue={me.hue} size={32} />
+                <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
+              </div>
+              <div className="mb-1 h-px bg-line" />
+              <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
+                Settings
+              </MenuItem>
+              <MenuItem
+                icon={<UserSwitchIcon />}
+                onClick={() => {
+                  close(false);
+                  void signOut();
+                }}
+              >
+                Switch profile
+              </MenuItem>
+              <div className="my-1 h-px bg-line" />
+              <MenuItem
+                icon={<SignOutIcon />}
+                onClick={() => {
+                  close(false);
+                  void signOut();
+                }}
+              >
+                Sign out
+              </MenuItem>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </>
   );
 }
@@ -345,8 +363,9 @@ function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children
   return (
     <button
       role="menuitem"
+      tabIndex={-1}
       onClick={onClick}
-      className="flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-body text-fg-muted hover:bg-white/8 hover:text-fg"
+      className="flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-body text-fg-muted outline-offset-[-2px] hover:bg-white/8 hover:text-fg focus-visible:bg-white/8 focus-visible:text-fg"
     >
       <span className="text-[18px]">{icon}</span>
       {children}
@@ -369,7 +388,7 @@ export function BottomNav() {
   const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place));
   const drag = useRef<{ x: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
-  const tab = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium";
+  const tab = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium";
 
   const itemAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-lens]") ?? null;
 
@@ -459,12 +478,8 @@ export function BottomNav() {
             onClick={() => press("you")}
             className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
           >
-            {({ isActive }) => (
-              <>
-                {me && <Avatar name={me.name} hue={me.hue} size={22} className={isActive ? "ring-2 ring-accent" : ""} />}
-                You
-              </>
-            )}
+            {me && <Avatar name={me.name} hue={me.hue} size={22} />}
+            You
           </NavLink>
         </li>
       </ul>

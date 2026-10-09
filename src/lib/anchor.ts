@@ -15,6 +15,8 @@ export function useAnchorRect(anchor: RefObject<HTMLElement | null>, active: boo
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
+      // A reopen starts from where it is then, not where it was last time.
+      setRect(null);
     };
   }, [anchor, active]);
   return active ? rect : null;
