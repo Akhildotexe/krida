@@ -52,6 +52,9 @@ function playFile(slot: HTMLElement, url: string, events: TrailerEvents) {
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
+  // Nothing of the browser's own over it either.
+  video.disablePictureInPicture = true;
+  video.disableRemotePlayback = true;
   video.className = FILE_CLASS;
   video.src = `${url}#t=${START_SECONDS}`;
   // Released, it goes quiet: pausing it on the way out isn't news for whatever plays next.

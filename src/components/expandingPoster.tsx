@@ -8,11 +8,9 @@ import { AmbientTrailer } from "./ambientTrailer";
 import { POSTER_WIDTH } from "./rail";
 import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx, IconButton, Spinner } from "./ui";
-import { art, getMeta, useAsync, type MediaType } from "../lib/cinemeta";
-import { trailerIds } from "../lib/trailers";
+import { art, type MediaType } from "../lib/cinemeta";
 import { warmYouTube } from "../lib/trailerPlayer";
-import { useTrailerSources } from "../lib/trailerSources";
-import { needsMeta } from "../lib/warmRow";
+import { useTitleTrailer } from "../lib/trailerSources";
 import { usePrefetchTitle } from "../lib/prefetch";
 import { useWarmOnHover, type Media } from "../lib/play";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
@@ -117,11 +115,7 @@ export function ExpandingPoster({
   const [sound, setSound] = useTrailerSound();
   useMarkPreview(open);
 
-  const meta = useAsync(warm && needsMeta(item) ? `meta:${item.type}:${item.id}` : null, () => getMeta(item.type, item.id));
-  const youtube = item.trailer ? [item.trailer] : meta.data ? trailerIds(meta.data) : [];
-  // Anime knows its IMDb id once its details are in; null when it has none.
-  const imdbId = item.id.startsWith("tt") ? item.id : meta.data ? (meta.data.imdb_id ?? null) : meta.error ? null : undefined;
-  const sources = useTrailerSources(warm ? imdbId : undefined, youtube, FILE_HEIGHT);
+  const { sources, meta } = useTitleTrailer(item, FILE_HEIGHT, warm);
   const onYouTube = sources?.[0]?.kind === "youtube";
   const hasScores = !!score && cardScores(score).length > 0;
   const poster = item.poster ?? art.poster(item.id);

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useConvex, type ConvexReactClient } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { getMeta, useAsync, type MediaType } from "./cinemeta";
 import { useSession } from "./session";
+import { trailerIds } from "./trailers";
 import type { TrailerSource } from "./trailerPlayer";
 
 type TrailerFile = { height: number; url: string };
@@ -20,7 +22,7 @@ let batch: Map<string, (files: TrailerFile[]) => void> | null = null;
  * A title's IMDb trailer files (none when it has no trailer or IMDb can't be reached), kept until their links
  * expire. Titles asked for in the same moment (a row coming into reach) go in one request.
  */
-export function imdbTrailer(convex: ConvexReactClient, token: string, id: string): Promise<TrailerFile[]> {
+function imdbTrailer(convex: ConvexReactClient, token: string, id: string): Promise<TrailerFile[]> {
   const hit = known.get(id);
   if (hit && hit.expires > Date.now()) return Promise.resolve(hit.files);
   let ask = asking.get(id);
@@ -61,11 +63,8 @@ export function useAskImdb() {
   return (id: string) => (token ? imdbTrailer(convex, token, id) : Promise.resolve(NONE));
 }
 
-/**
- * What a title's muted trailer plays, best first: IMDb's file at about `height`, then YouTube. `imdbId` null
- * means the title has none; undefined means it isn't known yet. Undefined until IMDb has answered.
- */
-export function useTrailerSources(imdbId: string | null | undefined, youtube: string[], height: number) {
+/** IMDb's trailer files for a title: none when it has none (`imdbId` null), undefined until known. */
+function useImdbFiles(imdbId: string | null | undefined) {
   const convex = useConvex();
   const { token } = useSession();
   const [answer, setAnswer] = useState<{ id: string; files: TrailerFile[] }>();
@@ -77,12 +76,29 @@ export function useTrailerSources(imdbId: string | null | undefined, youtube: st
       alive = false;
     };
   }, [convex, token, imdbId]);
-  const files = imdbId === null ? NONE : answer && answer.id === imdbId ? answer.files : undefined;
-  const key = youtube.join();
-  return useMemo((): TrailerSource[] | undefined => {
+  return imdbId === null ? NONE : answer && answer.id === imdbId ? answer.files : undefined;
+}
+
+/**
+ * What a title's muted trailer plays, best first: IMDb's file at about `height`, then YouTube (the id its row
+ * carries, else Cinemeta's). Its details are fetched only when needed: anime for its IMDb id (and backdrop), and
+ * a title IMDb has no trailer for, for YouTube's. Nothing is asked until `enabled`. Sources are undefined
+ * until IMDb has answered; the details come back too, for anime's backdrop.
+ */
+export function useTitleTrailer(item: { id: string; type: MediaType; trailer?: string } | undefined, height: number, enabled: boolean) {
+  const on = enabled && !!item;
+  const imdb = !!item?.id.startsWith("tt");
+  const direct = useImdbFiles(on && imdb ? item.id : undefined);
+  const needMeta = on && (!imdb || (!item.trailer && direct?.length === 0));
+  const meta = useAsync(needMeta ? `meta:${item.type}:${item.id}` : null, () => getMeta(item!.type, item!.id));
+  const linked = useImdbFiles(on && !imdb ? (meta.data ? (meta.data.imdb_id ?? null) : meta.error ? null : undefined) : undefined);
+  const files = imdb ? direct : linked;
+  const youtube = (item?.trailer ? [item.trailer] : meta.data ? trailerIds(meta.data) : []).join();
+  const sources = useMemo((): TrailerSource[] | undefined => {
     if (!files) return undefined;
     // The smallest file at least this tall, or the largest there is.
     const file = files.find((f) => f.height >= height) ?? files.at(-1);
-    return [...(file ? [{ kind: "file" as const, url: file.url }] : []), ...key.split(",").filter(Boolean).map((id) => ({ kind: "youtube" as const, id }))];
-  }, [files, height, key]);
+    return [...(file ? [{ kind: "file" as const, url: file.url }] : []), ...youtube.split(",").filter(Boolean).map((id) => ({ kind: "youtube" as const, id }))];
+  }, [files, height, youtube]);
+  return { sources, meta };
 }

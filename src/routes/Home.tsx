@@ -8,13 +8,12 @@ import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, SpeakerHighIco
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
-import { art, getMeta, nextEpisode, useAsync, type MediaType } from "../lib/cinemeta";
+import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
-import { trailerIds } from "../lib/trailers";
-import { useTrailerSources } from "../lib/trailerSources";
+import { useTitleTrailer } from "../lib/trailerSources";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
 import { Art, TitleArt } from "../components/artwork";
@@ -177,12 +176,7 @@ function Hero({ slides }: { slides: Slide[] }) {
   // A title slide's trailer plays muted behind it. Not for where you left off: you know that one.
   const trailersOn = useAmbientTrailers("(min-width: 768px)");
   const title = current.kind === "title" ? current.item : undefined;
-  const shipped = trailersOn ? title?.trailer : undefined;
-  const meta = useAsync(trailersOn && title && !shipped ? `meta:${title.type}:${title.id}` : null, () => getMeta(title!.type, title!.id));
-  const youtube = useMemo(() => (shipped ? [shipped] : meta.data ? trailerIds(meta.data) : []), [shipped, meta.data]);
-  // IMDb's file first. Anime knows its IMDb id once its details are in; null when it has none.
-  const imdbId = !trailersOn || !title ? undefined : title.id.startsWith("tt") ? title.id : meta.data ? (meta.data.imdb_id ?? null) : meta.error ? null : undefined;
-  const sources = useTrailerSources(imdbId, youtube, HERO_FILE_HEIGHT);
+  const { sources } = useTitleTrailer(title, HERO_FILE_HEIGHT, trailersOn);
   const [trailer, setTrailer] = useState(false);
   // Once a slide's trailer has shown, the slide waits for it to end, even while it's paused.
   const [heldFor, setHeldFor] = useState<string>();
