@@ -11,7 +11,7 @@ const password = process.env.KRIDA_QA_PASSWORD;
 const qa = /^(Party|Nav)-QA-/;
 if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !qa.test(nameA) || !qa.test(nameB) || !password)
   throw new Error("Use a local dev URL, two Party-QA-* or Nav-QA-* profiles and KRIDA_QA_PASSWORD.");
-const out = ".critly/local/party-panel";
+const out = ".artifacts/party-panel";
 await mkdir(out, { recursive: true });
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });

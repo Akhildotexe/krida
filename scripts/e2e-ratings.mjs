@@ -8,7 +8,7 @@ const profile = process.argv[3] ?? "Ratings-QA-October7";
 const password = process.env.KRIDA_QA_PASSWORD;
 if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !profile.startsWith("Ratings-QA-") || !password)
   throw new Error("Use a local dev URL, a Ratings-QA-* profile and KRIDA_QA_PASSWORD.");
-const out = ".critly/local/ratings-check";
+const out = ".artifacts/ratings-check";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

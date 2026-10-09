@@ -8,7 +8,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { ConvexHttpClient } from "convex/browser";
 
-const [base = "http://localhost:5173", nameA = "Nav-QA-A", nameB = "Nav-QA-B", out = ".critly/local/nav-party", phase = "all"] =
+const [base = "http://localhost:5173", nameA = "Nav-QA-A", nameB = "Nav-QA-B", out = ".artifacts/nav-party", phase = "all"] =
   process.argv.slice(2);
 const password = process.env.KRIDA_QA_PASSWORD;
 const qa = /^(Nav|Party)-QA-/;

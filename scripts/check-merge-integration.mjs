@@ -6,7 +6,7 @@ import path from "node:path";
 import { rolldown } from "rolldown";
 import { getFunctionName } from "convex/server";
 
-const out = path.resolve(".critly/local/merge-check");
+const out = path.resolve(".artifacts/merge-check");
 await mkdir(out, { recursive: true });
 const bundle = await rolldown({
   input: { rooms: "convex/rooms.ts", sources: "convex/sources.ts", rank: "convex/lib/rank.ts" },

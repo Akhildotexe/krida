@@ -15,7 +15,7 @@ It is a Netflix-style app on top of Stremio-style sources:
 - **Live:** https://krida-tv.vercel.app. Repo `kausthubh-coder/krida`; pushing to `main` deploys the frontend on Vercel.
   Convex prod is `marvelous-hare-564`, dev is `bold-stingray-467`.
 
-Product feel (who uses it, how it should feel, rules) lives in `.critly/intent.md`. Read it before any UI work.
+Product feel (who uses it, how it should feel, rules) lives in `docs/product-feel.md`. Read it before any UI work.
 
 ## Stack
 
@@ -293,8 +293,8 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
   - TMDB: no daily cap, but cache id mappings (`server/titles.ts` keeps them in the runtime cache).
 - **Simkl redirect URLs** registered on the Simkl app are exactly `https://krida-tv.vercel.app/connect/simkl` and
   `http://localhost/connect/simkl`. Local dev on :5173 can start the flow but can't finish it.
-- **Design:** use the Critly skill (`.claude/skills/critly`, also in `.agents/skills/critly`) for any UI work. Read
-  `.critly/intent.md` first, reuse the tokens and components, and check empty, loading, error and long-content states.
+- **Design:** use the Critly skill (installed globally, `critly` and `critly-audit`) for any UI work. Read
+  `docs/product-feel.md` first, reuse the tokens and components, and check empty, loading, error and long-content states.
   Copy is sentence case; buttons say what they do.
 - Match the surrounding code: short comments that explain why, no dead code, Convex validators for every argument.
 

@@ -22,7 +22,7 @@ const arg = (name, fallback) => {
 const RUNS = Number(arg("--runs", 3));
 const PLAY = process.argv.includes("--play");
 const ONLY = arg("--only"); // cold | interact | play
-const out = ".critly/local/perf";
+const out = ".artifacts/perf";
 mkdirSync(out, { recursive: true });
 
 // --- Static server: brotli for text, immutable /assets, SPA fallback -------------------------------

@@ -16,7 +16,7 @@ assert.match(me?.name ?? "", /^Library[ -]QA/);
 const backlog = await client.query("library:toRate", { token });
 const item = backlog.items.find((i) => i.type === "movie");
 assert.ok(item, "Seed at least one unrated finished movie");
-const out = ".critly/local/library-qa";
+const out = ".artifacts/library-qa";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });

@@ -9,7 +9,7 @@ const profile = process.argv[3] ?? "QA";
 const password = process.env.KRIDA_QA_PASSWORD;
 if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !(profile === "QA" || /-QA-/.test(profile)) || !password)
   throw new Error("Use a local dev URL, a QA profile and KRIDA_QA_PASSWORD.");
-const out = ".critly/local/light-check";
+const out = ".artifacts/light-check";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

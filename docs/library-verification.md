@@ -2,7 +2,7 @@
 
 Verified on October 7, 2026 after merging main through `0b0137e`.
 
-The Library uses four tabs: Up next, My list, Watched and Stats. To rate is a view inside Watched (`?tab=rate` still opens it). Redesign notes and direction mockups: `.critly/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
+The Library uses four tabs: Up next, My list, Watched and Stats. To rate is a view inside Watched (`?tab=rate` still opens it). Redesign notes and direction mockups: `docs/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
 
 ## Checks
 
@@ -23,7 +23,7 @@ The Library uses four tabs: Up next, My list, Watched and Stats. To rate is a vi
 | NOT RUN | Shared Convex dev push, to avoid replacing another worktree's functions |
 | NOT RUN | Production deployment, production Simkl re-import or changes to either friend's real watch history |
 
-Browser artifacts are local and ignored under `.critly/local/library-qa/`: desktop/mobile stats, rating rows, mobile rating sheet, Wrapped and the downloaded PNG. Tests use synthetic history and no real provider credentials. Mobile checks verify responsive browser layouts, not native-device behavior.
+Browser artifacts are local and ignored under `.artifacts/library-qa/`: desktop/mobile stats, rating rows, mobile rating sheet, Wrapped and the downloaded PNG. Tests use synthetic history and no real provider credentials. Mobile checks verify responsive browser layouts, not native-device behavior.
 
 ## Repeating browser checks
 

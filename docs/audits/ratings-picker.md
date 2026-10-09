@@ -17,7 +17,7 @@ Simkl can reject individual titles in a successful HTTP response. The sender now
 - PASS with existing warnings: `npx oxlint src convex tests`. Existing React warnings and the build's large-chunk warning remain outside this rating change.
 - PASS: `node scripts/check-merge-integration.mjs`, 12 controlled party/source checks.
 - PASS: `scripts/e2e-ratings.mjs`, six browser checks on a disposable dev profile. The actual #90's - A Middle Class Biopic page saves and reopens 8/10, lists all six real episodes, and preserves separate season/episode scores. Settings card order remains stable after save and clear. An untracked movie immediately appears in Watched. Mobile controls fit 390x844 and persist across reload. No uncaught browser errors.
-- The T3 browser first verified the reported title, then its host went offline. Remaining checks ran in local headless Chrome using the installed Playwright package. Screenshots are under `.critly/local/ratings-check/`.
+- The T3 browser first verified the reported title, then its host went offline. Remaining checks ran in local headless Chrome using the installed Playwright package. Screenshots are under `.artifacts/ratings-check/`.
 - Earlier live provider check: the scheduled outbox sent 7/10 for the already-watched K.G.F. Chapter 1; provider readback confirmed it. Removal was sent, the provider returned a null rating, and the outbox drained. Its original unrated state was restored. Numeric/part/status cases above use controlled HTTP; they are not claimed as fresh writes to the user's live account.
 
 The final release deploys the compatible backend before the frontend. The app's two production profiles are not used as browser test fixtures.
@@ -46,4 +46,4 @@ The picker now identifies the title with its poster, exposes native radio choice
 - PASS: a controlled invalid season returned an inline validation error without discarding the selected 9/10 or disabling retry. Correcting the season saved episode 1 at 9/10, confirmed after reload.
 - Proof boundary: browser checks used a disposable dev profile with a fake connected Simkl account and an exhausted HTTP budget. They prove UI persistence and queueing, not fresh external-provider acceptance. Loading and truly empty-library layouts were inspected in code; the search-empty state was exercised in the browser. The standalone browser script was updated for native radios and card markup but was not rerun while the T3 browser was available.
 
-Current screenshots are under `.critly/local/ratings-check/`: `polished-rating-desktop.png`, `polished-rating-mobile.png`, `polished-settings-desktop.png` and `polished-settings-mobile.png`.
+Current screenshots are under `.artifacts/ratings-check/`: `polished-rating-desktop.png`, `polished-rating-mobile.png`, `polished-settings-desktop.png` and `polished-settings-mobile.png`.

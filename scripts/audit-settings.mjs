@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 const [base, name, pw, outDir, tag = "before"] = process.argv.slice(2);
-const inventory = readFileSync(new URL("../.claude/skills/critly/scripts/inventory.js", import.meta.url), "utf8");
+const inventory = readFileSync(new URL("./inventory.js", import.meta.url), "utf8");
 const br = await chromium.launch({ channel: "chrome" });
 
 for (const width of [1280, 390]) {

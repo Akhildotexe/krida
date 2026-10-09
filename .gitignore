@@ -24,7 +24,7 @@ dist-ssr
 *.sw?
 
 .vercel
-.critly/local
 
 .vercel
 .env*
+.artifacts/
