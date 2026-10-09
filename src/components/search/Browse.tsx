@@ -67,7 +67,8 @@ export function Chip({
       onClick={onClick}
       className={cx(
         "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:h-9",
-        on ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+        // Lit like the selection everywhere else; white fill is kept for Play.
+        on ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
         className,
       )}
     >
@@ -266,7 +267,7 @@ export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit;
               {active.map((a) => (
                 <Chip key={a.key} on onClick={() => onEdit(a.remove)} label={`Remove ${a.label}`} className="pr-2.5">
                   {a.label}
-                  <XIcon aria-hidden weight="bold" className="text-page/60" />
+                  <XIcon aria-hidden weight="bold" className="text-fg-muted" />
                 </Chip>
               ))}
             </div>
@@ -383,7 +384,8 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
           if (e.key === "Tab") close();
         }}
         className={cx(
-          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 bg-overlay p-1 text-fg shadow-overlay",
+          // Glass: it opens over the results.
+          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-menu border-0 glass-thick p-1 text-fg",
           multi ? "w-80" : "w-60",
         )}
       >

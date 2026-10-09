@@ -98,10 +98,11 @@ export function Search() {
             inputRef.current?.blur();
           }}
           className={cx(
-            "group/search flex h-15 w-full max-w-3xl items-center gap-3 rounded-full bg-surface pr-2 pl-5 shadow-raised",
+            // The page's own field, at every size (the dock's Search comes here): the toolbar fields' look, larger.
+            "group/search flex h-14 w-full max-w-3xl items-center gap-3 rounded-full bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset",
             // The field is focused on arrival, so its focus is a lighter fill and edge, not a gold ring.
             // The transparent outline still paints in forced-colors mode.
-            "outline-2 outline-transparent focus-within:bg-raised focus-within:ring-1 focus-within:ring-white/25",
+            "outline-2 outline-transparent focus-within:bg-white/8 focus-within:ring-white/25",
           )}
         >
           <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
@@ -116,7 +117,8 @@ export function Search() {
               }
             }}
             data-search-field
-            placeholder="Movies, shows, people, or “telugu comedy”"
+            // Short enough to show whole on a phone.
+            placeholder="Titles, people, or “telugu comedy”"
             aria-label="Search titles, people, genres and languages"
             aria-keyshortcuts="/"
             enterKeyHint="search"
@@ -263,8 +265,8 @@ function TitleResults({
   );
   return (
     <section className="flex flex-col gap-8">
-      {/* Held at the filter's height, so results don't move when it arrives. */}
-      <div className="flex h-9 items-center">
+      {/* Held at the filter's height (its tabs are 44px), so results don't move when it arrives. */}
+      <div className="flex h-11 items-center">
         {results?.length ? (
           <Segmented
             label="Filter results"

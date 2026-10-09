@@ -236,12 +236,14 @@ function Hero({ slides }: { slides: Slide[] }) {
 
       <div className="flex w-full items-end gap-6 px-4 pt-32 pb-8 md:px-12 md:pb-12">
         <AnimatePresence mode="wait" initial={false}>
+          {/* The wrapper only moves. The fade is a variable each line and each button applies to itself: opacity
+              on an ancestor would hide the backdrop from the glass buttons until the fade ended. */}
           <motion.div
             key={current.key}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.32, ease: [0.23, 1, 0.32, 1] } }}
-            exit={{ opacity: 0, transition: { duration: 0.14, ease: "easeIn" } }}
-            className="flex w-full max-w-2xl flex-col gap-4"
+            initial={{ "--fade": 0, y: 8 }}
+            animate={{ "--fade": 1, y: 0, transition: { duration: 0.32, ease: [0.23, 1, 0.32, 1] } }}
+            exit={{ "--fade": 0, transition: { duration: 0.14, ease: "easeIn" } }}
+            className="flex w-full max-w-2xl flex-col gap-4 [&>*:not([data-actions])]:opacity-(--fade) [&>[data-actions]>*]:opacity-(--fade)"
             aria-live="polite"
           >
             {current.kind === "resume" ? <ResumeContent row={current.row} /> : <TitleContent item={current.item} eyebrow={current.eyebrow} />}
@@ -379,7 +381,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
           <div className="h-full rounded-full bg-accent" style={{ width: `${(row.position / row.duration) * 100}%` }} />
         </div>
       )}
-      <div className="mt-2 flex flex-wrap gap-3">
+      <div data-actions className="mt-2 flex flex-wrap gap-3">
         <Button
           variant="primary"
           size="lg"
@@ -394,7 +396,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
         >
           {row.finished ? "Play next episode" : "Resume"}
         </Button>
-        <Button size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${m.type}/${m.imdbId}`)}>
+        <Button variant="glass" size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${m.type}/${m.imdbId}`)}>
           More info
         </Button>
       </div>
@@ -422,7 +424,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         <span>{facts.join(" · ")}</span>
       </p>
       {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3">{item.description}</p>}
-      <div className="mt-2 flex flex-wrap gap-3">
+      <div data-actions className="mt-2 flex flex-wrap gap-3">
         <Button
           variant="primary"
           size="lg"
@@ -437,7 +439,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         >
           Play
         </Button>
-        <Button size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${item.type}/${item.id}`)}>
+        <Button variant="glass" size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${item.type}/${item.id}`)}>
           More info
         </Button>
       </div>
@@ -468,7 +470,8 @@ function WelcomeHero() {
             e.preventDefault();
             navigate(`/search?q=${encodeURIComponent(query.trim())}`);
           }}
-          className="flex h-14 max-w-xl items-center gap-3 rounded-full bg-white/10 pr-2 pl-5 backdrop-blur-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent"
+          // The same field as Search's own; the page behind is flat, so no glass.
+          className="flex h-14 max-w-xl items-center gap-3 rounded-full bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset focus-within:bg-white/8 focus-within:ring-white/25"
         >
           <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
           <input
@@ -627,9 +630,6 @@ function PartyAction() {
 // ---------------------------------------------------------------------------------------------
 // Cards
 
-/** Under a poster: why it's here when the row knows, else its year and score. */
-
-
 function ItemPoster({ item }: { item: RowItem }) {
   const playTitle = usePlayTitle();
   const target = useTitleTarget();
@@ -722,11 +722,12 @@ function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
           {meta && <p className="truncate text-caption text-fg-faint">{meta}</p>}
         </div>
       </Link>
-      {/* Like a poster's: shown while hovered, while a key has focus inside, and while a menu is open. */}
+      {/* Like a poster's: shown while hovered, while a key has focus inside, and while a menu is open. Touch
+          screens leave them to the title page, so they don't sit on every logo. */}
       <div
         data-hover-reveal
         className={cx(
-          "pointer-events-none absolute top-2 right-2 flex gap-1.5 opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+          "pointer-events-none absolute top-2 right-2 flex gap-1.5 opacity-0 [@media(hover:none)]:hidden",
           "group-hover/card:pointer-events-auto group-hover/card:opacity-100",
           "group-has-focus-visible/card:pointer-events-auto group-has-focus-visible/card:opacity-100",
           "group-has-[[aria-expanded=true]]/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:opacity-100",
@@ -825,10 +826,11 @@ function ContinueCard({ row }: { row: ProgressRow }) {
             className="aspect-video w-full rounded-card img-outline group-hover:brightness-110"
           />
           <div aria-hidden className="absolute inset-0 rounded-card bg-linear-to-t from-black/70 via-transparent" />
+          {/* A scrim, not a blur: there's one on every card in the row. */}
           <span
-            data-hover-reveal
+            aria-hidden
             className={cx(
-              "absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/50 text-[20px] text-white backdrop-blur-md",
+              "absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/60 text-[20px] text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]",
               busy ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             )}
           >
@@ -853,9 +855,10 @@ function ContinueCard({ row }: { row: ProgressRow }) {
       <IconButton
         label={`Remove ${m.name} from Continue watching`}
         size="sm"
-        tone="glass"
+        tone="scrim"
         onClick={remove}
-        className="absolute top-2 right-2 opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+        // The only way out of the row, so touch screens keep it shown.
+        className="absolute top-2 right-2 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
       >
         <XIcon />
       </IconButton>

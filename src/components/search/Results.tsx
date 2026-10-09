@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
@@ -279,6 +279,8 @@ function TopResult({ item }: { item: Result }) {
   const startTitle = useStartTitle();
   const [busy, setBusy] = useState<"play" | "party" | null>(null);
   const others = (profiles ?? []).filter((p) => p._id !== me._id);
+  // From 768px the buttons sit on the artwork, so they're glass; on a phone they're under it, on the flat page.
+  const onArt = useOnArt();
   const m = meta.data;
   const plan = m ? playPlan(m, progress, simkl?.next) : undefined;
   const label = plan?.label ?? "Play";
@@ -344,10 +346,18 @@ function TopResult({ item }: { item: Result }) {
           >
             {party ? `${label} in party` : label}
           </Button>
-          <ListButton item={item} />
+          {/* Both keyed by where they sit, so glass mounts fresh with its refraction instead of gaining the class later. */}
+          <ListButton key={onArt ? "glass" : "flat"} item={item} variant={onArt ? "glass" : "secondary"} />
           {/* In a party, Play already puts it on for everyone. */}
           {!party && others.length > 0 && (
-            <Button size="lg" loading={busy === "party"} icon={<UsersThreeIcon />} onClick={() => void start("party")}>
+            <Button
+              key={onArt ? "glass" : "flat"}
+              variant={onArt ? "glass" : "secondary"}
+              size="lg"
+              loading={busy === "party"}
+              icon={<UsersThreeIcon />}
+              onClick={() => void start("party")}
+            >
               {others.length === 1 ? `Watch with ${others[0].name}` : "Watch together"}
             </Button>
           )}
@@ -364,6 +374,18 @@ function TopResult({ item }: { item: Result }) {
         </div>
       </div>
     </article>
+  );
+}
+
+const artQuery = "(min-width: 768px)";
+function useOnArt() {
+  return useSyncExternalStore(
+    (changed) => {
+      const list = matchMedia(artQuery);
+      list.addEventListener("change", changed);
+      return () => list.removeEventListener("change", changed);
+    },
+    () => matchMedia(artQuery).matches,
   );
 }
 

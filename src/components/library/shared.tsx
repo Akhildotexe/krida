@@ -11,6 +11,9 @@ export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:g
 /** Things in progress: rows on phones, 16:9 cards from 640px. */
 export const WIDE_GRID = "grid grid-cols-1 gap-y-3 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-7 lg:grid-cols-3 xl:grid-cols-4 min-[106rem]:grid-cols-5";
 
+/** The toolbar's field and controls share one look: 44px, a faint fill, and a hairline edge. */
+const toolbar = "h-11 rounded-full ring-1 ring-line ring-inset";
+
 export function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -19,7 +22,7 @@ export function SearchField({ value, onChange }: { value: string; onChange: (v: 
       <input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); onChange(""); } }}
         aria-label="Search your Library" placeholder="Search titles" autoComplete="off" spellCheck={false} enterKeyHint="search"
-        className="h-11 w-full rounded-full bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 md:text-body [&::-webkit-search-cancel-button]:hidden" />
+        className={cx(toolbar, "w-full bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent md:text-body [&::-webkit-search-cancel-button]:hidden")} />
       {value && <button aria-label="Clear search" onClick={() => { onChange(""); ref.current?.focus(); }}
         className="absolute top-1/2 right-1 grid size-9 -translate-y-1/2 place-items-center rounded-full text-fg-muted hover:bg-white/10 hover:text-fg">
         <XIcon className="text-[16px]" />
@@ -37,7 +40,7 @@ export function SortSelect({ value, options, onChange, recent }: SortChoice) {
     <label className="relative shrink-0 max-md:hidden">
       <span className="sr-only">Sort by</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Sort)}
-        className="h-11 cursor-pointer appearance-none rounded-full bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg">
+        className={cx(toolbar, "cursor-pointer appearance-none bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>
         {options.map((o) => <option key={o} value={o} className="bg-overlay text-fg">{sortLabel(o, recent)}</option>)}
       </select>
       <CaretDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[14px] text-fg-faint" />
@@ -55,7 +58,7 @@ function Choices<T extends string>({ name, legend, value, options, onChange, cla
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
           <label key={o.value} className={cx("press relative inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-body font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-            value === o.value ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")}>
+            value === o.value ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")}>
             <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} className="absolute inset-0 cursor-pointer opacity-0" />
             {o.label}
           </label>
@@ -89,7 +92,9 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
       const width = menu.current.offsetWidth;
       menu.current.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
       menu.current.style.top = `${rect.bottom + 8}px`;
-      menu.current.style.maxHeight = `${window.innerHeight - rect.bottom - 16}px`;
+      // It stops above the floating dock or tab bar, so Done never ends up under it.
+      const bar = [...document.querySelectorAll('nav[aria-label="Main"]')].map((n) => n.getBoundingClientRect()).find((r) => r.height > 0);
+      menu.current.style.maxHeight = `${Math.min(window.innerHeight, bar?.top ?? Infinity) - rect.bottom - 16}px`;
     };
     place();
     // The first group shown: phones open on Sort by, wider screens on Type.
@@ -104,7 +109,7 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
       <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); menu.current?.togglePopover(); }}
         onPointerEnter={onIntent} onFocus={onIntent}
         aria-label={active ? `Filters, ${active} on` : "Filters"}
-        className={cx("press relative inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:pr-4",
+        className={cx(toolbar, "press relative inline-flex shrink-0 items-center gap-2 px-3.5 text-body font-medium md:pr-4",
           active ? "bg-white/12 text-fg hover:bg-white/15" : "bg-white/6 text-fg-muted hover:bg-white/8 hover:text-fg")}>
         <FunnelSimpleIcon aria-hidden className="text-[18px]" />
         <span className="max-md:sr-only">Filter</span>
@@ -112,7 +117,8 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
       </button>
       <div ref={menu} id={id} popover="auto" role="dialog" aria-label="Filter your Library"
         onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "closed" && menu.current?.contains(document.activeElement)) trigger.current?.focus(); }}
-        className="fixed m-0 w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-card border-0 bg-overlay p-4 text-fg shadow-overlay">
+        // Glass: it opens over the posters.
+        className="fixed m-0 w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-sheet border-0 glass-thick p-4 text-fg">
         <div className="flex flex-col gap-5">
           {sort && <Choices name={`${id}-sort`} legend="Sort by" value={sort.value} onChange={sort.onChange} className="md:hidden"
             options={sort.options.map((o) => ({ value: o, label: sortLabel(o, sort.recent) }))} />}

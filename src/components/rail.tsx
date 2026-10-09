@@ -126,6 +126,10 @@ function useNear(ref: RefObject<HTMLElement | null>) {
   return near;
 }
 
+/**
+ * Glass over the row's end posters. Not displayed until the pointer is on the row: a hidden blur still
+ * re-blurs whenever a poster under it plays, and Home has two arrows per row.
+ */
 function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: boolean; onClick: () => void }) {
   return (
     <button
@@ -133,9 +137,9 @@ function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: 
       tabIndex={-1}
       onClick={onClick}
       className={cx(
-        "press absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full glass text-[18px] text-fg md:grid",
+        "press glass refract glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
         side === "left" ? "left-3" : "right-3",
-        hidden ? "pointer-events-none opacity-0" : "opacity-0 group-hover/rail:opacity-100",
+        !hidden && "md:group-hover/rail:grid",
       )}
     >
       {side === "left" ? <CaretLeftIcon /> : <CaretRightIcon />}

@@ -77,7 +77,8 @@ export function Art({
 
 /**
  * A poster that opens its title. `actions` (status, rate) sit in its corner and show on hover or keyboard
- * focus, instantly, with the title's public scores stacked opposite them. Touch input shows the actions.
+ * focus, instantly, with the title's public scores stacked opposite them. Touch screens, which can't hover,
+ * leave them to the title page instead of covering every poster's art.
  */
 export function PosterCard({
   to,
@@ -141,7 +142,7 @@ export function PosterCard({
         <div
           data-hover-reveal
           className={cx(
-            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:opacity-100",
+            "pointer-events-none absolute inset-x-0 top-0 aspect-2/3 opacity-0 [@media(hover:none)]:hidden",
             "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           )}
         >
@@ -149,12 +150,12 @@ export function PosterCard({
           {score && (
             <ScoreStack
               source={score}
-              className={cx("absolute left-2 [@media(hover:none)]:hidden", hasProgress ? "bottom-5" : "bottom-2")}
+              className={cx("absolute left-2", hasProgress ? "bottom-5" : "bottom-2")}
             />
           )}
           <div
             className={cx(
-              "absolute right-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
+              "absolute right-2 flex items-center gap-1.5",
               hasProgress ? "bottom-5" : "bottom-2",
               "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}

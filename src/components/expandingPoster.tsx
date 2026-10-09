@@ -390,12 +390,12 @@ export function ExpandingPoster({
         </div>
       </Link>
       {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open.
-          While open it is as wide as the artwork and rides the window's edge. */}
+          Touch screens leave them to the title page. While open it is as wide as the artwork and rides the window's edge. */}
       <div
         ref={buttons}
         data-hover-reveal
         className={cx(
-          "pointer-events-none absolute inset-x-0 top-0 opacity-0 [@media(hover:none)]:opacity-100",
+          "pointer-events-none absolute inset-x-0 top-0 opacity-0 [@media(hover:none)]:hidden",
           "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
           !sized && "aspect-2/3",
         )}
@@ -405,13 +405,13 @@ export function ExpandingPoster({
           <>
             <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
             {/* With previews, scores wait for the preview, which shows them beside the title. */}
-            {score && hasScores && !enabled && <ScoreStack source={score} className="absolute bottom-2 left-2 [@media(hover:none)]:hidden" />}
+            {score && hasScores && !enabled && <ScoreStack source={score} className="absolute bottom-2 left-2" />}
           </>
         )}
         <div
           data-card-actions
           className={cx(
-            "absolute right-2 bottom-2 flex items-center gap-1.5 [@media(hover:none)]:pointer-events-auto",
+            "absolute right-2 bottom-2 flex items-center gap-1.5",
             "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
           )}
         >
