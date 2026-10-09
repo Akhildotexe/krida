@@ -656,7 +656,8 @@ export function togetherReason(friend: string, mine?: Seed, theirs?: Seed) {
 
 export const profiles = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("profiles").collect()).map((p) => ({ _id: p._id, name: p.name })),
+  handler: async (ctx) => (await ctx.db.query("profiles").collect()).filter((p) => p.expiresAt === undefined)
+    .map((p) => ({ _id: p._id, name: p.name })),
 });
 
 export const history = internalQuery({

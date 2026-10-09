@@ -28,7 +28,7 @@ export function StartPartySheet({
 }) {
   const { me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
-  const others = (profiles ?? []).filter((p) => p._id !== me._id);
+  const others = (profiles ?? []).filter((p) => !p.temporary && p._id !== me._id);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 

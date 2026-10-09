@@ -120,7 +120,7 @@ export function usePartyEntry() {
   const start = useStartParty();
   const enter = useEnterParty();
   const { openStartParty, panelOpen, setPanelOpen } = usePartyUI();
-  const others = (profiles ?? []).filter((p) => p._id !== me._id);
+  const others = (profiles ?? []).filter((p) => !p.temporary && p._id !== me._id);
 
   const entry: PartyEntry = party
     ? { kind: "mine", party }

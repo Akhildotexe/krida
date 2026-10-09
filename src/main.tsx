@@ -12,6 +12,7 @@ import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { ProfileGate } from "./routes/ProfileGate";
+import { JoinTemporary } from "./routes/JoinTemporary";
 import { Home } from "./routes/Home";
 import { Search } from "./routes/Search";
 import { Title } from "./routes/Title";
@@ -121,6 +122,7 @@ createRoot(document.getElementById("root")!).render(
           <MotionConfig reducedMotion="user">
             <BrowserRouter>
               <Routes>
+                <Route path="/join" element={<JoinTemporary />} />
                 <Route element={<Gate />}>
                   <Route
                     path="/watch/:roomId"

@@ -612,7 +612,7 @@ async function simklRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
 async function friendRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
   const friends = [];
   for (const other of await ctx.db.query("profiles").collect()) {
-    if (other._id === me._id) continue;
+    if (other._id === me._id || other.expiresAt !== undefined) continue;
     const progress = await ctx.db
       .query("progress")
       .withIndex("by_profile_updated", (q) => q.eq("profileId", other._id))

@@ -49,7 +49,9 @@ export async function profileFromToken(
     .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
     .unique();
   if (!session) return null;
-  return await ctx.db.get(session.profileId);
+  const profile = await ctx.db.get(session.profileId);
+  if (profile?.expiresAt !== undefined && profile.expiresAt <= Date.now()) return null;
+  return profile;
 }
 
 export async function requireProfile(ctx: QueryCtx, token: string | null | undefined) {
@@ -59,5 +61,5 @@ export async function requireProfile(ctx: QueryCtx, token: string | null | undef
 }
 
 export function publicProfile(p: Doc<"profiles">) {
-  return { _id: p._id, name: p.name, hue: p.hue };
+  return { _id: p._id, name: p.name, hue: p.hue, temporary: p.expiresAt !== undefined };
 }

@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
 import { prefsValidator } from "./schema";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { mergePrefs, prefsPatchValidator } from "./lib/prefs";
 import {
   hashPassword,
@@ -14,12 +16,92 @@ import {
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 5 * 60 * 1000;
+export const TEMPORARY_PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export const inviteTemporary = mutation({
+  args: { token: v.string(), roomId: v.id("rooms"), name: v.string() },
+  handler: async (ctx, { token, roomId, name }) => {
+    const me = await requireProfile(ctx, token);
+    const room = await ctx.db.get(roomId);
+    if (!room || room.closedAt) throw new ConvexError({ code: "NOT_FOUND", message: "This party has ended" });
+    if (room.hostId !== me._id || me.expiresAt !== undefined)
+      throw new ConvexError({ code: "FORBIDDEN", message: "Only the host can add temporary profiles" });
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length > 24)
+      throw new ConvexError({ code: "INVALID", message: "Enter a name with 1 to 24 characters" });
+    const invites = await ctx.db.query("temporaryInvites").withIndex("by_room", (q) => q.eq("roomId", roomId)).collect();
+    if (invites.filter((i) => i.expiresAt > Date.now()).length >= 8)
+      throw new ConvexError({ code: "LIMIT", message: "This party already has 8 temporary profiles" });
+    const code = randomHex(32);
+    const expiresAt = Date.now() + TEMPORARY_PROFILE_TTL_MS;
+    const inviteId = await ctx.db.insert("temporaryInvites", {
+      roomId, name: trimmed, hue: (me.hue + 137 * (invites.length + 1)) % 360,
+      tokenHash: await sha256(code), expiresAt,
+    });
+    await ctx.db.patch(roomId, { kind: "party" });
+    await ctx.scheduler.runAt(expiresAt, internal.profiles.expireTemporary, { inviteId });
+    return { code, expiresAt };
+  },
+});
+
+export const temporaryInvite = query({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const tokenHash = await sha256(code);
+    const invite = await ctx.db.query("temporaryInvites").withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash)).unique();
+    if (!invite || invite.profileId || invite.expiresAt <= Date.now()) return null;
+    const room = await ctx.db.get(invite.roomId);
+    const host = room && await ctx.db.get(room.hostId);
+    if (!room || room.closedAt || !host) return null;
+    return { name: invite.name, hue: invite.hue, host: host.name, expiresAt: invite.expiresAt };
+  },
+});
+
+export const joinTemporary = mutation({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const tokenHash = await sha256(code);
+    const invite = await ctx.db.query("temporaryInvites").withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash)).unique();
+    if (!invite || invite.profileId || invite.expiresAt <= Date.now())
+      throw new ConvexError({ code: "INVALID", message: "This link has expired or was already used. Ask the host for a new one." });
+    const room = await ctx.db.get(invite.roomId);
+    if (!room || room.closedAt) throw new ConvexError({ code: "NOT_FOUND", message: "This party has ended" });
+    const profileId = await ctx.db.insert("profiles", {
+      name: invite.name, hue: invite.hue, expiresAt: invite.expiresAt,
+      passwordHash: randomHex(32), salt: randomHex(16), order: 1000, failedAttempts: 0,
+      prefs: { audioLang: "eng", sounds: true },
+    });
+    const token = randomHex(32);
+    await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: Date.now() });
+    await ctx.db.patch(invite._id, { profileId });
+    // Membership is committed with the session, so a reload can still find the party.
+    await ctx.db.insert("roomMembers", {
+      roomId: room._id, profileId, joinedAt: Date.now(), lastSeenAt: Date.now(),
+      buffering: false, position: 0, watching: true, left: false,
+    });
+    await ctx.db.insert("messages", { roomId: room._id, profileId, kind: "event", body: "joined", createdAt: Date.now() });
+    await ctx.db.patch(room._id, { lastActiveAt: Date.now() });
+    return { token, roomId: room._id };
+  },
+});
+
+export const expireTemporary = internalMutation({
+  args: { inviteId: v.id("temporaryInvites") },
+  handler: async (ctx, { inviteId }) => {
+    const invite = await ctx.db.get(inviteId);
+    if (!invite || invite.expiresAt > Date.now()) return;
+    if (invite.profileId) await removeProfile(ctx, invite.profileId);
+    await ctx.db.delete(inviteId);
+    await ctx.scheduler.runAfter(0, internal.rooms.closeIfEmpty, { roomId: invite.roomId });
+  },
+});
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const profiles = await ctx.db.query("profiles").collect();
-    return profiles.sort((a, b) => a.order - b.order).map(publicProfile);
+    return profiles.filter((p) => p.expiresAt === undefined || p.expiresAt > Date.now())
+      .sort((a, b) => a.order - b.order).map(publicProfile);
   },
 });
 
@@ -37,6 +119,8 @@ export const signIn = mutation({
   handler: async (ctx, { profileId, password }) => {
     const profile = await ctx.db.get(profileId);
     if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
+    if (profile.expiresAt !== undefined)
+      throw new ConvexError({ code: "INVALID", message: "Use your temporary profile's join link" });
     const now = Date.now();
     if (profile.lockedUntil && profile.lockedUntil > now) {
       const minutes = Math.ceil((profile.lockedUntil - now) / 60000);
@@ -204,20 +288,26 @@ export const remove = internalMutation({
   handler: async (ctx, { name }) => {
     const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
     if (!profile) throw new Error("No such profile");
-    const id = profile._id;
-    const owned = [
-      ...(await ctx.db.query("sessions").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("library").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("partRatings").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-      ...(await ctx.db.query("roomMembers").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
-    ];
-    for (const doc of owned) await ctx.db.delete(doc._id);
-    await ctx.db.delete(id);
+    await removeProfile(ctx, profile._id);
   },
 });
+
+async function removeProfile(ctx: MutationCtx, id: Id<"profiles">) {
+  const owned = [
+    ...(await ctx.db.query("sessions").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("library").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("partRatings").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("syncOutbox").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("wrapped").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("roomMembers").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+  ];
+  for (const doc of owned) await ctx.db.delete(doc._id);
+  await ctx.db.delete(id);
+}

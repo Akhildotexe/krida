@@ -10,7 +10,7 @@ import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { Wordmark } from "../components/nav";
 
 export function ProfileGate() {
-  const profiles = useQuery(api.profiles.list);
+  const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);
   const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
   const profile = profiles?.find((p) => p._id === selected);
 
