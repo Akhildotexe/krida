@@ -39,7 +39,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Library: collections (All, My list incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped), Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
-| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (shared players), `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 
 ## How recommendations work
@@ -161,6 +161,16 @@ written rows, so:
 - A poster opening into its trailer lays out once, then only moves things (`expandingPoster.tsx`): the row's cards
   glide by FLIP on CSS transitions whose easing is the spring (`String(spring(...))`), which the compositor runs.
   Don't animate a width or a scroll position per frame there.
+- Trailers on Home can't show sooner than about 3.3 s after they start playing: YouTube draws its title, a pause
+  button and "More videos" over every embed for 3 s after playback starts (after any switch or resume too) and no
+  setting removes them, so a trailer stays hidden until they fade. Everything else is spent before that clock:
+  - Home's rows carry each title's trailer id (MDBList's, `trailer` on row items), so a poster needs no lookup.
+  - The banner and the posters each keep one YouTube player (`trailerPlayer.ts`) and move it into the next slot
+    with `moveBefore`, which doesn't reload a frame (re-parenting any other way does). Switching videos takes about
+    0.4 s against about 1 s for a new player. Browsers without `moveBefore` get a player per trailer.
+  - A mouse entering a row gets the poster player ready (`useWarmRow`); a rest of 100 ms starts the trailer hidden.
+  - Measured on dev (Chrome, 1440 px): a poster opens 470 ms after the pointer settles, and its trailer shows at
+    about 3.85 s (4.3 s before the shared players).
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a

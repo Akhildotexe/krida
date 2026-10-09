@@ -14,6 +14,7 @@ import {
   type TmdbType,
 } from "./lib/tmdb";
 import { titleStatus } from "./lib/watchStatus";
+import { youtubeId } from "./lib/youtube";
 import { ratingsValidator } from "./schema";
 import { parseTags, tagsTitle, type Tags } from "./lib/tags";
 
@@ -156,10 +157,6 @@ export async function imdbForTmdb(ctx: ActionCtx, items: { tmdbId: number; tmdbT
 // ---------------------------------------------------------------------------------------------
 // Ratings
 
-/**
- * MDBList ratings for these titles, fetching the ones that have none or stale ones a batch (one
- * request) at a time. Returns every rating it knows for them.
- */
 /** Cached TMDB and MDBList facts for many titles, read once and shared by `ensureRatings` and `langsFor`. */
 export async function infoFor(ctx: ActionCtx, ids: string[]) {
   const imdb = [...new Set(ids.filter((id) => id.startsWith("tt")))];
@@ -168,11 +165,23 @@ export async function infoFor(ctx: ActionCtx, ids: string[]) {
   return known;
 }
 
+/**
+ * MDBList ratings for these titles, fetching the ones that have none or stale ones a batch (one
+ * request) at a time. Returns every rating it knows for them, and the YouTube id of each one's trailer.
+ */
 export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: Kind }[], maxBatches = 6, cached?: Info[]) {
   const imdb = items.filter((i) => i.id.startsWith("tt"));
   const out = new Map<string, Ratings>();
+  const trailers = new Map<string, string>();
+  const trailer = (imdbId: string, url?: string) => {
+    const id = url ? youtubeId(url) : null;
+    if (id) trailers.set(imdbId, id);
+  };
   const known = cached ?? (await infoFor(ctx, imdb.map((x) => x.id)));
-  for (const k of known) if (k.ratings) out.set(k.imdbId, k.ratings);
+  for (const k of known) {
+    if (k.ratings) out.set(k.imdbId, k.ratings);
+    trailer(k.imdbId, k.trailer);
+  }
   const fresh = new Set(known.filter((k) => k.ratedAt && k.ratedAt > Date.now() - RATINGS_FRESH).map((k) => k.imdbId));
   let batches = 0;
   for (const type of ["movie", "series"] as const) {
@@ -187,6 +196,7 @@ export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: K
         const rows = batch.map((imdbId) => {
           const t = byId.get(imdbId);
           if (t) out.set(imdbId, t.ratings);
+          trailer(imdbId, t?.trailer);
           return {
             imdbId,
             ratedAt: now,
@@ -199,11 +209,11 @@ export async function ensureRatings(ctx: ActionCtx, items: { id: string; type: K
         for (let j = 0; j < rows.length; j += 100) await ctx.runMutation(internal.titles.upsert, { rows: rows.slice(j, j + 100) });
       } catch (error) {
         console.warn("mdblist batch failed", error instanceof Error ? error.message : error);
-        return out;
+        return { ratings: out, trailers };
       }
     }
   }
-  return out;
+  return { ratings: out, trailers };
 }
 
 const ART_FRESH = 30 * DAY;

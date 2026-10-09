@@ -73,6 +73,8 @@ export const recItemValidator = v.object({
     letterboxd: v.optional(v.number()), mal: v.optional(v.number()) })),
   genres: v.array(v.string()),
   reason: v.optional(v.string()),
+  // YouTube id of its trailer (MDBList's), so a poster on Home can start it without looking it up.
+  trailer: v.optional(v.string()),
 });
 
 export const ratingsValidator = v.object({

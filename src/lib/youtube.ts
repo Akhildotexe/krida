@@ -6,6 +6,10 @@ export type YouTubePlayer = {
   setVolume(volume: number): void;
   playVideo(): void;
   pauseVideo(): void;
+  /** Stops and stops loading. */
+  stopVideo(): void;
+  /** Switches to another video and plays it. */
+  loadVideoById(options: { videoId: string; startSeconds?: number }): void;
   destroy(): void;
 };
 

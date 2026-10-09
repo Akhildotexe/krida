@@ -19,6 +19,7 @@ import { useNow } from "../party/shared";
 import { Art, TitleArt } from "../components/artwork";
 import { AmbientTrailer } from "../components/ambientTrailer";
 import { ExpandingPoster } from "../components/expandingPoster";
+import { useWarmRow } from "../lib/warmRow";
 import { cardScores, itemMeta, scoreSource } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";
@@ -73,35 +74,10 @@ export function Home() {
     if (myList?.length)
       all.push({
         key: "mylist",
-        node: (
-          <Rail
-            title="My list"
-            // Posters size themselves, so one can widen into its trailer.
-            itemWidth="w-max"
-            action={
-              <Link to="/library" className="text-body font-medium text-fg-muted hover:text-fg">
-                See all
-              </Link>
-            }
-          >
-            {myList.map((item) => (
-              <SavedPoster key={item._id} item={item} />
-            ))}
-          </Rail>
-        ),
+        node: <MyListRail items={myList} />,
       });
     for (const row of home.rows) all.push({ key: row.key, node: <HomeRail row={row} /> });
-    for (const row of home.friends)
-      all.push({
-        key: row.key,
-        node: (
-          <Rail title={row.title} itemWidth="w-max">
-            {row.items.map((item) => (
-              <ItemPoster key={item.id} item={item} />
-            ))}
-          </Rail>
-        ),
-      });
+    for (const row of home.friends) all.push({ key: row.key, node: <FriendRail title={row.title} items={row.items} /> });
     return orderRows(all, home.order, home.hidden);
   }, [home, continueRows, myList]);
 
@@ -198,8 +174,9 @@ function Hero({ slides }: { slides: Slide[] }) {
   // A title slide's trailer plays muted behind it. Not for where you left off: you know that one.
   const trailersOn = useAmbientTrailers("(min-width: 768px)");
   const title = current.kind === "title" ? current.item : undefined;
-  const meta = useAsync(trailersOn && title ? `meta:${title.type}:${title.id}` : null, () => getMeta(title!.type, title!.id));
-  const ids = useMemo(() => (meta.data ? trailerIds(meta.data) : []), [meta.data]);
+  const shipped = trailersOn ? title?.trailer : undefined;
+  const meta = useAsync(trailersOn && title && !shipped ? `meta:${title.type}:${title.id}` : null, () => getMeta(title!.type, title!.id));
+  const ids = useMemo(() => (shipped ? [shipped] : meta.data ? trailerIds(meta.data) : []), [shipped, meta.data]);
   const [trailer, setTrailer] = useState(false);
   // Once a slide's trailer has shown, the slide waits for it to end, even while it's paused.
   const [heldFor, setHeldFor] = useState<string>();
@@ -237,6 +214,7 @@ function Hero({ slides }: { slides: Slide[] }) {
       {ids.length > 0 && (
         <AmbientTrailer
           key={current.key}
+          kind="banner"
           ids={ids}
           active={!hidden && inView && !previewOpen}
           muted={!sound}
@@ -550,9 +528,10 @@ function RowsSkeleton() {
 /** A row from the server, in the shape its kind calls for. */
 function HomeRail({ row }: { row: HomeRow }) {
   const subtitle = row.subtitle ?? (row.updatedAt !== undefined ? <UpdatedAgo at={row.updatedAt} /> : undefined);
+  const warm = useWarmRow(row.items);
   if (row.style === "top10")
     return (
-      <Rail title={row.title} subtitle={subtitle} itemWidth="w-max" gap="gap-2">
+      <Rail title={row.title} subtitle={subtitle} itemWidth="w-max" gap="gap-2" onPointerEnter={warm}>
         {row.items.map((item, i) => (
           <Top10Card key={item.id} item={item} rank={i + 1} />
         ))}
@@ -569,7 +548,7 @@ function HomeRail({ row }: { row: HomeRow }) {
   // "Because you loved X" opens with X itself, which carries the row's title.
   if (row.seed)
     return (
-      <Rail title={row.title} hideTitle itemWidth="w-max">
+      <Rail title={row.title} hideTitle itemWidth="w-max" onPointerEnter={warm}>
         {[
           <div key="seed" className={POSTER_WIDTH}>
             <SeedTile seed={row.seed} />
@@ -580,9 +559,43 @@ function HomeRail({ row }: { row: HomeRow }) {
     );
   return (
     // Posters size themselves, so one can widen into its trailer.
-    <Rail title={row.title} subtitle={subtitle} itemWidth="w-max">
+    <Rail title={row.title} subtitle={subtitle} itemWidth="w-max" onPointerEnter={warm}>
       {row.items.map((item) => (
         <ItemPoster key={item.id} item={item} />
+      ))}
+    </Rail>
+  );
+}
+
+/** "<friend> has been watching". */
+function FriendRail({ title, items }: { title: string; items: RowItem[] }) {
+  const warm = useWarmRow(items);
+  return (
+    <Rail title={title} itemWidth="w-max" onPointerEnter={warm}>
+      {items.map((item) => (
+        <ItemPoster key={item.id} item={item} />
+      ))}
+    </Rail>
+  );
+}
+
+function MyListRail({ items }: { items: SavedItem[] }) {
+  const titles = useMemo(() => items.map((item) => ({ ...item, id: item.imdbId })), [items]);
+  const warm = useWarmRow(titles);
+  return (
+    <Rail
+      title="My list"
+      // Posters size themselves, so one can widen into its trailer.
+      itemWidth="w-max"
+      action={
+        <Link to="/library" className="text-body font-medium text-fg-muted hover:text-fg">
+          See all
+        </Link>
+      }
+      onPointerEnter={warm}
+    >
+      {items.map((item) => (
+        <SavedPoster key={item._id} item={item} />
       ))}
     </Rail>
   );
@@ -632,7 +645,9 @@ function ItemPoster({ item }: { item: RowItem }) {
 }
 
 /** A title in My list; its status button can take it out again, with an undo. */
-function SavedPoster({ item }: { item: { imdbId: string; type: MediaType; name: string; poster?: string; year?: string } }) {
+type SavedItem = { _id: string; imdbId: string; type: MediaType; name: string; poster?: string; year?: string };
+
+function SavedPoster({ item }: { item: SavedItem }) {
   const playTitle = usePlayTitle();
   const target = useTitleTarget();
   const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };

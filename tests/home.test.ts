@@ -89,6 +89,18 @@ describe("split home queries", () => {
     expect(nfx.items[0]).toEqual({ id: "tt2000000", type: "movie", name: "Show 0", genres: ["Drama"] });
   });
 
+  test("a decorated row carries each title's trailer, so a poster can play it without a lookup", async () => {
+    const t = await fixture();
+    const row = { key: "aio:nfx:series", title: "Netflix", type: "series" as const, source: "aio", url: "" };
+    await t.mutation(internal.catalogs.put, { ...row, items: full(3) });
+    await t.mutation(internal.catalogs.decorate, { key: row.key, scores: [], posters: [], trailers: [{ id: "tt2000001", trailer: "U2Qp5pL3ovA" }] });
+    // A run from before trailers were sent leaves the ones a row has.
+    await t.mutation(internal.catalogs.decorate, { key: row.key, scores: [], posters: [] });
+    const { rows } = await t.query(api.catalogs.rows, { token });
+    const items = rows.find((r) => r.key === row.key)!.items;
+    expect(items.map((i) => i.trailer)).toEqual([undefined, "U2Qp5pL3ovA", undefined]);
+  });
+
   test("the combined query matches the split ones", async () => {
     const t = await fixture();
     await t.mutation(internal.catalogs.put, { key: "aio:nfx:series", title: "Netflix", type: "series", source: "aio", url: "", items: full(5) });

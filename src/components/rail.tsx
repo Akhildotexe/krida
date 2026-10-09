@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEventHandler, type ReactNode, type RefObject } from "react";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { cx } from "./ui";
 
@@ -23,6 +23,7 @@ export function Rail({
   children,
   itemWidth = POSTER_WIDTH,
   gap = "gap-3 md:gap-4",
+  onPointerEnter,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -31,6 +32,8 @@ export function Rail({
   children: ReactNode[];
   itemWidth?: string;
   gap?: string;
+  /** The pointer entering the row, e.g. to get its posters' previews ready. */
+  onPointerEnter?: PointerEventHandler;
 }) {
   const headingId = useId();
   const section = useRef<HTMLElement>(null);
@@ -66,7 +69,7 @@ export function Rail({
   };
 
   return (
-    <section ref={section} aria-labelledby={headingId} className="group/rail flex flex-col gap-3">
+    <section ref={section} aria-labelledby={headingId} className="group/rail flex flex-col gap-3" onPointerEnter={onPointerEnter}>
       {hideTitle && !subtitle && !action ? (
         <h2 id={headingId} className="sr-only">
           {title}

@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate } from "motion/react";
-import { loadYouTube, type YouTubePlayer } from "../lib/youtube";
+import type { YouTubePlayer } from "../lib/youtube";
+import { playTrailer } from "../lib/trailerPlayer";
 import { cx } from "./ui";
 
-// Most trailers open on studio logos and a rating card; the wait below plays past the rest of them.
-const START_SECONDS = 2;
-// YouTube draws its pause button and title over an embed for 3 s after it starts playing, even without
-// controls, and has faded them by 3.3 s (measured; it counts from playback, not from loading). The
-// trailer stays hidden until they are gone.
-const REVEAL_MS = 3400;
+// YouTube draws its title, a pause button, "More videos" and its logo over an embed for 3 s after it starts
+// playing, and no setting turns them off. Measured: they start fading at 3.0 s and are gone by 3.25 s, counted
+// in time from playback starting, again after any switch or resume (not playback time: 2x speed doesn't help).
+// The trailer stays hidden until they are gone.
+const REVEAL_MS = 3300;
 // Sound comes in with the picture rather than at full volume. Ease-in, because loudness is heard on a log
 // scale: a straight ramp would sound like it jumps up at the start.
 const SOUND_FADE = { duration: 0.5, ease: "easeIn" } as const;
 
 /**
- * A title's trailer playing silently behind artwork, with no controls, sized to cover its frame. It
+ * A title's trailer playing silently behind artwork, with no controls, sized to cover its frame. Trailers
+ * of one `kind` share a player that stays loaded (`trailerPlayer.ts`), so the next one starts sooner. It
  * stays invisible until it has played long enough for YouTube's own overlay to fade, so the artwork
  * under it never flashes black, a spinner or a pause button. It stays silent until then too, so the
  * sound never starts before the picture. Paused, it hides again. A trailer YouTube refuses moves on
@@ -22,6 +23,7 @@ const SOUND_FADE = { duration: 0.5, ease: "easeIn" } as const;
  * so passing by costs nothing.
  */
 export function AmbientTrailer({
+  kind,
   ids,
   active,
   muted,
@@ -30,6 +32,8 @@ export function AmbientTrailer({
   onEnded,
   className,
 }: {
+  /** Which shared player it plays in: one per kind can play at a time. */
+  kind: "banner" | "poster";
   /** YouTube ids, best first. */
   ids: string[];
   /** Playing when true, paused when false (it keeps its place). */
@@ -43,7 +47,7 @@ export function AmbientTrailer({
   const [index, setIndex] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayer | null>(null);
   const id = ids[index];
   // Read by the player's events without re-creating it.
@@ -58,9 +62,9 @@ export function AmbientTrailer({
     return () => clearTimeout(t);
   }, [active, mounted, id, delay]);
 
-  useEffect(() => {
-    if (!mounted || !id) return;
-    let alive = true;
+  // A layout effect, so the shared player leaves the slot before React takes the slot off the page.
+  useLayoutEffect(() => {
+    if (!mounted || !id || !slot.current) return;
     let reveal: ReturnType<typeof setTimeout> | undefined;
     const show = (on: boolean) => {
       clearTimeout(reveal);
@@ -68,45 +72,37 @@ export function AmbientTrailer({
       setShown(on);
       latest.current.onShown?.(on);
     };
-    loadYouTube().then(
-      (YT) => {
-        if (!alive || !frame.current) return;
-        new YT.Player(frame.current, {
-          events: {
-            onReady: ({ target }) => {
-              if (!alive) return;
-              player.current = target;
-              if (!latest.current.active) target.pauseVideo();
-            },
-            onStateChange: ({ data }) => {
-              if (!alive) return;
-              // Buffering and playing again doesn't restart the wait; only a pause does.
-              if (data === 1 && !reveal) reveal = setTimeout(() => show(true), REVEAL_MS);
-              // Paused shows YouTube's "More videos" over the picture.
-              if (data === 2) show(false);
-              if (data === 0) {
-                show(false);
-                latest.current.onEnded?.();
-              }
-            },
-            onError: () => {
-              if (!alive) return;
-              show(false);
-              player.current = null;
-              setIndex((i) => i + 1);
-            },
-          },
-        });
+    const release = playTrailer(kind, slot.current, id, {
+      onReady: (p) => {
+        player.current = p;
+        if (!latest.current.active) p.pauseVideo();
       },
-      // Without the API there's no way to know it's playing, so the artwork stays.
-      () => {},
-    );
+      onState: (data) => {
+        // Buffering and playing again doesn't restart the wait; only a pause does.
+        if (data === 1 && !reveal) reveal = setTimeout(() => show(true), REVEAL_MS);
+        // Paused shows YouTube's "More videos" over the picture.
+        if (data === 2) show(false);
+        if (data === 0) {
+          show(false);
+          latest.current.onEnded?.();
+        }
+      },
+      onError: () => {
+        show(false);
+        player.current = null;
+        setIndex((i) => i + 1);
+      },
+      onLost: () => {
+        show(false);
+        player.current = null;
+      },
+    });
     return () => {
-      alive = false;
       clearTimeout(reveal);
       player.current = null;
+      release();
     };
-  }, [mounted, id]);
+  }, [kind, mounted, id]);
 
   useEffect(() => {
     const p = player.current;
@@ -134,9 +130,9 @@ export function AmbientTrailer({
   useEffect(() => () => latest.current.onShown?.(false), []);
 
   if (!mounted || !id) return null;
-  const origin = encodeURIComponent(location.origin);
   return (
     <div
+      ref={slot}
       aria-hidden
       className={cx(
         "pointer-events-none absolute inset-0 overflow-hidden transition-opacity",
@@ -144,22 +140,6 @@ export function AmbientTrailer({
         className,
       )}
       style={{ containerType: "size" }}
-    >
-      {/* 16:9 scaled to cover the frame, a little larger so letterboxing and YouTube's corners fall outside it. */}
-      <iframe
-        key={id}
-        ref={frame}
-        title=""
-        tabIndex={-1}
-        src={
-          `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&iv_load_policy=3` +
-          `&rel=0&playsinline=1&start=${START_SECONDS}&enablejsapi=1&origin=${origin}`
-        }
-        allow="autoplay; encrypted-media"
-        // The site sends no referrer at all, and YouTube refuses to play embeds that don't say where they are.
-        referrerPolicy="strict-origin-when-cross-origin"
-        className="absolute top-1/2 left-1/2 h-[max(100cqh,56.25cqw)] w-[max(100cqw,177.78cqh)] -translate-1/2 scale-[1.12] border-0"
-      />
-    </div>
+    />
   );
 }
