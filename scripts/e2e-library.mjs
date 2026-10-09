@@ -75,12 +75,14 @@ try {
   // Phones open the list of collections; each one is its own page with a way back.
   await page.goto(`${base}/library`);
   const nav = page.getByRole("navigation", { name: "Library" });
-  for (const name of ["All", "My list", "Watching", "Watched"]) check(await nav.getByRole("link", { name: new RegExp(`^${name}`) }).count() === 1, `${name} is listed on mobile`);
+  await nav.getByRole("link", { name: /^Plan to watch/ }).waitFor();
+  check(await nav.getByRole("link", { name: /^All/ }).count() === 0, "there is no All collection");
+  for (const name of ["Plan to watch", "Watching", "Watched"]) check(await nav.getByRole("link", { name: new RegExp(`^${name}`) }).count() === 1, `${name} is listed on mobile`);
   check(!(await overflow()), "collection list fits mobile");
   await nav.getByRole("link", { name: /^Watching/ }).click();
   await page.getByRole("heading", { name: "Watching", exact: true }).waitFor();
   check(!(await overflow()), "Watching fits mobile");
-  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "Library", exact: true }).click();
   await nav.waitFor();
 
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -96,11 +98,39 @@ try {
   await page.locator("main p[title]").filter({ hasText: sample.name }).first().waitFor();
   check(await page.locator("main ul li").count() <= overview.watched.filter((i) => i.name.toLowerCase().includes(sample.name.toLowerCase())).length + 1, "search narrows the diary");
   await search.press("Escape");
-  await nav.getByRole("link", { name: /^My list/ }).click();
-  await page.getByRole("heading", { name: "My list", exact: true }).waitFor();
+  await nav.getByRole("link", { name: /^Plan to watch/ }).click();
+  await page.getByRole("heading", { name: "Plan to watch", exact: true }).waitFor();
   await page.getByRole("combobox", { name: "Sort by" }).selectOption("title");
   const names = await page.locator("main ul li p[title]").evaluateAll((els) => els.slice(0, 5).map((e) => e.getAttribute("title")));
-  check(names.every((n, i) => i === 0 || names[i - 1].localeCompare(n, undefined, { sensitivity: "base", ignorePunctuation: true }) <= 0), "My list sorts by title");
+  check(names.every((n, i) => i === 0 || names[i - 1].localeCompare(n, undefined, { sensitivity: "base", ignorePunctuation: true }) <= 0), "Plan to watch sorts by title");
+
+  // Filters follow you between collections and narrow the side list's counts too.
+  await page.goto(`${base}/library?tab=watched`);
+  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("dialog", { name: "Filter your Library" }).getByText("Anime", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  check(await page.getByRole("button", { name: "Filters, 1 on" }).isVisible(), "the filter button counts what's on");
+  const anime = overview.watched.filter((i) => i.id.startsWith("kitsu:")).length;
+  await page.getByText(`${anime} of ${overview.watched.length}`).waitFor();
+  const facts = await page.locator("main ul li").evaluateAll((els) => els.map((e) => e.textContent ?? ""));
+  check(facts.length > 0 && facts.every((t) => t.includes("Anime")), "Anime keeps only anime in the diary");
+  check((await nav.getByRole("link", { name: /^Watched/ }).textContent()).includes(String(anime)), "the side list counts the filtered titles");
+  await nav.getByRole("link", { name: /^Plan to watch/ }).click();
+  check(await page.getByRole("button", { name: "Filters, 1 on" }).isVisible(), "filters follow you to another collection");
+  await page.getByRole("button", { name: "Clear filters" }).first().click();
+
+  // Genres load on the way to the button, and narrow like the rest.
+  await page.goto(`${base}/library?tab=watched`);
+  await page.getByRole("button", { name: "Filters" }).click();
+  const filterSheet = page.getByRole("dialog", { name: "Filter your Library" });
+  await filterSheet.getByText("Any genre", { exact: true }).waitFor({ timeout: 30_000 });
+  const genre = (await filterSheet.getByRole("group", { name: "Genre" }).locator("label").allTextContents()).find((g) => g !== "Any genre");
+  await filterSheet.getByText(genre, { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByText(new RegExp(`^${genre} · \\d+ of ${overview.watched.length}`)).waitFor();
+  check((await page.locator("main ul li").count()) < overview.watched.length, `${genre} narrows the diary`);
+  await page.getByRole("button", { name: "Clear filters" }).first().click();
+  check(await page.getByRole("button", { name: "Filters", exact: true }).isVisible(), "Clear filters turns them all off");
   await page.goto(`${base}/library?tab=stats`);
   await page.getByRole("heading", { name: "What you watched most" }).waitFor({ timeout: 60_000 });
   await page.screenshot({ path: `${out}/stats-desktop.png`, fullPage: true });

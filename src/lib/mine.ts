@@ -119,7 +119,7 @@ export function useSetStatus() {
       .catch((e) => { toast.error(failure(e, `Couldn’t save your watch status for ${item.name}`)); });
 }
 
-/** Add to or remove from My list. Every place showing it changes at once; resolves to when it was added, for Undo. */
+/** Add to or remove from Plan to watch. Every place showing it changes at once; resolves to when it was added, for Undo. */
 export function useSetSaved() {
   const { token } = useAuthed();
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
@@ -140,7 +140,7 @@ export function useSetSaved() {
   });
   return (item: SaveItem, saved: boolean, addedAt?: number) =>
     toggle({ token, item, saved, addedAt }).catch(() => {
-      toast.error(saved ? `Couldn’t add ${item.name} to My list` : `Couldn’t remove ${item.name} from My list`);
+      toast.error(saved ? `Couldn’t add ${item.name} to Plan to watch` : `Couldn’t remove ${item.name} from Plan to watch`);
       return null;
     });
 }

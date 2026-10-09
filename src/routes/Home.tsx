@@ -584,7 +584,7 @@ function MyListRail({ items }: { items: SavedItem[] }) {
   const warm = useWarmRow(titles);
   return (
     <Rail
-      title="My list"
+      title="Plan to watch"
       // Posters size themselves, so one can widen into its trailer.
       itemWidth="w-max"
       action={
@@ -644,7 +644,7 @@ function ItemPoster({ item }: { item: RowItem }) {
   );
 }
 
-/** A title in My list; its status button can take it out again, with an undo. */
+/** A title in Plan to watch; its status button can take it out again, with an undo. */
 type SavedItem = { _id: string; imdbId: string; type: MediaType; name: string; poster?: string; year?: string };
 
 function SavedPoster({ item }: { item: SavedItem }) {

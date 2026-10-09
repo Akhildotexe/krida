@@ -1,19 +1,22 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
-import { BooksIcon, CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, PlugsConnectedIcon, SparkleIcon } from "@phosphor-icons/react";
+import {
+  BookmarkSimpleIcon, BooksIcon, CaretLeftIcon, CaretRightIcon, ChartBarIcon, CheckCircleIcon, MagnifyingGlassIcon, PauseCircleIcon,
+  PlayCircleIcon, PlugsConnectedIcon, SparkleIcon, StarIcon, XCircleIcon, type Icon,
+} from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art } from "../lib/cinemeta";
-import { allEntries, libraryFilter, type Sort } from "../lib/library";
+import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "../lib/library";
 import { plural } from "../lib/format";
 import { Art } from "../components/artwork";
 import { Button, ButtonLink, cx, EmptyState } from "../components/ui";
-import { PosterSkeletons, SearchField, SortSelect, WideSkeletons } from "../components/library/shared";
+import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "../components/library/shared";
 import { UpNext } from "../components/library/UpNext";
-import { AllTitles, MyList, Watched } from "../components/library/Watched";
+import { PlanToWatch, Watched } from "../components/library/Watched";
 import { ToRate } from "../components/library/ToRate";
 import { UnwatchWarnings } from "../components/library/UnwatchWarnings";
 import { StatsView } from "../components/library/Stats";
@@ -21,24 +24,37 @@ import { Wrapped } from "../components/library/Wrapped";
 
 type Overview = FunctionReturnType<typeof api.library.overview>;
 type Backlog = FunctionReturnType<typeof api.library.toRate>;
-export type Collection = "all" | "list" | "watching" | "watched" | "rate" | "hold" | "dropped" | "stats";
+export type Collection = "plan" | "watching" | "watched" | "rate" | "hold" | "dropped" | "stats";
+type Titles = Exclude<Collection, "stats">;
 
-const COLLECTIONS: Collection[] = ["all", "list", "watching", "watched", "rate", "hold", "dropped", "stats"];
-// Addresses from before collections, so old links still land somewhere sensible.
-const LEGACY: Record<string, Collection> = { next: "watching" };
+const COLLECTIONS: Collection[] = ["plan", "watching", "watched", "rate", "hold", "dropped", "stats"];
+// Addresses from before, so old links still land somewhere sensible.
+const LEGACY: Record<string, Collection> = { next: "watching", list: "plan", all: "plan" };
 
 const TITLES: Record<Collection, string> = {
-  all: "All", list: "My list", watching: "Watching", watched: "Watched", rate: "To rate", hold: "On hold", dropped: "Dropped", stats: "Stats",
+  plan: "Plan to watch", watching: "Watching", watched: "Watched", rate: "To rate", hold: "On hold", dropped: "Dropped", stats: "Stats",
 };
-const NOTES: Partial<Record<Collection, string>> = {
-  all: "Everything in your Library, newest first.",
-  list: "Saved to watch later, here or on your Simkl watchlist.",
+const ICONS: Record<Collection, Icon> = {
+  plan: BookmarkSimpleIcon, watching: PlayCircleIcon, watched: CheckCircleIcon, rate: StarIcon, hold: PauseCircleIcon, dropped: XCircleIcon, stats: ChartBarIcon,
+};
+const NOTES: Record<Titles, string> = {
+  plan: "Your watchlist: saved here or on Simkl.",
   watching: "What you’re in the middle of. Nearly finished comes first.",
   watched: "Your diary, newest first.",
   rate: "Titles you finished but haven’t scored. Scores sharpen your picks.",
   hold: "Paused for now. Your progress is kept.",
   dropped: "Titles you stopped. They stay out of your picks.",
 };
+// The sorts each collection offers, its own order first under the name that fits it.
+const SORTS: Partial<Record<Titles, { options: Sort[]; recent: string }>> = {
+  plan: { options: ["recent", "released", "title"], recent: "Date added" },
+  watching: { options: ["recent", "title", "released"], recent: "Last watched" },
+  watched: { options: ["recent", "score", "released", "title"], recent: "Most recent" },
+  hold: { options: ["recent", "title", "released"], recent: "Last watched" },
+  dropped: { options: ["recent", "title", "released"], recent: "Last watched" },
+};
+// Only the diary has enough scores to filter by.
+const scoresIn = (c: Collection) => c === "watched";
 
 const wide = () => window.matchMedia("(min-width: 768px)");
 /** Phones show the list of collections first; wider screens keep it beside the open one. */
@@ -62,18 +78,23 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
   const asked = LEGACY[raw] ?? (COLLECTIONS.includes(raw as Collection) ? (raw as Collection) : null);
-  // On a phone, no collection means the list of them; wider screens open My list beside it.
-  const current: Collection | null = asked ?? (isWide ? "list" : null);
-  // Search and sort belong to the collection they were set in.
+  // On a phone, no collection means the list of them; wider screens open Plan to watch beside it.
+  const current: Collection | null = asked ?? (isWide ? "plan" : null);
+  // Search and sort belong to the collection they were set in; filters follow you between them.
   const [queries, setQueries] = useState<Partial<Record<Collection, string>>>({});
   const query = (current && queries[current]) ?? "";
   const setQuery = (q: string) => current && setQueries((v) => ({ ...v, [current]: q }));
   const [sorts, setSorts] = useState<Partial<Record<Collection, Sort>>>({});
   const sort = (current && sorts[current]) ?? "recent";
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const filtersFor = (c: Collection): Filters => (scoresIn(c) ? filters : { ...filters, score: "all" });
   const [wrapped, setWrapped] = useState(false);
   const [now] = useState(Date.now);
   const [refreshError, setRefreshError] = useState(false);
   const backlog = useQuery(api.library.toRate, { token });
+  const [genresWanted, setGenresWanted] = useState(false);
+  const genres = useGenres(data, backlog, genresWanted || filters.genre !== "all");
+  const genreOptions = useMemo(() => genres && genreChoices(genres, filters.genre), [genres, filters.genre]);
   const simkl = useQuery(api.simkl.status, { token });
   const result = useQuery(api.wrapped.get, { token, now });
   const refresh = useMutation(api.wrapped.refreshSoon);
@@ -85,16 +106,33 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
     if (current === "stats" || wrapped) void refresh({ token, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => setRefreshError(true));
   }, [current, wrapped, refresh, token]);
 
-  const counts = countsOf(data, backlog);
-  const firstRun = counts.all === 0 && backlog !== undefined && backlog.items.length === 0;
-  const show = libraryFilter("all", query);
-  const noMatch = <EmptyState icon={<MagnifyingGlassIcon />} title={`Nothing here matches “${query.trim()}”`}
-    description="Check the spelling, or try fewer words." action={<Button onClick={() => setQuery("")}>Clear search</Button>} />;
+  const totals = countsOf(data, backlog, () => () => true);
+  const counts = countsOf(data, backlog, (c) => matchesFilters(filtersFor(c), genres));
+  const firstRun = data !== undefined && backlog !== undefined && Object.values(totals).every((n) => !n);
+  const filtering = current ? activeFilters(filtersFor(current)) > 0 : activeFilters(filters) > 0;
+  const searched = libraryFilter("all", query);
+  const filtered = current && matchesFilters(filtersFor(current), genres);
+  const show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => searched(e) && (!filtered || filtered(e));
+  const clear = () => { setQuery(""); setFilters(NO_FILTERS); };
+  const noMatch = <EmptyState icon={<MagnifyingGlassIcon />}
+    title={query.trim() ? `Nothing here matches “${query.trim()}”` : "Nothing here matches your filters"}
+    description={query.trim() && filtering ? "Try fewer words, or clear the filters too." : query.trim() ? "Check the spelling, or try fewer words." : "Try another filter, or clear them to see everything here."}
+    action={<Button onClick={clear}>{query.trim() && filtering ? "Clear search and filters" : query.trim() ? "Clear search" : "Clear filters"}</Button>} />;
+  const filterNote = (c: Collection | null) => (c ? activeFilters(filtersFor(c)) : activeFilters(filters)) > 0 && (
+    <p className="flex flex-wrap items-center gap-x-1 text-body text-fg-muted">
+      <span>{filtersLabel(c ? filtersFor(c) : filters)}
+        {c && c !== "stats" && totals[c] !== undefined && <span className="text-fg-faint tabular-nums"> · {counts[c]?.toLocaleString()} of {totals[c]!.toLocaleString()}</span>}</span>
+      <button onClick={() => setFilters(NO_FILTERS)} className="-my-2 rounded-full px-2 py-2 font-medium text-fg underline-offset-4 hover:underline">Clear filters</button>
+    </p>
+  );
 
   const nav = <CollectionNav current={current} counts={counts} data={data} backlog={backlog} onWrapped={() => setWrapped(true)} />;
+  const offered = current && current !== "stats" ? SORTS[current] : undefined;
+  const sortChoice: SortChoice | undefined = current && offered ? { ...offered, value: sort, onChange: (s) => setSorts((v) => ({ ...v, [current]: s })) } : undefined;
   return <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24">
     {firstRun ? <><h1 className="font-display text-display font-semibold md:text-hero">Library</h1><FirstRun simkl={simkl} /></>
-      : !current ? <><h1 className="font-display text-display font-semibold">Library</h1>{nav}</>
+      : !current ? <><h1 className="font-display text-display font-semibold">Library</h1>
+        {filtering && <div className="mt-3">{filterNote(null)}</div>}{nav}</>
         : <div className="flex gap-10">
           {isWide && <aside className="sticky top-24 w-52 shrink-0 self-start lg:w-56">{nav}</aside>}
           <div className="min-w-0 flex-1">
@@ -103,20 +141,21 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
             {current !== "stats" && <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
               <div className="min-w-0">
                 <h1 className="flex items-baseline gap-3 font-display text-display font-semibold md:text-hero">{TITLES[current]}
-                  {counts[current] !== undefined && <span className="font-sans text-subhead font-medium text-fg-faint tabular-nums">{counts[current]!.toLocaleString()}</span>}</h1>
-                {NOTES[current] && <p className="mt-2 text-body text-fg-muted">{NOTES[current]}</p>}
+                  {counts[current] !== undefined && <span aria-hidden className="font-sans text-subhead font-medium text-fg-faint tabular-nums">{counts[current]!.toLocaleString()}</span>}</h1>
+                {/* One line under the title either way, so nothing below moves when a filter is set. */}
+                <div className="mt-2 min-h-5">{filterNote(current) || <p className="text-body text-fg-muted">{NOTES[current]}</p>}</div>
               </div>
-              {counts[current] ? <div className="flex w-full items-center gap-2 md:w-auto">
+              {totals[current] ? <div className="flex w-full items-center gap-2 lg:w-auto">
                 <SearchField value={query} onChange={setQuery} />
-                {(current === "all" || current === "list" || current === "watched") && <SortSelect value={sort}
-                  options={current === "watched" ? ["recent", "score", "title"] : ["recent", "title"]}
-                  onChange={(s) => setSorts((v) => ({ ...v, [current]: s }))} />}
+                {sortChoice && <SortSelect {...sortChoice} />}
+                <FilterMenu value={filters} onChange={setFilters} scores={scoresIn(current)} sort={sortChoice}
+                  genres={genreOptions} onIntent={() => setGenresWanted(true)} />
               </div> : null}
             </header>}
             <div className={cx("min-w-0", current !== "stats" && "mt-8")}>
               <CollectionView current={current} data={data} show={show} sort={sort} noMatch={noMatch} result={result}
                 refreshError={refreshError} onRefresh={refreshStats} onWrapped={() => setWrapped(true)}
-                onRate={() => setParams({ tab: "rate" })} backlog={backlog} />
+                onRate={() => setParams({ tab: "rate" })} backlog={backlog} narrowed={filtering || !!query.trim()} />
             </div>
           </div>
         </div>}
@@ -124,36 +163,72 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   </main>;
 }
 
+/**
+ * Genres for every title in the Library, asked for only once someone reaches for the filter. Titles nobody
+ * has looked up yet are looked up once a visit, and arrive as they're found.
+ */
+function useGenres(data: Overview | undefined, backlog: Backlog | undefined, wanted: boolean) {
+  const { token } = useAuthed();
+  const types = useMemo(() => new Map([...(data ? allEntries(data) : []), ...backlog?.items ?? []].map((e) => [e.id, e.type])), [data, backlog]);
+  // Sorted, so a reorder asks the same question and the cached answer holds.
+  const ids = useMemo(() => [...types.keys()].sort(), [types]);
+  const live = useQuery(api.library.genres, wanted && data && backlog ? { token, ids } : "skip");
+  // The last answer stays while a changed Library asks again, so filtered grids don't blink empty.
+  const [kept, setKept] = useState(live);
+  if (live !== undefined && live !== kept) setKept(live);
+  const fill = useMutation(api.library.fillGenres);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!kept?.missing.length || asked.current) return;
+    asked.current = true;
+    void fill({ token, items: kept.missing.slice(0, 200).map((id) => ({ id, type: types.get(id) ?? "movie" })) }).catch(() => {});
+  }, [kept, fill, token, types]);
+  return useMemo(() => kept && genreIndex(kept.titles), [kept]);
+}
+
+/**
+ * The genres a Library has most of, plus the chosen one wherever it ranks. Shown A–Z, so pills keep their
+ * place while late lookups shift the counts.
+ */
+function genreChoices(genres: Map<string, string[]>, chosen: string) {
+  const tally = new Map<string, number>();
+  for (const list of genres.values()) for (const g of list) tally.set(g, (tally.get(g) ?? 0) + 1);
+  const top = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([g]) => g);
+  if (chosen !== "all" && !top.includes(chosen)) top.push(chosen);
+  return top.sort((a, b) => a.localeCompare(b)).map((g) => ({ value: g, label: g }));
+}
+
+type Show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => boolean;
 type Counts = Record<Collection, number | undefined>;
-function countsOf(data: Overview | undefined, backlog: Backlog | undefined): Counts {
+function countsOf(data: Overview | undefined, backlog: Backlog | undefined, match: (c: Collection) => Show): Counts {
+  const count = (c: Collection, list: Parameters<Show>[0][] | undefined) => list?.filter(match(c)).length;
   return {
-    all: data && allEntries(data).length,
-    list: data?.list.length,
-    watching: data && data.watching.length + data.rewatching.length,
-    watched: data?.watched.length,
-    rate: backlog?.items.length,
-    hold: data?.hold.length,
-    dropped: data?.dropped.length,
+    plan: count("plan", data?.list),
+    watching: count("watching", data && [...data.watching, ...data.rewatching]),
+    watched: count("watched", data?.watched),
+    rate: count("rate", backlog?.items),
+    hold: count("hold", data?.hold),
+    dropped: count("dropped", data?.dropped),
     stats: undefined,
   };
 }
 
-function CollectionView({ current, data, show, sort, noMatch, result, refreshError, onRefresh, onWrapped, onRate, backlog }: {
-  current: Collection; data: Overview | undefined; show: ReturnType<typeof libraryFilter>; sort: Sort; noMatch: ReactNode;
+function CollectionView({ current, data, show, sort, noMatch, result, refreshError, onRefresh, onWrapped, onRate, backlog, narrowed }: {
+  current: Collection; data: Overview | undefined; show: Show; sort: Sort; noMatch: ReactNode;
   result: FunctionReturnType<typeof api.wrapped.get> | undefined; refreshError: boolean; onRefresh: () => void; onWrapped: () => void;
-  onRate: () => void; backlog: Backlog | undefined;
+  onRate: () => void; backlog: Backlog | undefined; narrowed: boolean;
 }) {
   if (current === "stats") return <StatsView result={result} error={refreshError} onRefresh={onRefresh} onWrapped={onWrapped} />;
   if (current === "rate") return <><UnwatchWarnings /><ToRate show={show} noMatch={noMatch} /></>;
   if (data === undefined) return <div aria-busy="true"><p role="status" className="sr-only">Loading your Library…</p>
     {current === "watching" || current === "hold" || current === "dropped" ? <WideSkeletons /> : <PosterSkeletons />}</div>;
   if (current === "watching")
-    return <UpNext data={{ ...data, watching: [...data.watching, ...data.rewatching] }} status="watching" show={show} noMatch={noMatch} />;
-  if (current === "hold" || current === "dropped") return <UpNext data={data} status={current} show={show} noMatch={noMatch} />;
-  if (current === "list") return <MyList data={data} sort={sort} show={show} noMatch={noMatch} />;
-  if (current === "all") return <AllTitles data={data} entries={allEntries(data)} sort={sort} show={show} noMatch={noMatch} />;
+    return <UpNext data={{ ...data, watching: [...data.watching, ...data.rewatching] }} status="watching" sort={sort} show={show} noMatch={noMatch} />;
+  if (current === "hold" || current === "dropped") return <UpNext data={data} status={current} sort={sort} show={show} noMatch={noMatch} />;
+  if (current === "plan") return <PlanToWatch data={data} sort={sort} show={show} noMatch={noMatch} />;
+  // The rating nudge is noise while you're looking for something.
   return <><UnwatchWarnings /><Watched data={data} sort={sort} show={show} noMatch={noMatch} onRate={onRate}
-    toRate={backlog && { count: backlog.items.length, posters: backlog.items.flatMap((i) => i.poster ?? art.poster(i.imdb ?? i.id) ?? []).slice(0, 4) }} /></>;
+    toRate={backlog && !narrowed ? { count: backlog.items.length, posters: backlog.items.flatMap((i) => i.poster ?? art.poster(i.imdb ?? i.id) ?? []).slice(0, 4) } : undefined} /></>;
 }
 
 /**
@@ -165,21 +240,20 @@ function CollectionNav({ current, counts, data, backlog, onWrapped }: {
 }) {
   const posters = (c: Collection): string[] => {
     if (!data) return [];
-    const list = c === "all" ? allEntries(data) : c === "list" ? data.list : c === "watching" ? [...data.watching, ...data.rewatching]
+    const list = c === "plan" ? data.list : c === "watching" ? [...data.watching, ...data.rewatching]
       : c === "watched" ? data.watched : c === "rate" ? backlog?.items ?? [] : c === "hold" ? data.hold : c === "dropped" ? data.dropped : [];
     return list.slice(0, 3).flatMap((e) => e.poster ?? art.poster(("imdb" in e && e.imdb) || e.id) ?? []);
   };
   const item = (c: Collection) => <CollectionLink key={c} c={c} current={current} count={counts[c]} posters={current ? [] : posters(c)} />;
-  const showRate = !!counts.rate;
-  const showHold = !!counts.hold || current === "hold";
-  const showDropped = !!counts.dropped || current === "dropped";
+  const showHold = !!data?.hold.length || current === "hold";
+  const showDropped = !!data?.dropped.length || current === "dropped";
   return <nav aria-label="Library" className={cx("flex flex-col", !current && "mt-6 gap-6")}>
-    <Group>{item("all")}{item("list")}{item("watching")}{item("watched")}{(showRate || current === "rate") && item("rate")}</Group>
+    <Group>{item("plan")}{item("watching")}{item("watched")}{(!!backlog?.items.length || current === "rate") && item("rate")}</Group>
     {(showHold || showDropped) && <Group label="Set aside">{showHold && item("hold")}{showDropped && item("dropped")}</Group>}
-    <Group label="Your watching">
+    <Group label="Look back">
       {item("stats")}
       <button onClick={onWrapped} className={cx(rowClass(false, !current), "text-left")}>
-        <SparkleIcon aria-hidden className="text-[18px] text-fg-faint" /><span className="flex-1">Wrapped</span>
+        <Lead page={!current} icon={SparkleIcon} active={false} /><span className="flex-1">Wrapped</span>
         {!current && <CaretRightIcon aria-hidden className="text-fg-faint" />}
       </button>
     </Group>
@@ -194,18 +268,25 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 }
 
 const rowClass = (active: boolean, page: boolean) => cx(
-  "flex min-h-11 items-center gap-3 font-medium",
+  "group/row flex min-h-11 items-center gap-3 font-medium",
   page ? "min-h-16 border-t border-line px-4 py-2 text-subhead first:border-t-0 hover:bg-white/4"
     : cx("rounded-control px-3 text-body", active ? "bg-white/8 text-fg" : "text-fg-muted hover:bg-white/5 hover:text-fg"),
 );
+
+/** Every row starts on the same edge: an icon in the column, a poster stack (or an icon in its place) on the phone page. */
+function Lead({ page, icon: I, active, posters = [] }: { page: boolean; icon: Icon; active: boolean; posters?: string[] }) {
+  if (page && posters.length > 0) return <span aria-hidden className="flex w-16 shrink-0">
+    {posters.map((p) => <Art key={p} src={p} alt="" className="-ml-4 aspect-2/3 w-8 rounded-[6px] shadow-[0_0_0_2px_var(--color-surface)] first:ml-0" />)}
+  </span>;
+  if (page) return <span aria-hidden className="grid h-12 w-16 shrink-0 place-items-center"><I className="text-[24px] text-fg-faint" /></span>;
+  return <I aria-hidden weight={active ? "fill" : "regular"} className={cx("shrink-0 text-[18px]", active ? "text-fg" : "text-fg-faint group-hover/row:text-fg-muted")} />;
+}
 
 function CollectionLink({ c, current, count, posters }: { c: Collection; current: Collection | null; count: number | undefined; posters: string[] }) {
   const page = !current;
   const active = c === current;
   return <Link to={`/library?tab=${c}`} replace={!page} aria-current={active ? "page" : undefined} className={rowClass(active, page)}>
-    {page && posters.length > 0 && <span aria-hidden className="flex w-16 shrink-0">
-      {posters.map((p) => <Art key={p} src={p} alt="" className="-ml-4 aspect-2/3 w-8 rounded-[6px] shadow-[0_0_0_2px_var(--color-surface)] first:ml-0" />)}
-    </span>}
+    <Lead page={page} icon={ICONS[c]} active={active} posters={posters} />
     <span className="flex min-w-0 flex-1 flex-col">
       {TITLES[c]}
       {page && count !== undefined && <span className="text-caption font-normal text-fg-faint tabular-nums">{plural(count, "title", "titles")}</span>}
@@ -220,7 +301,7 @@ function FirstRun({ simkl }: { simkl: FunctionReturnType<typeof api.simkl.status
   return <div className="mt-10 flex flex-col items-center gap-4 rounded-sheet bg-surface px-6 py-16 text-center shadow-raised md:py-24">
     <BooksIcon aria-hidden className="text-[40px] text-fg-faint" />
     <h2 className="max-w-[24ch] font-display text-display font-semibold">Everything you watch collects here</h2>
-    <p className="max-w-[48ch] text-body text-fg-muted">Start something and it waits in Watching. Save titles for later in My list, and score what you finish to sharpen your picks.
+    <p className="max-w-[48ch] text-body text-fg-muted">Start something and it waits in Watching. Choose Plan to watch to keep a title for later, and score what you finish to sharpen your picks.
       {simkl === null && " Already track what you watch on Simkl? Connect it to bring your whole history in."}</p>
     <div className="mt-2 flex flex-wrap justify-center gap-2">
       <ButtonLink to="/search" variant="primary" icon={<MagnifyingGlassIcon />}>Find something to watch</ButtonLink>

@@ -169,7 +169,7 @@ export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "droppe
 const STATUS_LABEL: Record<TitleStatus, string> = {
   watched: "Watched",
   watching: "Watching",
-  saved: "In My list",
+  saved: "Plan to watch",
   planned: "Plan to watch",
   dropped: "Dropped",
   hold: "On hold",

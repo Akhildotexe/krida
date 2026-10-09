@@ -446,6 +446,44 @@ export const overview = query({
   },
 });
 
+/**
+ * Genres for the Library's titles, for its genre filter. The client asks only once someone reaches for the
+ * filter, and passes the ids, so playback and status writes never re-run this.
+ */
+export const genres = query({
+  args: { token: v.string(), ids: v.array(v.string()) },
+  returns: v.object({ titles: v.array(v.object({ id: v.string(), genres: v.array(v.string()) })), missing: v.array(v.string()) }),
+  handler: async (ctx, { token, ids }) => {
+    await requireProfile(ctx, token);
+    const titles: { id: string; genres: string[] }[] = [];
+    const missing: string[] = [];
+    for (const id of ids.slice(0, GENRE_IDS)) {
+      const facts = await ctx.db.query("titleFacts").withIndex("by_title", (q) => q.eq("id", id)).first();
+      const genres = facts?.genres ?? (await ctx.db.query("metaCache").withIndex("by_item_id", (q) => q.eq("item.id", id)).first())?.item.genres;
+      if (genres?.length) titles.push({ id, genres });
+      else missing.push(id);
+    }
+    return { titles, missing };
+  },
+});
+const GENRE_IDS = 3000;
+
+/** Looks up genres for titles that have none yet: at most 200 at a time, one run a minute across profiles. */
+export const fillGenres = mutation({
+  args: { token: v.string(), items: v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) })) },
+  returns: v.null(),
+  handler: async (ctx, { token, items }) => {
+    await requireProfile(ctx, token);
+    const job = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "genres")).first();
+    const now = Date.now();
+    if (!items.length || (job?.ranAt && now - job.ranAt < 60_000)) return null;
+    await ctx.scheduler.runAfter(0, internal.wrapped.fillFacts, { items: items.slice(0, 200) });
+    if (job) await ctx.db.patch(job._id, { ranAt: now });
+    else await ctx.db.insert("jobs", { name: "genres", ranAt: now });
+    return null;
+  },
+});
+
 const rateItemValidator = v.object({
   id: v.string(), type: v.union(v.literal("movie"), v.literal("series")), name: v.string(),
   poster: v.optional(v.string()), year: v.optional(v.string()), imdb: v.optional(v.string()),

@@ -36,7 +36,7 @@ function Paged<T>({ items, render, step = 60 }: { items: T[]; render: (i: T) => 
 /** The rating backlog, as one quiet line above the diary instead of a second list. */
 function RatePrompt({ count, posters, onRate }: { count: number; posters: string[]; onRate: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-card bg-surface p-4 shadow-raised sm:flex-nowrap sm:pr-5">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-card bg-surface p-4 shadow-raised lg:flex-nowrap lg:pr-5">
       <div aria-hidden className="flex shrink-0">
         {posters.slice(0, 4).map((p) => <Art key={p} src={p} alt="" className="-ml-3 aspect-2/3 w-9 rounded-[6px] shadow-[0_0_0_2px_var(--color-surface)] first:ml-0" />)}
       </div>
@@ -44,7 +44,7 @@ function RatePrompt({ count, posters, onRate }: { count: number; posters: string
         <p className="text-body font-medium">{plural(count, "title is", "titles are")} waiting for your score</p>
         <p className="text-caption text-fg-faint">Scores sharpen your picks. One tap each.</p>
       </div>
-      <Button icon={<StarIcon />} onClick={onRate} className="max-sm:w-full">Rate them</Button>
+      <Button icon={<StarIcon />} onClick={onRate} className="max-lg:w-full">Rate them</Button>
     </div>
   );
 }
@@ -104,32 +104,10 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
   );
 }
 
-type AnyEntry = Overview["watching"][number] | Entry | ListEntry;
-// What a title is to you, under its poster in All.
-const STATUS = (data: Overview) => {
-  const of = new Map<string, string>();
-  for (const [key, label] of [["watched", "Watched"], ["dropped", "Dropped"], ["hold", "On hold"], ["list", "In My list"], ["rewatching", "Rewatching"], ["watching", "Watching"]] as const)
-    for (const e of data[key]) of.set(e.id, label);
-  return of;
-};
-
-/** Everything in one grid, each with where it stands. */
-export function AllTitles({ data, entries, sort, show, noMatch }: { data: Overview; entries: AnyEntry[]; sort: Sort; show: (e: AnyEntry) => boolean; noMatch: ReactNode }) {
-  if (entries.length === 0) return <EmptyState icon={<BookmarkSimpleIcon />} title="Nothing here yet" description="Titles you start, save or finish collect here." />;
-  const status = STATUS(data);
-  const list = sortBy([...entries].filter(show).sort((a, b) => b.at - a.at), sort);
-  return list.length === 0 ? noMatch : <div className="flex flex-col gap-6"><Paged items={list} render={(e) => (
-    <li key={e.id} className="min-w-0">
-      <PosterCard to={titleLink(e)} poster={e.poster ?? art.poster(e.id)} title={e.name} subtitle={[status.get(e.id), e.year?.slice(0, 4)].filter(Boolean).join(" · ")}
-        badge={"rating" in e && e.rating ? <ScoreBadge score={e.rating} /> : undefined}
-        actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} />} />
-    </li>
-  )} /></div>;
-}
-
-export function MyList({ data, sort, show, noMatch }: { data: Overview; sort: Sort; show: (e: ListEntry) => boolean; noMatch: ReactNode }) {
-  if (data.list.length === 0) return <EmptyState icon={<BookmarkSimpleIcon />} title="Nothing saved yet"
-    description="Choose Plan to watch from + on a title to save it for later. Your Simkl watchlist shows up here too once it’s connected."
+/** Your watchlist: saved here, or planned on Simkl. */
+export function PlanToWatch({ data, sort, show, noMatch }: { data: Overview; sort: Sort; show: (e: ListEntry) => boolean; noMatch: ReactNode }) {
+  if (data.list.length === 0) return <EmptyState icon={<BookmarkSimpleIcon />} title="Nothing planned yet"
+    description="Choose Plan to watch on any title to keep it here for later. Your Simkl watchlist shows up here too once it’s connected."
     action={<ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>Find something to watch</ButtonLink>} />;
   const list = data.list.filter(show);
   return list.length === 0 ? noMatch : <div className="flex flex-col gap-6"><Paged items={sortBy(list, sort)} render={(e) => card(e, true)} /></div>;

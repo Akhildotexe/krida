@@ -297,6 +297,24 @@ describe("stats", () => {
   });
 });
 
+describe("genre filter", () => {
+  test("genres come from looked-up facts; the rest are looked up once a minute and then found", async () => {
+    const { t } = await fixture();
+    await t.run(async (ctx) => { await ctx.db.insert("titleFacts", { id: "tt0816692", genres: ["Sci-Fi", "Drama"], cast: [], director: [], fetchedAt: now }); });
+    const first = await t.query(api.library.genres, { token, ids: ["tt0816692", movie.id] });
+    expect(first).toEqual({ titles: [{ id: "tt0816692", genres: ["Sci-Fi", "Drama"] }], missing: [movie.id] });
+
+    const fetch = vi.fn(async () => Response.json({ meta: { genres: ["Action", "Drama"], cast: [], director: [] } }));
+    vi.stubGlobal("fetch", fetch);
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
+    // A second ask within the minute schedules nothing.
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await t.query(api.library.genres, { token, ids: [movie.id] })).titles).toEqual([{ id: movie.id, genres: ["Action", "Drama"] }]);
+  });
+});
+
 describe("playback ticks", () => {
   test("ticks write at most once a minute; pausing keeps the exact spot", async () => {
     const { t } = await fixture();

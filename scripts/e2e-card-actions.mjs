@@ -1,4 +1,4 @@
-// Save and rate from a poster: hover shows the buttons, saving updates the badge, removing from My list
+// Save and rate from a poster: hover shows the buttons, saving updates the badge, removing from Plan to watch
 // offers Undo and Undo puts it back, keyboard focus shows them too, and touch screens never see them.
 // Use a disposable dev profile named CardActions-*. Removes its test save and rating on success.
 // Usage: node scripts/e2e-card-actions.mjs <base> <profile> <password> <screenshotDir>
@@ -37,13 +37,13 @@ const opacity = (loc) => loc.evaluate((el) => getComputedStyle(el.closest("[clas
 const page = await open({ viewport: { width: 1280, height: 800 } });
 await page.goto(`${base}/search?q=${encodeURIComponent(QUERY)}`);
 await card(page).waitFor({ timeout: 30000 });
-const save = card(page).getByRole("button", { name: /My list$/ });
+const save = card(page).getByRole("button", { name: /Plan to watch$/ });
 const rate = card(page).getByRole("button", { name: /^(Rate this|Your rating)/ });
 await page.waitForFunction(() => [...document.querySelectorAll('main button[aria-busy]')].every(b => b.getAttribute('aria-busy') === 'false'));
 
 // Start clean: not saved, not rated.
 await card(page).hover();
-if ((await save.getAttribute("aria-label")) === "Remove from My list") await save.click();
+if ((await save.getAttribute("aria-label")) === "Remove from Plan to watch") await save.click();
 if ((await rate.getAttribute("aria-label")).startsWith("Your rating")) {
   await rate.click();
   await card(page).locator("[role=group] [aria-pressed=true]").click();
@@ -55,8 +55,8 @@ check((await opacity(save)) === "0", "moving away hides them");
 
 await card(page).hover();
 await save.click();
-await card(page).getByRole("button", { name: "Remove from My list" }).waitFor();
-check(await card(page).getByText("In My list").isVisible(), "saving shows the In My list badge");
+await card(page).getByRole("button", { name: "Remove from Plan to watch" }).waitFor();
+check(await card(page).getByText("In Plan to watch").isVisible(), "saving shows the In Plan to watch badge");
 
 await rate.click();
 await card(page).getByRole("button", { name: "I like this", exact: true }).click();
@@ -77,13 +77,13 @@ await card(page).getByRole("group", { name: "Rate", exact: true }).waitFor();
 await page.keyboard.press("Escape");
 check(await rate.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), "Escape closes ratings and restores focus");
 
-// My list: removing makes the card leave, Undo brings it back.
+// Plan to watch: removing makes the card leave, Undo brings it back.
 await page.goto(`${base}/library`);
 await card(page).waitFor({ timeout: 20000 });
 await card(page).hover();
-await card(page).getByRole("button", { name: "Remove from My list" }).click();
-await page.getByText(`Removed ${TITLE} from My list`).waitFor();
-check((await card(page).count()) === 0, "removed card leaves My list");
+await card(page).getByRole("button", { name: "Remove from Plan to watch" }).click();
+await page.getByText(`Removed ${TITLE} from Plan to watch`).waitFor();
+check((await card(page).count()) === 0, "removed card leaves Plan to watch");
 await page.getByRole("button", { name: "Undo" }).click();
 await card(page).waitFor({ timeout: 10000 });
 check(true, "Undo puts it back");
@@ -97,32 +97,32 @@ await card(page).hover();
 await card(page).getByRole("button", { name: /^Your rating/ }).click();
 await card(page).getByRole("button", { name: "I like this", exact: true }).click();
 await card(page).getByRole("button", { name: "Rate this" }).waitFor();
-await card(page).getByRole("button", { name: "Remove from My list" }).click();
+await card(page).getByRole("button", { name: "Remove from Plan to watch" }).click();
 await page.waitForTimeout(1500);
 
 // Touch: no hover, so the buttons stay hidden and can't be tapped by accident; a tap opens the title.
 const phone = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 await phone.goto(`${base}/search?q=${encodeURIComponent(QUERY)}`);
 await card(phone).waitFor({ timeout: 30000 });
-const phoneSave = card(phone).getByRole("button", { name: /My list$/ });
+const phoneSave = card(phone).getByRole("button", { name: /Plan to watch$/ });
 check((await opacity(phoneSave)) === "0", "touch: buttons hidden");
 const box = await phoneSave.boundingBox();
 await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 await phone.waitForURL(/\/title\//, { timeout: 10000 });
 check(true, "touch: tapping where the button sits opens the title");
 await phone.getByRole("heading", { name: TITLE, exact: true }).waitFor({ timeout: 30000 });
-check(await phone.getByRole("button", { name: "Add to My list", exact: true }).first().isVisible(), "touch: title page retains Save");
+check(await phone.getByRole("button", { name: "Add to Plan to watch", exact: true }).first().isVisible(), "touch: title page retains Save");
 
 await page.goto(base);
 const homeCard = page.locator('main [class~="group/card"]').first();
 await homeCard.waitFor({ timeout: 30000 });
 await homeCard.hover();
-check((await opacity(homeCard.getByRole("button", { name: /My list$/ }))) === "1", "Home rails show shared hover actions");
+check((await opacity(homeCard.getByRole("button", { name: /Plan to watch$/ }))) === "1", "Home rails show shared hover actions");
 await page.goto(`${base}/title/movie/tt15239678`);
 const related = page.locator('main [class~="group/card"]').first();
 await related.waitFor({ timeout: 30000 });
 await related.hover();
-check((await opacity(related.getByRole("button", { name: /My list$/ }))) === "1", "More like this shows shared hover actions");
+check((await opacity(related.getByRole("button", { name: /Plan to watch$/ }))) === "1", "More like this shows shared hover actions");
 
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 } finally {
