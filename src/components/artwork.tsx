@@ -35,7 +35,7 @@ export function Art({
   const [failed, setFailed] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string>();
   const ref = metahubRef(src) ?? (!src && titleId?.startsWith("tt") ? { kind: "poster" as const, id: titleId } : null);
-  const fallback = useArtFallback(ref, !src || failed.includes(src), { name: fallbackTitle });
+  const fallback = useArtFallback(ref, !src || failed.includes(src), fallbackTitle);
   const current = [src, fallback].find((u): u is string => !!u && !failed.includes(u));
   const showImage = !!current;
   // Callers may position the frame themselves (a full-bleed backdrop); don't fight their classes.

@@ -14,7 +14,7 @@ import {
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
-import { useArtFallback } from "../lib/artFallback";
+import { useAnimeFill } from "../lib/animeFill";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
@@ -39,6 +39,7 @@ export function Title() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
   const valid = (type === "movie" || type === "series") && !!id;
   const meta = useAsync(valid ? `meta:${type}:${id}` : null, () => getMeta(type!, id!));
+  const filled = useAnimeFill(meta.data);
 
   if (!valid) return <EmptyState className="pt-32" title="That link doesn’t point to a title" />;
   if (meta.error)
@@ -57,8 +58,8 @@ export function Title() {
         action={<Button onClick={() => location.reload()}>Try again</Button>}
       />
     );
-  if (!meta.data) return <TitleSkeleton />;
-  return <TitleView key={meta.data.id} meta={meta.data} />;
+  if (!meta.data || !filled.meta) return <TitleSkeleton />;
+  return <TitleView key={meta.data.id} meta={filled.meta} filling={filled.pending} />;
 }
 
 /** The hero's shape while Cinemeta answers, so the page doesn't jump when it does. */
@@ -89,18 +90,12 @@ function TitleSkeleton() {
 }
 
 /**
- * The page's backdrop. New anime that only Kitsu knows has none there, so TMDB's is looked up by name; when
- * TMDB has none either, the poster fills in, blurred, rather than leaving the page dark.
+ * The page's backdrop. New anime that only Kitsu knows gets TMDB's (`useAnimeFill`); when TMDB has none either,
+ * the poster fills in, blurred, rather than leaving the page dark.
  */
-function Backdrop({ meta }: { meta: Meta }) {
-  const kitsuOnly = meta.id.startsWith("kitsu:") && !meta.background;
-  const found = useArtFallback(kitsuOnly ? { kind: "background", id: meta.id } : null, true, {
-    name: meta.name,
-    year: meta.releaseInfo ?? meta.year,
-    type: meta.type,
-  });
-  const src = meta.background ?? art.backgroundLarge(meta.id) ?? found ?? undefined;
-  if (!src && kitsuOnly && found === null && meta.poster)
+function Backdrop({ meta, filling }: { meta: Meta; filling: boolean }) {
+  const src = meta.background ?? art.backgroundLarge(meta.id);
+  if (!src && !filling && meta.id.startsWith("kitsu:") && meta.poster)
     return (
       <Art
         src={meta.poster}
@@ -113,7 +108,7 @@ function Backdrop({ meta }: { meta: Meta }) {
   return <Art src={src} alt="" eager className="absolute inset-0 -z-10 bg-page" imgClassName="object-[center_20%]" />;
 }
 
-function TitleView({ meta }: { meta: Meta }) {
+function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   const { token } = useAuthed();
   const play = usePlay();
   const progress = useQuery(api.progress.forTitle, { token, imdbId: meta.id });
@@ -222,7 +217,7 @@ function TitleView({ meta }: { meta: Meta }) {
   return (
     <main className="pb-16">
       <section className="relative isolate flex min-h-[78dvh] items-end overflow-hidden">
-        <Backdrop meta={meta} />
+        <Backdrop meta={meta} filling={filling} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
 
@@ -590,7 +585,8 @@ function EpisodeRow({
         aria-label={`Play ${episodeLabel(video.season, video.episode)}, ${episodeTitle(video)}`}
       >
         <Art
-          src={video.thumbnail ?? fallbackArt}
+          // An episode yet to air keeps its label rather than repeating the show's backdrop down the list.
+          src={video.thumbnail ?? (upcoming ? undefined : fallbackArt)}
           alt=""
           fallbackTitle={episodeLabel(video.season, video.episode)}
           className="aspect-video w-full rounded-[8px] img-outline"
