@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAction } from "convex/react";
+import { useAction, useMutation } from "convex/react";
+import { toast } from "sonner";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import {
   CheckCircleIcon,
+  CheckIcon,
   FilmStripIcon,
   MonitorPlayIcon,
   PlayIcon,
@@ -16,7 +18,7 @@ import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
 import { useAnimeFill } from "../lib/animeFill";
 import { episodeLabel, timeLeft } from "../lib/format";
-import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
+import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
 import { useParty } from "../lib/party";
 import { parseRating, publicScores } from "../lib/scores";
 import { useOpenStartParty } from "../components/partyEntry";
@@ -333,6 +335,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
           nextId={nextId ?? undefined}
           suggestedIds={suggestedIds}
           watchedElsewhere={watchedElsewhere}
+          rewatchingSince={simkl?.rewatchingSince ?? undefined}
           onQueue={(video) => void lineUp(mediaFor(meta, video))}
           onSuggest={(video) => void suggest(mediaFor(meta, video))}
         />
@@ -449,6 +452,7 @@ function Episodes({
   nextId,
   suggestedIds,
   watchedElsewhere,
+  rewatchingSince,
 }: {
   meta: Meta;
   progress: ProgressItem[] | undefined;
@@ -460,8 +464,11 @@ function Episodes({
   nextId?: string;
   suggestedIds: Set<string>;
   watchedElsewhere: Set<string>;
+  // While rewatching, only plays and marks since it began count.
+  rewatchingSince?: number;
 }) {
   const { token } = useAuthed();
+  const mark = useMarkEpisodes(meta, rewatchingSince);
   // The same subscription as the Rate button, so episode scores appear the moment they're saved.
   const ratings = useQuery(api.ratings.details, { token, id: meta.id });
   const episodeScores = useMemo(
@@ -492,8 +499,27 @@ function Episodes({
     if (range >= ranges) setRange(0);
   }, [season, range, ranges]);
   const episodes = ranges > 1 ? inSeason.slice(range * PAGE, range * PAGE + PAGE) : inSeason;
-  const watched = (v: Video) => !!byVideo.get(v.id)?.finished || (!byVideo.get(v.id) && watchedElsewhere.has(`${v.season}:${v.episode}`));
+  const seenOn = (v: Video): "here" | "simkl" | undefined => {
+    const row = byVideo.get(v.id);
+    if (rewatchingSince !== undefined) return row?.finished && row.updatedAt >= rewatchingSince ? "here" : undefined;
+    return row?.finished ? "here" : !row && watchedElsewhere.has(`${v.season}:${v.episode}`) ? "simkl" : undefined;
+  };
+  const watched = (v: Video) => seenOn(v) !== undefined;
   const watchedCount = inSeason.filter(watched).length;
+  const unseen = inSeason.filter((v) => !watched(v) && !isUpcoming(v));
+  const toggle = (v: Video) => {
+    const seen = !watched(v);
+    void mark([v], seen);
+    // Ticking an episode partway through a season usually means everything before it too.
+    const before = seen && v.season > 0 ? unseen.filter((e) => e.episode < v.episode) : [];
+    if (before.length)
+      toast(`${episodeLabel(v.season, v.episode)} marked watched`, {
+        action: {
+          label: before.length === 1 ? `Mark E${before[0].episode} too` : `Mark E${before[0].episode}–E${before.at(-1)!.episode} too`,
+          onClick: () => void mark(before, true),
+        },
+      });
+  };
 
   if (seasons.length === 0)
     return <EmptyState title="No episodes listed yet" description="The catalog has no episode list for this show." />;
@@ -506,6 +532,7 @@ function Episodes({
           {watchedCount > 0 && (
             <p className="text-caption text-fg-muted tabular-nums">
               {watchedCount === inSeason.length ? "All watched" : `${watchedCount} of ${inSeason.length} watched`}
+              {rewatchingSince !== undefined && " this time"}
             </p>
           )}
         </div>
@@ -518,6 +545,12 @@ function Episodes({
               options={seasons.map((s) => ({ value: String(s), label: s === 0 ? "Specials" : `Season ${s}` }))}
             />
           </div>
+        )}
+        {unseen.length > 1 && (
+          <Button variant="ghost" className="-ml-3.5 self-start sm:ml-auto sm:self-center" icon={<CheckIcon weight="bold" />}
+            onClick={() => void mark(unseen, true)}>
+            Mark {season === 0 ? "specials" : "season"} watched
+          </Button>
         )}
       </div>
       {ranges > 1 && (
@@ -546,7 +579,8 @@ function Episodes({
             partyMode={partyMode}
             lined={nextId === v.id}
             suggested={suggestedIds.has(v.id)}
-            watchedElsewhere={watchedElsewhere.has(`${v.season}:${v.episode}`)}
+            seen={seenOn(v)}
+            onToggleSeen={() => toggle(v)}
             score={episodeScores.get(`${v.season}:${v.episode}`)}
           />
         ))}
@@ -554,6 +588,39 @@ function Episodes({
     </section>
   );
 }
+
+/** Marks episodes watched or not. Shown at once; the server orders the plays and tells Simkl. */
+function useMarkEpisodes(meta: Meta, rewatchingSince?: number) {
+  const { token } = useAuthed();
+  const markEpisodes = useMutation(api.progress.mark).withOptimisticUpdate((store, { episodes, watched }) => {
+    const ids = new Set(episodes.map((m) => m.videoId));
+    const rows = store.getQuery(api.progress.forTitle, { token, imdbId: meta.id });
+    if (rows !== undefined) {
+      const kept = rows.filter((r) => !ids.has(r.videoId));
+      // Added last, so Play doesn't jump to an old episode before the server places it.
+      const added = watched ? episodes.map((m) => {
+        const row = rows.find((r) => r.videoId === m.videoId);
+        return { videoId: m.videoId, season: m.season, episode: m.episode, position: row?.position ?? 0,
+          duration: row?.duration ?? 0, finished: true, updatedAt: Math.max(Date.now(), rewatchingSince ?? 0) };
+      }) : [];
+      store.setQuery(api.progress.forTitle, { token, imdbId: meta.id }, [...kept, ...added]);
+    }
+    const simkl = store.getQuery(api.simkl.forTitle, { token, id: meta.id });
+    if (simkl && !watched && rewatchingSince === undefined) {
+      const keys = new Set(episodes.map((m) => `${m.season}:${m.episode}`));
+      store.setQuery(api.simkl.forTitle, { token, id: meta.id }, { ...simkl, watched: simkl.watched.filter((k) => !keys.has(k)) });
+    }
+  });
+  return async (videos: Video[], watched: boolean) => {
+    try {
+      await markEpisodes({ token, episodes: videos.map((v) => mediaFor(meta, v)), watched });
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn’t save that. Try again."));
+    }
+  };
+}
+
+const isUpcoming = (v: Video) => !!v.released && new Date(v.released).getTime() > Date.now();
 
 function EpisodeRow({
   video,
@@ -567,7 +634,8 @@ function EpisodeRow({
   partyMode,
   lined,
   suggested,
-  watchedElsewhere,
+  seen,
+  onToggleSeen,
   score,
 }: {
   video: Video;
@@ -581,15 +649,15 @@ function EpisodeRow({
   partyMode?: "picking" | "watching";
   lined: boolean;
   suggested: boolean;
-  watchedElsewhere: boolean;
+  seen?: "here" | "simkl";
+  onToggleSeen: () => void;
   score?: number;
 }) {
-  const upcoming = video.released ? new Date(video.released).getTime() > Date.now() : false;
+  const upcoming = isUpcoming(video);
   const released = video.released
     ? new Date(video.released).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : undefined;
   const overview = video.overview ?? video.description;
-  const watched = row?.finished || (watchedElsewhere && !row);
   const warmPlay = useWarmOnHover(upcoming ? undefined : media);
   return (
     <li className="group flex items-start gap-4 rounded-card p-2 hover:bg-white/4">
@@ -636,12 +704,21 @@ function EpisodeRow({
               <span className="sr-only"> out of 10, your rating</span>
             </span>
           )}
-          {watched && (
-            <CheckCircleIcon
-              weight="fill"
-              className="mt-0.5 shrink-0 text-fg-faint"
-              aria-label={row?.finished ? "Watched" : "Watched (on Simkl)"}
-            />
+          {(seen || !upcoming) && (
+            <IconButton
+              size="sm"
+              label={seen
+                ? `Mark ${episodeLabel(video.season, video.episode)} unwatched${seen === "simkl" ? " (watched on Simkl)" : ""}`
+                : `Mark ${episodeLabel(video.season, video.episode)} watched`}
+              aria-pressed={!!seen}
+              onClick={onToggleSeen}
+              className={cx(
+                "relative -my-1.5 -mr-1.5 after:absolute after:-inset-1.5",
+                seen ? "text-fg-muted hover:text-fg" : "text-fg-faint hover:text-fg md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100",
+              )}
+            >
+              <CheckCircleIcon weight={seen ? "fill" : "regular"} />
+            </IconButton>
           )}
         </div>
         <div className="flex min-h-8 items-center gap-2">
