@@ -70,12 +70,19 @@ export function ExpandingPoster({
   subtitle,
   caption = true,
   score,
+  badge,
+  progress,
   actions,
   onPlay,
   playMedia,
+  width = POSTER_WIDTH,
 }: {
   item: PreviewItem;
   subtitle?: ReactNode;
+  /** Over the poster's top corner, e.g. where you stand with the title; it goes with the poster when it opens. */
+  badge?: ReactNode;
+  /** How far through it you are (0-1), as a bar along the poster's bottom edge. */
+  progress?: number;
   /** The name under the poster; without it, the name is there for screen readers only. */
   caption?: boolean;
   score?: ScoreSource;
@@ -83,6 +90,8 @@ export function ExpandingPoster({
   onPlay: () => Promise<void>;
   /** What Play would play, worked out on demand so it can be prepared while the pointer rests on Play. */
   playMedia?: () => Promise<Media | undefined>;
+  /** The resting width, as classes: Home's poster width, or a grid's column. */
+  width?: string;
 }) {
   const to = `/title/${item.type}/${item.id}`;
   const enabled = useAmbientTrailers("(hover: hover) and (pointer: fine)");
@@ -296,7 +305,7 @@ export function ExpandingPoster({
       ref={root}
       className={cx(
         "group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]",
-        POSTER_WIDTH,
+        width,
       )}
       style={sized ? { width: open ? wide : rest } : undefined}
       data-card
@@ -363,6 +372,12 @@ export function ExpandingPoster({
                 style={sized ? { width: rest } : undefined}
               >
                 <Art src={poster} titleId={item.id} alt="" fallbackTitle={item.name} className="size-full group-hover/card:brightness-110" />
+                {badge && <div className="absolute top-2 left-2">{badge}</div>}
+                {!!progress && (
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                    <div className="h-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+                  </div>
+                )}
               </div>
             </div>
           </div>

@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../convex/lib/tags";
 import { useAuthed } from "../../lib/session";
@@ -233,13 +233,19 @@ function Trending() {
   );
 }
 
+const SORTS: { value: Tags["sort"]; label: string; hint: string }[] = [
+  { value: undefined, label: "Popular", hint: "Most popular first" },
+  { value: "best", label: "Highest rated", hint: "Highest rated first" },
+  { value: "new", label: "New", hint: "Out in the last 18 months" },
+];
+
 /**
- * While tags are in the search: each one as a chip that removes it, then one swipeable strip to add
- * more. Only one language and one decade apply, so tapping another swaps it.
+ * While tags are in the search: each one as a chip that removes it, then a menu per kind of tag to add or
+ * swap one, all on one line with `end` (Movies or Shows) at its far side. Only one language and one decade
+ * apply, so picking another swaps it; genres add up, so their menu stays open.
  */
-export function TagBar({ tags, onEdit }: { tags: Tags | null; onEdit: Edit }) {
+export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit; end?: ReactNode }) {
   const active: { key: string; label: string; remove: (t: Tags) => Tags }[] = [];
-  if (tags?.sort) active.push({ key: "sort", label: tags.sort === "best" ? "Best" : "New", remove: (t) => ({ ...t, sort: undefined }) });
   if (tags?.years) {
     const { from, to } = tags.years;
     active.push({ key: "years", label: from === to ? String(from) : decadeLabel(from), remove: (t) => ({ ...t, years: undefined }) });
@@ -247,44 +253,165 @@ export function TagBar({ tags, onEdit }: { tags: Tags | null; onEdit: Edit }) {
   if (tags?.language) active.push({ key: "language", label: languageName(tags.language), remove: toggleLanguage(tags.language) });
   for (const g of tags?.genres ?? []) active.push({ key: g, label: g, remove: toggleGenre(g) });
 
-  const divider = <span aria-hidden className="mx-1 h-5 w-px shrink-0 self-center bg-line" />;
+  const decade = (from: number) => tags?.years?.from === from && tags.years.to === from + 9;
+  const sort = SORTS.find((o) => o.value === tags?.sort) ?? SORTS[0];
   return (
-    <div className="flex flex-col gap-3">
-      {active.length > 0 && (
-        <div role="group" aria-label="Your tags" className="flex flex-wrap gap-2">
-          {active.map((a) => (
-            <Chip key={a.key} on onClick={() => onEdit(a.remove)} label={`Remove ${a.label}`} className="pr-2.5">
-              {a.label}
-              <XIcon aria-hidden weight="bold" className="text-page/60" />
-            </Chip>
-          ))}
-        </div>
-      )}
-      <div
-        role="group"
-        aria-label="Add a tag"
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 scrollbar-none scroll-fade-x md:-mx-12 md:px-12"
-      >
-        {LANGUAGES.slice(0, 6)
-          .filter((l) => l.code !== tags?.language)
-          .map((l) => (
-            <Chip key={l.code} onClick={() => onEdit(toggleLanguage(l.code))}>
-              {l.name}
-            </Chip>
-          ))}
-        {divider}
-        {GENRES.filter((g) => !tags?.genres.includes(g.name)).map((g) => (
-          <Chip key={g.name} onClick={() => onEdit(toggleGenre(g.name))}>
-            {g.name}
-          </Chip>
-        ))}
-        {divider}
-        {DECADES.filter((from) => !(tags?.years?.from === from && tags.years.to === from + 9)).map((from) => (
-          <Chip key={from} onClick={() => onEdit(toggleDecade(from))}>
-            {decadeLabel(from)}
-          </Chip>
-        ))}
+    // On a phone, Movies or Shows leads and the tags scroll sideways under it; from 768px it's one line.
+    <div className="flex flex-col gap-3 md:flex-row md:items-center">
+      {end && <div className="md:order-last md:ml-auto">{end}</div>}
+      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 scrollbar-none max-md:scroll-fade-x md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
+        {active.length > 0 && (
+          <>
+            <div role="group" aria-label="Your tags" className="contents">
+              {active.map((a) => (
+                <Chip key={a.key} on onClick={() => onEdit(a.remove)} label={`Remove ${a.label}`} className="pr-2.5">
+                  {a.label}
+                  <XIcon aria-hidden weight="bold" className="text-page/60" />
+                </Chip>
+              ))}
+            </div>
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
+          </>
+        )}
+        <TagMenu
+          label="Language"
+          options={LANGUAGES.map((l) => ({ key: l.code, label: l.name, on: tags?.language === l.code, pick: () => onEdit(toggleLanguage(l.code)) }))}
+        />
+        <TagMenu
+          label="Genre"
+          multi
+          options={GENRES.map((g) => ({ key: g.name, label: g.name, on: !!tags?.genres.includes(g.name), pick: () => onEdit(toggleGenre(g.name)) }))}
+        />
+        <TagMenu
+          label="Decade"
+          options={DECADES.map((from) => ({ key: String(from), label: decadeLabel(from), on: decade(from), pick: () => onEdit(toggleDecade(from)) }))}
+        />
+        {/* The order is a setting, not a tag: it names what's chosen instead of adding a chip. */}
+        <TagMenu
+          label="Sort"
+          value={sort.value ? sort.label : undefined}
+          options={SORTS.map((o) => ({
+            key: o.label,
+            label: o.label,
+            hint: o.hint,
+            on: o === sort,
+            pick: () => onEdit((t) => ({ ...t, sort: o.value })),
+          }))}
+        />
       </div>
     </div>
+  );
+}
+
+type TagOption = { key: string; label: string; hint?: string; on: boolean; pick: () => void };
+
+/**
+ * A chip that opens a menu of one kind of tag. `multi` keeps it open, so several can be picked in a row.
+ * `value` replaces the label when the menu is a setting with something other than its default chosen.
+ */
+function TagMenu({ label, value, options, multi }: { label: string; value?: string; options: TagOption[]; multi?: boolean }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    menu.current?.hidePopover();
+    trigger.current?.focus();
+  };
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      if (!menu.current || !trigger.current) return;
+      const rect = trigger.current.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = menu.current;
+      menu.current.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`;
+      menu.current.style.top = `${rect.bottom + 8 + height <= innerHeight - 8 ? rect.bottom + 8 : Math.max(8, rect.top - height - 8)}px`;
+    };
+    place();
+    (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector("button"))?.focus();
+    addEventListener("resize", place);
+    addEventListener("scroll", place, true);
+    return () => {
+      removeEventListener("resize", place);
+      removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        ref={trigger}
+        aria-haspopup="menu"
+        aria-controls={id}
+        aria-expanded={open}
+        aria-label={value ? `${label}: ${value}` : undefined}
+        onClick={() => menu.current?.togglePopover()}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          menu.current?.showPopover();
+        }}
+        className={cx(
+          "press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-3.5 text-body font-medium md:h-9",
+          open ? "bg-white/12 text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+        )}
+      >
+        {value ?? label}
+        <CaretDownIcon aria-hidden weight="bold" className="text-[0.8em] text-fg-faint" />
+      </button>
+      <div
+        ref={menu}
+        id={id}
+        popover="auto"
+        onToggle={(e) => setOpen(e.newState === "open")}
+        onKeyDown={(e) => {
+          const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+          // Up and down move through the list; in the two-column genre grid, left and right move along a row.
+          const steps: Record<string, number> = multi
+            ? { ArrowDown: 2, ArrowUp: -2, ArrowRight: 1, ArrowLeft: -1 }
+            : { ArrowDown: 1, ArrowUp: -1 };
+          const next =
+            e.key in steps ? Math.min(items.length - 1, Math.max(0, at + steps[e.key])) : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
+          if (next !== null) {
+            e.preventDefault();
+            items[next]?.focus();
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            close();
+          }
+          if (e.key === "Tab") close();
+        }}
+        className={cx(
+          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 bg-overlay p-1 text-fg shadow-overlay",
+          multi ? "w-80" : "w-60",
+        )}
+      >
+        <div role="menu" aria-label={label} className={cx(multi && "grid grid-cols-2")}>
+          {options.map((o) => (
+            <button
+              key={o.key}
+              role={multi ? "menuitemcheckbox" : "menuitemradio"}
+              aria-checked={o.on}
+              tabIndex={-1}
+              onClick={() => {
+                o.pick();
+                if (!multi) close();
+              }}
+              className={cx(
+                "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body hover:bg-white/8",
+                o.on ? "text-accent" : "text-fg",
+              )}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{o.label}</span>
+                {o.hint && <span className="block truncate text-caption text-fg-faint">{o.hint}</span>}
+              </span>
+              {o.on && <CheckIcon aria-hidden weight="bold" className="shrink-0" />}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

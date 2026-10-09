@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
-import { CaretDownIcon, CaretRightIcon, CheckIcon, PlayIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "../../lib/party";
@@ -12,12 +12,18 @@ import { art, getMeta, useAsync } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { mediaFor, usePlay } from "../../lib/play";
 import { useWatchStatus } from "../../lib/mine";
-import { Art, PosterCard, TitleArt } from "../artwork";
+import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../../lib/ambient";
+import { useTitleTrailer } from "../../lib/trailerSources";
+import { useWarmRow } from "../../lib/warmRow";
+import { usePrefetchTitle } from "../../lib/prefetch";
+import { Art, TitleArt } from "../artwork";
+import { AmbientTrailer } from "../ambientTrailer";
 import { CardActions } from "../actions";
+import { ExpandingPoster } from "../expandingPoster";
 import { ListButton } from "../watchStatus";
 import { useOpenStartParty } from "../partyEntry";
-import { Rail } from "../rail";
-import { Button, cx } from "../ui";
+import { POSTER_WIDTH, Rail } from "../rail";
+import { Button, cx, IconButton } from "../ui";
 import { statusLabel, type WatchStatus } from "../../lib/watchStatus";
 import { playPlan } from "./playPlan";
 
@@ -46,33 +52,90 @@ export function Delayed({ children }: { children: ReactNode }) {
 /** Rails bring their own page padding. */
 export const FullBleed = ({ children }: { children: ReactNode }) => <div className="-mx-4 md:-mx-12">{children}</div>;
 
+// The skeleton's columns; the grid itself works its columns out from its width.
 const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
+// About Home's poster width (184px), with Home's gap between them.
+const CARD = 184;
+const GAP = 16;
 
-export function ResultCard({ item: m }: { item: Result }) {
+/** A result's poster; in the grid it takes the column's width (`--card`). */
+export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; width?: string }) {
   const status = useWatchStatus(m.id);
+  const startTitle = useStartTitle();
+  const target = useTitleTarget();
   return (
-    <PosterCard
-      to={`/title/${m.type}/${m.id}`}
-      poster={m.poster}
-      title={m.name}
+    <ExpandingPoster
+      item={m}
       subtitle={resultSubtitle(m)}
+      score={{ rating: m.rating, ratingSource: "tmdb" }}
       badge={status ? <WatchBadge status={status} /> : undefined}
       progress={m.progress}
       actions={<CardActions item={m} />}
+      onPlay={() => startTitle(m)}
+      playMedia={async () => (await target(m)).media}
+      width={width}
     />
   );
 }
 
+/**
+ * Results as rows of posters that open into their trailers like Home's: each row is its own strip, so a
+ * poster widening pushes only its row's neighbours aside (past the page's edge) and the rows below stay put.
+ */
 export function ResultsGrid({ items }: { items: Result[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const width = useWidth(box);
+  const columns = Math.max(2, Math.round((width + GAP) / (CARD + GAP)));
+  const rows: Result[][] = [];
+  if (width) for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   return (
-    <ul className={grid}>
-      {items.map((m, i) => (
-        <li key={`${m.type}:${m.id}`} className="rise-in" style={{ ["--i" as string]: Math.min(i, 10) }}>
-          <ResultCard item={m} />
-        </li>
+    <div
+      ref={box}
+      role="list"
+      className="flex flex-col gap-y-6"
+      style={{ ["--card" as string]: `${(width - GAP * (columns - 1)) / columns}px` }}
+    >
+      {rows.map((row, r) => (
+        <ResultRow key={r} items={row} first={r * columns} />
       ))}
-    </ul>
+    </div>
   );
+}
+
+function ResultRow({ items, first }: { items: Result[]; first: number }) {
+  const warm = useWarmRow(items);
+  return (
+    // Full bleed, so a poster opening pushes its neighbours off the screen's edge, not the content's.
+    <div
+      data-rail
+      role="none"
+      onPointerEnter={warm}
+      className="scroll-fade-x -mx-4 -my-2 flex gap-4 overflow-x-hidden px-4 py-2 md:-mx-12 md:px-12"
+    >
+      {items.map((m, i) => (
+        <div key={`${m.type}:${m.id}`} role="listitem" className="shrink-0">
+          {/* The entrance on its own layer: the row moves the item itself when a poster opens. */}
+          <div className="rise-in" style={{ ["--i" as string]: Math.min(first + i, 10) }}>
+            <ResultCard item={m} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** An element's content width, measured before the first paint and again whenever it changes. */
+function useWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
 }
 
 export function ResultsSkeleton() {
@@ -91,11 +154,14 @@ export function ResultsSkeleton() {
 }
 
 export function PersonRail({ person }: { person: Person }) {
+  const warm = useWarmRow(person.titles);
   return (
     // The person card above jumps here; focus lands on the row so the keyboard follows.
     <div id={PERSON_ROW} tabIndex={-1} className="outline-hidden">
       <FullBleed>
         <Rail
+          itemWidth="w-max"
+          onPointerEnter={warm}
           title={
             <span className="flex items-center gap-3">
               <Art src={person.photo} alt="" className={cx("size-10 shrink-0 rounded-full img-outline", ART_FALLBACK)} imgClassName="object-[center_20%]" />
@@ -107,7 +173,7 @@ export function PersonRail({ person }: { person: Person }) {
           }
         >
           {person.titles.map((m) => (
-            <ResultCard key={m.id} item={m} />
+            <ResultCard key={m.id} item={m} width={POSTER_WIDTH} />
           ))}
         </Rail>
       </FullBleed>
@@ -116,11 +182,12 @@ export function PersonRail({ person }: { person: Person }) {
 }
 
 export function TitleRail({ title, items }: { title: string; items: Result[] }) {
+  const warm = useWarmRow(items);
   return (
     <FullBleed>
-      <Rail title={title}>
+      <Rail title={title} itemWidth="w-max" onPointerEnter={warm}>
         {items.map((m) => (
-          <ResultCard key={m.id} item={m} />
+          <ResultCard key={m.id} item={m} width={POSTER_WIDTH} />
         ))}
       </Rail>
     </FullBleed>
@@ -133,7 +200,7 @@ export function BestMatch({ top, also, person }: { top: Result; also: Result[]; 
   return (
     <section
       aria-label="Top result"
-      className={cx("grid gap-6 lg:gap-8", aside ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "max-w-4xl")}
+      className={cx("grid gap-6 lg:gap-8", aside ? "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "max-w-4xl")}
     >
       <TopResult key={top.id} item={top} />
       {aside && (
@@ -158,30 +225,52 @@ function LiveStatus({ id }: { id: string }) {
   return status ? <span className="text-fg-muted"> · {statusLabel(status)}</span> : null;
 }
 
-/** Plays a title from where you left off, or starts a party with it, loading what it needs first. */
-export function useStartTitle() {
+/** What Play means for a title: where you left off, the next episode, or the start. */
+function useTitleTarget() {
   const { token } = useAuthed();
   const convex = useConvex();
+  return async (item: { id: string; type: Result["type"] }) => {
+    const [loaded, currentProgress, currentSimkl] = await Promise.all([
+      getMeta(item.type, item.id),
+      convex.query(api.progress.forTitle, { token, imdbId: item.id }),
+      convex.query(api.simkl.forTitle, { token, id: item.id }),
+    ]);
+    const { video, startAt } = playPlan(loaded, currentProgress, currentSimkl?.next);
+    return { media: mediaFor(loaded, video), startAt };
+  };
+}
+
+/** Plays a title from where you left off, or starts a party with it, loading what it needs first. */
+export function useStartTitle() {
+  const target = useTitleTarget();
   const play = usePlay();
   const openStartParty = useOpenStartParty();
   return async (item: { id: string; type: Result["type"] }, kind: "play" | "party" = "play") => {
     try {
-      const [loaded, currentProgress, currentSimkl] = await Promise.all([
-        getMeta(item.type, item.id),
-        convex.query(api.progress.forTitle, { token, imdbId: item.id }),
-        convex.query(api.simkl.forTitle, { token, id: item.id }),
-      ]);
-      const { video, startAt } = playPlan(loaded, currentProgress, currentSimkl?.next);
-      if (kind === "play") await play(mediaFor(loaded, video), { startAt });
-      else openStartParty(mediaFor(loaded, video), startAt);
+      const { media, startAt } = await target(item);
+      if (kind === "play") await play(media, { startAt });
+      else openStartParty(media, startAt);
     } catch {
       toast.error("Couldn't load that title. Try again.");
     }
   };
 }
 
+// The top result rests this long on its backdrop before its trailer loads, so typing past it costs nothing.
+const TOP_TRAILER_DELAY_MS = 1500;
+// The file's height for the top result: about 900 px wide, twice that on a sharp screen.
+const TOP_FILE_HEIGHT = 1080;
+
 function TopResult({ item }: { item: Result }) {
   const { token, me } = useAuthed();
+  const root = useRef<HTMLElement>(null);
+  // Its trailer plays muted behind it, like Home's banner, and pauses while a poster below plays its own.
+  const trailersOn = useAmbientTrailers("(min-width: 768px)");
+  const { sources } = useTitleTrailer(item, TOP_FILE_HEIGHT, trailersOn);
+  const watching = useWatching(root);
+  const previewOpen = usePreviewOpen();
+  const [trailer, setTrailer] = useState(false);
+  const [sound, setSound] = useTrailerSound();
   const meta = useAsync(`meta:${item.type}:${item.id}`, () => getMeta(item.type, item.id));
   const progress = useQuery(api.progress.forTitle, { token, imdbId: item.id });
   const simkl = useQuery(api.simkl.forTitle, { token, id: item.id });
@@ -206,7 +295,7 @@ function TopResult({ item }: { item: Result }) {
   };
 
   return (
-    <article className="relative flex min-w-0 flex-col gap-4 md:block md:aspect-video">
+    <article ref={root} className="relative flex min-w-0 flex-col gap-4 md:block md:aspect-video">
       <Link
         to={href}
         aria-label={`Open ${item.name}`}
@@ -220,6 +309,16 @@ function TopResult({ item }: { item: Result }) {
           className={cx("absolute inset-0", ART_FALLBACK)}
           imgClassName="group-hover/hero:brightness-110"
         />
+        {!!sources?.length && (
+          <AmbientTrailer
+            kind="banner"
+            sources={sources}
+            active={watching && !previewOpen}
+            muted={!sound}
+            delay={TOP_TRAILER_DELAY_MS}
+            onShown={setTrailer}
+          />
+        )}
         <span aria-hidden className="absolute inset-0 hidden bg-linear-to-t from-page/95 via-page/20 via-65% to-transparent md:block" />
         <span aria-hidden className="absolute inset-0 rounded-[inherit] img-outline" />
       </Link>
@@ -252,45 +351,90 @@ function TopResult({ item }: { item: Result }) {
               {others.length === 1 ? `Watch with ${others[0].name}` : "Watch together"}
             </Button>
           )}
+          {trailer && (
+            <IconButton
+              label={sound ? "Turn sound off" : "Turn sound on"}
+              tone="glass"
+              className="ml-auto self-center"
+              onClick={() => setSound(!sound)}
+            >
+              {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
+            </IconButton>
+          )}
         </div>
       </div>
     </article>
   );
 }
 
+/** Whether most of an element is on screen while the tab is showing. */
+function useWatching(ref: RefObject<HTMLElement | null>) {
+  const [inView, setInView] = useState(true);
+  const [hidden, setHidden] = useState(document.hidden);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.4 });
+    observer.observe(el);
+    const onVisibility = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [ref]);
+  return inView && !hidden;
+}
+
+/**
+ * Namesakes beside the top result. Several can share a name ("Leila" ×4), so each shows what tells them
+ * apart: a poster big enough to recognise, the score, and the start of its story.
+ */
 function AlsoMatching({ items }: { items: Result[] }) {
   return (
-    <section aria-labelledby="also-matching" className="flex flex-col gap-1">
-      <h2 id="also-matching" className="text-subhead font-semibold">
+    <section aria-labelledby="also-matching" className="flex flex-col gap-2">
+      <h2 id="also-matching" className="text-title font-semibold">
         Also matching
       </h2>
-      <ul>
+      <ul className="flex flex-col">
         {items.map((m) => (
           <li key={`${m.type}:${m.id}`} className="border-b border-line last:border-0">
-            <Link
-              to={`/title/${m.type}/${m.id}`}
-              className="-mx-2 flex min-h-11 items-center gap-3.5 rounded-control px-2 py-2.5 hover:bg-white/6"
-            >
-              <Art
-                src={m.poster}
-                alt=""
-                className={cx("aspect-2/3 w-12 shrink-0 rounded-[8px] img-outline", ART_FALLBACK)}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-fg" title={m.name}>
-                  {m.name}
-                </span>
-                <span className="block truncate text-caption text-fg-faint">
-                  {resultSubtitle(m)}
-                  <LiveStatus id={m.id} />
-                </span>
-              </span>
-              <CaretRightIcon aria-hidden className="shrink-0 text-subhead text-fg-faint" />
-            </Link>
+            <AlsoRow item={m} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+function AlsoRow({ item: m }: { item: Result }) {
+  const to = `/title/${m.type}/${m.id}`;
+  const prefetch = usePrefetchTitle(to);
+  return (
+    <Link to={to} className="group/also -mx-2 flex items-center gap-4 rounded-control px-2 py-2.5 hover:bg-white/6" {...prefetch}>
+      <Art
+        src={m.poster}
+        titleId={m.id}
+        alt=""
+        fallbackTitle={m.name}
+        className={cx("aspect-2/3 w-16 shrink-0 rounded-[8px] img-outline group-hover/also:brightness-110 2xl:w-20", ART_FALLBACK)}
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-subhead font-semibold text-fg" title={m.name}>
+          {m.name}
+        </span>
+        <span className="truncate text-body text-fg-muted">
+          {m.rating && (
+            <>
+              <span className="font-medium text-fg tabular-nums">{m.rating.toFixed(1)}</span> TMDB ·{" "}
+            </>
+          )}
+          {resultSubtitle(m)}
+          <LiveStatus id={m.id} />
+        </span>
+        {m.overview && <span className="mt-0.5 line-clamp-2 text-body text-fg-faint">{m.overview}</span>}
+      </span>
+    </Link>
   );
 }
 
