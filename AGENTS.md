@@ -182,8 +182,12 @@ written rows, so:
     about 80 ms later (median 0.55 s; 3.9 s with YouTube alone, which hid until its overlay faded).
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
+- Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
+  page is half built, so the browser lays it out twice. The lens (`lens.tsx`) measures on the next frame, and
+  only the nav the screen shows is mounted (the dock from 768px, the tab bar below).
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
-  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays.
+  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
+  or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.
 
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
 `titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through

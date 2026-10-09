@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
@@ -12,17 +12,7 @@ import { BrowsePanel, useUnread } from "./panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
 import { useReactionSounds } from "./soundboard";
 import { ONLINE_MS, useNow, type RoomData } from "./shared";
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const list = matchMedia(query);
-    const onChange = () => setMatches(list.matches);
-    list.addEventListener("change", onChange);
-    return () => list.removeEventListener("change", onChange);
-  }, [query]);
-  return matches;
-}
+import { useMedia } from "../lib/media";
 
 /**
  * Your party while you browse. On wide screens it sits beside the page, which makes room for it; on

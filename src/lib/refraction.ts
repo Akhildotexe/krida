@@ -149,9 +149,7 @@ function release(el: Element) {
   if (lens) unuse(lens);
 }
 
-function fit(el: HTMLElement) {
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
+function fit(el: HTMLElement, w: number, h: number) {
   if (w < 8 || h < 8) return;
   // Sizes snap to a small grid. The map stretches with the element, so a few pixels either way look the same,
   // and a dock that settles a pixel off doesn't draw another map.
@@ -192,14 +190,18 @@ export function startRefraction() {
   const reduced = matchMedia("(prefers-reduced-transparency: reduce)");
   const watched = new Set<HTMLElement>();
   const sizes = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
+    for (const { target, borderBoxSize } of entries) {
       const el = target as HTMLElement;
+      // The observer already knows the size, so nothing has to lay the page out to ask. Hidden glass (a rail's
+      // arrows until you point at the row) reports nothing and is skipped.
+      const { inlineSize: w, blockSize: h } = borderBoxSize[0];
+      window.clearTimeout(timers.get(el));
+      if (w < 8 || h < 8) continue;
       // Wait until the shape stops changing, then fit in idle time: refraction can arrive a moment late,
       // a page switch or a scroll can't.
-      window.clearTimeout(timers.get(el));
       timers.set(
         el,
-        window.setTimeout(() => requestIdleCallback(() => el.isConnected && fit(el), { timeout: 500 }), SETTLE_MS),
+        window.setTimeout(() => requestIdleCallback(() => el.isConnected && fit(el, w, h), { timeout: 500 }), SETTLE_MS),
       );
     }
   });

@@ -102,44 +102,56 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     mounted.current = true;
     setShown(!!el);
     if (!el) rest.current = null;
-    else {
-      const from = (() => {
-        const f = flight.current;
-        if (f) {
-          const ms = performance.now() - f.t0;
-          return { start: at(f.starts, ms), end: at(f.ends, ms) };
-        }
-        return rest.current && { start: { x: rest.current.start, v: 0 }, end: { x: rest.current.end, v: 0 } };
-      })();
-      const [s, e] = place(el);
-      if (!from || last.current === active || reduce) land(s, e);
-      else {
-        flight.current?.animation.cancel();
-        const forward = s > from.start.x;
-        const starts = spring(from.start.x, s, from.start.v, forward ? TRAIL : LEAD);
-        const ends = spring(from.end.x, e, from.end.v, forward ? LEAD : TRAIL);
-        const frames = Array.from({ length: Math.max(starts.length, ends.length) }, (_, i) => ({
-          transform: transform(starts[Math.min(i, starts.length - 1)], ends[Math.min(i, ends.length - 1)]),
-        }));
-        lens.style.transform = transform(s, e);
-        const animation = lens.animate(frames, { duration: (frames.length - 1) * FRAME, easing: "linear" });
-        const mine = { starts, ends, t0: performance.now(), animation };
-        flight.current = mine;
-        rest.current = { start: s, end: e };
-        animation.onfinish = () => {
-          if (flight.current !== mine) return;
-          flight.current = null;
-          // Land on where the item is now, in case it changed size on the way.
-          follow();
-        };
-      }
-    }
+    const moved = last.current !== active;
     last.current = active;
 
+    // Measured on the next frame, not here: here, a new page is still half built, so reading where an item
+    // sits would lay the whole page out once now and again after React finishes. That frame lays it out
+    // once anyway, and the lens still lands before it's painted.
+    const frame = el
+      ? requestAnimationFrame(() => {
+          const from = (() => {
+            const f = flight.current;
+            if (f) {
+              const ms = performance.now() - f.t0;
+              return { start: at(f.starts, ms), end: at(f.ends, ms) };
+            }
+            return rest.current && { start: { x: rest.current.start, v: 0 }, end: { x: rest.current.end, v: 0 } };
+          })();
+          const [s, e] = place(el);
+          if (!from || !moved || reduce) {
+            land(s, e);
+            return;
+          }
+          flight.current?.animation.cancel();
+          const forward = s > from.start.x;
+          const starts = spring(from.start.x, s, from.start.v, forward ? TRAIL : LEAD);
+          const ends = spring(from.end.x, e, from.end.v, forward ? LEAD : TRAIL);
+          const frames = Array.from({ length: Math.max(starts.length, ends.length) }, (_, i) => ({
+            transform: transform(starts[Math.min(i, starts.length - 1)], ends[Math.min(i, ends.length - 1)]),
+          }));
+          lens.style.transform = transform(s, e);
+          const animation = lens.animate(frames, { duration: (frames.length - 1) * FRAME, easing: "linear" });
+          const mine = { starts, ends, t0: performance.now(), animation };
+          flight.current = mine;
+          rest.current = { start: s, end: e };
+          animation.onfinish = () => {
+            if (flight.current !== mine) return;
+            flight.current = null;
+            // Land on where the item is now, in case it changed size on the way.
+            follow();
+          };
+        })
+      : 0;
+
+    // A resize is reported after layout, so following one reads positions for free.
     const observer = new ResizeObserver(follow);
     observer.observe(root);
     root.querySelectorAll("[data-lens]").forEach((item) => observer.observe(item));
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [active, axis, reduce]);
 
   const lens = (

@@ -24,6 +24,8 @@ import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
 import { BottomEdge, BottomNav, NavDock, TopNav } from "./components/nav";
 import { SearchDraftProvider } from "./components/search/draft";
+import { useSearchShortcut } from "./components/search/shortcut";
+import { useMedia } from "./lib/media";
 import { InviteListener } from "./components/invites";
 import { PartyUIProvider } from "./components/partyEntry";
 import { PartyProvider } from "./lib/party";
@@ -105,6 +107,9 @@ function Gate() {
 
 function Shell() {
   useScrollMemory();
+  useSearchShortcut();
+  // Only the nav this screen shows is mounted: a hidden one would still measure and re-render on every page.
+  const wide = useMedia("(min-width: 768px)");
   return (
     <SearchDraftProvider>
       <TopNav />
@@ -115,8 +120,7 @@ function Shell() {
       </div>
       <PartyDock />
       <BottomEdge />
-      <NavDock />
-      <BottomNav />
+      {wide ? <NavDock /> : <BottomNav />}
     </SearchDraftProvider>
   );
 }
