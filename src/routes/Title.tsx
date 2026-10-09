@@ -424,7 +424,8 @@ function Credits({ meta }: { meta: Meta }) {
   const cast = meta.cast?.slice(0, 5) ?? [];
   if (!directors.length && !cast.length) return null;
   return (
-    <dl className="grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
+    // A step further from the buttons than they are from each other: it's reading, not doing.
+    <dl className="mt-2 grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
       {directors.length > 0 && (
         <>
           <dt className="text-fg-faint">{directors.length > 1 ? "Directors" : "Director"}</dt>
@@ -722,7 +723,8 @@ function EpisodeRow({
             </IconButton>
           )}
         </div>
-        <div className="flex min-h-8 items-center gap-2">
+        {/* Tall enough for the party buttons only when they're there; otherwise the date sits right under the name. */}
+        <div className={cx("flex items-center gap-2", partyMode && !upcoming && "min-h-8")}>
           <p className="min-w-0 flex-1 truncate text-caption text-fg-faint">
             {upcoming ? `Airs ${released}` : released}
             {row && !row.finished && ` · ${timeLeft(row.position, row.duration)}`}
@@ -752,7 +754,7 @@ function EpisodeRow({
             </div>
           )}
         </div>
-        {overview && <p className="line-clamp-2 text-body text-fg-muted">{overview}</p>}
+        {overview && <p className="mt-1 line-clamp-2 text-body text-fg-muted">{overview}</p>}
       </div>
     </li>
   );

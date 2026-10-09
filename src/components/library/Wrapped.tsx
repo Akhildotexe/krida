@@ -90,7 +90,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
         <p className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">{name}’s Krida Wrapped</p>
         <h1 id="wrapped-title" className="mt-4 max-w-[14ch] font-display text-[clamp(3rem,8vw,5.5rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-balance">
           <span className="tabular-nums">{Math.round(all!.minutes / 60).toLocaleString()}</span> hours in other worlds.</h1>
-        <p className="mt-6 max-w-[44ch] text-title font-normal text-fg-muted">{plural(all!.episodes, "episode", "episodes")} and {plural(all!.movies, "movie", "movies")}. Scroll to see what stayed with you.</p>
+        <p className="mt-6 max-w-[44ch] text-title font-normal text-fg-muted">{[all!.episodes && plural(all!.episodes, "episode", "episodes"), all!.movies && plural(all!.movies, "movie", "movies")].filter(Boolean).join(" and ")}{all!.episodes || all!.movies ? ". " : ""}Scroll to see what stayed with you.</p>
         <ArrowDownIcon aria-hidden className="mt-10 text-2xl text-fg-faint" />
       </section>
       {top && <section className={chapter}>

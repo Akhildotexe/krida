@@ -16,7 +16,7 @@ import { useHome, type HomeData } from "../lib/useHome";
 import { useTitleTrailer } from "../lib/trailerSources";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
-import { Art, TitleArt } from "../components/artwork";
+import { Art, ART_FALLBACK, TitleArt } from "../components/artwork";
 import { AmbientTrailer } from "../components/ambientTrailer";
 import { ExpandingPoster } from "../components/expandingPoster";
 import { useWarmRow } from "../lib/warmRow";
@@ -32,9 +32,6 @@ type HomeRow = HomeData["rows"][number];
 type RowItem = HomeRow["items"][number];
 type Seed = NonNullable<HomeRow["seed"]>;
 type Person = NonNullable<HomeRow["people"]>[number];
-
-/** The same warm gradient `Art` falls back to, for tiles that set their own text over missing art. */
-const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))]";
 
 export function Home() {
   const { token, me } = useAuthed();
@@ -138,7 +135,8 @@ function buildSlides(continueRows: ProgressRow[] | undefined, home: HomeData | u
       kind: "title",
       key: `pick:${item.id}`,
       item,
-      eyebrow: item.reason?.startsWith("Like ") ? `Because you watched ${item.reason.slice(5)}` : "Top pick for you",
+      // Until Krida knows the profile, its picks are just well liked, not chosen for it.
+      eyebrow: item.reason?.startsWith("Like ") ? `Because you watched ${item.reason.slice(5)}` : home.coldStart ? "Well liked right now" : "Top pick for you",
     });
   }
   for (const row of home.rows.filter((r) => r.style === "top10")) {
@@ -457,7 +455,8 @@ function WelcomeHero() {
         aria-hidden
         className="absolute inset-0 -z-10"
         style={{
-          background: `radial-gradient(70% 60% at 20% 0%, oklch(0.36 0.07 ${me.hue} / 0.45), transparent 70%), radial-gradient(50% 50% at 90% 20%, oklch(0.34 0.08 75 / 0.25), transparent 70%)`,
+          // The profile's own color, the one hue it chose; the rest of the page stays neutral.
+          background: `radial-gradient(70% 60% at 20% 0%, oklch(0.36 0.07 ${me.hue} / 0.45), transparent 70%)`,
         }}
       />
       <div className="flex w-full max-w-2xl flex-col gap-6">

@@ -15,6 +15,7 @@ import { shortDate, titleLink } from "../../lib/library";
 import { Art } from "../artwork";
 import { Sheet } from "../sheet";
 import { Button, EmptyState, Kbd, cx } from "../ui";
+import { ScaleEnds, ScoreScale } from "../taste";
 import { Growing, SectionHead } from "./shared";
 
 type Item = FunctionReturnType<typeof api.library.toRate>["items"][number];
@@ -61,11 +62,12 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
   const score = async (i: Item, n: number) => {
     if (inFlight.current.has(i.id)) return false;
     inFlight.current.add(i.id);
+    // Rated on the next frame; the save catches up, and a failure puts the title back.
+    setDone((d) => ({ ...d, [i.id]: { score: n } }));
     try {
       await rate({ id: i.id, type: i.type, name: i.name, poster: i.poster }, { rating: n });
-      setDone((d) => ({ ...d, [i.id]: { score: n } }));
       return true;
-    } catch { toast.error(`Couldn't save your score for ${i.name}. Try again.`); return false; }
+    } catch { clearDone(i.id); toast.error(`Couldn’t save your score for ${i.name}. Try again.`); return false; }
     finally { inFlight.current.delete(i.id); }
   };
   const undoScore = async (i: Item) => {
@@ -114,11 +116,10 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
   return (
     <div className="flex max-w-6xl flex-col gap-10">
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
+        {/* The page title already counts what's left, so this only says how it works, or that you're done. */}
         <div className="min-w-0 flex-1">
-          <h2 className="text-title font-semibold tabular-nums">
-            {left.length ? `${plural(left.length, "title", "titles")} to rate` : "That’s all of them"}
-          </h2>
-          <p className="mt-1 text-body text-fg-muted">One tap saves. Each score sharpens your picks{sendsToSimkl ? ", and whole-title scores sync to Simkl" : ""}.</p>
+          {!left.length && <h2 className="mb-1 text-title font-semibold">That’s all of them</h2>}
+          <p className="text-body text-fg-muted">One tap saves. Each score sharpens your picks{sendsToSimkl ? ", and whole-title scores sync to Simkl" : ""}.</p>
         </div>
         {left.length > 0 && <Button variant="primary" icon={<CardsIcon />} onClick={() => setFocus(left[0].id)} className="max-sm:w-full">Rate one at a time</Button>}
       </div>
@@ -149,42 +150,48 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
   );
 }
 
-/** A row per title. From 1100px the 1–10 scale sits in the row; it fills up to the number you point at. */
+/**
+ * A row per title. From 1100px the 1–10 scale sits in the row; it fills up to the number you point at, and
+ * one tap saves. Focus follows the change, to Undo and back, so the keyboard never drops to the page.
+ */
 function Row({ item, done, onScore, onUnwatch, onUndo, onOpen }: {
   item: Item; done?: Done; onScore: (n: number) => void; onUnwatch: () => void; onUndo: () => void; onOpen: () => void;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
+  const [pointed, setHover] = useState<number | null>(null);
+  // The scale leaves when a score lands, without a mouseleave, so a finished row forgets what was pointed at.
+  const hover = done ? null : pointed;
+  const row = useRef<HTMLLIElement>(null);
+  const refocus = useRef(false);
+  const mark = () => { refocus.current = !!row.current?.contains(document.activeElement); };
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const next = [...(row.current?.querySelectorAll<HTMLElement>("[data-refocus], [role=radiogroup] [tabindex='0']") ?? [])].find((el) => el.offsetParent !== null);
+    next?.focus();
+  }, [done]);
   return (
-    <li className="flex min-h-[96px] items-center gap-4 border-t border-line py-3">
+    <li ref={row} className="flex min-h-[96px] items-center gap-4 border-t border-line py-3">
       <Link to={titleLink(item)} className="shrink-0 rounded-control outline-offset-2" tabIndex={-1} aria-hidden>
         <Art src={posterOf(item)} alt="" fallbackTitle={item.name} className="aspect-2/3 w-12 rounded-control img-outline" />
       </Link>
       <div className="min-w-0 flex-1">
-        <Link to={titleLink(item)} className="line-clamp-2 text-body font-medium break-words hover:underline hover:decoration-white/30 hover:underline-offset-4 min-[1100px]:line-clamp-1" title={item.name}>{item.name}</Link>
+        <Link to={titleLink(item)} className="line-clamp-2 w-fit max-w-full text-body font-medium break-words hover:underline hover:decoration-white/30 hover:underline-offset-4 min-[1100px]:line-clamp-1" title={item.name}>{item.name}</Link>
         {/* Pointing at a score names it here, where the eye already is, instead of in a slot of its own. */}
-        <p className={cx("mt-0.5 truncate text-caption", hover ? "text-fg-muted" : "text-fg-faint")}>{hover ? `${hover} · ${scoreLabels[hover]}` : metaOf(item)}</p>
+        <p className={cx("mt-0.5 truncate text-caption tabular-nums", hover ? "text-fg-muted" : "text-fg-faint")}>{hover ? `${hover} · ${scoreLabels[hover]}` : metaOf(item)}</p>
       </div>
       {done ? (
         <p className="flex shrink-0 items-center gap-2 text-body text-fg-muted" role="status">
           {"score" in done
-            ? <><CheckCircleIcon weight="fill" className="text-[20px] text-success" aria-hidden />Rated <span className="font-medium text-fg tabular-nums">{done.score}</span></>
+            ? <><CheckCircleIcon weight="fill" className="text-[20px] text-fg" aria-hidden />Rated <span className="font-medium text-fg tabular-nums">{done.score}</span></>
             : <><EyeSlashIcon className="text-[18px]" aria-hidden />Not watched</>}
           <span aria-hidden>·</span>
-          <button onClick={onUndo} className="relative font-medium text-fg underline decoration-white/30 underline-offset-4 after:absolute after:-inset-3 hover:decoration-white">Undo</button>
+          <button data-refocus onClick={() => { mark(); onUndo(); }} className="relative rounded-control font-medium text-fg underline decoration-white/30 underline-offset-4 after:absolute after:-inset-3 hover:decoration-white">Undo</button>
         </p>
       ) : <>
-        <div role="group" aria-label={`Score ${item.name}`} onMouseLeave={() => setHover(null)} className="hidden shrink-0 min-[1100px]:flex">
-          {Array.from({ length: 10 }, (_, n) => n + 1).map((n) => (
-            <button key={n} aria-label={`${n} out of 10, ${scoreLabels[n]}`} onClick={() => onScore(n)}
-              onMouseEnter={() => setHover(n)} onFocus={() => setHover(n)} onBlur={() => setHover(null)}
-              className={cx("press grid size-11 place-items-center rounded-control text-body font-medium tabular-nums",
-                hover === n ? "bg-white/12 text-fg" : hover !== null && n < hover ? "text-fg" : "text-fg-faint hover:text-fg")}>
-              {n}
-            </button>
-          ))}
-        </div>
-        <span className="hidden shrink-0 min-[1100px]:inline-flex"><Button variant="ghost" className="min-h-11" icon={<EyeSlashIcon />} onClick={onUnwatch}>Didn’t watch it</Button></span>
-        <span className="shrink-0 min-[1100px]:hidden"><Button className="min-h-11" icon={<StarIcon />} onClick={onOpen}>Rate</Button></span>
+        <ScoreScale label={`Score ${item.name}`} value={null} variant="inline" className="hidden shrink-0 min-[1100px]:flex"
+          onPreview={setHover} onPick={(n) => { mark(); onScore(n); }} />
+        <span className="hidden shrink-0 min-[1100px]:inline-flex"><Button variant="ghost" className="min-h-11" icon={<EyeSlashIcon />} onClick={() => { mark(); onUnwatch(); }}>Didn’t watch it</Button></span>
+        <span className="shrink-0 min-[1100px]:hidden"><Button data-refocus className="min-h-11" icon={<StarIcon />} onClick={onOpen}>Rate</Button></span>
       </>}
     </li>
   );
@@ -213,7 +220,8 @@ function RateOne({ items, done, start, onClose, onScore, onUnwatch }: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (pending.current || !item || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select")) return;
+      // A key the scale already used (arrows moving along it) isn't a shortcut too.
+      if (e.defaultPrevented || pending.current || !item || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select")) return;
       const k = e.key.toLowerCase();
       if (/^[0-9]$/.test(k)) { e.preventDefault(); act(() => onScore(item, k === "0" ? 10 : Number(k))); }
       else if (k === "h") { e.preventDefault(); act(() => onUnwatch(item)); }
@@ -238,26 +246,19 @@ function RateOne({ items, done, start, onClose, onScore, onUnwatch }: {
             <Art src={posterOf(item)} alt="" fallbackTitle={item.name} eager className="aspect-2/3 w-32 shrink-0 rounded-card shadow-overlay img-outline max-sm:w-20" />
             <div className="min-w-0">
               {item.group === "import" && <p className="text-caption font-semibold tracking-[0.08em] text-fg-faint uppercase">From your Simkl import</p>}
-              <p className="mt-1 font-display text-display font-semibold text-balance">{item.name}</p>
+              <p className="mt-1 line-clamp-3 font-display text-display font-semibold text-balance break-words" title={item.name}>{item.name}</p>
               <p className="mt-1 text-body text-fg-faint">{metaOf(item)}</p>
             </div>
           </div>
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between gap-4">
               <p className="text-body font-medium">How was it?</p>
-              <p aria-live="polite" className="text-body text-fg-muted tabular-nums">{shown ? `${shown} · ${scoreLabels[shown]}` : ""}</p>
+              <p aria-live="polite" aria-busy={busy} className="text-body text-fg-muted tabular-nums">{shown ? `${shown} · ${scoreLabels[shown]}` : ""}</p>
             </div>
-            <div role="group" aria-busy={busy} aria-label={`Score ${item.name}`} className="grid grid-cols-5 gap-1.5 sm:grid-cols-10" onMouseLeave={() => setHover(null)}>
-              {Array.from({ length: 10 }, (_, n) => n + 1).map((n) => (
-                <button key={n} aria-label={`${n} out of 10, ${scoreLabels[n]}`} aria-pressed={chosen === n} onClick={() => void act(() => onScore(item, n))}
-                  onMouseEnter={() => setHover(n)} onFocus={() => setHover(n)}
-                  className={cx("press h-14 rounded-card text-subhead font-medium tabular-nums",
-                    chosen === n ? "bg-accent text-on-accent" : "bg-white/6 text-fg-muted hover:bg-white/12 hover:text-fg")}>
-                  {n}
-                </button>
-              ))}
-            </div>
-            <div className="flex justify-between text-caption text-fg-faint"><span>Not for me</span><span>A favorite</span></div>
+            {/* The score you pick is the lens at once; the next title follows when the save lands. */}
+            <ScoreScale label={`Score ${item.name}`} value={chosen} size="lg" className="sm:grid-cols-10" onPreview={setHover}
+              onPick={(n) => void act(() => onScore(item, n))} />
+            <ScaleEnds />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" className="-ml-3 min-h-11" icon={<EyeSlashIcon />} onClick={() => void act(() => onUnwatch(item))}>Didn’t watch it <Kbd>H</Kbd></Button>

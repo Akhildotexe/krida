@@ -16,7 +16,7 @@ import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../../lib/a
 import { useTitleTrailer } from "../../lib/trailerSources";
 import { useWarmRow } from "../../lib/warmRow";
 import { usePrefetchTitle } from "../../lib/prefetch";
-import { Art, TitleArt } from "../artwork";
+import { Art, ART_FALLBACK, TitleArt } from "../artwork";
 import { AmbientTrailer } from "../ambientTrailer";
 import { CardActions } from "../actions";
 import { ExpandingPoster } from "../expandingPoster";
@@ -31,9 +31,8 @@ export type Found = FunctionReturnType<typeof api.titles.search>;
 export type Result = Found["results"][number];
 type Person = NonNullable<Found["person"]>;
 
-
-/** Art's own fallback surface, for boxes that already carry the title in text. */
-export const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))]";
+// Art's own fallback surface, for boxes that already carry the title in text.
+export { ART_FALLBACK };
 
 const PERSON_ROW = "search-person";
 const kindLabel = (type: Result["type"]) => (type === "movie" ? "Movie" : "Show");
@@ -347,11 +346,11 @@ function TopResult({ item }: { item: Result }) {
             {party ? `${label} in party` : label}
           </Button>
           {/* Both keyed by where they sit, so glass mounts fresh with its refraction instead of gaining the class later. */}
-          <ListButton key={onArt ? "glass" : "flat"} item={item} variant={onArt ? "glass" : "secondary"} />
+          <ListButton key={onArt ? "list-glass" : "list-flat"} item={item} variant={onArt ? "glass" : "secondary"} />
           {/* In a party, Play already puts it on for everyone. */}
           {!party && others.length > 0 && (
             <Button
-              key={onArt ? "glass" : "flat"}
+              key={onArt ? "party-glass" : "party-flat"}
               variant={onArt ? "glass" : "secondary"}
               size="lg"
               loading={busy === "party"}

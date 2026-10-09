@@ -21,6 +21,8 @@ import { paramsFor, useSearch, type SearchState } from "../components/search/use
 import { useSearchDraft } from "../components/search/draft";
 
 type Filter = "all" | "movie" | "series";
+// Messages about the search sit under the field, centred on it rather than on the page.
+const UNDER_FIELD = "max-w-3xl";
 
 export function Search() {
   const [params, setParams] = useSearchParams();
@@ -100,7 +102,7 @@ export function Search() {
           className={cx(
             // The page's own field, at every size (the dock's Search comes here): the toolbar fields' look, larger.
             "group/search flex h-14 w-full max-w-3xl items-center gap-3 rounded-full bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset",
-            // The field is focused on arrival, so its focus is a lighter fill and edge, not a gold ring.
+            // The field is focused on arrival, so its focus is a lighter fill and edge, not a ring.
             // The transparent outline still paints in forced-colors mode.
             "outline-2 outline-transparent focus-within:bg-white/8 focus-within:ring-white/25",
           )}
@@ -154,7 +156,7 @@ export function Search() {
           onType={(type) => setQuery(formatTags({ ...tags, type: type === "all" ? undefined : type }))}
         />
       ) : (
-        <TitleResults query={query} found={found} filter={filter} onFilter={setFilter} />
+        <TitleResults query={query} found={found} filter={filter} onFilter={setFilter} onClear={() => setQuery("")} />
       )}
       {!browsing && found.data && !found.loading && !found.error && <SearchMore found={found} visible={tags ? undefined : visible} />}
     </main>
@@ -244,11 +246,13 @@ function TitleResults({
   found,
   filter,
   onFilter,
+  onClear,
 }: {
   query: string;
   found: SearchState;
   filter: Filter;
   onFilter: (filter: Filter) => void;
+  onClear: () => void;
 }) {
   // While a refined search loads, the last one stays, dimmed, instead of blanking the page.
   const stale = found.stale && !found.stale.data.tags ? found.stale : undefined;
@@ -290,15 +294,16 @@ function TitleResults({
       </div>
       {found.error ? (
         <EmptyState
+          className={UNDER_FIELD}
           title="Search isn’t answering"
           description="Neither TMDB nor Cinemeta responded. Check your connection and try again."
           action={<Button onClick={found.retry}>Try again</Button>}
         />
       ) : found.data ? (
-        <TitleMatches query={query} data={found.data} filter={filter} hasMore={found.hasMore} onFilter={onFilter} />
+        <TitleMatches query={query} data={found.data} filter={filter} hasMore={found.hasMore} onFilter={onFilter} onClear={onClear} />
       ) : stale ? (
         <div aria-busy="true" className="pointer-events-none flex flex-col gap-8 opacity-50">
-          <TitleMatches query={stale.query} data={stale.data} filter={filter} hasMore onFilter={onFilter} />
+          <TitleMatches query={stale.query} data={stale.data} filter={filter} hasMore onFilter={onFilter} onClear={onClear} />
         </div>
       ) : (
         <ResultsSkeleton />
@@ -313,12 +318,14 @@ function TitleMatches({
   filter,
   hasMore,
   onFilter,
+  onClear,
 }: {
   query: string;
   data: Found;
   filter: Filter;
   hasMore: boolean;
   onFilter: (filter: Filter) => void;
+  onClear: () => void;
 }) {
   const { person, anime, results } = data;
   const all = filter === "all";
@@ -332,13 +339,14 @@ function TitleMatches({
   if (filtered.length === 0 && !(all && (person || anime.length)) && !hasMore)
     return (
       <EmptyState
+        className={UNDER_FIELD}
         title={`No results for “${query}”`}
         description={
           !all && results.length > 0
             ? `There ${results.length === 1 ? "is 1 result" : `are ${results.length} results`} in other types.`
             : "Check the spelling, try fewer words, or search a genre like “telugu comedy”."
         }
-        action={!all ? <Button onClick={() => onFilter("all")}>Show all results</Button> : undefined}
+        action={!all ? <Button onClick={() => onFilter("all")}>Show all results</Button> : <Button onClick={onClear}>Clear search</Button>}
       />
     );
 

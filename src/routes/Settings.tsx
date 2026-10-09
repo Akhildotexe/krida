@@ -192,8 +192,9 @@ function SimklConnection() {
 
   if (status === null)
     return (
-      <div className="flex flex-col items-start gap-4">
-        <div className="flex flex-col gap-1">
+      // The name and what it does, then the action beside it: the same shape as Your ratings below.
+      <div className="flex flex-col items-start gap-4 sm:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-body font-medium">Simkl</p>
           <p className="max-w-[56ch] text-body text-fg-muted">
             Brings in what you’ve watched, rated and plan to watch. Your picks start from your real taste, and your Simkl

@@ -8,9 +8,15 @@ import { usePrefetchTitle } from "../lib/prefetch";
 import { metahubRef, useArtFallback, type ArtLookup } from "../lib/artFallback";
 
 /**
+ * The surface missing art falls back to: the page's neutral, a step lighter at the top, so a card without a
+ * picture still reads as a card. For boxes that set their own text over it.
+ */
+export const ART_FALLBACK = "bg-[linear-gradient(160deg_in_oklch,oklch(0.23_0.009_60),oklch(0.17_0.006_60))]";
+
+/**
  * An image that never leaves a grey hole. A Metahub image that fails (it has nothing for many regional
  * films) is replaced by TMDB's; `titleId` asks TMDB when there's no image at all. When neither has one,
- * `fallbackTitle` is set on a warm surface instead. TMDB is searched by `lookup` (else `fallbackTitle`), for
+ * `fallbackTitle` is set on a neutral surface instead. TMDB is searched by `lookup` (else `fallbackTitle`), for
  * titles it has no IMDb link for.
  */
 export function Art({
@@ -67,7 +73,7 @@ export function Art({
         />
       )}
       {!showImage && fallbackTitle && (
-        <div className="absolute inset-0 grid place-items-center bg-[linear-gradient(160deg_in_oklch,oklch(0.24_0.02_60),oklch(0.17_0.01_40))] p-3">
+        <div className={cx("absolute inset-0 grid place-items-center p-3", ART_FALLBACK)}>
           <span className="line-clamp-4 text-center font-display text-subhead text-fg-muted">{fallbackTitle}</span>
         </div>
       )}
