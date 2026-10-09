@@ -25,6 +25,7 @@ import { ONLINE_MS, useNow } from "../party/shared";
 import { playAdd } from "../lib/sound";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { itemMeta, scoreSource } from "../components/scores";
+import type { ArtLookup } from "../lib/artFallback";
 import { Rail } from "../components/rail";
 import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { SourcesSheet } from "../components/sources";
@@ -93,6 +94,9 @@ function TitleSkeleton() {
  * The page's backdrop. New anime that only Kitsu knows gets TMDB's (`useAnimeFill`); when TMDB has none either,
  * the poster fills in, blurred, rather than leaving the page dark.
  */
+/** What TMDB is searched for when its artwork isn't linked to the IMDb id. */
+const lookupOf = (meta: Meta) => ({ name: meta.name, year: meta.year ?? meta.releaseInfo, type: meta.type });
+
 function Backdrop({ meta, filling }: { meta: Meta; filling: boolean }) {
   const src = meta.background ?? art.backgroundLarge(meta.id);
   if (!src && !filling && meta.id.startsWith("kitsu:") && meta.poster)
@@ -105,7 +109,16 @@ function Backdrop({ meta, filling }: { meta: Meta; filling: boolean }) {
         imgClassName="scale-125 blur-3xl brightness-75 saturate-150"
       />
     );
-  return <Art src={src} alt="" eager className="absolute inset-0 -z-10 bg-page" imgClassName="object-[center_20%]" />;
+  return (
+    <Art
+      src={src}
+      alt=""
+      eager
+      lookup={lookupOf(meta)}
+      className="absolute inset-0 -z-10 bg-page"
+      imgClassName="object-[center_20%]"
+    />
+  );
 }
 
 function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
@@ -526,6 +539,7 @@ function Episodes({
             row={byVideo.get(v.id)}
             media={mediaFor(meta, v)}
             fallbackArt={art.background(meta.id) ?? meta.background}
+            lookup={lookupOf(meta)}
             onPlay={() => onPlay(v, byVideo.get(v.id))}
             onQueue={() => onQueue(v)}
             onSuggest={() => onSuggest(v)}
@@ -546,6 +560,7 @@ function EpisodeRow({
   row,
   media,
   fallbackArt,
+  lookup,
   onPlay,
   onQueue,
   onSuggest,
@@ -559,6 +574,7 @@ function EpisodeRow({
   row?: ProgressItem;
   media: Media;
   fallbackArt?: string;
+  lookup: ArtLookup;
   onPlay: () => void;
   onQueue: () => void;
   onSuggest: () => void;
@@ -589,6 +605,7 @@ function EpisodeRow({
           src={video.thumbnail ?? (upcoming ? undefined : fallbackArt)}
           alt=""
           fallbackTitle={episodeLabel(video.season, video.episode)}
+          lookup={lookup}
           className="aspect-video w-full rounded-[8px] img-outline"
         />
         {!upcoming && (

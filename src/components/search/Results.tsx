@@ -216,6 +216,7 @@ function TopResult({ item }: { item: Result }) {
           src={art.backgroundLarge(item.id) ?? m?.background}
           alt=""
           eager
+          lookup={{ name: item.name, year: item.year, type: item.type }}
           className={cx("absolute inset-0", ART_FALLBACK)}
           imgClassName="group-hover/hero:brightness-110"
         />
