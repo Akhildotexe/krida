@@ -139,7 +139,10 @@ function Room({ room }: { room: RoomData }) {
       : undefined;
   const togglePanel = () => setPartyOpen((o) => !o);
 
-  const partyButton = <PartyButton room={room} online={online} active={partyOpen} onClick={togglePanel} />;
+  // In the player it sits in the controls' glass; while preparing it floats on its own.
+  const partyButton = (tone: "glass" | "capsule") => (
+    <PartyButton room={room} online={online} active={partyOpen} onClick={togglePanel} tone={tone} />
+  );
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-black text-fg">
@@ -149,7 +152,7 @@ function Room({ room }: { room: RoomData }) {
           room={room}
           online={online}
           panelOpen={partyOpen}
-          topBarButtons={partyButton}
+          partyButton={partyButton("capsule")}
           upNext={upNext}
           stoppedNext={stoppedNext}
           onExit={exit}
@@ -167,7 +170,7 @@ function Room({ room }: { room: RoomData }) {
               <IconButton label="Back" tone="glass" onClick={exit}>
                 <ArrowLeftIcon />
               </IconButton>
-              <div className="ml-auto flex items-center gap-2">{partyButton}</div>
+              <div className="ml-auto flex items-center gap-2">{partyButton("glass")}</div>
             </div>
           }
         />

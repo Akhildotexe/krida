@@ -197,7 +197,7 @@ export function ReactionPicker({ onReact, className }: { onReact: (emoji: string
               onReact(r.emoji);
             }}
             className={cx(
-              "press flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 focus-visible:outline-offset-[-2px]",
+              "press flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-control px-1 focus-visible:outline-offset-[-2px]",
               now.has(r.emoji) ? "bg-white/12" : "hover:bg-white/8",
             )}
           >
@@ -210,7 +210,7 @@ export function ReactionPicker({ onReact, className }: { onReact: (emoji: string
           </button>
         ))}
       </div>
-      <label className="flex min-h-9 cursor-pointer items-center gap-3 rounded-[8px] px-3 py-1 hover:bg-white/8">
+      <label className="flex min-h-9 cursor-pointer items-center gap-3 rounded-control px-3 py-1 hover:bg-white/8 pointer-coarse:min-h-11">
         <span className="min-w-0 flex-1 text-body text-fg-muted">Play sounds on this device</span>
         <Toggle checked={on} onChange={setOn} />
       </label>

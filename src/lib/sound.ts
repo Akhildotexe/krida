@@ -1,8 +1,8 @@
 /**
  * Interface sounds, synthesized so there are no files to load. Each one confirms something the screen
  * already shows, stays under 300ms and between 0.02 and 0.07 gain, and never plays for things that
- * happen constantly (play/pause, seeking, hover, tabs). The Sounds switch in Settings turns all of
- * them off.
+ * happen constantly (play/pause, seeking, hover, tabs). The two rare moments, an invite and someone
+ * joining, may ring to about half a second. The Sounds switch in Settings turns all of them off.
  */
 let ctx: AudioContext | null = null;
 let enabled = true;
@@ -96,11 +96,11 @@ export const playJoin = () =>
     tone(ac, t, { frequency: 2093, at: 0.2, gain: 0.008, decay: 0.3 });
   });
 
-/** The stream is ready after a wait you may have looked away from: two glass notes, lifting. */
+/** The stream is ready after a wait you may have looked away from: two glass notes, lifting, done in 300ms. */
 export const playReady = () =>
   play((ac, t) => {
-    glass(ac, t, { frequency: 880, gain: 0.04, decay: 0.3 });
-    glass(ac, t, { frequency: 1318.5, at: 0.06, gain: 0.035, decay: 0.34 });
+    glass(ac, t, { frequency: 880, gain: 0.04, decay: 0.24 });
+    glass(ac, t, { frequency: 1318.5, at: 0.05, gain: 0.035, decay: 0.25 });
   });
 
 /** Something added (a suggestion, a title lined up, link copied): a drop rising into place. */

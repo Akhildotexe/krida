@@ -44,7 +44,7 @@ import { ReactionPicker } from "./soundboard";
 import { TemporaryProfile } from "./TemporaryProfile";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
-export const PANEL_WIDTH = "md:w-[380px]";
+export const PANEL_WIDTH = "md:w-[372px]";
 
 /** Header buttons: 32px for a mouse, 44px under a finger. */
 const HEADER_ICON = "text-fg-muted pointer-coarse:size-11";
@@ -260,32 +260,46 @@ function CopyLinkButton({ roomId }: { roomId: string }) {
 // ---------------------------------------------------------------------------------------------
 // The Party button
 
-/** Who's here, in one button, with a dot when there's chat you haven't read. */
+/**
+ * Who's here, in one button, with a dot when there's chat you haven't read. In the player's controls it's an
+ * icon in the capsule's glass, not glass of its own.
+ */
 export function PartyButton({
   room,
   online,
   active,
   onClick,
   tone = "glass",
+  className,
 }: {
   room: RoomData;
   online: Member[];
   active: boolean;
   onClick: () => void;
-  tone?: "glass" | "plain";
+  tone?: "glass" | "capsule";
+  className?: string;
 }) {
   const unread = useUnread(room._id, active, true);
   const label = unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : "Party";
+  const dot = unread > 0 && <span className="absolute top-1 right-1 size-2.5 rounded-full bg-accent ring-2 ring-black/60" />;
+  if (tone === "capsule")
+    return (
+      <IconButton
+        label={label}
+        aria-pressed={active}
+        onClick={onClick}
+        className={cx("relative size-11", active ? "lens" : "hover:bg-white/14", className)}
+      >
+        <PopcornIcon weight={active ? "fill" : "regular"} />
+        {dot}
+      </IconButton>
+    );
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
       aria-label={label}
-      className={cx(
-        "press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5",
-        tone === "glass" && (active ? "glass bg-white/20!" : "glass hover:bg-white/14!"),
-        tone === "plain" && (active ? "bg-white/15" : "bg-white/8 hover:bg-white/12"),
-      )}
+      className={cx("press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5 glass", active ? "bg-white/20!" : "hover:bg-white/14!", className)}
     >
       <span className="flex -space-x-2">
         {online.slice(0, 3).map((m) => (
@@ -317,8 +331,9 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
       animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12, ease: "easeIn" } }}
       className={cx(
-        "absolute inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-sheet glass-thick",
-        "h-[70dvh] md:inset-y-4 md:right-4 md:left-auto md:h-auto md:max-h-none md:rounded-sheet",
+        "absolute inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-sheet glass-thick",
+        // The same pane, width and margin as the Party panel beside the app (Dock.tsx).
+        "h-[70dvh] md:inset-y-3 md:right-3 md:left-auto md:h-auto md:max-h-none",
         PANEL_WIDTH,
       )}
     >
