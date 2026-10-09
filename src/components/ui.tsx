@@ -22,7 +22,8 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  md: "h-10 px-4 gap-2 text-body",
+  // 44px on touch screens, where it's a finger.
+  md: "h-10 pointer-coarse:h-11 px-4 gap-2 text-body",
   lg: "h-12 px-6 gap-2 text-subhead",
 };
 
@@ -204,15 +205,24 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  className,
 }: {
   value: T;
   options: { value: T; label: string; count?: number }[];
   onChange: (value: T) => void;
   label: string;
+  className?: string;
 }) {
   const { ref, lens } = useLiquidLens<HTMLDivElement>(value);
   return (
-    <div ref={ref} role="tablist" aria-label={label} className="relative flex gap-1 overflow-x-auto scrollbar-none">
+    // The padding gives focus rings and the lens's shadow room inside the scroller, which clips both ways; the
+    // negative margin keeps the tabs on the page's edges. An edge that hides more tabs fades.
+    <div
+      ref={ref}
+      role="tablist"
+      aria-label={label}
+      className={cx("relative -m-1.5 flex scroll-px-1.5 gap-1 overflow-x-auto scrollbar-none scroll-fade-x p-1.5", className)}
+    >
       {lens}
       {options.map((o) => {
         const active = o.value === value;

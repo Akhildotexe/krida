@@ -12,6 +12,7 @@ import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { startRefraction } from "./lib/refraction";
+import { applySurfaces } from "./lib/surfaces";
 import { ProfileGate } from "./routes/ProfileGate";
 import { JoinTemporary } from "./routes/JoinTemporary";
 import { Home } from "./routes/Home";
@@ -49,6 +50,7 @@ function reloadOntoNewBuild(error: unknown): Promise<never> {
 
 const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();
+applySurfaces();
 startRefraction();
 
 function Gate() {

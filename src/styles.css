@@ -53,6 +53,8 @@
 
   --radius-control: 10px;
   --radius-card: 12px;
+  /* Menus and popovers: p-1 around rounded-control rows (10 + 4). */
+  --radius-menu: 14px;
   --radius-sheet: 20px;
 
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
@@ -227,6 +229,7 @@ html:has(dialog:modal) :is(.glass, .glass-thick, .glass.refract[data-lensed]):no
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* Solid rungs: the system's reduced transparency, or Settings → Solid surfaces (lib/surfaces.ts). */
 @media (prefers-reduced-transparency: reduce) {
   .glass,
   .glass-thick,
@@ -235,6 +238,11 @@ html:has(dialog:modal) :is(.glass, .glass-thick, .glass.refract[data-lensed]):no
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+html[data-surfaces="solid"] :is(.glass, .glass-thick, .glass.refract[data-lensed]) {
+  background: var(--color-overlay);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* The selected item's highlight in tab bars and segmented controls: a lit drop of glass (see lens.tsx). */
