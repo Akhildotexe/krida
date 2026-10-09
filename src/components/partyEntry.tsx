@@ -43,6 +43,7 @@ export function PartyUIProvider({ children }: { children: ReactNode }) {
         onStart={async (inviteIds) => {
           const roomId = await start(inviteIds, state.media, state.startAt);
           if (roomId && !state.media) setPanelOpen(true);
+          return !!roomId;
         }}
       />
     </PartyUIContext.Provider>
@@ -188,7 +189,8 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     return (
       <button
         onClick={go}
-        // The dock's lens sits here while the panel is open.
+        // The tab bar's lens sits here while the panel is open. The dock's stays on the page: the open panel
+        // beside it says where it came from, and a second lit pill would read as a second place you're on.
         data-lens="party"
         className={cx(base, "text-fg", !panelOpen && "hover:bg-white/8")}
         aria-expanded={panelOpen}

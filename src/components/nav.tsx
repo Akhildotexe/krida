@@ -167,9 +167,9 @@ export function NavDock() {
   const compact = down && !keyboard;
   const [pressed, press] = usePressed();
   const nav = useRef<HTMLElement>(null);
-  const { entry, panelOpen } = usePartyEntry();
-  const party = entry.kind === "mine" && panelOpen ? "party" : null;
-  const here = pressed ?? party ?? place;
+  // The lens stays on the page you're on. The Party panel opens beside the page rather than over it, so
+  // moving the lens there made it fly to each page you picked and straight back.
+  const here = pressed ?? place;
   // While you type, the pill keeps only where you are (Home on pages that belong to no tab).
   const kept = here && here !== "search" ? here : "home";
   const { ref, lens } = useLiquidLens<HTMLDivElement>(typing ? (kept === here ? kept : null) : here === "search" ? null : here);

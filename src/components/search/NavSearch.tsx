@@ -15,6 +15,7 @@ import { useAnchorRect } from "../../lib/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
 import { useSearch } from "./useSearch";
 import { useSearchDraft } from "./draft";
+import { visibleSearchField } from "./shortcut";
 
 type Kind = Result["type"];
 type Option =
@@ -30,11 +31,6 @@ const TITLE_ROWS = 4;
 const RECENT_ROWS = 5;
 const kindLabel = (type: Kind) => (type === "movie" ? "Movie" : "Show");
 
-/** The search field on screen right now: this one on wide screens, the Search page's on phones. */
-function visibleSearchField() {
-  return [...document.querySelectorAll<HTMLInputElement>("[data-search-field]")].find((el) => el.offsetParent !== null);
-}
-
 function useDebounced<T>(value: T, ms: number) {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
@@ -42,29 +38,6 @@ function useDebounced<T>(value: T, ms: number) {
     return () => clearTimeout(t);
   }, [value, ms]);
   return settled;
-}
-
-/** "/" from anywhere, and Ctrl+K or ⌘K, put the cursor in search: the nav's field, or the page's on phones. */
-function useSearchShortcut() {
-  const navigate = useNavigate();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey;
-      const k = e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
-      if (!slash && !k) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      if (slash && target?.closest("input, textarea, select, [contenteditable]")) return;
-      e.preventDefault();
-      const field = visibleSearchField();
-      if (field) {
-        field.focus();
-        field.select();
-      } else navigate("/search");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
 }
 
 /** What's typed stays light and the rest of the name carries the weight, so similar names are told apart. */
@@ -105,7 +78,6 @@ export function NavSearch({
   const listId = useId();
   const recent = useRecentSearches();
   const startTitle = useStartTitle();
-  useSearchShortcut();
 
   const onSearchPage = pathname === "/search";
   const q = draft.trim();
@@ -292,7 +264,8 @@ export function NavSearch({
             expanded ? "w-74 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
           )}
         />
-        {draft && (
+        {/* On the Search page the draft is the page's query, and its own field has the clear button. */}
+        {expanded && draft && (
           <button
             type="button"
             aria-label="Clear search"
@@ -312,7 +285,9 @@ export function NavSearch({
               <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
               <Link
                 to="/search"
-                onClick={() => setDraft("")}
+                // Pressing it would take focus from the field, which folds this away before the click lands.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={done}
                 aria-label="Browse genres, languages and trending"
                 title="Browse"
                 className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"

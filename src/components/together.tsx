@@ -24,7 +24,8 @@ export function StartPartySheet({
   open: boolean;
   media?: Media | null;
   onClose: () => void;
-  onStart: (inviteIds: Id<"profiles">[]) => Promise<void>;
+  /** Whether the party started; a failed start has already said why. */
+  onStart: (inviteIds: Id<"profiles">[]) => Promise<boolean>;
 }) {
   const { me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
@@ -50,8 +51,8 @@ export function StartPartySheet({
       title="Start a watch party"
       description={
         media
-          ? "Everyone gets the same stream, in sync. You can switch to anything else once you’re in."
-          : "Browse together with the Party panel open. Suggest anything, and it starts when you’re all in."
+          ? "Everyone gets the same stream, in sync. You can switch titles once you’re in."
+          : "Pick something together with the Party panel open. It starts when you’re all in."
       }
       footer={
         <Button
@@ -62,9 +63,12 @@ export function StartPartySheet({
           icon={<UsersThreeIcon weight="bold" />}
           onClick={async () => {
             setBusy(true);
-            await onStart(others.filter((o) => picked.has(o._id)).map((o) => o._id));
-            setBusy(false);
-            onClose();
+            // A start that fails keeps the sheet open, with the button ready to try again.
+            try {
+              if (await onStart(others.filter((o) => picked.has(o._id)).map((o) => o._id))) onClose();
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           <span className="truncate">{label}</span>
