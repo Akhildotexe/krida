@@ -565,8 +565,9 @@ function Episodes({
           }))}
         />
       )}
-      {/* Rows are padded for their hover; the list steps out by as much, so thumbnails line up with the page. */}
-      <ol className="-mx-2 grid gap-x-6 gap-y-2 lg:grid-cols-2">
+      {/* Rows are padded for their hover; the list steps out by as much, so thumbnails line up with the page.
+          More columns on wide screens, so a synopsis stays a readable length. */}
+      <ol className="-mx-2 grid gap-x-6 gap-y-2 lg:grid-cols-2 min-[120rem]:grid-cols-3 min-[180rem]:grid-cols-4">
         {episodes.map((v) => (
           <EpisodeRow
             key={v.id}

@@ -52,9 +52,8 @@ export function Delayed({ children }: { children: ReactNode }) {
 export const FullBleed = ({ children }: { children: ReactNode }) => <div className="-mx-4 md:-mx-12">{children}</div>;
 
 // The skeleton's columns; the grid itself works its columns out from its width.
-const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7";
-// About Home's poster width (184px), with Home's gap between them.
-const CARD = 184;
+const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-posters";
+// Home's gap between posters.
 const GAP = 16;
 
 /** A result's poster; in the grid it takes the column's width (`--card`). */
@@ -83,17 +82,21 @@ export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; wi
  */
 export function ResultsGrid({ items }: { items: Result[] }) {
   const box = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLDivElement>(null);
   const width = useWidth(box);
-  const columns = Math.max(2, Math.round((width + GAP) / (CARD + GAP)));
+  // Home's poster width (`--poster-w`), which grows with the screen's height.
+  const card = useWidth(probe) || 184;
+  const columns = Math.max(2, Math.round((width + GAP) / (card + GAP)));
   const rows: Result[][] = [];
   if (width) for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   return (
     <div
       ref={box}
       role="list"
-      className="flex flex-col gap-y-6"
+      className="relative flex flex-col gap-y-6"
       style={{ ["--card" as string]: `${(width - GAP * (columns - 1)) / columns}px` }}
     >
+      <div ref={probe} aria-hidden className="absolute w-(--poster-w)" />
       {rows.map((row, r) => (
         <ResultRow key={r} items={row} first={r * columns} />
       ))}

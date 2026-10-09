@@ -189,6 +189,10 @@ Artwork: `Art` replaces a failed Metahub image (it has none for many regional fi
 `titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through
 `src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
 
+Card sizes come from `--poster-w` and `--wide-w` in `styles.css`. From 1024px a poster follows the screen's height
+(184px on a laptop, up to 288px), so big and ultrawide screens show larger posters and more of them while keeping
+about two and a half rows in view. Grids use the same sizes (`grid-posters`, `grid-wide`), as many columns as fit.
+
 ## Rules
 
 - **Secrets stay on the server.** TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live
