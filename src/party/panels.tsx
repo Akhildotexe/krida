@@ -41,6 +41,7 @@ import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion }
 import { presenceLine, type Presence } from "./presence";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
 import { ReactionPicker } from "./soundboard";
+import { TemporaryProfile } from "./TemporaryProfile";
 
 /** Both side panels share one width, so the player makes room for them the same way. */
 export const PANEL_WIDTH = "md:w-[380px]";
@@ -697,7 +698,7 @@ function Invites({ room }: { room: RoomData }) {
   const members = new Set(room.members.map((m) => m._id as string));
 
   const rows = (profiles ?? [])
-    .filter((p) => p._id !== me._id && !members.has(p._id))
+    .filter((p) => !p.temporary && p._id !== me._id && !members.has(p._id))
     .map((p) => {
       const invite = invites?.filter((i) => i.toId === p._id).sort((a, b) => b.createdAt - a.createdAt)[0];
       const pending = invite?.status === "pending" && now < invite.expiresAt ? invite : undefined;
@@ -711,7 +712,8 @@ function Invites({ room }: { room: RoomData }) {
             : "Not in the party";
       return { p, pending, status };
     });
-  if (rows.length === 0) return null;
+  const temporary = room.hostId === me._id && !me.temporary ? <TemporaryProfile roomId={room._id} /> : null;
+  if (rows.length === 0) return temporary;
 
   const list = (
     <ul className="flex flex-col">
@@ -739,7 +741,7 @@ function Invites({ room }: { room: RoomData }) {
       ))}
     </ul>
   );
-  if (rows.length === 1) return list;
+  if (rows.length === 1) return <div className="flex flex-col">{list}{temporary}</div>;
 
   const invited = rows.filter((r) => r.pending).length;
   return (
@@ -761,6 +763,7 @@ function Invites({ room }: { room: RoomData }) {
         <CaretDownIcon className={cx("shrink-0 text-fg-faint", open && "rotate-180")} />
       </button>
       {open && list}
+      {temporary}
     </section>
   );
 }

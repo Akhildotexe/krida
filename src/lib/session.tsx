@@ -10,6 +10,7 @@ export type Me = {
   _id: Id<"profiles">;
   name: string;
   hue: number;
+  temporary?: boolean;
   prefs: {
     audioLang: string;
     subLang?: string;

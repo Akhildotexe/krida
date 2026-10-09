@@ -147,7 +147,17 @@ export default defineSchema({
     lockedUntil: v.optional(v.number()),
     prefs: prefsValidator,
     recsJobId: v.optional(v.id("_scheduled_functions")),
+    expiresAt: v.optional(v.number()),
   }),
+
+  temporaryInvites: defineTable({
+    roomId: v.id("rooms"),
+    name: v.string(),
+    hue: v.number(),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    profileId: v.optional(v.id("profiles")),
+  }).index("by_tokenHash", ["tokenHash"]).index("by_room", ["roomId"]),
 
   // Catalog rows (AIOStreams catalogs, Cinemeta popular and genre rows), refreshed on a schedule so
   // the home screen reads them instantly.

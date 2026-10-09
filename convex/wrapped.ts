@@ -123,7 +123,7 @@ export const rest = internalQuery({
     const row = await ctx.db.query("wrapped").withIndex("by_profile", (q) => q.eq("profileId", profileId)).first();
 
     // The friend: the other profile, with their scores and the time you spent in the same room.
-    const other = (await ctx.db.query("profiles").collect()).find((p) => p._id !== profileId);
+    const other = (await ctx.db.query("profiles").collect()).find((p) => p._id !== profileId && p.expiresAt === undefined);
     let friend: { name: string; hue: number; scores: [string, number][]; togetherMinutes: number; parties: number } | undefined;
     if (other && me) {
       const theirFeedback = await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", other._id)).collect();
