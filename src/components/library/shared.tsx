@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../lib/cinemeta";
@@ -203,6 +203,33 @@ export function WideCard({ to, id, imdb, poster, title, subtitle, progress, left
       )}
     </div>
   );
+}
+
+/**
+ * How many of `total` to render: `step` more whenever the end comes within a screen. A fresh observer per step
+ * reports where the end is after it lands, so a tall window keeps filling and a short one waits for scrolling.
+ */
+export function useGrowing(total: number, step: number) {
+  const [shown, setShown] = useState(step);
+  const [end, setEnd] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!end || shown >= total || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      setShown((n) => n + step);
+    }, { rootMargin: "100% 0px" });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [end, shown, total, step]);
+  const sentinel = shown < total ? <div ref={setEnd} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px" /> : null;
+  return { shown, sentinel };
+}
+
+/** A long list that renders as you scroll, so a library of hundreds stays quick to open. */
+export function Growing<T>({ items, render, className, step = 60 }: { items: T[]; render: (i: T) => ReactNode; className: string; step?: number }) {
+  const { shown, sentinel } = useGrowing(items.length, step);
+  return <div className="relative"><ul className={className}>{items.slice(0, shown).map(render)}</ul>{sentinel}</div>;
 }
 
 /** Placeholders in the final shapes, so nothing jumps when the titles land. */

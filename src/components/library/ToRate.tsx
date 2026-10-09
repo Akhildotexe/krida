@@ -15,7 +15,7 @@ import { shortDate, titleLink } from "../../lib/library";
 import { Art } from "../artwork";
 import { Sheet } from "../sheet";
 import { Button, EmptyState, Kbd, cx } from "../ui";
-import { SectionHead } from "./shared";
+import { Growing, SectionHead } from "./shared";
 
 type Item = FunctionReturnType<typeof api.library.toRate>["items"][number];
 type Done = { score: number } | { unwatched: true };
@@ -50,7 +50,6 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
   const restore = useMutation(api.library.restoreWatched);
   const [done, setDone] = useState<Record<string, Done>>({});
   const [focus, setFocus] = useState<string | null>(null);
-  const [more, setMore] = useState<Record<string, number>>({});
 
   const inFlight = useRef(new Set<string>());
   const clearDone = (id: string) => setDone((d) => { const next = { ...d }; delete next[id]; return next; });
@@ -127,20 +126,14 @@ export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch:
       {GROUPS.map((g) => {
         const rows = items.filter((i) => i.group === g.key);
         if (!rows.length) return null;
-        const limit = more[g.key] ?? 30;
         const note = g.key === "import" && data.importedOn ? `Logged together on ${shortDate(data.importedOn)} · ${rows.length}` : "note" in g ? `${g.note} · ${rows.length}` : String(rows.length);
         return (
           <section key={g.key} className="flex flex-col gap-3">
             <SectionHead title={g.title} note={note} />
             {g.key === "import" && <p className="-mt-1 text-body text-fg-faint">These came in all at once. If one isn’t really yours, choose Didn’t watch it.</p>}
-            <ul className="flex flex-col">
-              {rows.slice(0, limit).map((i) => <Row key={i.id} item={i} done={done[i.id]} onScore={(n) => void score(i, n)}
-                onUnwatch={() => void notWatched(i)} onUndo={() => void ("score" in (done[i.id] ?? {}) ? undoScore(i) : undoUnwatch(i))}
-                onOpen={() => setFocus(i.id)} />)}
-            </ul>
-            {rows.length > limit && <Button variant="ghost" className="-ml-3 self-start" onClick={() => setMore((m) => ({ ...m, [g.key]: limit + 60 }))}>
-              Show {Math.min(60, rows.length - limit)} more
-            </Button>}
+            <Growing items={rows} step={30} className="flex flex-col" render={(i) => <Row key={i.id} item={i} done={done[i.id]} onScore={(n) => void score(i, n)}
+              onUnwatch={() => void notWatched(i)} onUndo={() => void ("score" in (done[i.id] ?? {}) ? undoScore(i) : undoUnwatch(i))}
+              onOpen={() => setFocus(i.id)} />} />
           </section>
         );
       })}

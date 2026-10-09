@@ -8,7 +8,7 @@ import { plural } from "../../lib/format";
 import { Art, PosterCard } from "../artwork";
 import { CardActions } from "../actions";
 import { Button, ButtonLink, EmptyState } from "../ui";
-import { POSTER_GRID, ScoreBadge, SectionHead } from "./shared";
+import { Growing, POSTER_GRID, ScoreBadge, SectionHead, useGrowing } from "./shared";
 
 type Overview = FunctionReturnType<typeof api.library.overview>;
 type Entry = Overview["watched"][number];
@@ -21,17 +21,6 @@ const card = (e: Entry | ListEntry, undo?: boolean) => (
       actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} undo={undo} />} />
   </li>
 );
-
-/** A long flat list grows in steps, so a library of hundreds stays quick to open. */
-function Paged<T>({ items, render, step = 60 }: { items: T[]; render: (i: T) => ReactNode; step?: number }) {
-  const [shown, setShown] = useState(step);
-  return <>
-    <ul className={POSTER_GRID}>{items.slice(0, shown).map(render)}</ul>
-    {items.length > shown && <Button className="self-start" onClick={() => setShown((n) => n + step * 2)}>
-      Show {Math.min(step * 2, items.length - shown).toLocaleString()} more
-    </Button>}
-  </>;
-}
 
 /** The rating backlog, as one quiet line above the diary instead of a second list. */
 function RatePrompt({ count, posters, onRate }: { count: number; posters: string[]; onRate: () => void }) {
@@ -57,11 +46,8 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
   data: Overview; sort: Sort; show: (e: Entry) => boolean; noMatch: ReactNode;
   toRate?: { count: number; posters: string[] }; onRate: () => void;
 }) {
-  const [months, setMonths] = useState(6);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const list = data.watched.filter(show);
-  if (data.watched.length === 0) return <EmptyState icon={<CheckCircleIcon />} title="Nothing watched yet"
-    description="What you finish here, and everything you’ve marked watched on Simkl, collects here." />;
   const perDay = new Map<string, number>();
   for (const e of data.watched) if (e.at) perDay.set(new Date(e.at).toDateString(), (perDay.get(new Date(e.at).toDateString()) ?? 0) + 1);
   const groups: { key: string; title: string; note?: string; bulk: boolean; items: Entry[] }[] = [];
@@ -82,10 +68,14 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
     }
     group.items.push(e);
   }
+  // Six months at a time, more as the last comes into reach.
+  const { shown: months, sentinel } = useGrowing(groups.length, 6);
+  if (data.watched.length === 0) return <EmptyState icon={<CheckCircleIcon />} title="Nothing watched yet"
+    description="What you finish here, and everything you’ve marked watched on Simkl, collects here." />;
   return (
     <div className="flex flex-col gap-10">
       {!!toRate?.count && <RatePrompt count={toRate.count} posters={toRate.posters} onRate={onRate} />}
-      {list.length === 0 ? noMatch : sort !== "recent" ? <Paged items={sortBy(list, sort)} render={(e) => card(e)} /> : <>
+      {list.length === 0 ? noMatch : sort !== "recent" ? <Growing items={sortBy(list, sort)} render={(e) => card(e)} className={POSTER_GRID} /> : <div className="relative flex flex-col gap-10">
         {groups.slice(0, months).map((g) => {
           const cap = g.bulk ? 12 : 30;
           const items = open[g.key] ? g.items : g.items.slice(0, cap);
@@ -98,8 +88,8 @@ export function Watched({ data, sort, show, noMatch, toRate, onRate }: {
             </section>
           );
         })}
-        {groups.length > months && <Button className="self-start" onClick={() => setMonths((n) => n + 6)}>Show earlier months</Button>}
-      </>}
+        {sentinel}
+      </div>}
     </div>
   );
 }
@@ -110,5 +100,5 @@ export function PlanToWatch({ data, sort, show, noMatch }: { data: Overview; sor
     description="Choose Plan to watch on any title to keep it here for later. Your Simkl watchlist shows up here too once it’s connected."
     action={<ButtonLink to="/search" icon={<MagnifyingGlassIcon />}>Find something to watch</ButtonLink>} />;
   const list = data.list.filter(show);
-  return list.length === 0 ? noMatch : <div className="flex flex-col gap-6"><Paged items={sortBy(list, sort)} render={(e) => card(e, true)} /></div>;
+  return list.length === 0 ? noMatch : <Growing items={sortBy(list, sort)} render={(e) => card(e, true)} className={POSTER_GRID} />;
 }
