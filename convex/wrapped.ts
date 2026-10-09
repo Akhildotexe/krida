@@ -181,6 +181,17 @@ export const putFacts = internalMutation({
   },
 });
 
+/** Facts for Library titles nobody has looked up yet, so the genre filter can place them. */
+export const fillFacts = internalAction({
+  args: { items: v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")) })) },
+  returns: v.null(),
+  handler: async (ctx, { items }) => {
+    const fetched = (await mapLimit(items, 8, (t) => fetchFacts(t.id, t.type))).filter((f): f is NonNullable<typeof f> => f !== null);
+    for (let i = 0; i < fetched.length; i += 100) await ctx.runMutation(internal.wrapped.putFacts, { rows: fetched.slice(i, i + 100) });
+    return null;
+  },
+});
+
 export const save = internalMutation({
   args: { profileId: v.id("profiles"), stats: statsValidator, revision: v.optional(v.number()) },
   returns: v.null(),

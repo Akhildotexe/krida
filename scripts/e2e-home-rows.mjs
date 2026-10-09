@@ -1,6 +1,6 @@
 // Home's rows fill in as they come within reach: nothing moves while they do, every card can still be reached
 // (arrows, scrolling, Tab), Back returns to the same spot, and Play is prepared only when the pointer rests on
-// it. Also checks that a title page asks for its sources once. Uses a disposable dev profile with a long My list.
+// it. Also checks that a title page asks for its sources once. Uses a disposable dev profile with a long Plan to watch.
 // Usage: node scripts/e2e-home-rows.mjs <base> <profile> <password>
 import { chromium } from "playwright-core";
 
@@ -76,7 +76,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 {
   const page = await open(1440, 900);
   // A long row: the arrow pages to its very end, and only then hides.
-  const row = page.locator("main section").filter({ has: page.getByRole("heading", { name: "My list", exact: true }) });
+  const row = page.locator("main section").filter({ has: page.getByRole("heading", { name: "Plan to watch", exact: true }) });
   const scroller = row.locator("[data-rail]");
   await row.scrollIntoViewIfNeeded();
   await row.hover();
@@ -89,7 +89,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   }
   const end = await scroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 4);
   const rendered = await scroller.locator(":scope > div").count();
-  check(end && presses > 1, `the forward arrow pages to the end of My list (${presses} presses, ${rendered} cards)`);
+  check(end && presses > 1, `the forward arrow pages to the end of Plan to watch (${presses} presses, ${rendered} cards)`);
 
   // Tab walks card by card, past the first batch.
   await scroller.evaluate((el) => (el.scrollLeft = 0));

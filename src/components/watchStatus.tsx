@@ -25,7 +25,7 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
   const remove = async () => {
     const savedItem = { type: item.type, imdbId: item.id, name: item.name, poster: item.poster, year: item.year };
     const addedAt = await setSaved(savedItem, false);
-    if (undo && addedAt !== null) toast(`Removed ${item.name} from My list`, { duration: 6000,
+    if (undo && addedAt !== null) toast(`Removed ${item.name} from Plan to watch`, { duration: 6000,
       action: { label: "Undo", onClick: () => void setSaved(savedItem, true, addedAt) } });
   };
   return <StatusMenu item={item} size={size} status={status} open={open} onOpenChange={setOpen}
@@ -34,11 +34,8 @@ export function StatusButton({ item, size = "lg", undo }: { item: StatusItem; si
     onChange={(state) => setStatus(item, state)} />;
 }
 
-/** Plan to watch reads as the list it lives in, matching the "My list" it was added with. */
-const triggerLabel = (status: WatchStatus) => (status === "plantowatch" ? "In My list" : statusLabel(status));
-
 /**
- * The title page's one list control. It names where you stand (My list, Watching, Watched…) and opens
+ * The title page's one list control. It names where you stand (Plan to watch, Watching, Watched…) and opens
  * the status menu, which can also add or remove the bookmark.
  */
 export function ListButton({ item, className }: { item: StatusItem; className?: string }) {
@@ -53,7 +50,7 @@ export function ListButton({ item, className }: { item: StatusItem; className?: 
   const add = () => setSaved(savedItem, true);
   const remove = async () => {
     const addedAt = await setSaved(savedItem, false);
-    if (addedAt !== null) toast(`Removed ${item.name} from My list`, { duration: 6000,
+    if (addedAt !== null) toast(`Removed ${item.name} from Plan to watch`, { duration: 6000,
       action: { label: "Undo", onClick: () => void setSaved(savedItem, true, addedAt) } });
   };
   return <StatusMenu item={item} variant="labelled" className={className} status={status} open={open} onOpenChange={setOpen}
@@ -124,9 +121,9 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
   };
   return <>
     {variant === "labelled" ? <Button ref={trigger} size="lg" variant="glass" icon={icon} aria-busy={saving || undefined}
-      aria-label={status ? `${triggerLabel(status)}. Change watch status for ${item.name}` : `Add ${item.name} to My list or set a watch status`}
-      title="Watch status and My list" className={cx("min-w-0", className)} {...triggerProps}>
-      <span className="truncate">{status ? triggerLabel(status) : "My list"}</span>
+      aria-label={status ? `${statusLabel(status)}. Change watch status for ${item.name}` : `Add ${item.name} to Plan to watch or set a watch status`}
+      title="Watch status" className={cx("min-w-0", className)} {...triggerProps}>
+      <span className="truncate">{status ? statusLabel(status) : "Plan to watch"}</span>
       <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />
     </Button> : <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
@@ -158,11 +155,11 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         })}
       {!loading && onAdd && <button role="menuitem" tabIndex={-1} aria-disabled={saving}
         onClick={() => void save("add")} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
-        <BookmarkSimpleIcon className="text-[20px]" />Add to My list
+        <BookmarkSimpleIcon className="text-[20px]" />Add to Plan to watch
       </button>}
       {!loading && onRemove && <button role="menuitem" tabIndex={-1} aria-disabled={saving}
         onClick={() => void save(null)} className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg">
-        <XCircleIcon className="text-[20px]" />Remove from My list
+        <XCircleIcon className="text-[20px]" />Remove from Plan to watch
       </button>}
       </div>
       <div className="mx-3 my-2 border-t border-line pt-2 text-caption text-fg-muted">

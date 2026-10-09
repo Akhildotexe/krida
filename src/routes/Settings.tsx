@@ -187,7 +187,7 @@ function SimklConnection() {
           <p className="text-body font-medium">Simkl</p>
           <p className="max-w-[56ch] text-body text-fg-muted">
             Brings in what you’ve watched, rated and plan to watch. Your picks start from your real taste, and your Simkl
-            watchlist shows up in My list.
+            watchlist shows up in Plan to watch.
           </p>
         </div>
         <Button variant="primary" loading={connecting} onClick={() => void connect()}>
@@ -248,7 +248,7 @@ function SimklConnection() {
           <span className="block text-body font-medium">Keep Simkl up to date</span>
           <span className="block text-body text-fg-muted">
             {status.canWrite
-              ? "What you finish here is marked watched, and My list and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
+              ? "What you finish here is marked watched, and Plan to watch and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
               : "Simkl only allowed reading. Connect again to let Krida update it."}
           </span>
         </span>
@@ -288,7 +288,7 @@ function HomeRows() {
   const rows = allRowsInOrder(
     [
       { key: "continue", title: "Continue watching" },
-      { key: "mylist", title: "My list" },
+      { key: "mylist", title: "Plan to watch" },
       ...home.rows.map((r) => ({ key: r.key, title: r.title })),
       ...home.friends.map((r) => ({ key: r.key, title: r.title })),
     ],

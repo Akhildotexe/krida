@@ -1,10 +1,10 @@
-import { useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { CaretDownIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../lib/cinemeta";
 import { Art } from "../artwork";
-import { cx } from "../ui";
-import type { Sort } from "../../lib/library";
+import { Button, cx } from "../ui";
+import { activeFilters, ERAS, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../../lib/library";
 
 /** Poster grids across the Library: 184px posters at 1280, the same as Home's rails. */
 export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 min-[106rem]:grid-cols-8 min-[118rem]:grid-cols-9";
@@ -14,7 +14,7 @@ export const WIDE_GRID = "grid grid-cols-1 gap-y-3 sm:grid-cols-2 sm:gap-x-4 sm:
 export function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
-    <div className="relative min-w-44 flex-1 md:w-64 md:flex-none">
+    <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
       <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[18px] text-fg-faint" />
       <input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); onChange(""); } }}
@@ -28,17 +28,111 @@ export function SearchField({ value, onChange }: { value: string; onChange: (v: 
   );
 }
 
-export function SortSelect({ value, options, onChange }: { value: Sort; options: Sort[]; onChange: (s: Sort) => void }) {
-  const label: Record<Sort, string> = { recent: "Most recent", score: "Your score", title: "Title A–Z" };
+export type SortChoice = { value: Sort; options: Sort[]; recent: string; onChange: (s: Sort) => void };
+const sortLabel = (s: Sort, recent: string) => ({ recent, score: "Your score", title: "Title A–Z", released: "Release year" })[s];
+
+/** Beside search from 768px. Phones sort from the filter sheet, so the search keeps its width. */
+export function SortSelect({ value, options, onChange, recent }: SortChoice) {
   return (
-    <label className="relative shrink-0">
+    <label className="relative shrink-0 max-md:hidden">
       <span className="sr-only">Sort by</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Sort)}
         className="h-11 cursor-pointer appearance-none rounded-full bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg">
-        {options.map((o) => <option key={o} value={o} className="bg-overlay text-fg">{label[o]}</option>)}
+        {options.map((o) => <option key={o} value={o} className="bg-overlay text-fg">{sortLabel(o, recent)}</option>)}
       </select>
       <CaretDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[14px] text-fg-faint" />
     </label>
+  );
+}
+
+/** One group of choices in the filter sheet. Radios give each group arrow keys for free. */
+function Choices<T extends string>({ name, legend, value, options, onChange, className }: {
+  name: string; legend: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; className?: string;
+}) {
+  return (
+    <fieldset className={cx("flex flex-col", className)}>
+      <legend className="mb-2 text-caption font-medium text-fg-faint">{legend}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <label key={o.value} className={cx("press relative inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-body font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+            value === o.value ? "bg-fg text-page" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")}>
+            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Every filter behind one button, so the header stays search, sort and this. A native popover: outside
+ * clicks and Escape close it, and focus goes back to the button.
+ */
+export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: {
+  value: Filters; onChange: (f: Filters) => void; scores: boolean; sort?: SortChoice;
+  /** The Library's genres, most common first; undefined while they load. */
+  genres: { value: string; label: string }[] | undefined;
+  /** Pointing at or focusing the button, so genres can load before it opens. */
+  onIntent: () => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const active = activeFilters(scores ? value : { ...value, score: "all" });
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      if (!menu.current || !trigger.current) return;
+      const rect = trigger.current.getBoundingClientRect();
+      const width = menu.current.offsetWidth;
+      menu.current.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
+      menu.current.style.top = `${rect.bottom + 8}px`;
+      menu.current.style.maxHeight = `${window.innerHeight - rect.bottom - 16}px`;
+    };
+    place();
+    // The first group shown: phones open on Sort by, wider screens on Type.
+    [...menu.current?.querySelectorAll<HTMLInputElement>("input:checked") ?? []].find((i) => i.offsetParent)?.focus();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [open]);
+  const set = <K extends keyof Filters>(key: K) => (v: Filters[K]) => onChange({ ...value, [key]: v });
+  return (
+    <>
+      <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); menu.current?.togglePopover(); }}
+        onPointerEnter={onIntent} onFocus={onIntent}
+        aria-label={active ? `Filters, ${active} on` : "Filters"}
+        className={cx("press relative inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:pr-4",
+          active ? "bg-white/12 text-fg hover:bg-white/15" : "bg-white/6 text-fg-muted hover:bg-white/8 hover:text-fg")}>
+        <FunnelSimpleIcon aria-hidden className="text-[18px]" />
+        <span className="max-md:sr-only">Filter</span>
+        {active > 0 && <span aria-hidden className="grid size-5 place-items-center rounded-full bg-accent text-caption font-semibold text-on-accent tabular-nums max-md:absolute max-md:-top-0.5 max-md:-right-0.5">{active}</span>}
+      </button>
+      <div ref={menu} id={id} popover="auto" role="dialog" aria-label="Filter your Library"
+        onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "closed" && menu.current?.contains(document.activeElement)) trigger.current?.focus(); }}
+        className="fixed m-0 w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-card border-0 bg-overlay p-4 text-fg shadow-overlay">
+        <div className="flex flex-col gap-5">
+          {sort && <Choices name={`${id}-sort`} legend="Sort by" value={sort.value} onChange={sort.onChange} className="md:hidden"
+            options={sort.options.map((o) => ({ value: o, label: sortLabel(o, sort.recent) }))} />}
+          <Choices name={`${id}-format`} legend="Type" value={value.format} options={FORMATS} onChange={set("format")} />
+          {genres ? genres.length > 0 && <Choices name={`${id}-genre`} legend="Genre" value={value.genre} options={[{ value: "all", label: "Any genre" }, ...genres]} onChange={set("genre")} />
+            : <div aria-busy className="flex flex-col">
+              <p className="mb-2 text-caption font-medium text-fg-faint">Genre</p>
+              <p role="status" className="sr-only">Finding genres…</p>
+              {/* Two rows of pills, about what most libraries need, so little moves when they arrive. */}
+              <div aria-hidden className="flex flex-wrap gap-1.5">{[88, 64, 76, 72, 96, 60].map((w, i) => <span key={i} className="skeleton h-10 rounded-full" style={{ width: w }} />)}</div>
+            </div>}
+          <Choices name={`${id}-era`} legend="Released" value={value.era} options={ERAS} onChange={set("era")} />
+          {scores && <Choices name={`${id}-score`} legend="Your score" value={value.score} options={SCORES} onChange={set("score")} />}
+        </div>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3">
+          {active > 0 && <Button variant="ghost" className="mr-auto -ml-3" onClick={() => onChange(NO_FILTERS)}>Clear filters</Button>}
+          <Button onClick={() => menu.current?.hidePopover()}>Done</Button>
+        </div>
+      </div>
+    </>
   );
 }
 

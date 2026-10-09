@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
 import type { api } from "../../../convex/_generated/api";
-import { shortDate, titleLink } from "../../lib/library";
+import { shortDate, sortBy, titleLink, type Sort } from "../../lib/library";
 import { CardActions } from "../actions";
 import { ButtonLink, EmptyState } from "../ui";
 import { SectionHead, WIDE_GRID, WideCard } from "./shared";
@@ -21,10 +21,13 @@ const EMPTY: Record<Status, { icon: ReactNode; title: string; description: strin
 const STATUS_NOTES = new Set(["Watching", "Rewatching", "On hold", "Dropped", "Watched"]);
 const leftLabel = (n: number) => `${n} ${n === 1 ? "episode" : "episodes"} left`;
 
-/** What you're in the middle of. Nearly finished comes first: it's the strongest reason to press Play. */
-export function UpNext({ data, status, show, noMatch }: { data: Overview; status: Status; show: (e: Entry) => boolean; noMatch: ReactNode }) {
-  const list = data[status].filter(show);
-  const almost = status === "watching" ? list.filter((e) => e.left !== undefined && e.left <= 3).slice(0, 4) : [];
+/**
+ * What you're in the middle of. Nearly finished comes first: it's the strongest reason to press Play. Any
+ * other sort is one plain grid.
+ */
+export function UpNext({ data, status, sort = "recent", show, noMatch }: { data: Overview; status: Status; sort?: Sort; show: (e: Entry) => boolean; noMatch: ReactNode }) {
+  const list = sortBy(data[status].filter(show), sort);
+  const almost = status === "watching" && sort === "recent" ? list.filter((e) => e.left !== undefined && e.left <= 3).slice(0, 4) : [];
   const rest = list.filter((e) => !almost.includes(e));
   const subtitle = (e: Entry, near: boolean) => {
     const next = e.note && !STATUS_NOTES.has(e.note) ? e.note.replace("Next: ", "Next ") : undefined;
