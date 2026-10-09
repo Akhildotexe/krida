@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
+import { motion } from "motion/react";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
@@ -10,6 +11,7 @@ import { allEntries, libraryFilter } from "../../lib/library";
 import { addRecent, clearRecent, removeRecent, useRecentSearches } from "../../lib/recentSearches";
 import { Art } from "../artwork";
 import { cx, Kbd, Spinner } from "../ui";
+import { useAnchorRect } from "../../lib/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
 import { paramsFor, useSearch } from "./useSearch";
 import { useSearchDraft } from "./draft";
@@ -79,10 +81,21 @@ function Marked({ name, query }: { name: string; query: string }) {
 }
 
 /**
- * Search in the top bar, the same on every page. Elsewhere it suggests as you type, your Library first;
- * on the Search page it drives the page itself. The button at its end opens Browse (the Search page).
+ * Search in the dock, the same on every page. Resting, it's a Search button; focused (click, Tab, / or
+ * ⌘K) it stretches into the field while the rest of the dock folds away. Elsewhere it suggests as you
+ * type, your Library first, in a panel that rises above the dock; on the Search page it drives the page
+ * itself. The button at its end opens Browse (the Search page).
  */
-export function NavSearch() {
+export function NavSearch({
+  anchor,
+  compact = false,
+  onTyping,
+}: {
+  /** The dock: suggestions rise above it and match its width. */
+  anchor: RefObject<HTMLElement | null>;
+  compact?: boolean;
+  onTyping?: (typing: boolean) => void;
+}) {
   const { token } = useAuthed();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -101,6 +114,12 @@ export function NavSearch() {
   const browsing = onSearchPage && !params.get("q") && !params.get("genre");
   const q = draft.trim();
   const open = focused && !onSearchPage;
+  // On the Search page the page's own field (right above the results) is the one you type in.
+  const expanded = !onSearchPage && (focused || !!draft);
+  const dock = useAnchorRect(anchor, open);
+  useEffect(() => {
+    onTyping?.(focused);
+  }, [focused, onTyping]);
 
   // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
   useEffect(() => {
@@ -231,17 +250,34 @@ export function NavSearch() {
   const titlesLoading = q.length >= 2 && !found.data;
 
   return (
-    <div className="relative w-full max-w-105">
+    <div className="relative" data-lens="search">
       <form
         role="search"
         onSubmit={(e) => e.preventDefault()}
+        // Anywhere on the resting button puts the cursor in the field.
+        onMouseDown={(e) => {
+          if (e.target === input.current || (e.target as HTMLElement).closest("a, button")) return;
+          e.preventDefault();
+          if (onSearchPage) {
+            const field = visibleSearchField();
+            field?.focus();
+            field?.select();
+          } else input.current?.focus();
+        }}
         className={cx(
-          "flex h-10 items-center gap-2.5 rounded-full pr-1 pl-3.5 ring-1 ring-white/10 ring-inset",
-          "bg-black/35 backdrop-blur-md group-data-scrolled/nav:bg-white/8",
-          "focus-within:bg-raised! focus-within:ring-white/25",
+          "press-soft flex h-[46px] cursor-text items-center rounded-full pr-1 pl-[15px]",
+          expanded ? "text-fg" : "text-fg-muted hover:text-fg",
         )}
       >
-        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[18px] text-fg-muted" />
+        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[20px]" weight={onSearchPage ? "bold" : "regular"} />
+        <span aria-hidden className="fold font-medium" data-folded={expanded || compact || undefined}>
+          <span className="flex items-center gap-2 pr-2.5 pl-2">
+            Search
+            <span className="pointer-coarse:hidden">
+              <Kbd>/</Kbd>
+            </span>
+          </span>
+        </span>
         <input
           ref={input}
           value={draft}
@@ -249,7 +285,8 @@ export function NavSearch() {
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
-          data-search-field
+          data-search-field={onSearchPage ? undefined : true}
+          tabIndex={onSearchPage ? -1 : undefined}
           role="combobox"
           aria-label="Search titles, people, genres and languages"
           aria-keyshortcuts="/ Control+K Meta+K"
@@ -261,9 +298,13 @@ export function NavSearch() {
           enterKeyHint="search"
           autoComplete="off"
           spellCheck={false}
-          className="peer min-w-0 flex-1 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint"
+          className={cx(
+            "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
+            "transition-[width,opacity,padding] duration-[380ms] ease-spring",
+            expanded ? "w-70 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
+          )}
         />
-        {draft ? (
+        {draft && !onSearchPage && (
           <button
             type="button"
             aria-label="Clear search"
@@ -277,12 +318,9 @@ export function NavSearch() {
           >
             <XIcon className="text-[14px]" />
           </button>
-        ) : (
-          // For keyboards only: gone on touch screens and once the field has focus.
-          <span aria-hidden className="pointer-coarse:hidden peer-focus:hidden">
-            <Kbd>/</Kbd>
-          </span>
         )}
+        <span className="fold" data-folded={!expanded || undefined} inert={!expanded}>
+          <span className="flex items-center gap-1 pl-1">
         <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
         <Link
           to="/search"
@@ -291,20 +329,30 @@ export function NavSearch() {
           title="Browse"
           aria-current={browsing ? "page" : undefined}
           className={cx(
-            "grid size-8 shrink-0 place-items-center rounded-full text-[18px]",
+            "grid size-9 shrink-0 place-items-center rounded-full text-[18px]",
             browsing ? "bg-white/12 text-fg" : "text-fg-muted hover:bg-white/10 hover:text-fg",
           )}
         >
           <SquaresFourIcon weight={browsing ? "fill" : "regular"} />
         </Link>
+          </span>
+        </span>
       </form>
 
-      {open && createPortal(<div aria-hidden className="fixed inset-0 z-30 bg-page/60" />, document.body)}
-      {open && (
-        <div
+      {open && createPortal(<div aria-hidden className="fixed inset-0 z-30 bg-page/45" />, document.body)}
+      {open && dock && createPortal(
+        <motion.div
           // Keeps the cursor in the field while rows are clicked.
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute top-full left-1/2 mt-2 w-[max(100%,27.5rem)] -translate-x-1/2 overflow-hidden rounded-sheet bg-overlay p-2 shadow-overlay"
+          initial={{ opacity: 0, scale: 0.97, y: 8 }}
+          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.3, bounce: 0.2 } }}
+          className="glass-thick fixed z-50 origin-bottom -translate-x-1/2 overflow-y-auto overscroll-contain rounded-[28px] p-2"
+          style={{
+            bottom: window.innerHeight - dock.top + 10,
+            left: dock.left + dock.width / 2,
+            width: Math.max(dock.width, 440),
+            maxHeight: dock.top - 24,
+          }}
         >
           <div id={listId} role="listbox" aria-label="Suggestions">
             {options.map((o, i) => {
@@ -405,7 +453,8 @@ export function NavSearch() {
               )}
             </div>
           )}
-        </div>
+        </motion.div>,
+        document.body,
       )}
     </div>
   );

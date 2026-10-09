@@ -231,7 +231,8 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
 
   return (
     <main className="pb-16">
-      <section className="relative isolate flex min-h-[78dvh] items-end overflow-hidden">
+      {/* The artwork runs on under the docked Party panel, so its glass has a picture behind it. */}
+      <section className="relative isolate -mr-(--dock-width) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width)">
         <Backdrop meta={meta} filling={filling} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />

@@ -50,7 +50,7 @@ export function InviteListener() {
       };
       toast.custom(
         () => (
-          <div className="flex w-[min(380px,calc(100vw-32px))] gap-3 rounded-card bg-overlay p-3 shadow-overlay">
+          <div className="flex w-[min(380px,calc(100vw-32px))] gap-3 rounded-[20px] glass-thick p-3">
             {media ? (
               <Art
                 src={media.poster}

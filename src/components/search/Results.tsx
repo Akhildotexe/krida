@@ -214,7 +214,7 @@ export function BestMatch({ top, also, person }: { top: Result; also: Result[]; 
 }
 
 function WatchBadge({ status }: { status: WatchStatus }) {
-  return <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg backdrop-blur-md">
+  return <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg">
     {status === "completed" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
     {statusLabel(status)}
   </span>;

@@ -45,7 +45,7 @@ export function ArrivalBanner({ name, className }: { name: string | null; classN
           animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
           className={cx(
-            "pointer-events-none left-1/2 z-50 -translate-x-1/2 rounded-full bg-overlay/95 px-4 py-2 text-body whitespace-nowrap shadow-overlay backdrop-blur-md",
+            "pointer-events-none left-1/2 z-50 -translate-x-1/2 rounded-full glass px-4 py-2 text-body whitespace-nowrap",
             className,
           )}
         >

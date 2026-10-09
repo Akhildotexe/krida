@@ -49,7 +49,7 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
           role={mine ? "status" : "alertdialog"}
           aria-label={mine ? undefined : `${name(request.by)} wants to switch`}
         >
-          <div className="flex flex-col gap-3 rounded-card bg-overlay/95 p-3 shadow-overlay backdrop-blur-md">
+          <div className="flex flex-col gap-3 rounded-[20px] glass-thick p-3">
             <div className="flex items-center gap-3">
               <Art
                 src={request.media.background ?? art.background(request.media.imdbId)}

@@ -4,7 +4,8 @@
 
 /*
  * Krida tokens. Dark only: a cinema app. Neutrals are tinted toward hue 60 (warm) at chroma ≤ 0.012,
- * surfaces get lighter as they rise, one accent (marigold) for Play and the current selection.
+ * surfaces get lighter as they rise. The accent is light, not a hue: Play is a lit pill of white glass, and the
+ * current selection glows white, so color in the frame belongs to the artwork.
  */
 @theme {
   --color-*: initial;
@@ -19,11 +20,10 @@
   --color-fg: oklch(0.95 0.005 60);
   --color-fg-muted: oklch(0.76 0.01 60);
   --color-fg-faint: oklch(0.6 0.012 60);
-  --color-accent: oklch(0.82 0.14 75);
-  --color-accent-hover: oklch(0.86 0.12 75);
-  --color-on-accent: oklch(0.2 0.03 60);
+  --color-accent: oklch(0.97 0.004 60);
+  --color-accent-hover: oklch(0.88 0.006 60);
+  --color-on-accent: oklch(0.17 0.006 60);
   --color-success: oklch(0.74 0.14 150);
-  /* Orange, kept clear of the marigold accent so a warning never reads as "selected". */
   --color-warning: oklch(0.78 0.14 50);
   --color-danger: oklch(0.7 0.17 25);
   /* Chart series for Library stats (anime, shows, movies), in this order. Checked for color-blind separation. */
@@ -56,10 +56,22 @@
   --radius-sheet: 20px;
 
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+  /* A spring with about 8% overshoot, for things that change shape: the lens, widening cards, a press letting go. */
+  --ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.077 24.6%, 1.067 27.3%,
+    1.017 32.4%, 0.996 35.8%, 0.991 39.4%, 1.001 50.9%, 1
+  );
 
   --shadow-raised:
     inset 0 1px 0 0 oklch(1 0 0 / 0.04), inset 0 0 0 1px oklch(1 0 0 / 0.05), 0 0 0 1px oklch(0 0 0 / 0.2),
     0 2px 2px 0 oklch(0 0 0 / 0.12), 0 4px 4px 0 oklch(0 0 0 / 0.12);
+  /*
+   * Glass: light catching the top and left edge, a fainter one at the bottom, a hairline rim and one soft drop.
+   * Hard-edged insets only; a blurred inset is a raster pass of its own.
+   */
+  --shadow-glass:
+    inset 0 1px 0 0 oklch(1 0 0 / 0.26), inset 1px 0 0 0 oklch(1 0 0 / 0.08), inset 0 -1px 0 0 oklch(1 0 0 / 0.07),
+    inset 0 0 0 1px oklch(1 0 0 / 0.06), 0 10px 30px -12px oklch(0 0 0 / 0.55);
   --shadow-overlay:
     inset 0 1px 0 0 oklch(1 0 0 / 0.05), inset 0 0 0 1px oklch(1 0 0 / 0.06), 0 0 0 1px oklch(0 0 0 / 0.25),
     0 4px 8px 0 oklch(0 0 0 / 0.2), 0 16px 40px -8px oklch(0 0 0 / 0.5);
@@ -130,9 +142,91 @@
   }
 }
 
-/* The Party panel docked beside the page: the page and the toasts make room for it. */
+/*
+ * Liquid glass, only for things that float over artwork or video: the nav, secondary buttons on artwork,
+ * menus, sheets and toasts. Rows, cards and Play stay solid, so the picture leads and the white pill still means
+ * the main action. `glass` is clear enough to see the artwork move behind it; `glass-thick` is for panels
+ * you read. Grain keeps the blur from banding. Never put glass inside glass: the inner one can't see the page.
+ *
+ * Glass costs the GPU whenever what's behind it or inside it changes, roughly by its area: keep it off
+ * anything repeated (cards get a scrim), and keep big panes still (see lens.tsx, and the rule for sheets below).
+ */
+:root {
+  --glass-tint: oklch(0.23 0.008 60 / 0.34);
+  --glass-thick-tint: oklch(0.2 0.008 60 / 0.72);
+  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+@utility glass {
+  /* A sheen from above, brightest toward the top left, like light on a drop. */
+  background:
+    radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-tint);
+  /* Saturation keeps the colors behind vivid instead of greyed; it folds into the blur's pass. */
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: var(--shadow-glass);
+}
+@utility glass-thick {
+  background:
+    radial-gradient(140% 60% at 20% 0%, oklch(1 0 0 / 0.09), oklch(1 0 0 / 0.015) 55%),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-thick-tint);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: var(--shadow-glass);
+}
+/*
+ * Under an open sheet the page is dimmed and inert, so its glass stops blurring: otherwise every frame the
+ * sheet scrolls, the nav behind it is blurred again for nothing.
+ */
+html:has(dialog:modal) :is(.glass, .glass-thick):not(dialog, dialog *) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-thick {
+    background: var(--color-overlay);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The selected item's highlight in tab bars and segmented controls: a lit drop of glass (see lens.tsx). */
+@utility lens {
+  background:
+    radial-gradient(100% 120% at 30% 0%, oklch(1 0 0 / 0.24), oklch(1 0 0 / 0.08) 70%),
+    oklch(1 0 0 / 0.04);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.4), inset 0 -1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.1),
+    0 4px 12px -4px oklch(0 0 0 / 0.4);
+}
+
+/*
+ * Folds a part of a bar away to its real width on the spring (a grid track going 1fr to 0fr), and back.
+ * The child carries its own spacing, so a folded part leaves no gap. Use `inert` on folded controls.
+ */
+@utility fold {
+  display: grid;
+  grid-template-columns: 1fr;
+  transition:
+    grid-template-columns 360ms var(--ease-spring),
+    opacity 160ms var(--ease-snappy);
+  & > * {
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+  }
+  &[data-folded] {
+    grid-template-columns: 0fr;
+    opacity: 0;
+  }
+}
+
+/* The Party panel docked beside the page: the page and the toasts make room for it and its margin. */
 html[data-dock] {
-  --dock-width: 384px;
+  --dock-width: 396px;
 }
 
 @utility img-outline {
@@ -148,17 +242,19 @@ html[data-dock] {
   }
 }
 
-/* Press feedback: scale only, so hover color changes stay instant. */
+/* Press feedback: scale only, so hover color changes stay instant. Down in 100ms; letting go springs back. */
 @utility press {
-  transition: transform 100ms ease-out;
+  transition: transform 320ms var(--ease-spring);
   &:active:not(:disabled) {
     transform: scale(0.97);
+    transition: transform 100ms ease-out;
   }
 }
 @utility press-soft {
-  transition: transform 100ms ease-out;
+  transition: transform 320ms var(--ease-spring);
   &:active {
     transform: scale(0.985);
+    transition: transform 100ms ease-out;
   }
 }
 
@@ -282,6 +378,9 @@ html[data-dock] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition-duration: 1ms, 150ms;
+  }
   .rise-in {
     animation-name: fade-only;
   }

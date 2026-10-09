@@ -37,7 +37,7 @@ export function Legend({ only }: { only?: readonly string[] }) {
 function Tip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   const left = Math.min(Math.max(8, x - 80), width - 168);
   return (
-    <div role="status" className="pointer-events-none absolute z-10 w-40 rounded-control bg-overlay px-3 py-2 text-caption shadow-overlay" style={{ left, top: Math.max(0, y - 8), transform: "translateY(-100%)" }}>
+    <div role="status" className="pointer-events-none absolute z-10 w-40 rounded-control glass-thick px-3 py-2 text-caption" style={{ left, top: Math.max(0, y - 8), transform: "translateY(-100%)" }}>
       {children}
     </div>
   );

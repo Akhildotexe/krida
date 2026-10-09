@@ -74,13 +74,14 @@ export function Seekbar({
         ))}
         <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
       </div>
+      {/* The knob grows out of the line on hover, and swells while you drag. */}
       <div
-        className="absolute size-3.5 -translate-x-1/2 rounded-full bg-accent opacity-0 shadow-raised group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100"
-        style={{ left: `${pct(shown)}%`, opacity: drag !== null ? 1 : undefined }}
+        className="absolute size-3.5 -translate-x-1/2 scale-0 rounded-full bg-fg shadow-raised transition-[scale] duration-300 ease-spring group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
+        style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1.3 : undefined }}
       />
       {hover !== null && (
         <div
-          className="pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-[6px] bg-black/80 px-2 py-1 text-caption text-fg tabular-nums"
+          className="glass pointer-events-none absolute bottom-full mb-2 -translate-x-1/2 rounded-full px-2.5 py-1 text-caption text-fg tabular-nums"
           style={{ left: `${pct(hover)}%` }}
         >
           {formatTime(hover)}
@@ -115,7 +116,7 @@ export function Volume({
         value={level}
         aria-label="Volume"
         onChange={(e) => onVolume(Number(e.target.value))}
-        className="h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-[width,opacity] duration-150 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
+        className="h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-[width,opacity] duration-300 ease-spring group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:w-20 focus-visible:opacity-100"
         style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
       />
     </div>
@@ -136,7 +137,7 @@ export function Popover({ title, children, onClose }: { title: string; children:
       ref={ref}
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
-      className="absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-card bg-overlay/95 shadow-overlay backdrop-blur-xl"
+      className="absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-[20px] glass-thick"
       role="dialog"
       aria-label={title}
     >

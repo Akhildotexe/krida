@@ -133,7 +133,7 @@ function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: 
       tabIndex={-1}
       onClick={onClick}
       className={cx(
-        "press absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full bg-raised text-[18px] text-fg shadow-overlay md:grid",
+        "press absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full glass text-[18px] text-fg md:grid",
         side === "left" ? "left-3" : "right-3",
         hidden ? "pointer-events-none opacity-0" : "opacity-0 group-hover/rail:opacity-100",
       )}

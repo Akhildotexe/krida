@@ -147,15 +147,22 @@ function whatLabel(media?: { name: string } | null) {
   return media ? media.name : "picking";
 }
 
-/** Header button: your party (it opens and closes the panel), your friend's, or a new one. */
-export function PartyNavButton() {
+/**
+ * The dock's party button: your party (it opens and closes the panel), your friend's, or a new one.
+ * Compact (the dock folded while you scroll), only the faces or the icon show.
+ */
+export function PartyNavButton({ compact = false }: { compact?: boolean }) {
   const { entry, go, panelOpen, unread, loading } = usePartyEntry();
   if (loading) return null;
-  // Frosted over artwork, a quiet fill once the bar has its own background.
   const base = cx(
-    // Below 1024px only the faces or icon show, so the search field in the middle keeps its room.
-    "press relative flex h-10 max-w-[min(360px,32vw)] min-w-0 items-center gap-2 rounded-full pl-1.5 text-body font-medium max-lg:pr-1.5 lg:pr-4",
-    "bg-black/35 backdrop-blur-md hover:bg-black/55 group-data-scrolled/nav:bg-white/8 group-data-scrolled/nav:hover:bg-white/12",
+    // Below 1024px only the faces or icon show, so the search field keeps its room.
+    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-2 text-body font-medium text-fg hover:bg-white/8",
+    compact ? "pr-2" : "max-lg:pr-2 lg:pr-4",
+  );
+  const label = (children: ReactNode) => (
+    <span className="fold max-lg:hidden" data-folded={compact || undefined}>
+      <span className="truncate pl-2">{children}</span>
+    </span>
   );
 
   if (entry.kind === "mine") {
@@ -171,12 +178,10 @@ export function PartyNavButton() {
       >
         <span className="flex shrink-0 -space-x-2">
           {party.members.slice(0, 3).map((m) => (
-            <Avatar key={m._id} name={m.name} hue={m.hue} size={28} className="ring-2 ring-black/40" />
+            <Avatar key={m._id} name={m.name} hue={m.hue} size={30} className="ring-2 ring-black/30" />
           ))}
         </span>
-        <span className="truncate max-lg:sr-only">
-          Party <span className="text-fg-muted">· {whatLabel(party.media)}</span>
-        </span>
+        {label(<>Party <span className="text-fg-muted">· {whatLabel(party.media)}</span></>)}
         {news && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-accent ring-2 ring-page" />}
       </button>
     );
@@ -186,21 +191,23 @@ export function PartyNavButton() {
     const names = room.members.map((m) => m.name).join(" and ");
     const what = room.media ? `is watching ${room.media.name}` : "is in a party";
     return (
-      <button onClick={go} className={cx(base, "pr-1.5!")}>
-        <Avatar name={room.members[0].name} hue={room.members[0].hue} size={28} className="ring-2 ring-success" />
-        <span className="truncate max-lg:sr-only">
-          {names} <span className="text-fg-muted">{what}</span>
-        </span>
-        <span className="grid h-7 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
+      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "pr-[7px]!")}>
+        <Avatar name={room.members[0].name} hue={room.members[0].hue} size={30} className="ring-2 ring-success" />
+        {label(<>{names} <span className="text-fg-muted">{what}</span></>)}
+        <span className="ml-2 grid h-8 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
       </button>
     );
   }
   const friend = entry.others.length === 1 ? entry.others[0] : undefined;
   // Nobody's here yet, so no face: beside your own avatar, theirs read as a second you.
   return (
-    <button onClick={go} className={cx(base, "lg:pl-3! max-lg:w-10 max-lg:justify-center max-lg:px-0!")}>
-      <PopcornIcon aria-hidden className="shrink-0 text-[18px] text-fg-muted" />
-      <span className="truncate max-lg:sr-only">{friend ? `Watch with ${friend.name}` : "Watch together"}</span>
+    <button
+      onClick={go}
+      aria-label={friend ? `Watch with ${friend.name}` : "Watch together"}
+      className={cx(base, "pl-[15px]! text-fg-muted hover:text-fg", compact ? "pr-[15px]!" : "max-lg:pr-[15px]!")}
+    >
+      <PopcornIcon aria-hidden className="shrink-0 text-[20px]" />
+      {label(friend ? `Watch with ${friend.name}` : "Watch together")}
     </button>
   );
 }

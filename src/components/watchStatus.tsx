@@ -125,7 +125,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
       title="Watch status" className={cx("min-w-0", className)} {...triggerProps}>
       <span className="truncate">{status ? statusLabel(status) : "Plan to watch"}</span>
       <CaretDownIcon weight="bold" aria-hidden className="-mr-1 shrink-0 text-[0.8em] text-fg-muted" />
-    </Button> : <IconButton ref={trigger} size={size} tone="glass" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
+    </Button> : <IconButton ref={trigger} size={size} tone="scrim" className={size === "sm" ? "min-h-11 min-w-11" : undefined}
       label={`${status ? `${statusLabel(status)}. Change` : "Set"} watch status for ${item.name}`}
       aria-busy={saving} {...triggerProps}>
       {icon}
@@ -141,7 +141,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         if (e.key === "Escape") { e.preventDefault(); close(); }
         if (e.key === "Tab") close();
       }}
-      className="pointer-events-auto fixed m-0 max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 bg-overlay p-1 text-fg shadow-overlay">
+      className="pointer-events-auto fixed m-0 max-h-[calc(100dvh-16px)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-card border-0 glass-thick p-1 text-fg">
       <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>
       <div role="menu" aria-label={`Watch status for ${item.name}`}>
       {WATCH_STATUSES.map(({ value, label }) => {

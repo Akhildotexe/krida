@@ -188,7 +188,8 @@ function Hero({ slides }: { slides: Slide[] }) {
   return (
     <section
       ref={section}
-      className="relative isolate flex min-h-[72dvh] items-end overflow-hidden md:min-h-[80dvh]"
+      // The artwork runs on under the docked Party panel, so its glass has a picture behind it.
+      className="relative isolate -mr-(--dock-width) flex min-h-[72dvh] items-end overflow-hidden pr-(--dock-width) md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}

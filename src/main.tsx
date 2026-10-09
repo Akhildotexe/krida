@@ -20,13 +20,14 @@ import { Library } from "./routes/Library";
 import { Settings } from "./routes/Settings";
 import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
-import { BottomNav, TopNav } from "./components/nav";
+import { BottomNav, NavDock, TopNav } from "./components/nav";
 import { SearchDraftProvider } from "./components/search/draft";
 import { InviteListener } from "./components/invites";
 import { PartyUIProvider } from "./components/partyEntry";
 import { PartyProvider } from "./lib/party";
 import { PartyDock } from "./party/Dock";
 import { Spinner } from "./components/ui";
+import { CONVEX_URL } from "./lib/backend";
 
 // The player (and hls.js) loads only when someone starts watching.
 const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
@@ -45,7 +46,7 @@ function reloadOntoNewBuild(error: unknown): Promise<never> {
   return new Promise(() => {});
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
+const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();
 
 function Gate() {
@@ -103,11 +104,13 @@ function Shell() {
   return (
     <SearchDraftProvider>
       <TopNav />
-      {/* The docked Party panel sets --dock-width, so the page makes room beside it. */}
-      <div className="pr-(--dock-width) pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
+      {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
+          clear of the floating dock (the tab bar on phones). */}
+      <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-24">
         <Outlet />
       </div>
       <PartyDock />
+      <NavDock />
       <BottomNav />
     </SearchDraftProvider>
   );
@@ -147,10 +150,10 @@ createRoot(document.getElementById("root")!).render(
             <Toaster
               theme="dark"
               position="bottom-right"
-              offset={{ bottom: 24, right: "calc(24px + var(--dock-width, 0px))" }}
-              mobileOffset={{ bottom: 72 }}
+              offset={{ bottom: 96, right: "calc(24px + var(--dock-width, 0px))" }}
+              mobileOffset={{ bottom: 100 }}
               toastOptions={{
-                className: "bg-overlay! text-fg! shadow-overlay! border-0! rounded-card! font-sans!",
+                className: "glass-thick! text-fg! border-0! rounded-[20px]! font-sans!",
               }}
             />
           </MotionConfig>

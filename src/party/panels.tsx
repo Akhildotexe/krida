@@ -283,7 +283,7 @@ export function PartyButton({
       aria-label={label}
       className={cx(
         "press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5",
-        tone === "glass" && (active ? "bg-white/20 backdrop-blur-md" : "bg-black/40 backdrop-blur-md hover:bg-black/60"),
+        tone === "glass" && (active ? "glass bg-white/20!" : "glass hover:bg-white/14!"),
         tone === "plain" && (active ? "bg-white/15" : "bg-white/8 hover:bg-white/12"),
       )}
     >
@@ -317,7 +317,7 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
       animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
       exit={{ opacity: 0, x: 12, transition: { duration: 0.12, ease: "easeIn" } }}
       className={cx(
-        "absolute inset-x-0 bottom-0 z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-t-sheet bg-surface/95 shadow-overlay backdrop-blur-xl",
+        "absolute inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-sheet glass-thick",
         "h-[70dvh] md:inset-y-4 md:right-4 md:left-auto md:h-auto md:max-h-none md:rounded-sheet",
         PANEL_WIDTH,
       )}
@@ -1133,7 +1133,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             enterKeyHint="send"
             className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid"
           />
-          {/* Marigold only once there's something to send. */}
+          {/* Lit only once there's something to send. */}
           <IconButton
             type="submit"
             label="Send"
@@ -1173,7 +1173,7 @@ function TimelineRow({
         className={cx(
           "max-w-full text-body break-words whitespace-pre-wrap text-fg",
           emoji ? "px-1 text-[28px] leading-9" : "rounded-[16px] px-3 py-1.5",
-          !emoji && (item.mine ? "bg-white/14" : "bg-white/7"),
+          !emoji && (item.mine ? "bg-white/16 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]" : "bg-white/8 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]"),
           !emoji && i === 0 && (item.mine ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
         )}
       >

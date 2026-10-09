@@ -40,7 +40,9 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `convex/trailers.ts` + `convex/lib/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Nav (glass dock on wide screens, tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
+| Liquid glass | `glass`, `glass-thick`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way |
 
 ## How recommendations work
 
@@ -196,7 +198,9 @@ Artwork: `Art` replaces a failed Metahub image (it has none for many regional fi
 - **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
-  frontend together. PR branches use isolated Convex previews with separate profiles and data. Never give a preview
+  frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
+  profile screen can switch to "My real account", which runs the branch's frontend against production
+  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
   the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
@@ -248,7 +252,7 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
   reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
   page fetching its sources once. Takes a disposable dev profile with a long My list.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
-- `scripts/shots-nav-party.mjs`: the top nav (390 to 1920, over artwork and scrolled) and the Party panel against a
+- `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
 
 Gotchas:
