@@ -270,7 +270,8 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 
 /*
  * Folds a part of a bar away to its real width on the spring (a grid track going 1fr to 0fr), and back.
- * The child carries its own spacing, so a folded part leaves no gap. Use `inert` on folded controls.
+ * Spacing goes on an element inside the child, never on the child itself: a track can't shrink below the child's
+ * own padding, so it would leave a gap and push the bar's icons off-centre. Use `inert` on folded controls.
  */
 @utility fold {
   display: grid;

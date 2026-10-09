@@ -305,17 +305,19 @@ export function NavSearch({
           </button>
         )}
         <span className="fold" data-folded={!expanded || undefined} inert={!expanded}>
-          <span className="flex items-center gap-1 pl-1">
-        <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
-        <Link
-          to="/search"
-          onClick={() => setDraft("")}
-          aria-label="Browse genres, languages and trending"
-          title="Browse"
-          className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"
-        >
-          <SquaresFourIcon />
-        </Link>
+          <span>
+            <span className="flex items-center gap-1 pl-1">
+              <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
+              <Link
+                to="/search"
+                onClick={() => setDraft("")}
+                aria-label="Browse genres, languages and trending"
+                title="Browse"
+                className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"
+              >
+                <SquaresFourIcon />
+              </Link>
+            </span>
           </span>
         </span>
       </form>

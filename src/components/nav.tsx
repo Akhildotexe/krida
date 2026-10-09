@@ -234,7 +234,8 @@ function DockLink({
       onClick={() => onPress(id)}
       title={compact ? label : undefined}
       className={({ isActive }) =>
-        cx("press relative flex h-[46px] items-center rounded-full px-[15px] font-medium", isActive ? "text-fg" : "text-fg-muted hover:text-fg")
+        // 13px each side: folded, every place is a 46px circle like the search button, and the lens a circle.
+        cx("press relative flex h-[46px] items-center rounded-full px-[13px] font-medium", isActive ? "text-fg" : "text-fg-muted hover:text-fg")
       }
     >
       {({ isActive }) => (
@@ -242,7 +243,9 @@ function DockLink({
           <Icon aria-hidden size={20} weight={isActive ? "fill" : "regular"} className="shrink-0" />
           {/* Folded, the label stays in the accessibility tree, so it's still the link's name. */}
           <span className="fold" data-folded={compact || undefined}>
-            <span className="pl-2">{label}</span>
+            <span>
+              <span className="block pl-2">{label}</span>
+            </span>
           </span>
         </>
       )}
@@ -311,9 +314,10 @@ function ProfileMenu() {
         aria-expanded={open}
         aria-label={`${me.name}, profile menu`}
         onClick={() => setOpen(!open)}
-        className={cx("press relative flex h-[46px] items-center rounded-full px-1.5", open ? "bg-white/10" : "hover:bg-white/8")}
+        // The same 46px circle as every folded place, with faces at the party button's size.
+        className={cx("press relative grid size-[46px] place-items-center rounded-full", open ? "bg-white/10" : "hover:bg-white/8")}
       >
-        <Avatar name={me.name} hue={me.hue} size={36} />
+        <Avatar name={me.name} hue={me.hue} size={28} />
       </button>
       {createPortal(
         <AnimatePresence>

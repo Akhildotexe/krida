@@ -156,18 +156,23 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
   if (loading) return null;
   const base = cx(
     // Below 1024px, or below 1280px beside the docked Party panel, only the faces or icon show, so the dock fits.
-    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-2 text-body font-medium text-fg",
-    compact ? "pr-2" : "max-lg:pr-2 lg:pr-4 [html[data-dock]_&]:max-xl:pr-2",
+    // 9px around a 28px face: folded, one face is a 46px circle like the dock's other places.
+    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-[9px] text-body font-medium text-fg",
+    compact ? "pr-[9px]" : "max-lg:pr-[9px] lg:pr-4 [html[data-dock]_&]:max-xl:pr-[9px]",
   );
   const label = (children: ReactNode) => (
     <span className="fold max-lg:hidden [html[data-dock]_&]:max-xl:hidden" data-folded={compact || undefined}>
-      <span className="truncate pl-2">{children}</span>
+      <span>
+        <span className="block truncate pl-2">{children}</span>
+      </span>
     </span>
   );
 
   if (entry.kind === "mine") {
     const { party } = entry;
     const news = unread > 0 && !panelOpen;
+    // Your own face is already at the end of the dock; beside it, it would read as two of you.
+    const others = party.members.filter((m) => !m.isMe);
     return (
       <button
         onClick={go}
@@ -178,11 +183,16 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
         aria-controls="party-panel"
         aria-label={`Party, ${whatLabel(party.media)}${news ? `, ${unread} new message${unread === 1 ? "" : "s"}` : ""}`}
       >
-        <span className="flex shrink-0 -space-x-2">
-          {party.members.slice(0, 3).map((m) => (
-            <Avatar key={m._id} name={m.name} hue={m.hue} size={30} className="ring-2 ring-black/30" />
-          ))}
-        </span>
+        {others.length ? (
+          <span className="flex shrink-0 -space-x-2">
+            {others.slice(0, 3).map((m) => (
+              <Avatar key={m._id} name={m.name} hue={m.hue} size={28} className="ring-2 ring-black/30" />
+            ))}
+          </span>
+        ) : (
+          // Waiting for the others to join.
+          <PopcornIcon aria-hidden weight="fill" className="mx-1 shrink-0 text-[20px]" />
+        )}
         {label(<>Party <span className="text-fg-muted">· {whatLabel(party.media)}</span></>)}
         {news && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-accent ring-2 ring-page" />}
       </button>
@@ -194,7 +204,7 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     const what = room.media ? `is watching ${room.media.name}` : "is in a party";
     return (
       <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "pr-[7px]! hover:bg-white/8")}>
-        <Avatar name={room.members[0].name} hue={room.members[0].hue} size={30} className="ring-2 ring-success" />
+        <Avatar name={room.members[0].name} hue={room.members[0].hue} size={28} className="ring-2 ring-success" />
         {label(<>{names} <span className="text-fg-muted">{what}</span></>)}
         <span className="ml-2 grid h-8 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
       </button>
@@ -206,7 +216,7 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     <button
       onClick={go}
       aria-label={friend ? `Watch with ${friend.name}` : "Watch together"}
-      className={cx(base, "pl-[15px]! text-fg-muted hover:bg-white/8 hover:text-fg", compact ? "pr-[15px]!" : "max-lg:pr-[15px]! [html[data-dock]_&]:max-xl:pr-[15px]!")}
+      className={cx(base, "pl-[13px]! text-fg-muted hover:bg-white/8 hover:text-fg", compact ? "pr-[13px]!" : "max-lg:pr-[13px]! [html[data-dock]_&]:max-xl:pr-[13px]!")}
     >
       <PopcornIcon aria-hidden className="shrink-0 text-[20px]" />
       {label(friend ? `Watch with ${friend.name}` : "Watch together")}
