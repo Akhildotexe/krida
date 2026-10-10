@@ -166,6 +166,10 @@ written rows, so:
   (`useWarmOnHover` → `rooms.warm`). One fetch per source list and one build per episode run at a time
   (`sourceFetches`, `streamBuilds`); a Play that arrives meanwhile waits for it and shows its step. Source lists can
   be hundreds of KB, so freshness and waiting read `sourceFetches`, never the list.
+- A prepared stream starts at once for 3 hours. For 30 days after that (TorBox keeps a file that long after its
+  last download), Play restarts the same file with one `createstream` call instead of searching again, and falls
+  back to a full build if TorBox has dropped it. Daily crons drop source lists after 2 days and streams nobody
+  started in 30 days (`sources.sweep`, `engine.sweep`, batched).
 - Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
   then about two screens' width, more as they scroll. Posters become springs only when one opens.
 - A poster opening into its trailer lays out once, then only moves things (`expandingPoster.tsx`): the row's cards
