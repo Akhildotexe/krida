@@ -54,6 +54,9 @@ function usePlace() {
 function usePressed() {
   const { pathname } = useLocation();
   const [pressed, setPressed] = useState<{ id: string; from: string } | null>(null);
+  // Forgotten once the page changes: kept, it came back the next time you were on the page you pressed it
+  // from, and the lens sat on Home while you were on Search.
+  if (pressed && pressed.from !== pathname) setPressed(null);
   const press = (id: string) => setPressed({ id, from: pathname });
   return [pressed?.from === pathname ? pressed.id : null, press] as const;
 }
