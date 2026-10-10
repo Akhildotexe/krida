@@ -95,6 +95,10 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
   const menu = useRef<HTMLDivElement>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  // Home has a menu on every card, so its options are built only once the trigger is reached for (pointer or
+  // focus, both before the click), not for a hundred menus nobody opens.
+  const [wanted, setWanted] = useState(false);
+  const want = () => setWanted(true);
   const close = () => { menu.current?.hidePopover(); trigger.current?.focus(); };
   // Below the trigger, or above it when there's no room, and grown from the trigger's side.
   const place = () => {
@@ -132,6 +136,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
   const icon = <CurrentIcon weight={status ? "fill" : "bold"} className={status ? "text-accent" : undefined} />;
   const triggerProps = {
     "aria-haspopup": "menu" as const, "aria-controls": id, "aria-expanded": open,
+    onPointerEnter: want, onPointerDown: want, onFocus: want,
     // Placed as it opens, before the first frame, so the entrance grows from the right spot.
     onClick: () => { menu.current?.togglePopover(); place(); },
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.current?.showPopover(); place(); } },
@@ -170,6 +175,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         "scale-96 opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-100 ease-in",
         "open:scale-100 open:opacity-100 open:duration-200 open:ease-snappy starting:open:scale-96 starting:open:opacity-0",
         "motion-reduce:transition-[opacity,display,overlay]")}>
+      {(wanted || open) && <>
       <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>
       <div role="menu" aria-label={`Watch status for ${item.name}`}>
       {WATCH_STATUSES.map(({ value, label }) => {
@@ -201,6 +207,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         {syncError && <p role="alert" className="mt-2 text-warning">{syncError}</p>}
         {item.type === "series" && <p className="mt-1">Watched marks the whole show complete.</p>}
       </div>
+      </>}
     </div>
   </>;
 }

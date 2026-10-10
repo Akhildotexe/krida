@@ -61,11 +61,9 @@ function Marked({ name, query }: { name: string; query: string }) {
  */
 export function NavSearch({
   anchor,
-  onTyping,
 }: {
-  /** The dock: suggestions rise above it and match its width. */
+  /** The search capsule: suggestions rise above it, lined up with its right edge. */
   anchor: RefObject<HTMLElement | null>;
-  onTyping?: (typing: boolean) => void;
 }) {
   const { token } = useAuthed();
   const navigate = useNavigate();
@@ -85,11 +83,6 @@ export function NavSearch({
   // On the Search page the page's own field (right above the results) is the one you type in.
   const expanded = !onSearchPage && (focused || !!draft);
   const dock = useAnchorRect(anchor, open);
-  // Told in the same event, not an effect after it, so the places fold in the same frame the field opens.
-  const focus = (on: boolean) => {
-    setFocused(on);
-    onTyping?.(on);
-  };
 
   // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
   useEffect(() => {
@@ -229,20 +222,20 @@ export function NavSearch({
         }}
         title={expanded ? undefined : "Search (/)"}
         className={cx(
-          "flex h-[46px] cursor-text items-center rounded-full",
+          "flex h-13 cursor-text items-center rounded-full",
           // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
-          expanded ? "pr-1 pl-[13px] text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-[13px] text-fg-muted hover:bg-white/8 hover:text-fg",
+          expanded ? "pr-1.5 pl-3.5 text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-3.5 text-fg-muted hover:bg-white/8 hover:text-fg",
           // On the Search page it's where you are, so it wears the selection's lens.
           onSearchPage && "lens text-fg",
         )}
       >
-        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[20px]" weight={onSearchPage ? "bold" : "regular"} />
+        <MagnifyingGlassIcon aria-hidden className="shrink-0 text-[24px]" weight={onSearchPage ? "bold" : "regular"} />
         <input
           ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => focus(true)}
-          onBlur={() => focus(false)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
           data-search-field={onSearchPage ? undefined : true}
           tabIndex={onSearchPage ? -1 : undefined}
@@ -260,8 +253,8 @@ export function NavSearch({
           className={cx(
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
             "transition-[width,opacity,padding] duration-[360ms] ease-spring motion-reduce:duration-[1ms]",
-            // 296px makes the open dock 440px, the width of the suggestions above it.
-            expanded ? "w-74 pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
+            // The places stay beside it, so on a narrow window (or beside the Party panel) the field gives way.
+            expanded ? "w-[min(18.5rem,calc(100vw-var(--dock-width,0px)-26rem))] pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
           )}
         />
         {/* On the Search page the draft is the page's query, and its own field has the clear button. */}
@@ -290,7 +283,7 @@ export function NavSearch({
                 onClick={done}
                 aria-label="Browse genres, languages and trending"
                 title="Browse"
-                className="grid size-9 shrink-0 place-items-center rounded-full text-[18px] text-fg-muted hover:bg-white/10 hover:text-fg"
+                className="grid size-10 shrink-0 place-items-center rounded-full text-[20px] text-fg-muted hover:bg-white/10 hover:text-fg"
               >
                 <SquaresFourIcon />
               </Link>
@@ -320,10 +313,11 @@ export function NavSearch({
           animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
           exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
           className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"
+          // At least 440px wide, so a narrowed field still gets roomy suggestions; they reach left over the places.
           style={{
             bottom: window.innerHeight - dock.top + 10,
-            left: dock.left,
-            width: dock.width,
+            left: Math.max(16, dock.left + dock.width - Math.max(440, dock.width)),
+            width: Math.max(440, dock.width),
             maxHeight: dock.top - 24,
           }}
         >

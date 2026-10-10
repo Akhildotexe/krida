@@ -682,7 +682,7 @@ function EpisodeRow({
         {!upcoming && (
           <span className="absolute inset-0 grid place-items-center rounded-[8px] bg-black/30 opacity-0 group-hover:opacity-100">
             <span className="grid size-10 place-items-center rounded-full bg-black/60 text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
-              <PlayIcon weight="fill" className="translate-x-px" />
+              <PlayIcon weight="fill" />
             </span>
           </span>
         )}

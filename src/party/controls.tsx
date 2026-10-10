@@ -182,7 +182,8 @@ export function Volume({
 
 /**
  * A player menu. It opens above the controls, beside their glass rather than inside it, so its own glass blurs
- * the picture. The buttons that open menus toggle them themselves; any other press outside closes it.
+ * the picture. The buttons that open menus toggle them themselves; any other press outside closes it. The
+ * controls' layer lets presses through to the video, so the menu takes them back (pointer-events-auto).
  */
 export function Popover({
   title,
@@ -216,12 +217,12 @@ export function Popover({
       ref={ref}
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
-      className="absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"
+      className="pointer-events-auto absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"
       role="dialog"
       aria-label={title}
     >
       {showTitle && <MenuLabel className="px-4">{title}</MenuLabel>}
-      <div className="overflow-y-auto overscroll-contain p-1">{children}</div>
+      <div className="overflow-x-hidden overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">{children}</div>
     </motion.div>
   );
 }
@@ -292,13 +293,33 @@ export function SubtitleMenu({
         </p>
       )}
       {options?.length === 0 && <p className="px-3 py-2 text-body text-fg-faint">No subtitles found for this video</p>}
-      {grouped.map(([lang, ids]) =>
-        ids.slice(0, 3).map((id, i) => (
-          <MenuRow key={id} selected={current === id} onClick={() => onPick(id)} hint={ids.length > 1 ? `${i + 1}` : undefined}>
-            {languageName(lang)}
-          </MenuRow>
-        )),
-      )}
+      {/* One row per language. A language with several files offers them as numbered choices at its end. */}
+      {grouped.map(([lang, ids]) => {
+        const files = ids.slice(0, 3);
+        const picked = files.indexOf(current ?? "");
+        return (
+          <div key={lang} className="flex items-center gap-1">
+            <MenuRow selected={picked >= 0} onClick={() => onPick(picked >= 0 ? files[picked] : files[0])}>
+              {languageName(lang)}
+            </MenuRow>
+            {files.length > 1 &&
+              files.map((id, i) => (
+                <button
+                  key={id}
+                  onClick={() => onPick(id)}
+                  aria-pressed={current === id}
+                  aria-label={`${languageName(lang)}, file ${i + 1}`}
+                  className={cx(
+                    "grid size-8 shrink-0 place-items-center rounded-full text-caption tabular-nums pointer-coarse:size-10",
+                    current === id ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+                  )}
+                >
+                  {i + 1}
+                </button>
+              ))}
+          </div>
+        );
+      })}
       {error && <p className="px-3 py-2 text-body text-danger">That subtitle file didn’t load. Try another.</p>}
       {current && (
         <div className="mt-1 flex items-center gap-2 border-t border-line px-3 pt-3 pb-2">

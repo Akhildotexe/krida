@@ -41,6 +41,7 @@ export function Rail({
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   const near = useNear(section);
+  useSkipWhenAway(section, near);
   const [count, setCount] = useState(BATCH);
   const shown = Math.min(children.length, near ? count : 2);
   const more = shown < children.length;
@@ -53,8 +54,9 @@ export function Rail({
       setEdges({ start: el.scrollLeft <= 4, end: left <= 4 && !more });
       if (near && more && left < el.clientWidth) setCount((c) => c + BATCH);
     };
-    update();
     el.addEventListener("scroll", update, { passive: true });
+    // The observer's first report (just after the next layout) is the first measure. Measuring here instead
+    // would force a layout, and for a row off screen, lay out what content-visibility is skipping.
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => {
@@ -109,6 +111,27 @@ export function Rail({
 }
 
 /** Whether the element is within a screen of the viewport; once it has been, it stays so. */
+/**
+ * Once a row has come near the screen and filled in, it skips layout and paint while away from it
+ * (content-visibility), holding the height it had, so showing Home again or resizing lays out the few rows in
+ * view rather than thirty. Not before: a row still filling in would hold a height it's about to outgrow, and
+ * a row far down costs little anyway with its two cards. Set on the element directly: React draws none of it.
+ */
+function useSkipWhenAway(ref: RefObject<HTMLElement | null>, near: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !near) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.borderBoxSize[0]?.blockSize;
+      if (!height) return;
+      el.style.containIntrinsicSize = `auto ${Math.round(height)}px`;
+      el.style.contentVisibility = "auto";
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, near]);
+}
+
 function useNear(ref: RefObject<HTMLElement | null>) {
   const [near, setNear] = useState(false);
   // Measured before the first paint, so rows already on screen never show just two cards.
