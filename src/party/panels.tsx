@@ -589,7 +589,7 @@ function NowRow({ room, media }: { room: RoomData; media: Media }) {
         title="Back to the player"
         className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent group-hover:bg-accent-hover"
       >
-        <PlayIcon weight="fill" className="translate-x-px" />
+        <PlayIcon weight="fill" />
       </span>
     </button>
   );
@@ -701,7 +701,7 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
           )}
           onClick={() => void play({ token, roomId: room._id, suggestionId: item.id })}
         >
-          <PlayIcon weight="fill" className="translate-x-px" />
+          <PlayIcon weight="fill" />
         </IconButton>
       ) : (
         <Button

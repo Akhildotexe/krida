@@ -830,7 +830,8 @@ export function Player({
               panelOpen && "md:left-[calc((100%-384px)/2)]",
             )}
           >
-            <PlayIcon weight="fill" className="translate-x-0.5" />
+            {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
+            <PlayIcon weight="fill" className="-translate-x-0.5" />
           </motion.button>
         )}
       </AnimatePresence>
@@ -1229,7 +1230,8 @@ export function Player({
         <div className="flex items-center gap-2">
           <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
             <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
-              {paused ? <PlayIcon weight="fill" className="translate-x-px" /> : <PauseIcon weight="fill" />}
+              {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
+              {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
             </IconButton>
             <IconButton label="Back 10 seconds" onClick={() => seekTo((video?.currentTime ?? 0) - 10)} className={CAP}>
               <ClockCounterClockwiseIcon />
