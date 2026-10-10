@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useConvex, useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
+import { useStoredQuery } from "../lib/stored";
 import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../lib/play";
@@ -39,8 +39,9 @@ export function Home() {
   const dismissKey = `krida.makeItYours.${me._id}`;
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
   const [rating, setRating] = useState(false);
-  const continueRows = useQuery(api.progress.continueWatching, { token });
-  const myList = useQuery(api.library.list, { token });
+  // Like the rows (useHome), these open with what Home last showed while the live results load.
+  const continueRows = useStoredQuery(api.progress.continueWatching, { token });
+  const myList = useStoredQuery(api.library.list, { token });
   const warmup = useMutation(api.catalogs.warmup);
 
   // A fresh deployment has no catalogs cached yet: ask for them once.
@@ -833,7 +834,7 @@ function ContinueCard({ row }: { row: ProgressRow }) {
               busy ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             )}
           >
-            <PlayIcon weight="fill" className="translate-x-px" />
+            <PlayIcon weight="fill" />
           </span>
           {!row.finished && (
             <div className="absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/20">

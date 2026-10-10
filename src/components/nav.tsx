@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeftIcon,
   BooksIcon,
@@ -15,8 +15,10 @@ import {
 import { useSession } from "../lib/session";
 import { canGoBack } from "../party/shared";
 import { PartyNavButton, usePartyEntry } from "./partyEntry";
+import { DockTip } from "./dockTip";
 import { NavSearch } from "./search/NavSearch";
 import { useLiquidLens } from "./lens";
+import { usePrefetchPlace } from "../lib/prefetch";
 import { useAnchorRect } from "../lib/anchor";
 import { onProduction } from "../lib/backend";
 import { Avatar, cx, IconButton } from "./ui";
@@ -65,24 +67,6 @@ function useScrolled(past = 60) {
     return () => window.removeEventListener("scroll", onScroll);
   }, [past]);
   return scrolled;
-}
-
-/** Scrolling down into the rows folds the dock; scrolling back up, or near the top, opens it again. */
-function useScrollingDown() {
-  const [down, setDown] = useState(false);
-  useEffect(() => {
-    let last = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y < 140) setDown(false);
-      else if (y > last + 4) setDown(true);
-      else if (y < last - 4) setDown(false);
-      if (Math.abs(y - last) > 4) last = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-  return down;
 }
 
 /**
@@ -153,210 +137,61 @@ function BackButton() {
 
 /**
  * The nav on wide screens: a glass dock at the bottom, the same on every page, like the tab bar on phones.
- * One pill holds the places (Home, Library, the party and you) with the lens on where you are; search is its own
- * round button beside it. Focused (click, Tab, / or ⌘K), search stretches into a field and the pill shrinks to
- * the place you're on, so you never lose where you are. Scrolling down folds the labels; scrolling up or reaching
- * the dock with the keyboard opens them. Hovering doesn't: the dock would grow around its centre and slide the
- * item you aimed at from under the pointer.
+ * One pill holds the places (Home, Library, the party and you) as icons, with the lens on where you are; each
+ * names itself in a tooltip on hover or focus. Search is its own round button beside it; focused (click, Tab,
+ * / or ⌘K), it stretches into a field. Nothing else changes shape, so the dock never jumps under the pointer.
  */
 export function NavDock() {
   const place = usePlace();
-  const down = useScrollingDown();
-  const [typing, setTyping] = useState(false);
-  const [keyboard, setKeyboard] = useState(false);
-  const compact = down && !keyboard;
   const [pressed, press] = usePressed();
-  const nav = useRef<HTMLElement>(null);
   // The lens stays on the page you're on. The Party panel opens beside the page rather than over it, so
   // moving the lens there made it fly to each page you picked and straight back.
   const here = pressed ?? place;
-  // While you type, the pill keeps only where you are (Home on pages that belong to no tab).
-  const kept = here && here !== "search" ? here : "home";
-  const { ref, lens, sync } = useLiquidLens<HTMLDivElement>(typing ? (kept === here ? kept : null) : here === "search" ? null : here);
-  const folds = (id: string) => typing && id !== kept;
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(here === "search" ? null : here);
   const search = useRef<HTMLDivElement>(null);
-  const glass = useRef<HTMLSpanElement>(null);
-  useDockFlip(ref, glass, search, `${compact}:${typing}`, sync);
 
   return (
     <nav
-      ref={nav}
       aria-label="Main"
-      // w-max: centred with left 50%, it would otherwise get only half the window and squeeze its labels.
-      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max max-w-[calc(100vw-var(--dock-width,0px)-32px)] -translate-x-1/2 items-center gap-2.5 md:flex"
-      onFocus={(e) => setKeyboard(e.target.matches(":focus-visible"))}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setKeyboard(false)}
+      // w-max: centred with left 50%, it would otherwise get only half the window.
+      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
-      <div ref={ref} className="dock-pill relative flex h-14 items-center rounded-full p-[5px]">
-        {/* Its own layer, so it can stretch to the new width while the places glide (useDockFlip). A little darker
-            than buttons on artwork: its labels read over the brightest poster in a row. */}
-        <span ref={glass} aria-hidden className="glass refract absolute inset-0 rounded-full [--glass-tint:oklch(0.2_0.008_60/0.5)]" />
+      {/* A little darker than buttons on artwork, so its icons read over the brightest poster in a row. */}
+      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         {lens}
         {links
           .filter((l) => l.id !== "search")
           .map((l) => (
-            <Fold key={l.id} folded={folds(l.id)}>
-              <DockLink {...l} compact={compact || typing} onPress={press} />
-            </Fold>
+            <DockLink key={l.id} {...l} onPress={press} />
           ))}
-        <Fold folded={folds("party")}>
-          <PartyNavButton compact={compact || typing} />
-        </Fold>
-        <Fold folded={folds("you")}>
-          <ProfileMenu />
-        </Fold>
+        <PartyNavButton />
+        <ProfileMenu />
       </div>
-      <div ref={search} className="glass refract relative flex h-14 items-center rounded-full p-[5px] [--glass-tint:oklch(0.2_0.008_60/0.5)]">
-        <NavSearch anchor={nav} onTyping={setTyping} />
+      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+        <NavSearch anchor={search} />
       </div>
     </nav>
   );
 }
 
-/**
- * Folding or opening the dock without animating its width. Animating a width lays the bar out again on every
- * frame, and while you scroll Home that cost dropped frames. Here the layout jumps to the new shape at once and
- * the difference plays as movement the compositor runs: each place glides from where it was, the glass stretches
- * to its new edges, the lens comes along at its old size, and labels fade (`.dock-pill .fold` in styles.css).
- * A fold that arrives mid-flight starts from where everything is on screen.
- */
-function useDockFlip(
-  pill: RefObject<HTMLElement | null>,
-  glass: RefObject<HTMLElement | null>,
-  search: RefObject<HTMLElement | null>,
-  shape: string,
-  syncLens: () => void,
-) {
-  const reduce = useReducedMotion();
-  // Where everything sits in the layout (no movement applied), as of the last change.
-  const last = useRef<Map<Element, Box> | null>(null);
-  const running = useRef<Animation[]>([]);
-  // Kept current when the dock changes size for other reasons (a party starting, the window). A resize is
-  // reported after layout, so measuring then costs nothing.
-  useEffect(() => {
-    const el = pill.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => {
-      if (!running.current.length) last.current = measureDock(el, search.current);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [pill, search]);
-  useLayoutEffect(() => {
-    const el = pill.current;
-    if (!el) return;
-    const lens = el.querySelector<HTMLElement>(":scope > .lens");
-    const lensWas = lens?.getBoundingClientRect();
-    // How far each piece is still from its place, if the last fold hasn't finished.
-    const offset = new Map<Element, number>();
-    for (const a of running.current) {
-      const target = (a.effect as KeyframeEffect | null)?.target;
-      if (target && target !== lens) offset.set(target, parseFloat(getComputedStyle(target).translate) || 0);
-    }
-    const glassWas = glass.current && getComputedStyle(glass.current);
-    const edges = glassWas && running.current.length ? [parseFloat(glassWas.left) || 0, parseFloat(glassWas.right) || 0] : [0, 0];
-    running.current.forEach((a) => a.cancel());
-    running.current = [];
-    const before = last.current;
-    // Only the dock changed, so this lays out the dock, not the page.
-    const after = measureDock(el, search.current);
-    last.current = after;
-    if (!before || reduce) return;
-
-    const timing = { duration: 360, easing: getComputedStyle(el).getPropertyValue("--ease-spring") || "ease-out" };
-    const play = (e: Element, keyframes: Keyframe[]) => running.current.push(e.animate(keyframes, timing));
-    const glide = (e: Element) => {
-      const a = before.get(e);
-      const b = after.get(e);
-      if (!a || !b) return;
-      const dx = a.left + (offset.get(e) ?? 0) - b.left;
-      if (Math.abs(dx) >= 0.5) play(e, [{ translate: `${dx}px 0` }, { translate: "0 0" }]);
-    };
-    [...el.children].filter((e) => e !== glass.current && e !== lens).forEach(glide);
-    if (search.current) glide(search.current);
-    const a = before.get(el);
-    const b = after.get(el);
-    if (glass.current && a && b)
-      play(glass.current, [
-        { left: `${a.left + edges[0] - b.left}px`, right: `${b.right - a.right + edges[1]}px` },
-        { left: "0px", right: "0px" },
-      ]);
-    // The lens lands on its place's new box straight away; carry it there from where it was, at its old size.
-    // The lens lands on its place's new box now; carry it there from where it was, at the width it was. It sits
-    // in the pill, which has already moved to its new centre, so where it was is that much further back.
-    if (lens && lensWas?.width && a && b) {
-      const wasLeft = lensWas.left - (b.left - a.left);
-      syncLens();
-      const now = lens.getBoundingClientRect();
-      if (now.width && Math.abs(now.left - wasLeft) + Math.abs(now.width - lensWas.width) >= 0.5)
-        play(lens, [
-          { translate: `${wasLeft - now.left}px 0`, width: `${lensWas.width}px` },
-          { translate: "0 0", width: `${now.width}px` },
-        ]);
-    }
-    Promise.all(running.current.map((r) => r.finished)).then(
-      () => {
-        running.current = [];
-        last.current = measureDock(el, search.current);
-      },
-      () => {},
-    );
-  }, [pill, glass, search, shape, reduce, syncLens]);
-}
-
-type Box = { left: number; right: number; width: number };
-
-/** Where the dock's pill, its places, their lens targets and the search button sit on screen. */
-function measureDock(pill: HTMLElement, search: HTMLElement | null) {
-  const all = [pill, ...pill.children, ...pill.querySelectorAll("[data-lens]")];
-  if (search) all.push(search);
-  return new Map(
-    all.map((e): [Element, Box] => {
-      const r = e.getBoundingClientRect();
-      return [e, { left: r.left, right: r.right, width: r.width }];
-    }),
-  );
-}
-
-/** A part of the dock that folds away to nothing while you type a search. */
-function Fold({ folded, children }: { folded: boolean; children: ReactNode }) {
-  return (
-    <span className="fold" data-folded={folded || undefined} inert={folded}>
-      <span>{children}</span>
-    </span>
-  );
-}
-
-function DockLink({
-  to,
-  id,
-  end,
-  label,
-  icon: Icon,
-  compact,
-  onPress,
-}: (typeof links)[number] & { compact: boolean; onPress: (id: string) => void }) {
+function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[number] & { onPress: (id: string) => void }) {
+  const prefetch = usePrefetchPlace(id);
   return (
     <NavLink
       to={to}
       end={end}
       data-lens={id}
+      aria-label={label}
+      {...prefetch}
       onClick={() => onPress(id)}
-      title={compact ? label : undefined}
       className={({ isActive }) =>
-        // 13px each side: folded, every place is a 46px circle like the search button, and the lens a circle.
-        cx("press relative flex h-[46px] items-center rounded-full px-[13px] font-medium", isActive ? "text-fg" : "text-fg-muted hover:text-fg")
+        cx("dock-item press relative grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg")
       }
     >
       {({ isActive }) => (
         <>
-          <Icon aria-hidden size={20} weight={isActive ? "fill" : "regular"} className="shrink-0" />
-          {/* Folded, the label stays in the accessibility tree, so it's still the link's name. */}
-          <span className="fold" data-folded={compact || undefined}>
-            <span>
-              <span className="block pl-2">{label}</span>
-            </span>
-          </span>
+          <Icon aria-hidden size={24} weight={isActive ? "fill" : "regular"} />
+          <DockTip>{label}</DockTip>
         </>
       )}
     </NavLink>
@@ -424,10 +259,10 @@ function ProfileMenu() {
         aria-expanded={open}
         aria-label={`${me.name}, profile menu`}
         onClick={() => setOpen(!open)}
-        // The same 46px circle as every folded place, with faces at the party button's size.
-        className={cx("press relative grid size-[46px] place-items-center rounded-full", open ? "bg-white/10" : "hover:bg-white/8")}
+        className={cx("dock-item press relative grid size-13 place-items-center rounded-full", open ? "bg-white/10" : "hover:bg-white/8")}
       >
-        <Avatar name={me.name} hue={me.hue} size={28} />
+        <Avatar name={me.name} hue={me.hue} size={30} />
+        {!open && <DockTip>{me.name}</DockTip>}
       </button>
       {createPortal(
         <AnimatePresence>

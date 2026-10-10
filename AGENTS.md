@@ -40,7 +40,8 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `convex/trailers.ts` + `convex/lib/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
-| Nav (glass dock on wide screens, tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
+| Nav (glass dock of icons with tooltips on wide screens, labelled tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/dockTip.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
+| Pages kept between visits (Home and Library stay mounted, hidden with `<Activity>`) | `src/routes/Pages.tsx`, `src/lib/places.ts` |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 | Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/lib/refraction.ts`; Settings → Solid surfaces in `src/lib/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way |
 
@@ -152,7 +153,10 @@ written rows, so:
 - Refreshes skip unchanged catalog rows (digest), Simkl syncs skip unchanged entries, unchanged picks aren't
   rewritten, and "More like this" is cached per title for a week (`moreLike`).
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
-  title page on hover (`src/lib/prefetch.ts`).
+  title page on hover, and the dock's places their first queries (`src/lib/prefetch.ts`).
+- Home's queries and the Library's overview keep their last result in localStorage (`useStoredQuery`,
+  `src/lib/stored.ts`), per session and per build, cleared on sign-out, so opening Krida shows them at once while
+  the live result loads. Never use it for a query that decides access.
 - Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.
 
 ## Speed
@@ -185,8 +189,12 @@ written rows, so:
 - Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
   page is half built, so the browser lays it out twice. The lens (`lens.tsx`) measures on the next frame, and
   only the nav the screen shows is mounted (the dock from 768px, the tab bar below).
-- The dock folds on scroll without animating its width (`useDockFlip` in `nav.tsx`): the layout jumps and
-  transforms play the movement. Animating the width dropped frames while scrolling Home.
+- Home and Library are kept (`Pages.tsx`), so going back to them re-runs effects but builds nothing. Rows skip
+  layout off screen (`content-visibility: auto` on `Rail`), so measure a row in a ResizeObserver callback, not
+  in an effect: reading `scrollWidth` there lays out the row it was skipping (86 ms across Home). Status menus
+  build their options only once their trigger is reached for (`watchStatus.tsx`); Home had 600 hidden buttons.
+- Switching pages has no fade: one over the whole page composites every glass surface on it per frame and
+  dropped frames on each switch. The dock never changes shape on scroll or navigation; the lens is the motion.
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
   disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
   or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.

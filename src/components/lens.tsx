@@ -51,15 +51,14 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const flight = useRef<{ starts: number[]; ends: number[]; t0: number; animation: Animation } | null>(null);
   const last = useRef(active);
   const mounted = useRef(false);
-  const settle = useRef<() => void>(() => {});
 
   useLayoutEffect(() => {
     const root = ref.current;
     const lens = lensRef.current;
     if (!root || !lens) return;
     const find = () => (active ? root.querySelector<HTMLElement>(`[data-lens="${CSS.escape(active)}"]`) : null);
-    // Offsets are summed up to the bar: an item inside a moving wrapper (the dock's places glide when it folds)
-    // is measured from that wrapper, not the bar. Offsets ignore movement, so the lens aims at where it lands.
+    // Offsets are summed up to the bar, so an item inside a positioned wrapper is still measured from the bar.
+    // Offsets ignore movement, so the lens aims at where the item lands.
     const span = (el: HTMLElement) => {
       let x = 0;
       let y = 0;
@@ -152,7 +151,6 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
         })
       : 0;
 
-    settle.current = follow;
     // A resize is reported after layout, so following one reads positions for free.
     const observer = new ResizeObserver(follow);
     observer.observe(root);
@@ -170,7 +168,5 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       className={`lens pointer-events-none absolute top-0 left-0 origin-top-left rounded-full transition-opacity duration-150 will-change-transform ${shown ? "opacity-100" : "opacity-0"}`}
     />
   );
-  // Lands the lens on its item now, for a caller that has just changed the layout and wants to move it itself.
-  const sync = () => settle.current();
-  return { ref, lens, sync };
+  return { ref, lens };
 }

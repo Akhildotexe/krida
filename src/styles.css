@@ -307,18 +307,30 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 }
 
 /*
- * In the dock the layout jumps to its new shape and useDockFlip (nav.tsx) plays the movement, so a fold there
- * only fades. Folding, the words stay drawn past their collapsed edge while they fade, gliding with their place.
+ * The dock's tooltips (dockTip.tsx). Resting on a place shows its name after a beat, so brushing along the dock
+ * stays quiet. Keyboard focus shows it straight away.
  */
-.dock-pill .fold {
-  transition: opacity 220ms var(--ease-snappy);
+.dock-tip {
+  opacity: 0;
+  scale: 0.92;
+  transform-origin: 50% 100%;
+  transition:
+    opacity 120ms ease-out,
+    scale 120ms ease-out;
 }
-.dock-pill .fold[data-folded] {
-  transition: opacity 120ms ease-out;
-  & > * {
-    overflow: visible;
-    pointer-events: none;
-  }
+.dock-item:hover > .dock-tip,
+.dock-item:focus-visible > .dock-tip {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 160ms var(--ease-snappy) 350ms,
+    scale 320ms var(--ease-spring) 350ms;
+}
+.dock-item:focus-visible > .dock-tip {
+  transition-delay: 0ms;
+}
+.dock-item:active > .dock-tip {
+  opacity: 0;
 }
 
 /*

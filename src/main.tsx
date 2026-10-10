@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Outlet, Route, Routes } from "react-router";
-import { ConvexProvider, ConvexReactClient, useMutation } from "convex/react";
+import { ConvexProvider, ConvexReactClient, useConvex, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
 import { Toaster } from "sonner";
@@ -15,10 +15,8 @@ import { startRefraction } from "./lib/refraction";
 import { applySurfaces } from "./lib/surfaces";
 import { ProfileGate } from "./routes/ProfileGate";
 import { JoinTemporary } from "./routes/JoinTemporary";
-import { Home } from "./routes/Home";
 import { Search } from "./routes/Search";
 import { Title } from "./routes/Title";
-import { Library } from "./routes/Library";
 import { Settings } from "./routes/Settings";
 import { ConnectSimkl } from "./routes/ConnectSimkl";
 import { NotFound } from "./routes/NotFound";
@@ -32,6 +30,9 @@ import { PartyProvider } from "./lib/party";
 import { PartyDock } from "./party/Dock";
 import { Spinner } from "./components/ui";
 import { CONVEX_URL } from "./lib/backend";
+import { warmPlace } from "./lib/prefetch";
+import { keptPlace } from "./lib/places";
+import { Pages } from "./routes/Pages";
 
 // The player (and hls.js) loads only when someone starts watching.
 const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
@@ -57,6 +58,12 @@ startRefraction();
 
 function Gate() {
   const { token, me, setToken } = useSession();
+  // Opening on Home or the Library, its first queries go out with the session check rather than after it.
+  const convex = useConvex();
+  useEffect(() => {
+    const opened = keptPlace(location.pathname);
+    if (token && opened) warmPlace(convex, token, opened);
+  }, [convex, token]);
   // A token the server no longer knows (signed out elsewhere, password changed) goes back to the gate.
   useEffect(() => {
     if (token && me === null) setToken(null);
@@ -116,7 +123,7 @@ function Shell() {
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
           clear of the floating dock (the tab bar on phones). */}
       <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-24">
-        <Outlet />
+        <Pages />
       </div>
       <PartyDock />
       <BottomEdge />
@@ -145,10 +152,11 @@ createRoot(document.getElementById("root")!).render(
                     }
                   />
                   <Route element={<Shell />}>
-                    <Route index element={<Home />} />
+                    {/* Home and Library are drawn by Pages, which keeps them; these only claim their paths. */}
+                    <Route index element={null} />
                     <Route path="search" element={<Search />} />
                     <Route path="title/:type/:id" element={<Title />} />
-                    <Route path="library" element={<Library />} />
+                    <Route path="library" element={null} />
                     <Route path="settings" element={<Settings />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />
                     <Route path="*" element={<NotFound />} />

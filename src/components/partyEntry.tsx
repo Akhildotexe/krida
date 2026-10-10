@@ -13,6 +13,7 @@ import { useNow } from "../party/shared";
 import { useUnread } from "../party/panels";
 import { StartPartySheet } from "./together";
 import { cx } from "./ui";
+import { DockTip } from "./dockTip";
 
 type Ctx = {
   openStartParty: (media?: Media, startAt?: number) => void;
@@ -151,54 +152,42 @@ function whatLabel(media?: { name: string } | null) {
 /**
  * The dock's party button: your party (it opens and closes the panel), your friend's, or a new one. It's one
  * icon whatever the state, like the dock's other places; faces stay in the party panel, since beside your own
- * avatar a friend's reads as a second you. A dot on the icon says a party is live (green) or has news (white).
- * Compact (the dock folded while you scroll), only the icon shows.
+ * avatar a friend's reads as a second you. A dot on the icon says a party is live (green) or has news (white),
+ * and the tooltip says the rest.
  */
-export function PartyNavButton({ compact = false }: { compact?: boolean }) {
-  const { entry, go, panelOpen, unread, loading } = usePartyEntry();
-  if (loading) return null;
-  const base = cx(
-    // Below 1024px, or below 1280px beside the docked Party panel, only the icon shows, so the dock fits.
-    // 13px around the icon: folded, it's a 46px circle like the dock's other places.
-    "press relative flex h-[46px] max-w-[min(320px,30vw)] min-w-0 items-center rounded-full pl-[13px] text-body font-medium",
-    compact ? "pr-[13px]" : "max-lg:pr-[13px] lg:pr-4 [html[data-dock]_&]:max-xl:pr-[13px]",
-  );
+export function PartyNavButton() {
+  // Shown while the party loads too (as "Watch together"), so the dock never changes width under the pointer.
+  const { entry, go, panelOpen, unread } = usePartyEntry();
+  const base = "dock-item press relative grid size-13 place-items-center rounded-full";
   const icon = (live: boolean, dot?: "live" | "news") => (
-    <span className="relative shrink-0">
-      <PopcornIcon aria-hidden size={20} weight={live ? "fill" : "regular"} className="block" />
+    <span className="relative">
+      <PopcornIcon aria-hidden size={24} weight={live ? "fill" : "regular"} className="block" />
       {dot && (
         <span
           aria-hidden
-          className={cx("absolute -top-0.5 -right-1 size-2 rounded-full ring-2 ring-black/40", dot === "news" ? "bg-accent" : "bg-success")}
+          className={cx("absolute -top-0.5 -right-1 size-2.5 rounded-full ring-2 ring-black/40", dot === "news" ? "bg-accent" : "bg-success")}
         />
       )}
-    </span>
-  );
-  // w-max: folding, the words slide under the edge instead of shortening into an ellipsis.
-  const label = (children: ReactNode) => (
-    <span className="fold max-lg:hidden [html[data-dock]_&]:max-xl:hidden" data-folded={compact || undefined}>
-      <span>
-        <span className="block w-max max-w-56 truncate pl-2">{children}</span>
-      </span>
     </span>
   );
 
   if (entry.kind === "mine") {
     const { party } = entry;
     const news = unread > 0 && !panelOpen;
+    const label = `Party, ${whatLabel(party.media)}${news ? `, ${unread} new message${unread === 1 ? "" : "s"}` : ""}`;
     return (
       <button
         onClick={go}
         // The tab bar's lens sits here while the panel is open. The dock's stays on the page: the open panel
         // beside it says where it came from, and a second lit pill would read as a second place you're on.
         data-lens="party"
-        className={cx(base, "text-fg", !panelOpen && "hover:bg-white/8")}
+        className={cx(base, "text-fg", panelOpen ? "bg-white/10" : "hover:bg-white/8")}
         aria-expanded={panelOpen}
         aria-controls="party-panel"
-        aria-label={`Party, ${whatLabel(party.media)}${news ? `, ${unread} new message${unread === 1 ? "" : "s"}` : ""}`}
+        aria-label={label}
       >
         {icon(true, news ? "news" : "live")}
-        {label(<>Party <span className="text-fg-muted">· {whatLabel(party.media)}</span></>)}
+        {!panelOpen && <DockTip>{label}</DockTip>}
       </button>
     );
   }
@@ -207,22 +196,18 @@ export function PartyNavButton({ compact = false }: { compact?: boolean }) {
     const names = room.members.map((m) => m.name).join(" and ");
     const what = room.media ? `is watching ${room.media.name}` : "is in a party";
     return (
-      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "pr-[7px]! text-fg hover:bg-white/8")}>
+      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "text-fg hover:bg-white/8")}>
         {icon(false, "live")}
-        {label(<>{names} <span className="text-fg-muted">{what}</span></>)}
-        <span className="ml-2 grid h-8 shrink-0 place-items-center rounded-full bg-accent px-3 text-on-accent">Join</span>
+        <DockTip>{names} {what}. Join</DockTip>
       </button>
     );
   }
   const friend = entry.others.length === 1 ? entry.others[0] : undefined;
+  const label = friend ? `Watch with ${friend.name}` : "Watch together";
   return (
-    <button
-      onClick={go}
-      aria-label={friend ? `Watch with ${friend.name}` : "Watch together"}
-      className={cx(base, "text-fg-muted hover:bg-white/8 hover:text-fg")}
-    >
+    <button onClick={go} aria-label={label} className={cx(base, "text-fg-muted hover:bg-white/8 hover:text-fg")}>
       {icon(false)}
-      {label(friend ? `Watch with ${friend.name}` : "Watch together")}
+      <DockTip>{label}</DockTip>
     </button>
   );
 }

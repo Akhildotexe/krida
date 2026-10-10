@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
+import { useStoredQuery } from "../lib/stored";
 import { art } from "../lib/cinemeta";
 import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "../lib/library";
 import { plural } from "../lib/format";
@@ -68,7 +69,8 @@ function useWide() {
 
 export function Library() {
   const { token, me } = useAuthed();
-  const data = useQuery(api.library.overview, { token, separateStatuses: true });
+  // Opening the Library shows what it last held while the live list loads.
+  const data = useStoredQuery(api.library.overview, { token, separateStatuses: true });
   return <LibraryView key={me._id} data={data} />;
 }
 
