@@ -68,7 +68,17 @@ export function NavSearch({
   const { token } = useAuthed();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [draft, setDraft] = useSearchDraft();
+  const [stored, setDraft] = useSearchDraft();
+  // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
+  // Until the effect clears it, the old page's text reads as nothing, or leaving the Search page would
+  // stretch this field open with its query for a frame and fold it again.
+  const [typedOn, setTypedOn] = useState(pathname);
+  const draft = typedOn === pathname ? stored : "";
+  useEffect(() => {
+    if (typedOn === pathname) return;
+    setTypedOn(pathname);
+    if (pathname !== "/search") setDraft("");
+  }, [typedOn, pathname, setDraft]);
   const [focused, setFocused] = useState(false);
   const [selection, setSelection] = useState({ key: "", index: -1 });
   const [starting, setStarting] = useState<string | null>(null);
@@ -84,10 +94,6 @@ export function NavSearch({
   const expanded = !onSearchPage && (focused || !!draft);
   const dock = useAnchorRect(anchor, open);
 
-  // What was typed on one page doesn't follow you to the next; the Search page keeps its own in the URL.
-  useEffect(() => {
-    if (pathname !== "/search") setDraft("");
-  }, [pathname, setDraft]);
   // The highlight belongs to one list: typing or reopening starts again from the field.
   const listKey = `${open}:${q}`;
   const active = selection.key === listKey ? selection.index : -1;
