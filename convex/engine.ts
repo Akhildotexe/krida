@@ -16,6 +16,12 @@ type Choice = { index?: number; key?: string };
 const AUTO_TRIES = 4;
 /** A prepared stream stays good to start from for this long (expired TorBox sessions are refreshed). */
 const WARM_TTL_MS = 3 * 60 * 60 * 1000;
+/**
+ * After that, its file is restarted with one TorBox call instead of being searched for again. TorBox keeps a file
+ * for 30 days after it was last downloaded, so streams not started in that time are dropped (`sweep`).
+ */
+const REUSE_MS = 30 * 24 * 60 * 60 * 1000;
+const SWEEP_BATCH = 200;
 /** A build that hasn't finished by now has died with its action; the next request builds again. */
 const BUILD_TTL_MS = 3 * 60 * 1000;
 const BUILD_POLL_MS = 500;
@@ -133,9 +139,16 @@ async function buildStream(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A new TorBox session for a file prepared before, or null if the stream was swept meanwhile. */
+async function restartStream(ctx: ActionCtx, stream: Doc<"streams">, step: (text: string) => Promise<void>) {
+  await step("Starting stream…");
+  const { presignedToken, domain } = await createStream(stream.torrentId, stream.fileId);
+  return await ctx.runMutation(internal.engine.restarted, { streamId: stream._id, presignedToken, domain });
+}
+
 /**
- * Krida's pick for an episode in these languages: a stream prepared earlier, the one being prepared right now, or
- * a new one. One build per episode and languages at a time, so a warm-up and a press of Play never hand the same
+ * Krida's pick for an episode in these languages: a stream prepared earlier (restarted if it's been a while), the
+ * one being prepared right now, or a new one. One build per episode and languages at a time, so a warm-up and a press of Play never hand the same
  * file to TorBox twice. Without `step` (a warm-up), it leaves a build already under way alone.
  */
 async function sharedStream(
@@ -146,10 +159,11 @@ async function sharedStream(
 ): Promise<{ stream: Doc<"streams">; warm: boolean } | null> {
   const key = { videoId: media.videoId, rankedFor: languageKey(languages) };
   let claimId: Id<"streamBuilds">;
+  let earlier: Doc<"streams"> | null;
   for (;;) {
     const claim = await ctx.runMutation(internal.engine.claimBuild, key);
     if (claim.stream) return { stream: claim.stream, warm: true };
-    if (claim.claimId) { claimId = claim.claimId; break; }
+    if (claim.claimId) { claimId = claim.claimId; earlier = claim.earlier; break; }
     if (!step) return null;
     // Someone else (usually a warm-up from resting on Play) is building it: show how far they've got.
     await step(claim.step ?? "Starting stream…");
@@ -160,6 +174,16 @@ async function sharedStream(
     await ctx.runMutation(internal.engine.buildStep, { claimId, step: text });
   };
   try {
+    // The same file as last time, which also resumes on the copy someone was watching.
+    if (earlier) {
+      try {
+        const stream = await restartStream(ctx, earlier, report);
+        if (stream) return { stream, warm: true };
+      } catch (error) {
+        if (error instanceof Superseded) throw error;
+        console.warn(`restarting ${media.videoId} failed, finding it again`, error instanceof Error ? error.message : error);
+      }
+    }
     return { stream: await buildStream(ctx, media, {}, languages, report), warm: false };
   } finally {
     await ctx.runMutation(internal.engine.releaseBuild, { ...key, claimId });
@@ -236,27 +260,56 @@ export const warm = internalAction({
   },
 });
 
-/** A recent stream for this episode ranked for these languages, or else the right to build one now. */
+/**
+ * A recent stream for this episode ranked for these languages, or else the right to build one now, with the last
+ * stream from the past month to restart first.
+ */
 export const claimBuild = internalMutation({
   args: { videoId: v.string(), rankedFor: v.string() },
   handler: async (ctx, { videoId, rankedFor }) => {
     const now = Date.now();
     const recent = await ctx.db
       .query("streams")
-      .withIndex("by_videoId", (q) => q.eq("videoId", videoId).gt("createdAt", now - WARM_TTL_MS))
+      .withIndex("by_videoId", (q) => q.eq("videoId", videoId).gt("createdAt", now - REUSE_MS))
       .order("desc")
       .take(20);
-    const stream = recent.find((s) => (s.rankedFor ?? "") === rankedFor);
-    if (stream) return { stream, claimed: false, claimId: null };
+    const latest = recent.find((s) => (s.rankedFor ?? "") === rankedFor) ?? null;
+    if (latest && now - latest.createdAt < WARM_TTL_MS) return { stream: latest, claimed: false, claimId: null, earlier: null };
     const builds = await ctx.db
       .query("streamBuilds")
       .withIndex("by_video", (q) => q.eq("videoId", videoId).eq("rankedFor", rankedFor))
       .collect();
     const building = builds.find((b) => now - b.startedAt < BUILD_TTL_MS);
-    if (building) return { stream: null, claimed: false, claimId: null, step: building.step };
+    if (building) return { stream: null, claimed: false, claimId: null, earlier: null, step: building.step };
     for (const b of builds) await ctx.db.delete(b._id);
     const claimId = await ctx.db.insert("streamBuilds", { videoId, rankedFor, startedAt: now });
-    return { stream: null, claimed: true, claimId };
+    return { stream: null, claimed: true, claimId, earlier: latest };
+  },
+});
+
+/** A restarted stream counts as prepared now: it starts at once for a while, and the sweep keeps it a month more. */
+export const restarted = internalMutation({
+  args: { streamId: v.id("streams"), presignedToken: v.string(), domain: v.string() },
+  handler: async (ctx, { streamId, presignedToken, domain }) => {
+    if (!(await ctx.db.get(streamId))) return null;
+    await ctx.db.patch(streamId, { presignedToken, domain, createdAt: Date.now() });
+    return await ctx.db.get(streamId);
+  },
+});
+
+/**
+ * Drops streams nobody started in a month, a batch at a time. A room plays a stream for hours at most, so none in
+ * use is old enough to go.
+ */
+export const sweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const old = await ctx.db
+      .query("streams")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", Date.now() - REUSE_MS))
+      .take(SWEEP_BATCH);
+    for (const s of old) await ctx.db.delete(s._id);
+    if (old.length === SWEEP_BATCH) await ctx.scheduler.runAfter(0, internal.engine.sweep, {});
   },
 });
 

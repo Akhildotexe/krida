@@ -412,7 +412,7 @@ export default defineSchema({
       }),
     ),
     fetchedAt: v.number(),
-  }).index("by_key", ["key"]),
+  }).index("by_key", ["key"]).index("by_fetchedAt", ["fetchedAt"]),
 
   // When each source list was fetched, and whether a fetch is under way (the others wait for its answer).
   sourceFetches: defineTable({
@@ -452,8 +452,9 @@ export default defineSchema({
         channels: v.optional(v.number()),
       }),
     ),
+    // When its TorBox session was last started (see `restarted` in engine.ts).
     createdAt: v.number(),
-  }).index("by_videoId", ["videoId", "createdAt"]),
+  }).index("by_videoId", ["videoId", "createdAt"]).index("by_createdAt", ["createdAt"]),
 
   // A stream being prepared right now, so a warm-up and a press of Play share one TorBox build.
   streamBuilds: defineTable({

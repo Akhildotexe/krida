@@ -11,6 +11,10 @@ const FRESH_MS = 20 * 60 * 1000;
 /** A fetch that hasn't finished by now has died with its action; the next request fetches again. */
 const FETCH_TTL_MS = 45 * 1000;
 const FETCH_POLL_MS = 400;
+/** Lists are fetched again after 20 minutes anyway; older ones only take up space. */
+const KEEP_MS = 2 * 24 * 60 * 60 * 1000;
+/** Lists can be hundreds of KB, and a mutation may read 16 MiB. */
+const SWEEP_BATCH = 20;
 
 /**
  * Whether a list is fresh or being fetched lives apart from the list itself (often hundreds of KB), so checking
@@ -78,6 +82,24 @@ export const putList = internalMutation({
     const status = await statusOf(ctx, key);
     if (status) await ctx.db.patch(status._id, { fetchedAt: now, fetchingSince: undefined });
     else await ctx.db.insert("sourceFetches", { key, fetchedAt: now });
+  },
+});
+
+/** Drops lists older than two days, a batch at a time, with their status unless a fetch is under way. */
+export const sweep = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const old = await ctx.db
+      .query("sourceLists")
+      .withIndex("by_fetchedAt", (q) => q.lt("fetchedAt", now - KEEP_MS))
+      .take(SWEEP_BATCH);
+    for (const list of old) {
+      await ctx.db.delete(list._id);
+      const status = await statusOf(ctx, list.key);
+      if (status && !fetching(status, now)) await ctx.db.delete(status._id);
+    }
+    if (old.length === SWEEP_BATCH) await ctx.scheduler.runAfter(0, internal.sources.sweep, {});
   },
 });
 

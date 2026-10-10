@@ -102,6 +102,56 @@ describe("prepared streams", () => {
   });
 });
 
+describe("streams from earlier", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const torbox = (ok: boolean) => {
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      fetched.push(String(url));
+      if (ok && String(url).includes("/stream/createstream"))
+        return Response.json({ success: true, data: { presigned_token: "fresh", domain: "https://cdn.invalid" } });
+      return new Response("{}", { status: 500 });
+    });
+  };
+  const earlier = (t: ReturnType<typeof convexTest>, age: number) =>
+    t.run(async (ctx) => await ctx.db.insert("streams", { ...streamFor("eng|"), torrentId: 5, fileId: 6, createdAt: Date.now() - age }));
+
+  test("restart the same file with one TorBox call instead of searching again", async () => {
+    torbox(true);
+    const { t, roomId } = await fixture("eng");
+    const streamId = await earlier(t, 2 * DAY);
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    expect(tried()).toEqual([]);
+    expect(fetched.filter((u) => u.includes("/stream/createstream"))).toEqual([
+      expect.stringContaining("id=5&file_id=6"),
+    ]);
+    expect((await room(t, roomId))?.streamId).toBe(streamId);
+    const stream = await t.run(async (ctx) => await ctx.db.get(streamId));
+    expect(stream?.presignedToken).toBe("fresh");
+    expect(Date.now() - stream!.createdAt).toBeLessThan(DAY);
+  });
+
+  test("whose file TorBox no longer has are found again", async () => {
+    torbox(false);
+    const { t, roomId } = await fixture("eng");
+    await earlier(t, 2 * DAY);
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    expect(tried().length).toBeGreaterThan(0);
+  });
+
+  test("not started in a month are swept and not restarted", async () => {
+    const t = convexTest(schema, modules);
+    const old = await earlier(t, 31 * DAY);
+    const recent = await earlier(t, 2 * DAY);
+    const claim = await t.mutation(internal.engine.claimBuild, { videoId, rankedFor: "eng|" });
+    expect(claim.earlier?._id).toBe(recent);
+    await t.mutation(internal.engine.sweep, {});
+    const left = await t.run(async (ctx) => (await ctx.db.query("streams").collect()).map((s) => s._id));
+    expect(left).toEqual([recent]);
+    expect(left).not.toContain(old);
+  });
+});
+
 describe("builds in flight", () => {
   test("one claim at a time per episode and languages; a dead one expires", async () => {
     const t = convexTest(schema, modules);
@@ -221,5 +271,37 @@ describe("source lists", () => {
     await t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" });
     await t.mutation(api.sources.warm, { token, type: "movie", videoId: "tt999" });
     expect(await scheduled()).toBe(1);
+  });
+});
+
+describe("old source lists", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const put = (t: ReturnType<typeof convexTest>, key: string, age: number) =>
+    t.run(async (ctx) => {
+      const fetchedAt = Date.now() - age;
+      await ctx.db.insert("sourceLists", { key, items: [item(0)], fetchedAt });
+      await ctx.db.insert("sourceFetches", { key, fetchedAt });
+    });
+  const keys = (t: ReturnType<typeof convexTest>) =>
+    t.run(async (ctx) => [
+      (await ctx.db.query("sourceLists").collect()).map((l) => l.key).sort(),
+      (await ctx.db.query("sourceFetches").collect()).map((l) => l.key).sort(),
+    ]);
+
+  test("are dropped after two days with their status", async () => {
+    const t = convexTest(schema, modules);
+    await put(t, "movie:old", 3 * DAY);
+    await put(t, "movie:new", DAY);
+    await t.mutation(internal.sources.sweep, {});
+    expect(await keys(t)).toEqual([["movie:new"], ["movie:new"]]);
+  });
+
+  test("a full batch books the next one", async () => {
+    const t = convexTest(schema, modules);
+    for (let i = 0; i < 21; i++) await put(t, `movie:old${i}`, 3 * DAY);
+    await t.mutation(internal.sources.sweep, {});
+    expect((await keys(t))[0]).toHaveLength(1);
+    const scheduled = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
+    expect(scheduled.map((f) => f.name)).toEqual(["sources:sweep"]);
   });
 });
