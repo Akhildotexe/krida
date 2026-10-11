@@ -17,7 +17,7 @@ import { usePartyPanel } from "../components/partyEntry";
 import { Preparing } from "../party/Preparing";
 import { Player } from "../party/Player";
 import { SwitchPrompt } from "../party/SwitchPrompt";
-import { PartyButton, PartyPanel, useUpNext } from "../party/panels";
+import { EpisodesPanel, PartyButton, PartyPanel, useUpNext } from "../party/panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "../party/moments";
 import { useReactionSounds } from "../party/soundboard";
 import { canGoBack, ONLINE_MS, useNow, type RoomData } from "../party/shared";
@@ -93,7 +93,9 @@ function Room({ room }: { room: RoomData }) {
   const navigate = useNavigate();
   const now = useNow();
   const profiles = useQuery(api.profiles.list);
-  const [partyOpen, setPartyOpen] = useState(false);
+  // One side panel at a time, beside the picture: the party, or the show's episodes.
+  const [panel, setPanel] = useState<"party" | "episodes" | null>(null);
+  const partyOpen = panel === "party";
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const chooseSource = useMutation(api.rooms.chooseSource);
   const retry = useMutation(api.rooms.retry);
@@ -138,7 +140,8 @@ function Room({ room }: { room: RoomData }) {
     room.requestedBy && room.requestedBy !== me._id
       ? profiles?.find((p) => p._id === room.requestedBy)?.name
       : undefined;
-  const togglePanel = () => setPartyOpen((o) => !o);
+  const togglePanel = () => setPanel((p) => (p === "party" ? null : "party"));
+  const episodesOpen = panel === "episodes" && media.type === "series";
 
   // In the player it sits in the controls' glass; while preparing it floats on its own.
   const partyButton = (tone: "glass" | "capsule") => (
@@ -152,13 +155,15 @@ function Room({ room }: { room: RoomData }) {
           key={room.stream!._id}
           room={room}
           online={online}
-          panelOpen={partyOpen}
+          panelOpen={partyOpen || episodesOpen}
           partyButton={partyButton("capsule")}
+          episodesOpen={episodesOpen}
+          onEpisodes={() => setPanel((p) => (p === "episodes" ? null : "episodes"))}
           upNext={upNext}
           stoppedNext={stoppedNext}
           onExit={exit}
           onSources={() => setSourcesOpen(true)}
-          onOpenParty={() => setPartyOpen(true)}
+          onOpenParty={() => setPanel("party")}
         />
       ) : (
         <Preparing
@@ -177,13 +182,13 @@ function Room({ room }: { room: RoomData }) {
         />
       )}
 
-      <AnimatePresence>
-        {partyOpen && (
-          <PartyPanel key="party" room={room} online={online} upNext={upNext} onClose={() => setPartyOpen(false)} />
-        )}
+      {/* One leaves before the other arrives, so two panes of glass never stack over the picture. */}
+      <AnimatePresence mode="wait">
+        {partyOpen && <PartyPanel key="party" room={room} online={online} upNext={upNext} onClose={() => setPanel(null)} />}
+        {episodesOpen && <EpisodesPanel key="episodes" room={room} online={online} onClose={() => setPanel(null)} />}
       </AnimatePresence>
 
-      <SwitchPrompt room={room} panelOpen={partyOpen} />
+      <SwitchPrompt room={room} panelOpen={partyOpen || episodesOpen} />
 
       <SourcesSheet
         media={sourcesOpen ? (media as Media) : null}

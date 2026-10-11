@@ -30,6 +30,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Profiles, sessions, passwords | `convex/profiles.ts`, `convex/lib/auth.ts`, `src/routes/ProfileGate.tsx`, `src/lib/session.tsx` |
 | Stream pipeline | `convex/engine.ts`, `convex/sources.ts`, `convex/lib/providers.ts`, `convex/lib/parse.ts`, `convex/http.ts` (HLS playlist proxy) |
 | Rooms and watch parties | `convex/rooms.ts`, `convex/invites.ts`, `convex/messages.ts`, `src/routes/Watch.tsx`, `src/party/*`, `src/player/sync.ts` |
+| Episodes in the player (capsule button or More → a side panel in the Party panel's place; E, Shift+N for next) | `EpisodesPanel` / `EpisodesView` in `src/party/panels.tsx`, the capsule and `FOLDS` in `src/party/Player.tsx`, `panel` in `src/routes/Watch.tsx` |
 | Party reactions (meme sounds, played on every device in the party) | `src/party/soundboard.tsx`, clips in `src/party/sounds/` (trimmed, normalized to -16 LUFS) |
 | Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
 | Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
@@ -294,6 +295,9 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/e2e-home-rows.mjs`: Home's rows filling in without moving anything (desktop and phone), every card
   reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
   page fetching its sources once. Takes a disposable dev profile with a long My list.
+- `scripts/e2e-episodes.mjs`: Episodes in the player: the panel (current episode in view, focus in and back, E),
+  Play now, Shift+N, and the controls fitting from 360px up with Episodes folded into More. Real TorBox plays on
+  a disposable dev profile.
 - `scripts/e2e-skip-chain.mjs`: Attack on Titan S1 E9 on a real stream: the recap and the intro it overlaps skip in
   one seek, Up next counts down 5 s over the credits, Watch credits holds it until the end, then it moves on to E10.
   Takes a disposable profile; on a PR, run the frontend locally against the PR's Convex preview (its URL is in the

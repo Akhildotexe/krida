@@ -15,6 +15,7 @@ import {
   DotsThreeIcon,
   FastForwardIcon,
   FilmStripIcon,
+  ListNumbersIcon,
   PauseIcon,
   PlayIcon,
   SignOutIcon,
@@ -79,6 +80,15 @@ const fade = (shown: boolean) =>
     ? "opacity-100 [transition:opacity_200ms,transform_320ms_var(--ease-spring)]"
     : "invisible opacity-0 [transition:opacity_200ms,visibility_0s_200ms,transform_320ms_var(--ease-spring)]";
 const MotionButton = motion.create(Button);
+/**
+ * Where the right capsule stops folding buttons into More, by how many it has: Episodes (shows) and Audio
+ * language (files with several tracks) each add one, and Change source folds with them.
+ */
+const FOLDS = [
+  { more: "@xl:hidden", folded: "@max-xl:hidden" },
+  { more: "@2xl:hidden", folded: "@max-2xl:hidden" },
+  { more: "@3xl:hidden", folded: "@max-3xl:hidden" },
+];
 /** Titles in a row that may start on their own before asking whether anyone's still there. */
 const STILL_WATCHING_AFTER = 3;
 /** Up next's countdown, from the credits (or the end, after watching them). */
@@ -93,6 +103,8 @@ export function Player({
   online,
   panelOpen,
   partyButton,
+  episodesOpen,
+  onEpisodes,
   upNext,
   stoppedNext,
   onExit,
@@ -104,6 +116,9 @@ export function Player({
   panelOpen: boolean;
   /** The Party button, drawn for the controls' capsule. */
   partyButton: ReactNode;
+  /** The show's episodes are open beside the picture. */
+  episodesOpen: boolean;
+  onEpisodes: () => void;
   upNext: UpNext;
   /** What would have played if nobody had stopped autoplay, for "Play it anyway". */
   stoppedNext?: Media;
@@ -124,6 +139,7 @@ export function Player({
   const leave = useMutation(api.rooms.leave);
   const sendMessage = useMutation(api.messages.send);
   const m = room.media!;
+  const isSeries = m.type === "series";
   const nextUp = upNext.kind === "next" || upNext.kind === "episode" ? upNext : undefined;
 
   // ----- audio track: the profile's language when the file has it
@@ -607,6 +623,13 @@ export function Player({
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      // Shift+N moves on, like YouTube; it asks the others first, as the button does.
+      if (key === "n" && e.shiftKey) {
+        if (!nextUp) return;
+        playNext();
+        wake();
+        return;
+      }
       // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
       if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
       if (key === " " || key === "k") {
@@ -629,6 +652,10 @@ export function Player({
       else if (key === "c") setSubPick(subId ? null : (subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null));
       else if (key === "s" && skip) skipIntro();
       else if (key === "a") setMenu(menu === "auto" ? null : "auto");
+      else if (key === "e" && isSeries) {
+        setMenu(null);
+        onEpisodes();
+      }
       // Reactions only exist in a party; elsewhere the menu would open nothing and hold the controls up.
       else if (key === "r" && room.kind === "party") setMenu((x) => (x === "react" ? null : "react"));
       else return;
@@ -636,7 +663,7 @@ export function Player({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro, menu, room.kind]);
+  }, [togglePlay, seekTo, toggleFullscreen, video, wake, subId, subs, me.prefs.subLang, skip, skipIntro, menu, room.kind, nextUp, playNext, isSeries, onEpisodes]);
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
 
@@ -727,6 +754,7 @@ export function Player({
     .filter(Boolean)
     .join(" · ");
   const manyAudios = stream.audios.length > 1;
+  const fold = FOLDS[Number(manyAudios) + Number(isSeries)];
   const closeMenu = useCallback(() => setMenu(null), []);
   const autoRows = (
     <>
@@ -1263,8 +1291,10 @@ export function Player({
           What shows depends on the room the controls get (a container query), so they fit beside the Party panel
           too. Every button is 44px and both capsules are 52px tall:
           - under 576px (phones from 360px): Play, ±10 | Subtitles, More, Party, Full screen: 140 + 8 + 184
-          - 576 to 672px: adds Volume (+88 while its slider shows), React and Automatic; More keeps Audio and Source
-          - from 672px: everything and no More, at most 272 + 8 + 360
+          - 576 to 672px: adds Volume (+88 while its slider shows), React and Automatic; More keeps Episodes,
+            Audio and Source
+          - from 672px: Next and Episodes too, at most 272 + 8 + 360. A show with several audio tracks keeps
+            Audio and Source in More up to 768px, then shows everything: 272 + 8 + 404
         */}
         <div className="flex items-center gap-2">
           <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
@@ -1308,6 +1338,19 @@ export function Player({
                   <SkipForwardIcon />
                 </IconButton>
               )}
+              {isSeries && (
+                <IconButton
+                  label="Episodes (E)"
+                  aria-pressed={episodesOpen}
+                  onClick={() => {
+                    setMenu(null);
+                    onEpisodes();
+                  }}
+                  className={cx(capOpen(episodesOpen), "@max-2xl:hidden")}
+                >
+                  <ListNumbersIcon weight={episodesOpen ? "fill" : "regular"} />
+                </IconButton>
+              )}
               <IconButton
                 label="Automatic (A)"
                 aria-haspopup="dialog"
@@ -1332,12 +1375,12 @@ export function Player({
                   aria-haspopup="dialog"
                   aria-expanded={menu === "audio"}
                   onClick={() => setMenu(menu === "audio" ? null : "audio")}
-                  className={cx(capOpen(menu === "audio"), "@max-2xl:hidden")}
+                  className={cx(capOpen(menu === "audio"), fold.folded)}
                 >
                   <TranslateIcon />
                 </IconButton>
               )}
-              <IconButton label="Change source" onClick={onSources} className={cx(CAP, manyAudios ? "@max-2xl:hidden" : "@max-xl:hidden")}>
+              <IconButton label="Change source" onClick={onSources} className={cx(CAP, fold.folded)}>
                 <FilmStripIcon />
               </IconButton>
               <IconButton
@@ -1345,7 +1388,7 @@ export function Player({
                 aria-haspopup="dialog"
                 aria-expanded={menu === "more"}
                 onClick={() => setMenu(menu === "more" ? null : "more")}
-                className={cx(capOpen(menu === "more"), manyAudios ? "@2xl:hidden" : "@xl:hidden")}
+                className={cx(capOpen(menu === "more"), fold.more)}
               >
                 <DotsThreeIcon weight="bold" />
               </IconButton>
@@ -1382,7 +1425,7 @@ export function Player({
               </Popover>
             )}
             {menu === "more" && (
-              // What the capsule had no room for, in the same order.
+              // What the capsule had no room for: its settings, then its actions.
               <Popover title="More" showTitle={false} onClose={closeMenu}>
                 <div className="@xl:hidden">
                   <MenuLabel>Automatic</MenuLabel>
@@ -1395,6 +1438,18 @@ export function Player({
                   </>
                 )}
                 <div className="mt-1 border-t border-line pt-1">
+                  {isSeries && (
+                    <button
+                      onClick={() => {
+                        setMenu(null);
+                        onEpisodes();
+                      }}
+                      className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11 @2xl:hidden"
+                    >
+                      <ListNumbersIcon className="size-4 shrink-0" />
+                      Episodes
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setMenu(null);
