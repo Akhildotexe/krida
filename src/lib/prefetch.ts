@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { useConvex, type ConvexReactClient } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { prefetchCatalogRows } from "./api";
 import { useAuthed } from "./session";
 import { getMeta, type MediaType } from "./cinemeta";
 
@@ -52,9 +53,11 @@ export function usePrefetchPlace(id: string) {
 /** Subscribes, for a little while, to what a place in the nav shows first. */
 export function warmPlace(convex: ConvexReactClient, token: string, id: string) {
   const keep = { extendSubscriptionFor: KEEP_MS };
-  if (id === "home")
-    for (const query of [api.catalogs.rows, api.catalogs.mine, api.catalogs.friends, api.progress.continueWatching, api.library.list] as const)
+  if (id === "home") {
+    prefetchCatalogRows();
+    for (const query of [api.recs.rows, api.catalogs.mine, api.catalogs.friends, api.progress.continueWatching, api.library.list] as const)
       convex.prewarmQuery({ query, args: { token }, ...keep });
+  }
   if (id === "library") {
     for (const query of [api.library.simklRows, api.library.ownRows, api.library.progressRows, api.simkl.syncState] as const)
       convex.prewarmQuery({ query, args: { token }, ...keep });

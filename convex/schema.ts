@@ -77,6 +77,11 @@ export const recItemValidator = v.object({
   trailer: v.optional(v.string()),
 });
 
+/** The title a "Because you watched" row grows from, shown as the row's first tile. */
+export const seedValidator = v.object({
+  id: v.string(), name: v.string(), loved: v.boolean(), type: v.optional(v.union(v.literal("movie"), v.literal("series"))), poster: v.optional(v.string()),
+});
+
 export const ratingsValidator = v.object({
   score: v.optional(v.number()),
   imdb: v.optional(v.number()),
@@ -212,6 +217,7 @@ export default defineSchema({
     kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
     title: v.string(),
     seedId: v.optional(v.string()),
+    seed: v.optional(seedValidator),
     genres: v.optional(v.array(v.string())),
     // On the taste row: the languages this profile watches most ("anime" for anime), best first.
     langs: v.optional(v.array(v.string())),

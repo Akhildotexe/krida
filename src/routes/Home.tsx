@@ -42,17 +42,6 @@ export function Home() {
   // Like the rows (useHome), these open with what Home last showed while the live results load.
   const continueRows = useStoredQuery(api.progress.continueWatching, { token });
   const myList = useStoredQuery(api.library.list, { token });
-  const warmup = useMutation(api.catalogs.warmup);
-
-  // A fresh deployment has no catalogs cached yet: ask for them once.
-  const asked = useRef(false);
-  useEffect(() => {
-    if (home?.empty && !asked.current) {
-      asked.current = true;
-      void warmup({ token });
-    }
-  }, [home?.empty, warmup, token]);
-
   const slides = useMemo(() => buildSlides(continueRows, home), [continueRows, home]);
 
   const rows = useMemo(() => {
@@ -104,7 +93,7 @@ export function Home() {
         ))
       )}
       {home?.empty && (
-        <p className="px-4 text-body text-fg-faint md:px-12">Loading catalogs for the first time. Rows appear in a minute.</p>
+        <p className="px-4 text-body text-fg-faint md:px-12">Couldn’t reach the catalogs just now. Their rows come back on their own.</p>
       )}
     </main>
   );

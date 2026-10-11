@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { imdbTrailers, type ImdbTrailer } from "./lib/imdb";
+import { imdbTrailers, type ImdbTrailer } from "../shared/imdb";
 
 // About two rows' worth of titles in reach.
 const MAX_IDS = 30;

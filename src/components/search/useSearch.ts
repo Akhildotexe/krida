@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAction } from "convex/react";
-import { api } from "../../../convex/_generated/api";
-import { parseTags, tagsTitle } from "../../../convex/lib/tags";
+import { parseTags, tagsTitle } from "../../../shared/tags";
+import { search, searchPage } from "../../lib/api";
 import { useAuthed } from "../../lib/session";
 import { searchAll, useAsync } from "../../lib/cinemeta";
 import type { Found, Result } from "./Results";
@@ -42,13 +41,11 @@ export const paramsFor = (q: string) => (current: URLSearchParams): Record<strin
 /** Search through Krida's server (TMDB, Cinemeta, Kitsu); straight to Cinemeta if the server can't answer. */
 export function useSearch(query: string) {
   const { token } = useAuthed();
-  const run = useAction(api.titles.search);
-  const runPage = useAction(api.titles.searchPage);
   const [attempt, setAttempt] = useState(0);
   const key = query.length >= 2 ? `search:${token}:${query.toLowerCase()}:${attempt}` : null;
   const state = useAsync<Found>(key, () =>
     remember(key!, () =>
-      run({ token, q: query })
+      search(query)
         .then((found) => {
           if (parseTags(query) && !found.tags) throw new Error("Tag search is unavailable");
           return found;
@@ -100,7 +97,7 @@ export function useSearch(query: string) {
     pending.current = request;
     setMore({ key, data, batches, loading: true });
     try {
-      const batch = await runPage({ token, q: query, cursor: data.nextCursor });
+      const batch = await searchPage(query, data.nextCursor);
       if (!session.active) return;
       const seen = new Set([
         ...(data.genre?.results ?? []), ...data.results, ...(data.person?.titles ?? []), ...data.anime,
@@ -124,7 +121,7 @@ export function useSearch(query: string) {
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [key, data, batches, runPage, token, query]);
+  }, [key, data, batches, query]);
   return {
     ...state,
     data,

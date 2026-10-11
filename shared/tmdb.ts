@@ -1,4 +1,4 @@
-import { env } from "./providers";
+import { env } from "./env.js";
 
 /** TMDB: "people who liked this also liked", trending, and search that understands people and typos. */
 

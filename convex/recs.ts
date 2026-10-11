@@ -1,16 +1,16 @@
 import { v } from "convex/values";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
-import { action, internalAction, internalMutation, internalQuery, mutation, type ActionCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { requireProfile } from "./lib/auth";
+import { publicProfile, requireProfile } from "./lib/auth";
 import { bookRecs } from "./lib/recsJob";
 import { languageRows, normalize, scoresFrom, type CatalogItem } from "./catalogs";
 import { ensureRatings, infoFor, langsFor, similarFor, type SimilarEntry } from "./titles";
 import { scoreOf } from "./lib/ratings";
-import { mapLimit } from "./lib/tmdb";
-import type { Ratings } from "./lib/mdblist";
-import { catalogItemValidator, recItemValidator } from "./schema";
+import { mapLimit } from "../shared/tmdb";
+import type { Ratings } from "../shared/mdblist";
+import { catalogItemValidator, recItemValidator, seedValidator } from "./schema";
 
 /**
  * Netflix-style rows from what each person actually watches.
@@ -425,6 +425,7 @@ type BuiltRow = {
   kind: "picks" | "because" | "together" | "taste";
   title: string;
   seedId?: string;
+  seed?: typeof seedValidator.type;
   genres?: string[];
   langs?: string[];
   items: RecItem[];
@@ -615,6 +616,7 @@ function buildRows(
       kind: "because",
       title: `${s.loved ? "Because you loved" : "Because you watched"} ${s.item.name}`,
       seedId: s.item.id,
+      seed: { id: s.item.id, name: s.item.name, loved: !!s.loved, type: s.item.type, poster: s.item.poster },
       items,
     });
   }
@@ -741,6 +743,7 @@ export const store = internalMutation({
         kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
         title: v.string(),
         seedId: v.optional(v.string()),
+        seed: v.optional(seedValidator),
         genres: v.optional(v.array(v.string())),
         langs: v.optional(v.array(v.string())),
         items: v.array(recItemValidator),
@@ -754,12 +757,69 @@ export const store = internalMutation({
       .collect();
     // Unchanged picks aren't rewritten, so Home doesn't fetch the same rows again.
     const same = (o: (typeof old)[number], r: (typeof rows)[number]) =>
-      JSON.stringify([o.kind, o.title, o.seedId, o.genres, o.langs, o.items]) === JSON.stringify([r.kind, r.title, r.seedId, r.genres, r.langs, r.items]);
+      JSON.stringify([o.kind, o.title, o.seedId, o.seed, o.genres, o.langs, o.items]) === JSON.stringify([r.kind, r.title, r.seedId, r.seed, r.genres, r.langs, r.items]);
     const ordered = [...old].sort((a, b) => a.order - b.order);
     if (ordered.length === rows.length && rows.every((r, i) => same(ordered[i], r))) return;
     for (const o of old) await ctx.db.delete(o._id);
     const now = Date.now();
     for (const [order, r] of rows.entries()) await ctx.db.insert("recs", { profileId, ...r, order, computedAt: now });
+  },
+});
+
+/** A personal row on Home: why it's there, and for "Because you watched" and "For you and…" whose taste it comes from. */
+export type PersonalRow = {
+  key: string;
+  title: string;
+  style: "poster";
+  /** Why the row is here, in one quiet line under the title's baseline. */
+  subtitle?: string;
+  seed?: typeof seedValidator.type;
+  people?: ReturnType<typeof publicProfile>[];
+  items: RecItem[];
+};
+
+/**
+ * This profile's rows on Home (the catalog rows come from /api/rows), and what decides the rest: the genres it
+ * watches most, its own row order, and whether Krida has anything to go on yet. It reads only this profile's
+ * picks, so it runs again when they're recomputed, never on playback.
+ */
+export const rows = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    const recs = await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", me._id)).collect();
+    const profiles = await ctx.db.query("profiles").collect();
+    const rows: PersonalRow[] = [];
+    for (const r of recs.filter((r) => r.kind !== "taste").sort((a, b) => a.order - b.order)) {
+      if (r.items.length < 4) continue;
+      // The first "For you and…" keeps the plain key (saved row orders use it); any more get their own.
+      const key = r.kind === "because" || (r.kind === "together" && rows.some((x) => x.key === "together")) ? `${r.kind}:${r.order}` : r.kind;
+      const row: PersonalRow = { key, title: r.title, style: "poster", items: r.items };
+      if (r.kind === "picks") row.subtitle = r.title === "Top picks for you" ? "From what you watch and rate" : "Well rated and popular right now";
+      if (r.kind === "together") {
+        // Rows only carry the friend's name, in their title.
+        const friend = profiles.find((p) => p._id !== me._id && r.title === `For you and ${p.name}`);
+        if (friend) row.people = [publicProfile(me), publicProfile(friend)];
+        row.subtitle = "From what you both watch and rate";
+      }
+      if (r.kind === "because") row.seed = r.seed;
+      rows.push(row);
+    }
+    // Nothing to go on yet (no history, ratings or Simkl): Home invites this profile to change that. The
+    // connection is read only then: Simkl sends write to it, and that shouldn't re-run Home.
+    const personal = recs.some((r) => r.kind === "picks" && r.title === "Top picks for you");
+    const simkl = personal ? null : await ctx.db
+      .query("connections")
+      .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl"))
+      .first();
+    return {
+      rows,
+      // The genres this profile watches most, for the genre rows; null until picks have learned them.
+      taste: recs.find((r) => r.kind === "taste")?.genres ?? null,
+      hidden: me.prefs.hiddenRows ?? [],
+      order: me.prefs.rowOrder ?? [],
+      coldStart: !personal && !simkl,
+    };
   },
 });
 

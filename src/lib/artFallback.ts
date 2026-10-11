@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import { useConvex } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { useSession } from "./session";
+import { artwork } from "./api";
 
 type Found = { poster: string | null; background: string | null };
 /** What TMDB is searched for when it has no link from the IMDb id (many regional titles). */
@@ -19,26 +17,24 @@ export function metahubRef(src: string | undefined) {
  * asked once per title and name per visit. Undefined while asking or when there's nothing to ask about.
  */
 export function useArtFallback(ref: { kind: "poster" | "background"; id: string } | null, needed: boolean, lookup?: ArtLookup) {
-  const convex = useConvex();
-  const { token } = useSession();
   const [url, setUrl] = useState<string | null>();
-  const key = ref && needed && token ? ref.id : null;
+  const key = ref && needed ? ref.id : null;
   const kind = ref?.kind;
   const { name, year, type } = lookup ?? {};
   useEffect(() => {
-    if (!key || !token) return;
+    if (!key) return;
     let alive = true;
     // Keyed by name too: an answer without one (no TMDB link) mustn't stand in for a search by name.
     const cacheKey = `${key} ${name ?? ""}`;
     let hit = found.get(cacheKey);
     if (!hit) {
-      hit = convex.action(api.titles.artwork, { token, id: key, name, year, type }).catch(() => ({ poster: null, background: null }));
+      hit = artwork(key, { name, year, type }).catch(() => ({ poster: null, background: null }));
       found.set(cacheKey, hit);
     }
     void hit.then((r) => alive && setUrl(kind === "poster" ? r.poster : (r.background ?? r.poster)));
     return () => {
       alive = false;
     };
-  }, [convex, key, token, kind, name, year, type]);
+  }, [key, kind, name, year, type]);
   return key ? url : undefined;
 }

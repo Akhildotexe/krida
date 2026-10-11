@@ -1,4 +1,4 @@
-import { parseTags } from "../../../convex/lib/tags";
+import { parseTags } from "../../../shared/tags";
 
 type Named = { name: string; year?: string };
 

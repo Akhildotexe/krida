@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../convex/lib/tags";
+import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../shared/tags";
 import { addRecent, clearRecent, useRecentSearches } from "../lib/recentSearches";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { BrowseAll, RecentLine, TagBar } from "../components/search/Browse";

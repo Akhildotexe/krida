@@ -2,7 +2,7 @@ import type { PreviewItem } from "../components/expandingPoster";
 import { useAmbientTrailers } from "./ambient";
 import { getMeta } from "./cinemeta";
 import { warmYouTube } from "./trailerPlayer";
-import { useAskImdb } from "./trailerSources";
+import { askImdb } from "./trailerSources";
 
 // Titles in a row got ready as the pointer enters it: about what a screen shows.
 const WARM_ROW = 10;
@@ -14,7 +14,6 @@ const WARM_ROW = 10;
  */
 export function useWarmRow(items: PreviewItem[]) {
   const enabled = useAmbientTrailers("(hover: hover) and (pointer: fine)");
-  const askImdb = useAskImdb();
   if (!enabled) return undefined;
   return (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse") return;

@@ -5,7 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
 import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
-import { mapLimit } from "./lib/tmdb";
+import { mapLimit } from "../shared/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";

@@ -1,4 +1,4 @@
-import { env } from "./providers";
+import { env } from "./env.js";
 
 /**
  * MDBList: every rating in one place (IMDb, Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList, TMDB) plus

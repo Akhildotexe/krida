@@ -30,7 +30,7 @@ import {
   withoutEpisodes,
   type SimklEntry,
 } from "./lib/simkl";
-import { mapLimit } from "./lib/tmdb";
+import { mapLimit } from "../shared/tmdb";
 import { mediaValidator, outboxOpValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
 import { syncableStatus, titleStatus, type TrackedStatus } from "./lib/watchStatus";

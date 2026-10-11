@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { BATCH, mdbBatch, type Ratings } from "./lib/mdblist";
+import { BATCH, mdbBatch, type Ratings } from "../shared/mdblist";
 import {
   findByImdb,
   imdbIdFor,
@@ -12,11 +12,11 @@ import {
   yearOf,
   type TmdbItem,
   type TmdbType,
-} from "./lib/tmdb";
+} from "../shared/tmdb";
 import { titleStatus } from "./lib/watchStatus";
-import { youtubeId } from "./lib/youtube";
+import { youtubeId } from "../shared/youtube";
 import { ratingsValidator } from "./schema";
-import { parseTags, tagsTitle, type Tags } from "./lib/tags";
+import { parseTags, tagsTitle, type Tags } from "../shared/tags";
 
 /**
  * What TMDB and MDBList know about a title, cached by IMDb id: its TMDB id, every rating, and the

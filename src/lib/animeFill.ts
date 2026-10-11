@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useConvex } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { useSession } from "./session";
+import { animeBackdrop } from "./api";
 import type { Meta } from "./cinemeta";
 import { animeSources, anilistIdFor, fillAnime, tmdbIdOf, type AnimeSources } from "./animeEpisodes";
 
@@ -14,13 +12,11 @@ const asked = new Map<string, Promise<Fill>>();
  * asking, so the page doesn't flash a stand-in first.
  */
 export function useAnimeFill(meta: Meta | undefined): { meta: Meta | undefined; pending: boolean } {
-  const convex = useConvex();
-  const { token } = useSession();
   const [fill, setFill] = useState<{ id: string; value: Fill }>();
-  const key = meta?.id.startsWith("kitsu:") && !meta.background && token ? meta.id : null;
+  const key = meta?.id.startsWith("kitsu:") && !meta.background ? meta.id : null;
   const type = meta?.type;
   useEffect(() => {
-    if (!key || !token || !type) return;
+    if (!key || !type) return;
     let alive = true;
     let hit = asked.get(key);
     if (!hit) {
@@ -30,7 +26,7 @@ export function useAnimeFill(meta: Meta | undefined): { meta: Meta | undefined; 
         const sources = await animeSources(anilistId);
         if (!sources.anilist && !sources.anizip) return null;
         const tmdbId = tmdbIdOf(sources);
-        const backdrop = tmdbId ? await convex.action(api.titles.animeBackdrop, { token, tmdbId, type }).catch(() => null) : null;
+        const backdrop = tmdbId ? await animeBackdrop(tmdbId, type).catch(() => null) : null;
         return { sources, backdrop };
       })().catch(() => null);
       asked.set(key, hit);
@@ -39,7 +35,7 @@ export function useAnimeFill(meta: Meta | undefined): { meta: Meta | undefined; 
     return () => {
       alive = false;
     };
-  }, [convex, key, token, type]);
+  }, [key, type]);
   return useMemo(() => {
     if (!meta || !key) return { meta, pending: false };
     if (fill?.id !== key) return { meta, pending: true };

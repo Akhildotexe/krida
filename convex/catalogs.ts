@@ -4,9 +4,9 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { publicProfile, requireProfile } from "./lib/auth";
 import { aioManifestBase } from "./lib/providers";
-import { findByImdb, genreNames, mapLimit, tmdb, tmdbImage, yearOf, type TmdbItem, type TmdbType } from "./lib/tmdb";
+import { findByImdb, genreNames, mapLimit, tmdb, tmdbImage, yearOf, type TmdbItem, type TmdbType } from "../shared/tmdb";
 import { ensureRatings, imdbForTmdb } from "./titles";
-import type { Ratings } from "./lib/mdblist";
+import type { Ratings } from "../shared/mdblist";
 import { isPreview } from "./preview";
 import { catalogItemValidator, recItemValidator } from "./schema";
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { imdbTrailers } from "../convex/lib/imdb";
+import { imdbTrailers } from "../shared/imdb";
 
 const link = (name: string, expires: number) => `https://imdb-video.media-imdb.com/${name}.mp4?Expires=${expires}&Signature=x`;
 const expires = Math.floor(Date.now() / 1000) + 86_400;

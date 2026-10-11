@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { CaretDownIcon, CheckIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
+import type { SearchOut } from "../../lib/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "../../lib/party";
 import { art, getMeta, useAsync } from "../../lib/cinemeta";
@@ -27,7 +27,7 @@ import { Button, cx, IconButton } from "../ui";
 import { statusLabel, type WatchStatus } from "../../lib/watchStatus";
 import { playPlan } from "./playPlan";
 
-export type Found = FunctionReturnType<typeof api.titles.search>;
+export type Found = SearchOut;
 export type Result = Found["results"][number];
 type Person = NonNullable<Found["person"]>;
 
@@ -57,8 +57,17 @@ const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-posters";
 const GAP = 16;
 
 /** A result's poster; in the grid it takes the column's width (`--card`). */
+/** How far into a movie you are, from Continue watching (which Home keeps), for its card's progress bar. */
+function useMovieProgress(item: Result) {
+  const { token } = useAuthed();
+  const rows = useQuery(api.progress.continueWatching, item.type === "movie" ? { token } : "skip");
+  const row = rows?.find((p) => p.media.imdbId === item.id);
+  return row && !row.finished ? row.position / Math.max(1, row.duration) : undefined;
+}
+
 export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; width?: string }) {
   const status = useWatchStatus(m.id);
+  const progress = useMovieProgress(m);
   const startTitle = useStartTitle();
   const target = useTitleTarget();
   return (
@@ -67,7 +76,7 @@ export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; wi
       subtitle={resultSubtitle(m)}
       score={{ rating: m.rating, ratingSource: "tmdb" }}
       badge={status ? <WatchBadge status={status} /> : undefined}
-      progress={m.progress}
+      progress={progress}
       actions={<CardActions item={m} />}
       onPlay={() => startTitle(m)}
       playMedia={async () => (await target(m)).media}

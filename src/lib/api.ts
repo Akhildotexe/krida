@@ -1,0 +1,98 @@
+import { useEffect, useSyncExternalStore } from "react";
+import type { ImdbTrailer } from "../../shared/imdb";
+import type { ShownRow } from "../../server/catalogs";
+import type { RecItem } from "../../server/meta";
+import type { SearchCursor, SearchOut, SearchPage } from "../../server/search";
+import type { Art, Facts } from "../../server/titles";
+
+/*
+ * Krida's public-data endpoints (api/*, server/*): titles, ratings, search, catalogs and trailers. They are the same for
+ * everyone, so Vercel's CDN keeps their answers and they never touch Convex; what you've done with a title (watched,
+ * rated, saved) is added here in the browser from your own data.
+ */
+
+type Params = Record<string, string | number | undefined>;
+
+export class ApiError extends Error {}
+
+async function get<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
+  const url = new URL(`/api/${path}`, location.origin);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+  const res = await fetch(url, { signal });
+  const body = (await res.json().catch(() => null)) as T | { error?: string } | null;
+  if (!res.ok) throw new ApiError((body as { error?: string } | null)?.error ?? `Krida's server answered ${res.status}`);
+  return body as T;
+}
+
+type Kind = "movie" | "series";
+export type { RecItem, SearchCursor, SearchOut, SearchPage, ShownRow };
+export type TitleInfo = { ratings: Facts["ratings"]; certification: string | null; trailer: string | null } | null;
+
+export const search = (q: string) => get<SearchOut>("search", { q });
+export const searchPage = (q: string, cursor: SearchCursor) =>
+  get<SearchPage>("search-page", { q, cursor: [cursor.movie, cursor.tv, cursor.multi].map((x) => x ?? "-").join(",") });
+export const titleInfo = (id: string, type: Kind) => get<TitleInfo>("title", { id, type });
+export const artwork = (id: string, lookup: { name?: string; year?: string; type?: Kind } = {}) => get<Art>("artwork", { id, ...lookup });
+export const animeBackdrop = (tmdbId: string, type: Kind) => get<string | null>("anime-backdrop", { tmdbId, type });
+export const moreLike = (id: string, type: Kind) => get<RecItem[]>("more-like", { id, type });
+export const trailers = (ids: string[]) => get<ImdbTrailer[]>("trailers", { ids: [...ids].sort().join(",") });
+export const starter = () => get<{ items: Pick<RecItem, "id" | "type" | "name" | "poster" | "year">[] }>("starter");
+export const rows = () => get<{ rows: ShownRow[] }>("rows");
+
+/*
+ * An answer every screen shares (Home's catalog rows), fetched once and asked again when the tab comes back after
+ * `maxAge`, like a subscription that refreshes about as often as the answer changes. Null when it couldn't be fetched
+ * and there's no earlier answer.
+ */
+type Shared<T> = { value?: T | null; at: number; loading?: Promise<void>; listeners: Set<() => void> };
+const shared = new Map<string, Shared<unknown>>();
+
+function entry<T>(key: string) {
+  let e = shared.get(key) as Shared<T> | undefined;
+  if (!e) shared.set(key, (e = { at: 0, listeners: new Set() }));
+  return e;
+}
+
+function refresh<T>(key: string, load: () => Promise<T>, maxAge: number) {
+  const e = entry<T>(key);
+  if (e.loading || Date.now() - e.at < maxAge) return;
+  e.loading = load()
+    .then((value) => {
+      e.value = value;
+      e.at = Date.now();
+    }, () => {
+      // The last answer stays; asked again a minute later, on the next visit or return to the tab.
+      e.value ??= null;
+      e.at = Date.now() - maxAge + 60_000;
+    })
+    .finally(() => {
+      e.loading = undefined;
+      for (const listener of e.listeners) listener();
+    });
+}
+
+export function useShared<T>(key: string, load: () => Promise<T>, maxAge: number): T | null | undefined {
+  const e = entry<T>(key);
+  const value = useSyncExternalStore(
+    (listener) => {
+      e.listeners.add(listener);
+      return () => e.listeners.delete(listener);
+    },
+    () => e.value,
+  );
+  useEffect(() => {
+    refresh(key, load, maxAge);
+    const visible = () => document.visibilityState === "visible" && refresh(key, load, maxAge);
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [key, load, maxAge]);
+  return value;
+}
+
+/** Starts fetching a shared answer early (hovering the nav), so the screen opens with it. */
+export const prefetchShared = <T,>(key: string, load: () => Promise<T>, maxAge: number) => refresh(key, load, maxAge);
+
+const ROWS_MAX_AGE = 30 * 60_000;
+/** Home's catalog rows. */
+export const useCatalogRows = () => useShared("rows", rows, ROWS_MAX_AGE);
+export const prefetchCatalogRows = () => prefetchShared("rows", rows, ROWS_MAX_AGE);
