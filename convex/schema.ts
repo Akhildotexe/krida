@@ -128,6 +128,9 @@ export const outboxOpValidator = v.union(v.literal("watched"), v.literal("plan")
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
 export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
 
+/** Whether a device's screen is showing HDR right now (CSS `dynamic-range`). */
+export const screenValidator = v.union(v.literal("sdr"), v.literal("hdr"));
+
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
   resolution: v.optional(v.string()),
@@ -523,6 +526,8 @@ export default defineSchema({
     // Set when the sweep counted them as gone (not when they pressed Leave): their next heartbeat
     // puts them back.
     swept: v.optional(v.boolean()),
+    // Their screen, from their last heartbeat: what the room plays is picked to look right on it.
+    screen: v.optional(screenValidator),
   })
     .index("by_room", ["roomId"])
     .index("by_room_profile", ["roomId", "profileId"])

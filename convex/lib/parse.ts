@@ -104,6 +104,8 @@ export function parseSource(
   if (visual.includes("DV") || /\b(dv|dovi|dolby.?vision)\b/i.test(base)) hdr.push("DV");
   if (visual.includes("HDR10+") || /hdr10\+|hdr10plus/i.test(base)) hdr.push("HDR10+");
   else if (visual.some((v) => /^HDR/.test(v)) || /\bhdr(10)?\b/i.test(base)) hdr.push("HDR");
+  // HLG, broadcasters' HDR, is HDR to the browser too.
+  if (hdr.length === 0 && (visual.includes("HLG") || /\bhlg\b/i.test(base))) hdr.push("HLG");
 
   const audio = list(field(description, "🎧")).map((a) => (a === "OPUS" ? "Opus" : a));
   if (audio.length === 0) {

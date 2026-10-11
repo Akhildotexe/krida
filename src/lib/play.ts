@@ -10,6 +10,7 @@ import { useParty } from "./party";
 import type { Meta, Video } from "./cinemeta";
 import { episodeTitle, nextEpisode } from "./cinemeta";
 import { playAdd } from "./sound";
+import { currentScreen } from "./screen";
 
 export type Media = {
   type: "movie" | "series";
@@ -72,7 +73,7 @@ export function usePlay() {
           else await requestSwitch({ token, roomId: party._id, media, startAt });
           navigate(`/watch/${party._id}`);
         } else {
-          const roomId = await create({ token, media, startAt, sourceIndex, sourceKey });
+          const roomId = await create({ token, media, startAt, sourceIndex, sourceKey, screen: currentScreen() });
           navigate(`/watch/${roomId}`);
         }
       } catch (error) {
@@ -107,7 +108,7 @@ export function useWarmOnHover(media: Media | (() => Promise<Media | undefined>)
         const target = typeof media === "function" ? await media().catch(() => undefined) : media;
         if (!target || Date.now() - (warmedAt.get(target.videoId) ?? -Infinity) < WARMED_FOR_MS) return;
         warmedAt.set(target.videoId, Date.now());
-        await warm({ token, media: target }).catch(() => warmedAt.delete(target.videoId));
+        await warm({ token, media: target, screen: currentScreen() }).catch(() => warmedAt.delete(target.videoId));
       }, PLAY_INTENT_MS);
     },
     onPointerLeave: () => clearTimeout(timer.current),
@@ -136,7 +137,13 @@ export function useStartParty() {
   return useCallback(
     async (inviteIds: Id<"profiles">[], media?: Media, startAt?: number) => {
       try {
-        const roomId = await createParty({ token, inviteIds, media, startAt: startAt && startAt > 5 ? startAt : 0 });
+        const roomId = await createParty({
+          token,
+          inviteIds,
+          media,
+          startAt: startAt && startAt > 5 ? startAt : 0,
+          screen: currentScreen(),
+        });
         if (media) navigate(`/watch/${roomId}`);
         return roomId;
       } catch (error) {

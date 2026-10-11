@@ -102,6 +102,37 @@ describe("prepared streams", () => {
   });
 });
 
+describe("the screen", () => {
+  const sdrFile = { ...item(0), filename: "Example.S01E02.1080p.WEB-DL.x264.mkv" };
+  const hdrFile = { ...item(1), name: "⚡Addon 2160p", filename: "Example.S01E02.2160p.WEB-DL.HDR.x265.mkv" };
+
+  test("an SDR screen tries the SDR copy first, an HDR one the HDR file", async () => {
+    const sdr = await fixture("eng", [hdrFile, sdrFile]);
+    await sdr.t.action(internal.engine.prepare, { roomId: sdr.roomId, jobId: 1, startAt: 0, screen: "sdr" });
+    // `tried` reports each file's URL number: the SDR file is /0, the HDR one /1.
+    expect(tried()[0]).toBe(0);
+    fetched.length = 0;
+    const hdr = await fixture("eng", [hdrFile, sdrFile]);
+    await hdr.t.action(internal.engine.prepare, { roomId: hdr.roomId, jobId: 1, startAt: 0, screen: "hdr" });
+    expect(tried()[0]).toBe(1);
+  });
+
+  test("a stream prepared for one kind of screen isn't handed to the other", async () => {
+    const { t, roomId } = await fixture("eng");
+    const forHdr = await t.run(async (ctx) => await ctx.db.insert("streams", streamFor("eng|#hdr")));
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0, screen: "sdr" });
+    expect(tried().length).toBeGreaterThan(0);
+    expect((await room(t, roomId))?.streamId).toBeUndefined();
+    const forSdr = await t.run(async (ctx) => await ctx.db.insert("streams", streamFor("eng|#sdr")));
+    await t.run(async (ctx) => { await ctx.db.patch(roomId, { jobId: 2, status: "preparing" }); });
+    fetched.length = 0;
+    await t.action(internal.engine.prepare, { roomId, jobId: 2, startAt: 0, screen: "sdr" });
+    expect(tried()).toEqual([]);
+    expect((await room(t, roomId))?.streamId).toBe(forSdr);
+    expect(forHdr).not.toBe(forSdr);
+  });
+});
+
 describe("streams from earlier", () => {
   const DAY = 24 * 60 * 60 * 1000;
   const torbox = (ok: boolean) => {

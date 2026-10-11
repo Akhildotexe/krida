@@ -6,6 +6,7 @@ import { requireProfile } from "./lib/auth";
 import { fetchSources, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
+import { screenValidator } from "./schema";
 
 const FRESH_MS = 20 * 60 * 1000;
 /** A fetch that hasn't finished by now has died with its action; the next request fetches again. */
@@ -166,8 +167,9 @@ export const listRanked = action({
     season: v.optional(v.number()),
     episode: v.optional(v.number()),
     refresh: v.optional(v.boolean()),
+    screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { token, type, videoId, name, season, episode, refresh }) => {
+  handler: async (ctx, { token, type, videoId, name, season, episode, refresh, screen }) => {
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
@@ -183,6 +185,7 @@ export const listRanked = action({
         episode: episode ?? base.episode,
         audioLang: prefs?.audioLang,
         subLang: prefs?.subLang,
+        screen,
       });
       // Only display fields leave the server; the playback URLs carry account credentials.
       return { options, pick: pick?.index ?? null };
