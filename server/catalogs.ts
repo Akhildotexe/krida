@@ -209,7 +209,7 @@ export function shownRows(): Promise<ShownRow[]> {
 }
 
 async function buildShown(): Promise<ShownRow[]> {
-  const rows = (await allRows()).filter((r) => r.source !== "lang");
+  const rows = await allRows();
   const shown = rows.map((r) => ({ row: r, items: r.items.slice(0, shownCount(r.title)) }));
   const titles = shown.flatMap((s) => s.items);
   const { ratings, trailers } = await ratingsFor(titles, 8);
@@ -261,5 +261,31 @@ export function starterTitles(): Promise<CatalogItem[]> {
         mixed.push(x);
       }
     return (await fromTmdb(mixed)).slice(0, 40);
+  });
+}
+
+/** TMDB's discover filters for a "culture" the recommender tracks: a language, or anime. */
+const discoverFor = (culture: string) =>
+  culture === "anime" ? { with_original_language: "ja", with_genres: 16 } : { with_original_language: culture, without_genres: 16 };
+
+/**
+ * Well-voted and recent popular titles in a language someone watches, as candidates for their picks (never shown as
+ * rows). Catalog rows are mostly English, so a Telugu film fan would otherwise only ever be offered what TMDB's
+ * audience pairs with Telugu films. Kept a day.
+ */
+export function languageRow(culture: string, type: Kind): Promise<CatalogItem[]> {
+  return cached(`lang-row:${culture}:${type}`, (items) => (items.length ? DAY : HOUR), async () => {
+    const year = new Date().getUTCFullYear();
+    const t: TmdbType = type === "movie" ? "movie" : "tv";
+    const dateKey = t === "movie" ? "primary_release_date.gte" : "first_air_date.gte";
+    const ask = (params: Record<string, string | number>) =>
+      tmdb<{ results: TmdbItem[] }>(`/discover/${t}`, { ...discoverFor(culture), include_adult: "false", ...params })
+        .then((b) => b.results)
+        .catch(() => [] as TmdbItem[]);
+    const lists = await Promise.all([
+      ...[1, 2, 3].map((page) => ask({ sort_by: "vote_count.desc", "vote_average.gte": 6.5, [dateKey]: `${year - 25}-01-01`, page })),
+      ...[1, 2].map((page) => ask({ sort_by: "popularity.desc", "vote_count.gte": 25, "vote_average.gte": 6.3, [dateKey]: `${year - 4}-01-01`, page })),
+    ]);
+    return (await fromTmdb(lists.flat().map((r) => ({ r, t })))).slice(0, 100);
   });
 }

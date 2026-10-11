@@ -1,6 +1,6 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { publicProfile, requireProfile } from "./lib/auth";
@@ -10,7 +10,7 @@ import { ensureRatings, infoFor, langsFor, similarFor, type SimilarEntry } from 
 import { scoreOf } from "./lib/ratings";
 import { mapLimit } from "../shared/tmdb";
 import type { Ratings } from "../shared/mdblist";
-import { catalogItemValidator, recItemValidator, seedValidator } from "./schema";
+import { catalogItemValidator, recItemValidator, seedValidator, tasteValidator } from "./schema";
 
 /**
  * Netflix-style rows from what each person actually watches.
@@ -735,34 +735,77 @@ export const putMeta = internalMutation({
   },
 });
 
+const builtRowValidator = v.object({
+  kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
+  title: v.string(),
+  seedId: v.optional(v.string()),
+  seed: v.optional(seedValidator),
+  genres: v.optional(v.array(v.string())),
+  langs: v.optional(v.array(v.string())),
+  items: v.array(recItemValidator),
+});
+type Built = typeof builtRowValidator.type;
+
+/** JSON with keys in a fixed order, so a stored row compares equal to the same row built again. */
+const stable = (x: unknown): string =>
+  Array.isArray(x) ? `[${x.map(stable).join(",")}]`
+    : x && typeof x === "object" ? `{${Object.keys(x).filter((k) => (x as Record<string, unknown>)[k] !== undefined).sort()
+      .map((k) => `${JSON.stringify(k)}:${stable((x as Record<string, unknown>)[k])}`).join(",")}}`
+      : JSON.stringify(x);
+
+/**
+ * Replaces a profile's rows. Unchanged picks aren't rewritten, so Home doesn't fetch the same rows again; only the taste
+ * row's time (and digest) moves, which says when they were last worked out.
+ */
+async function storeRows(ctx: MutationCtx, profileId: Id<"profiles">, rows: Built[], digest?: string) {
+  const old = (await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", profileId)).collect()).sort((a, b) => a.order - b.order);
+  const now = Date.now();
+  const fields = (r: Built) => stable([r.kind, r.title, r.seedId, r.seed, r.genres, r.langs, r.items]);
+  if (old.length === rows.length && rows.every((r, i) => fields(old[i]) === fields(r))) {
+    const taste = old.find((o) => o.kind === "taste");
+    if (taste) await ctx.db.patch(taste._id, { computedAt: now, digest });
+    return;
+  }
+  for (const o of old) await ctx.db.delete(o._id);
+  for (const [order, r] of rows.entries()) await ctx.db.insert("recs", { profileId, ...r, order, computedAt: now, ...(r.kind === "taste" ? { digest } : {}) });
+}
+
 export const store = internalMutation({
-  args: {
-    profileId: v.id("profiles"),
-    rows: v.array(
-      v.object({
-        kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
-        title: v.string(),
-        seedId: v.optional(v.string()),
-        seed: v.optional(seedValidator),
-        genres: v.optional(v.array(v.string())),
-        langs: v.optional(v.array(v.string())),
-        items: v.array(recItemValidator),
-      }),
-    ),
+  args: { profileId: v.id("profiles"), rows: v.array(builtRowValidator) },
+  handler: async (ctx, { profileId, rows }) => await storeRows(ctx, profileId, rows),
+});
+
+/**
+ * Saves the rows the recommender worked out for this profile (POST /api/recs) and the taste they came from, which the
+ * others' "For you and…" rows use.
+ */
+export const save = mutation({
+  args: { token: v.string(), rows: v.array(builtRowValidator), taste: tasteValidator, digest: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token, rows, taste, digest }) => {
+    const me = await requireProfile(ctx, token);
+    if (rows.length > 12 || rows.some((r) => r.items.length > 30)) throw new ConvexError("Too many rows");
+    await storeRows(ctx, me._id, rows, digest);
+    const kept = await ctx.db.query("tastes").withIndex("by_profile", (q) => q.eq("profileId", me._id)).first();
+    if (kept?.digest === digest) return null;
+    if (kept) await ctx.db.replace(kept._id, { profileId: me._id, taste, digest, at: Date.now() });
+    else await ctx.db.insert("tastes", { profileId: me._id, taste, digest, at: Date.now() });
+    return null;
   },
-  handler: async (ctx, { profileId, rows }) => {
-    const old = await ctx.db
-      .query("recs")
-      .withIndex("by_profile", (q) => q.eq("profileId", profileId))
-      .collect();
-    // Unchanged picks aren't rewritten, so Home doesn't fetch the same rows again.
-    const same = (o: (typeof old)[number], r: (typeof rows)[number]) =>
-      JSON.stringify([o.kind, o.title, o.seedId, o.seed, o.genres, o.langs, o.items]) === JSON.stringify([r.kind, r.title, r.seedId, r.seed, r.genres, r.langs, r.items]);
-    const ordered = [...old].sort((a, b) => a.order - b.order);
-    if (ordered.length === rows.length && rows.every((r, i) => same(ordered[i], r))) return;
-    for (const o of old) await ctx.db.delete(o._id);
-    const now = Date.now();
-    for (const [order, r] of rows.entries()) await ctx.db.insert("recs", { profileId, ...r, order, computedAt: now });
+});
+
+/** The other profiles' tastes, for this profile's "For you and…" rows. Asked once per recompute. */
+export const others = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const me = await requireProfile(ctx, token);
+    const out = [];
+    for (const p of await ctx.db.query("profiles").collect()) {
+      if (p._id === me._id || p.expiresAt !== undefined) continue;
+      const kept = await ctx.db.query("tastes").withIndex("by_profile", (q) => q.eq("profileId", p._id)).first();
+      if (kept) out.push({ name: p.name, taste: kept.taste });
+    }
+    return out;
   },
 });
 
@@ -812,10 +855,14 @@ export const rows = query({
       .query("connections")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl"))
       .first();
+    const tasteRow = recs.find((r) => r.kind === "taste");
     return {
       rows,
       // The genres this profile watches most, for the genre rows; null until picks have learned them.
-      taste: recs.find((r) => r.kind === "taste")?.genres ?? null,
+      taste: tasteRow?.genres ?? null,
+      // When these were worked out, and from which taste, so the browser knows when to work them out again.
+      computedAt: tasteRow?.computedAt ?? 0,
+      digest: tasteRow?.digest ?? null,
       hidden: me.prefs.hiddenRows ?? [],
       order: me.prefs.rowOrder ?? [],
       coldStart: !personal && !simkl,

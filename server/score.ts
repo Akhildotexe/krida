@@ -1,3 +1,4 @@
+import { franchise } from "../shared/franchise.js";
 import type { Ratings } from "../shared/mdblist.js";
 import type { CatalogItem, RecItem } from "./meta.js";
 import type { SimilarEntry } from "./titles.js";
@@ -26,15 +27,6 @@ const overlap = (a: string[], b: string[]) => {
   return Math.min(1, b.filter((x) => sa.has(x)).length / 2);
 };
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
-
-/** "Attack on Titan the Movie: The Last Attack" and "Attack on Titan: Crimson Bow and Arrow" are one franchise. */
-export const franchise = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9: ]+/g, " ")
-    .split(/:| the movie| movie | season \d| part \d| \d+(?:st|nd|rd|th) season/)[0]
-    .replace(/\s+/g, " ")
-    .trim();
 
 /** One title per franchise, so a row isn't three recap films of the same show. */
 export function onePerFranchise<T extends { item: CatalogItem }>(ranked: T[], taken = new Set<string>()) {

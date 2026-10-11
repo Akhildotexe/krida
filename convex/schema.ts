@@ -82,6 +82,19 @@ export const seedValidator = v.object({
   id: v.string(), name: v.string(), loved: v.boolean(), type: v.optional(v.union(v.literal("movie"), v.literal("series"))), poster: v.optional(v.string()),
 });
 
+const kindValidator = v.union(v.literal("movie"), v.literal("series"));
+
+/** A profile's taste as the recommender reads it (shared/taste.ts), worked out in its browser. */
+export const tasteValidator = v.object({
+  seeds: v.array(v.object({
+    id: v.string(), type: kindValidator, weight: v.number(), seen: v.boolean(), loved: v.boolean(),
+    name: v.optional(v.string()), imdb: v.optional(v.string()),
+  })),
+  exclude: v.array(v.string()),
+  disliked: v.array(v.object({ id: v.string(), type: kindValidator })),
+  seenFranchises: v.array(v.string()),
+});
+
 export const ratingsValidator = v.object({
   score: v.optional(v.number()),
   imdb: v.optional(v.number()),
@@ -224,7 +237,13 @@ export default defineSchema({
     items: v.array(recItemValidator),
     order: v.number(),
     computedAt: v.number(),
+    // On the taste row: the digest of the taste these rows were computed from (shared/taste.ts).
+    digest: v.optional(v.string()),
   }).index("by_profile", ["profileId", "order"]),
+
+  // Each profile's taste from its last recompute, for the "For you and…" rows of the others.
+  tastes: defineTable({ profileId: v.id("profiles"), taste: tasteValidator, digest: v.string(), at: v.number() })
+    .index("by_profile", ["profileId"]),
 
   // Ratings and ids for a title from MDBList and TMDB, and the titles TMDB says its fans also liked.
   titleInfo: defineTable({

@@ -1,9 +1,10 @@
 /*
- * Krida's public-data endpoints (/api/*): titles, ratings, search, catalogs and trailers, which are the same for
+ * Krida's endpoints on Vercel (/api/*). Most are public data (titles, ratings, search, catalogs, trailers), the same for
  * everyone. Answers are kept by Vercel's CDN, so a repeat costs no function run at all, and they never touch Convex.
  */
 
 export class BadRequest extends Error {}
+export class Unauthorized extends Error {}
 
 type Caching = {
   /** Seconds Vercel's CDN keeps the answer, and how long after that it may still serve it while refreshing. */
@@ -24,7 +25,7 @@ export function json(body: unknown, { cdn, stale = cdn, browser = 0 }: Caching):
 
 const fail = (status: number, message: string) => Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 
-/** A GET endpoint: its query string in, a cached answer (`json`) out. Failures are never cached. */
+/** An endpoint: its query string (and request) in, an answer out (`json` for a cached one). Failures are never cached. */
 export function endpoint(handle: (params: URLSearchParams, request: Request) => Promise<Response>) {
   return {
     async fetch(request: Request) {
@@ -33,6 +34,7 @@ export function endpoint(handle: (params: URLSearchParams, request: Request) => 
         return await handle(new URL(request.url).searchParams, request);
       } catch (error) {
         if (error instanceof BadRequest) return fail(400, error.message);
+        if (error instanceof Unauthorized) return fail(401, error.message);
         console.error(new URL(request.url).pathname, error);
         return fail(502, "Couldn't reach the service behind this. Try again in a moment.");
       }
