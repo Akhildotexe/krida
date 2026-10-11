@@ -140,3 +140,28 @@ describe("party chat", () => {
     expect(list.map((m) => m.createdAt)).toEqual([...list.map((m) => m.createdAt)].sort((a, b) => a - b));
   });
 });
+
+describe("screens in the party", () => {
+  const prepared = (t: Awaited<ReturnType<typeof party>>["t"]) =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect())
+        .filter((f) => f.name.includes("prepare"))
+        .map((f) => (f.args[0] as { screen?: string }).screen),
+    );
+
+  test("one SDR screen among them gets everyone an SDR copy, which looks right on both", async () => {
+    const { t, roomId } = await party();
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true, screen: "hdr" });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true, screen: "sdr" });
+    await t.mutation(api.rooms.playNow, { token: "host", roomId, media: dune });
+    expect(await prepared(t)).toEqual(["sdr"]);
+  });
+
+  test("all on HDR screens keep HDR; someone browsing elsewhere doesn't count", async () => {
+    const { t, roomId } = await party();
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true, screen: "hdr" });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: false, screen: "sdr" });
+    await t.mutation(api.rooms.playNow, { token: "host", roomId, media: dune });
+    expect(await prepared(t)).toEqual(["hdr"]);
+  });
+});

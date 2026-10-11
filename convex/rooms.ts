@@ -3,7 +3,8 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx } fr
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
-import { mediaValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
+import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
+import type { Screen } from "./lib/rank";
 import { INVITE_TTL_MS } from "./invites";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
@@ -42,13 +43,20 @@ export function mediaTitle(media: Media) {
     : media.name;
 }
 
-async function upsertMember(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id<"profiles">, watching = true) {
+async function upsertMember(
+  ctx: MutationCtx,
+  roomId: Id<"rooms">,
+  profileId: Id<"profiles">,
+  watching = true,
+  screen?: Screen,
+) {
   const now = Date.now();
   const member = await ctx.db
     .query("roomMembers")
     .withIndex("by_room_profile", (q) => q.eq("roomId", roomId).eq("profileId", profileId))
     .first();
-  if (member) await ctx.db.patch(member._id, { left: false, swept: false, lastSeenAt: now, watching });
+  if (member)
+    await ctx.db.patch(member._id, { left: false, swept: false, lastSeenAt: now, watching, ...(screen ? { screen } : {}) });
   else
     await ctx.db.insert("roomMembers", {
       roomId,
@@ -59,6 +67,7 @@ async function upsertMember(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id
       position: 0,
       watching,
       left: false,
+      screen,
     });
 }
 
@@ -87,6 +96,22 @@ async function presentMembers(ctx: MutationCtx, roomId: Id<"rooms">) {
     .withIndex("by_room", (q) => q.eq("roomId", roomId))
     .collect();
   return rows.filter((m) => !m.left && (m.watching ?? true) && now - m.lastSeenAt < PRESENT_MS);
+}
+
+/**
+ * The screen to pick a stream for: SDR if anyone here, or whoever asked, is on one. An SDR picture looks right on
+ * an HDR screen; an HDR one comes out dark on SDR. Unknown when nobody has said (older tabs).
+ */
+async function screenFor(ctx: MutationCtx, roomId: Id<"rooms">, by?: Id<"profiles">): Promise<Screen | undefined> {
+  const now = Date.now();
+  const rows = await ctx.db
+    .query("roomMembers")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  const screens = rows
+    .filter((m) => m.profileId === by || (!m.left && (m.watching ?? true) && now - m.lastSeenAt < PRESENT_MS))
+    .map((m) => m.screen);
+  return screens.includes("sdr") ? "sdr" : screens.includes("hdr") ? "hdr" : undefined;
 }
 
 /** End a room: everyone out, pending invites cancelled. */
@@ -176,6 +201,7 @@ async function startJob(
     index: args.index,
     key: args.key,
     startAt: args.startAt,
+    screen: await screenFor(ctx, room._id, args.by),
   });
 }
 
@@ -207,11 +233,12 @@ export const create = mutation({
     sourceIndex: v.optional(v.number()),
     // The picked source's key; positions shift when the list is fetched again.
     sourceKey: v.optional(v.string()),
+    screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey }) => {
+  handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey, screen }) => {
     const profile = await requireProfile(ctx, token);
     const roomId = await newRoom(ctx, profile._id, "solo", media);
-    await upsertMember(ctx, roomId, profile._id);
+    await upsertMember(ctx, roomId, profile._id, true, screen);
     await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, key: sourceKey, startAt, by: profile._id });
     return roomId;
   },
@@ -224,12 +251,13 @@ export const createParty = mutation({
     media: v.optional(mediaValidator),
     startAt: v.optional(v.number()),
     inviteIds: v.array(v.id("profiles")),
+    screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { token, media, startAt = 0, inviteIds }) => {
+  handler: async (ctx, { token, media, startAt = 0, inviteIds, screen }) => {
     const profile = await requireProfile(ctx, token);
     const roomId = await newRoom(ctx, profile._id, "party", media);
     await leaveOtherParties(ctx, profile._id, roomId);
-    await upsertMember(ctx, roomId, profile._id);
+    await upsertMember(ctx, roomId, profile._id, true, screen);
     await event(ctx, roomId, profile._id, "started the party");
     if (media) await startJob(ctx, (await ctx.db.get(roomId))!, { startAt, by: profile._id });
     const now = Date.now();
@@ -431,8 +459,9 @@ export const heartbeat = mutation({
     buffering: v.optional(v.boolean()),
     // Optional so tabs still running the previous version keep their presence.
     watching: v.optional(v.boolean()),
+    screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { token, roomId, position, buffering, watching = true }) => {
+  handler: async (ctx, { token, roomId, position, buffering, watching = true, screen }) => {
     const profile = await requireProfile(ctx, token);
     const member = await ctx.db
       .query("roomMembers")
@@ -452,6 +481,7 @@ export const heartbeat = mutation({
       lastSeenAt: now,
       watching,
       ...(position !== undefined ? { position } : {}),
+      ...(screen ? { screen } : {}),
       buffering: watching ? (buffering ?? false) : false,
     });
     // Someone in the lobby or the player keeps the party alive; browsing elsewhere doesn't.
@@ -623,7 +653,11 @@ export const setNext = mutation({
       lastActiveAt: now,
     });
     // Get it ready now, so it starts at once when its turn comes.
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
+    await ctx.scheduler.runAfter(0, internal.engine.warm, {
+      media,
+      profileId: profile._id,
+      screen: await screenFor(ctx, roomId, profile._id),
+    });
     await event(ctx, roomId, profile._id, `lined up ${mediaTitle(media)} for after this`);
   },
 });
@@ -676,7 +710,11 @@ export const suggest = mutation({
       if (list.length >= SUGGESTION_LIMIT) throw new ConvexError({ code: "INVALID", message: "The table is full" });
       const item = { id: randomHex(6), media, by: profile._id, inIds: [profile._id], createdAt: Date.now() };
       await ctx.db.patch(roomId, { suggestions: [...list, item], lastActiveAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
+      await ctx.scheduler.runAfter(0, internal.engine.warm, {
+        media,
+        profileId: profile._id,
+        screen: await screenFor(ctx, roomId, profile._id),
+      });
       await event(ctx, roomId, profile._id, `suggested ${mediaTitle(media)}`);
     }
     await maybeStart(ctx, roomId);
@@ -833,10 +871,20 @@ export const cancelSwitch = mutation({
 
 /** Prepare what's likely next: the next episode while the current one plays, or a title whose Play the pointer rests on. */
 export const warm = mutation({
-  args: { token: v.string(), media: mediaValidator },
-  handler: async (ctx, { token, media }) => {
+  // From the player, the room it's for: then it's ready for everyone's screens there, not just this one.
+  args: {
+    token: v.string(),
+    media: mediaValidator,
+    screen: v.optional(screenValidator),
+    roomId: v.optional(v.id("rooms")),
+  },
+  handler: async (ctx, { token, media, screen, roomId }) => {
     const profile = await requireProfile(ctx, token);
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
+    await ctx.scheduler.runAfter(0, internal.engine.warm, {
+      media,
+      profileId: profile._id,
+      screen: roomId ? await screenFor(ctx, roomId, profile._id) : screen,
+    });
   },
 });
 
@@ -989,7 +1037,11 @@ export const queueAdd = mutation({
     const item = { id: randomHex(6), media, addedBy: profile._id, addedAt: Date.now() };
     await ctx.db.patch(roomId, { queue: [...queue, item], next: room.next ?? queue[0] ?? item, lastActiveAt: Date.now() });
     // Get it ready now, so playing it later starts at once.
-    await ctx.scheduler.runAfter(0, internal.engine.warm, { media, profileId: profile._id });
+    await ctx.scheduler.runAfter(0, internal.engine.warm, {
+      media,
+      profileId: profile._id,
+      screen: await screenFor(ctx, roomId, profile._id),
+    });
     await event(ctx, roomId, profile._id, `added ${mediaTitle(media)} to Up next`);
     return true;
   },

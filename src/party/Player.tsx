@@ -25,6 +25,7 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
+import { currentScreen } from "../lib/screen";
 import { useAuthed } from "../lib/session";
 import { useUpdateProfile } from "../lib/profile";
 import { art } from "../lib/cinemeta";
@@ -284,7 +285,14 @@ export function Player({
   useEffect(() => {
     const beat = () => {
       if (!video) return;
-      void heartbeat({ token, roomId: room._id, position: video.currentTime, buffering, watching: true }).catch(() => {});
+      void heartbeat({
+        token,
+        roomId: room._id,
+        position: video.currentTime,
+        buffering,
+        watching: true,
+        screen: currentScreen(),
+      }).catch(() => {});
     };
     beat();
     const id = setInterval(beat, 5000);
@@ -453,8 +461,8 @@ export function Player({
   useEffect(() => {
     if (upNext.kind !== "episode" || time < 60 || warmed.current === upNext.media.videoId) return;
     warmed.current = upNext.media.videoId;
-    void warmNext({ token, media: upNext.media }).catch(() => {});
-  }, [upNext, time, token, warmNext]);
+    void warmNext({ token, media: upNext.media, roomId: room._id }).catch(() => {});
+  }, [upNext, time, token, warmNext, room._id]);
 
   const remaining = duration - time;
   // Once credits are reached, their last second must not restart the countdown.

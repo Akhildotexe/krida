@@ -4,12 +4,13 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { createStream, fetchSegments, resolveToTorbox, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
-import { contextFor, rankSources, sourceKey, type RankContext } from "./lib/rank";
+import { contextFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { loadSources } from "./sources";
-import { introValidator, mediaValidator, sourceSummaryValidator } from "./schema";
+import { introValidator, mediaValidator, screenValidator, sourceSummaryValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
-type Languages = { audioLang?: string; subLang?: string };
+/** Who a stream is picked for: their language settings and their screen. */
+type Viewer = { audioLang?: string; subLang?: string; screen?: Screen };
 /** Which source to play: its key (current pickers), its list position (older tabs), or neither for Krida's pick. */
 type Choice = { index?: number; key?: string };
 
@@ -46,24 +47,27 @@ function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice) 
   return [at, ...copies.filter((i) => i !== at)].slice(0, AUTO_TRIES);
 }
 
-/** The language settings of whoever asked; they change Krida's pick. */
-async function languagesOf(ctx: ActionCtx, profileId?: Id<"profiles">): Promise<Languages> {
+/** The language settings of whoever asked, and the screen it's for; they change Krida's pick. */
+async function viewerOf(ctx: ActionCtx, profileId?: Id<"profiles">, screen?: Screen): Promise<Viewer> {
   const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
-  return { audioLang: prefs?.audioLang, subLang: prefs?.subLang };
+  return { audioLang: prefs?.audioLang, subLang: prefs?.subLang, screen };
 }
 
-/** Streams are only reused for the same languages: "" (none) or "eng|jpn". */
-const languageKey = ({ audioLang, subLang }: Languages) =>
-  audioLang || subLang ? `${audioLang ?? ""}|${subLang ?? ""}` : "";
+/**
+ * Streams are only reused for the same languages and screen: "" (none), "eng|jpn", "eng|#sdr". Older tabs send no
+ * screen and keep the keys they had.
+ */
+const rankKey = ({ audioLang, subLang, screen }: Viewer) =>
+  (audioLang || subLang ? `${audioLang ?? ""}|${subLang ?? ""}` : "") + (screen ? `#${screen}` : "");
 
-/** Ranking context for a room: the episode, plus the language settings of whoever asked for it. */
-function rankContext(media: Media, languages: Languages): RankContext {
+/** Ranking context for a room: the episode, plus the languages and screen of whoever it's for. */
+function rankContext(media: Media, viewer: Viewer): RankContext {
   return {
     ...contextFor(media.type, media.videoId),
     name: media.name,
     ...(media.season !== undefined ? { season: media.season } : {}),
     ...(media.episode !== undefined ? { episode: media.episode } : {}),
-    ...languages,
+    ...viewer,
   };
 }
 
@@ -84,14 +88,14 @@ async function buildStream(
   ctx: ActionCtx,
   media: Media,
   choice: Choice,
-  languages: Languages,
+  viewer: Viewer,
   step: (text: string) => Promise<void> = async () => {},
 ): Promise<Doc<"streams">> {
   await step("Finding sources…");
   const items = await loadSources(ctx, media.type, media.videoId);
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
-  const candidates = chosenCandidates(items, rankContext(media, languages), choice);
+  const candidates = chosenCandidates(items, rankContext(media, viewer), choice);
 
   let lastError: unknown;
   for (const i of candidates) {
@@ -119,7 +123,7 @@ async function buildStream(
         videoId: media.videoId,
         sourceIndex: i,
         sourceKey: sourceKey(item),
-        rankedFor: languageKey(languages),
+        rankedFor: rankKey(viewer),
         source: {
           addon: info.addon,
           resolution: info.resolution,
@@ -147,17 +151,18 @@ async function restartStream(ctx: ActionCtx, stream: Doc<"streams">, step: (text
 }
 
 /**
- * Krida's pick for an episode in these languages: a stream prepared earlier (restarted if it's been a while), the
- * one being prepared right now, or a new one. One build per episode and languages at a time, so a warm-up and a press of Play never hand the same
+ * Krida's pick for an episode in these languages on this kind of screen: a stream prepared earlier (restarted if it's
+ * been a while), the one being prepared right now, or a new one. One build per episode and viewer at a time, so a
+ * warm-up and a press of Play never hand the same
  * file to TorBox twice. Without `step` (a warm-up), it leaves a build already under way alone.
  */
 async function sharedStream(
   ctx: ActionCtx,
   media: Media,
-  languages: Languages,
+  viewer: Viewer,
   step?: (text: string) => Promise<void>,
 ): Promise<{ stream: Doc<"streams">; warm: boolean } | null> {
-  const key = { videoId: media.videoId, rankedFor: languageKey(languages) };
+  const key = { videoId: media.videoId, rankedFor: rankKey(viewer) };
   let claimId: Id<"streamBuilds">;
   let earlier: Doc<"streams"> | null;
   for (;;) {
@@ -184,7 +189,7 @@ async function sharedStream(
         console.warn(`restarting ${media.videoId} failed, finding it again`, error instanceof Error ? error.message : error);
       }
     }
-    return { stream: await buildStream(ctx, media, {}, languages, report), warm: false };
+    return { stream: await buildStream(ctx, media, {}, viewer, report), warm: false };
   } finally {
     await ctx.runMutation(internal.engine.releaseBuild, { ...key, claimId });
   }
@@ -198,8 +203,10 @@ export const prepare = internalAction({
     // The picked file's `sourceKey`, which survives the list being fetched again in a new order.
     key: v.optional(v.string()),
     startAt: v.number(),
+    // The screens in the room: SDR if anyone's is (see rooms.screenFor).
+    screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { roomId, jobId, index, key }) => {
+  handler: async (ctx, { roomId, jobId, index, key, screen }) => {
     const room = await ctx.runQuery(internal.rooms.getInternal, { roomId });
     if (!room || room.jobId !== jobId || !room.media) return;
     const media = room.media;
@@ -209,12 +216,12 @@ export const prepare = internalAction({
     };
 
     try {
-      const languages = await languagesOf(ctx, room.requestedBy);
+      const viewer = await viewerOf(ctx, room.requestedBy, screen);
       // Something already prepared ahead of time (queued, or the next episode) starts at once.
       const { stream, warm } =
         index === undefined && key === undefined
-          ? (await sharedStream(ctx, media, languages, step))!
-          : { stream: await buildStream(ctx, media, { index, key }, languages, step), warm: false };
+          ? (await sharedStream(ctx, media, viewer, step))!
+          : { stream: await buildStream(ctx, media, { index, key }, viewer, step), warm: false };
       const streamId = stream._id;
       if (warm) {
         console.log(`prepared ${media.videoId} from a warm stream`);
@@ -248,11 +255,11 @@ export const prepare = internalAction({
 
 /** Prepare a stream before anyone asks for it, so switching to it is instant. */
 export const warm = internalAction({
-  // Ranked for this profile's languages; without one (older callers), for none.
-  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")) },
-  handler: async (ctx, { media, profileId }) => {
+  // Ranked for this profile's languages and screen; without them (older callers), for none.
+  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")), screen: v.optional(screenValidator) },
+  handler: async (ctx, { media, profileId, screen }) => {
     try {
-      await sharedStream(ctx, media, await languagesOf(ctx, profileId));
+      await sharedStream(ctx, media, await viewerOf(ctx, profileId, screen));
     } catch (error) {
       // Nothing waits on a warm-up; the real request will try again and report any problem.
       console.warn(`warm ${media.videoId} failed`, error instanceof Error ? error.message : error);
@@ -261,7 +268,7 @@ export const warm = internalAction({
 });
 
 /**
- * A recent stream for this episode ranked for these languages, or else the right to build one now, with the last
+ * A recent stream for this episode ranked for this viewer, or else the right to build one now, with the last
  * stream from the past month to restart first.
  */
 export const claimBuild = internalMutation({

@@ -15,6 +15,7 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
+import { currentScreen } from "../lib/screen";
 import { useAuthed } from "../lib/session";
 import { episodeLabel, formatSize, plural } from "../lib/format";
 import { errorMessage, type Media } from "../lib/play";
@@ -58,6 +59,7 @@ export function SourcesSheet({
       season: media.season,
       episode: media.episode,
       refresh,
+      screen: currentScreen(),
     }).then(
       (data) => setState({ key, data, loading: false }),
       (error) => setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false }),
@@ -602,7 +604,10 @@ function SourceDetails({
       <>
         H.264 with stereo sound. {speedText(o)}
         {o.dvOnly && " Dolby Vision without HDR10, so colors can look off."}
-        {!o.dvOnly && o.hdr.length > 0 && " HDR is kept in 8-bit, so dark scenes can band."}
+        {!o.dvOnly && o.hdr.length > 0 &&
+          (currentScreen() === "hdr"
+            ? " HDR is kept in 8-bit, so dark scenes can band."
+            : " This screen isn’t showing HDR, so it plays darker than an SDR copy.")}
       </>,
     ],
     [

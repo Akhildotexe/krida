@@ -5,6 +5,7 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence } from "motion/react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
+import { currentScreen } from "../lib/screen";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
 import { episodeLabel } from "../lib/format";
@@ -124,7 +125,7 @@ function Room({ room }: { room: RoomData }) {
   const playing = room.status === "ready" && !!room.stream;
   useEffect(() => {
     if (playing) return;
-    const beat = () => void heartbeat({ token, roomId: room._id, watching: true }).catch(() => {});
+    const beat = () => void heartbeat({ token, roomId: room._id, watching: true, screen: currentScreen() }).catch(() => {});
     beat();
     const id = setInterval(beat, 5000);
     return () => clearInterval(id);

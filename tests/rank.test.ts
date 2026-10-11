@@ -75,3 +75,31 @@ describe("rankSources", () => {
     expect(sourceKey(a)).not.toBe(sourceKey(b));
   });
 });
+
+describe("the screen it plays on", () => {
+  const file = (filename: string, resolution: string) => ({ name: `⚡Addon ${resolution}`, description: "", filename, size: 8e9 });
+  const hdr4k = file("Movie.2021.2160p.BluRay.HDR.x265.mkv", "2160p");
+  const sdr1080 = file("Movie.2021.1080p.BluRay.x264.mkv", "1080p");
+  const movie = { type: "movie" as const };
+  const picked = (screen?: "sdr" | "hdr") => rankSources([hdr4k, sdr1080], { ...movie, screen }).pick?.filename;
+
+  test("an SDR screen gets an SDR copy over a sharper HDR one, which the browser would show dark", () => {
+    expect(picked("sdr")).toBe(sdr1080.filename);
+  });
+
+  test("an HDR screen, or one that hasn't said, keeps the sharper HDR file", () => {
+    expect(picked("hdr")).toBe(hdr4k.filename);
+    expect(picked(undefined)).toBe(hdr4k.filename);
+  });
+
+  test("an HDR screen prefers HDR between copies that are otherwise alike", () => {
+    const sdr4k = file("Movie.2021.2160p.BluRay.x265.mkv", "2160p");
+    expect(rankSources([sdr4k, hdr4k], { ...movie, screen: "hdr" }).pick?.filename).toBe(hdr4k.filename);
+    expect(rankSources([hdr4k, sdr4k], { ...movie, screen: "sdr" }).pick?.filename).toBe(sdr4k.filename);
+  });
+
+  test("HLG counts as HDR", () => {
+    const [hlg] = rankSources([file("Show.S01E01.2160p.iP.WEB-DL.HLG.HEVC.mkv", "2160p")], movie).options;
+    expect(hlg.hdr).toEqual(["HLG"]);
+  });
+});

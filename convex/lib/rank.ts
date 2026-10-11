@@ -15,7 +15,11 @@ export type RankContext = {
   /** Profile preferences as ISO 639-2 codes ("eng", "jpn"). */
   audioLang?: string;
   subLang?: string;
+  /** Whether the screen it plays on is showing HDR right now; unknown for older clients. */
+  screen?: Screen;
 };
+
+export type Screen = "sdr" | "hdr";
 
 export type SourceOption = Omit<SourceInfo, "path"> & {
   /** Position in the stored list of the copy to play (a cached one when there is one). It shifts when the list is
@@ -129,6 +133,7 @@ const RES_POINTS: Record<string, number> = { "2160p": 30, "1440p": 27, "1080p": 
 const QUALITY_POINTS: Record<string, number> = {
   Remux: 8, BluRay: 6, "WEB-DL": 5, WEB: 4, WEBRip: 3, HDRip: 2, HDTV: 1, DVD: 0, CAM: -30,
 };
+const HDR_ON_SDR = 14;
 const BITRATE_CAP: Record<string, number> = { "2160p": 30, "1440p": 35, "1080p": 40, "720p": 15, SD: 6 };
 
 function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number, ctx: RankContext) {
@@ -144,6 +149,10 @@ function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number
   else if (o.speed === "unknown") score -= 8;
   if (o.upscale) score -= 10;
   if (o.dvOnly) score -= 6;
+  // TorBox keeps HDR as HDR (in 8 bits). A screen showing HDR gets its light; on any other the browser squeezes
+  // it into SDR, darker and duller than an SDR copy, so one a step lower in resolution is still the better picture.
+  if (o.hdr.length > 0 && ctx.screen === "sdr") score -= HDR_ON_SDR;
+  else if (o.hdr.length > 0 && ctx.screen === "hdr" && !o.dvOnly) score += 3;
   if (o.mismatch) score -= 40;
   const audio = languageFor(ctx.audioLang);
   if (audio && o.languages.length) {

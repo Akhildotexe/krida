@@ -1,0 +1,8 @@
+import type { Screen } from "../../convex/lib/rank";
+
+/**
+ * Whether this screen is showing HDR right now: false on an SDR screen, and on an HDR one with HDR switched off in
+ * the system. TorBox keeps HDR files in HDR, which the browser squeezes into SDR darker and duller, so Krida picks
+ * an SDR copy for these. Read at each call, since a window can move to another screen.
+ */
+export const currentScreen = (): Screen => (matchMedia("(dynamic-range: high)").matches ? "hdr" : "sdr");
