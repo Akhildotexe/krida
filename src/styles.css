@@ -513,6 +513,16 @@ html[data-dock] {
   }
 }
 
+/* The playing source's bars rise and fall. Scale, not height, so the compositor runs it. */
+@keyframes playing-bar {
+  from {
+    scale: 1 0.3;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Folds still fade and blur, but don't slide. */
   .fold,

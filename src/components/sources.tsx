@@ -3,14 +3,13 @@ import { useAction } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   ArrowClockwiseIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   CaretDownIcon,
   CheckIcon,
   FilmSlateIcon,
-  HourglassMediumIcon,
-  LightningIcon,
   PlayIcon,
   SparkleIcon,
-  SpeakerHighIcon,
   SubtitlesIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
@@ -92,6 +91,7 @@ export function SourcesSheet({
       <SourcesPanel
         key={state.key}
         state={state}
+        art={media?.background}
         currentIndex={currentIndex}
         currentKey={currentKey}
         onPick={onPick}
@@ -104,23 +104,19 @@ export function SourcesSheet({
 /** Everything inside the sheet, driven only by props. */
 export function SourcesPanel({
   state,
+  art,
   currentIndex,
   currentKey,
   onPick,
   onRetry,
 }: {
   state: SourcesState;
+  /** The title's backdrop, behind Krida's pick. */
+  art?: string;
   onPick: Pick;
   onRetry: () => void;
 } & Current) {
-  if (state.loading || (!state.data && !state.error)) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-12 text-fg-muted">
-        <Spinner />
-        <p className="text-body">Asking AIOStreams for cached sources…</p>
-      </div>
-    );
-  }
+  if (state.loading || (!state.data && !state.error)) return <Loading />;
   if (state.error) {
     return (
       <EmptyState
@@ -142,7 +138,9 @@ export function SourcesPanel({
       />
     );
   }
-  return <SourceList data={state.data!} currentIndex={currentIndex} currentKey={currentKey} onPick={onPick} />;
+  return (
+    <SourceList data={state.data!} art={art} currentIndex={currentIndex} currentKey={currentKey} onPick={onPick} />
+  );
 }
 
 // ---------- labels
@@ -150,6 +148,13 @@ export function SourcesPanel({
 const RES_ORDER = ["2160p", "1440p", "1080p", "720p", "SD"];
 const resKey = (o: SourceOption) => o.resolution ?? "other";
 const resLabel = (r?: string) => (r === "2160p" ? "4K" : (r ?? "Unknown"));
+/** Sharpest first; files without a listed resolution last. */
+const resRank = (o: SourceOption) => {
+  const i = RES_ORDER.indexOf(o.resolution ?? "");
+  return i < 0 ? RES_ORDER.length : i;
+};
+const hdrName = (o: SourceOption) => (o.hdr.includes("DV") ? "Dolby Vision" : o.hdr[0]);
+const hdrTag = (o: SourceOption) => (o.hdr.includes("DV") ? "DV" : o.hdr.length ? "HDR" : undefined);
 const GROUPS = ["Multi", "Dual Audio", "Dubbed"];
 const realLanguages = (o: SourceOption) => o.languages.filter((l) => !GROUPS.includes(l));
 
@@ -169,16 +174,14 @@ function subsLabel(o: SourceOption) {
   return `${o.subtitles[0]} +${o.subtitles.length - 1}`;
 }
 
+/** The fullest sound a file has, e.g. "5.1" when it also has a stereo track. */
+const widestChannels = (o: SourceOption) =>
+  o.channels.reduce<string | undefined>((a, b) => (a === undefined || parseFloat(b) > parseFloat(a) ? b : a), undefined);
+
 /** Subtitle languages listed in a file's details before "and N more". */
 const SUBS_SHOWN = 6;
 
 const mbps = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)} Mbps`;
-
-function formatLine(o: SourceOption) {
-  const head = [o.quality, o.hdr.includes("DV") ? "Dolby Vision" : o.hdr[0]].filter(Boolean).join(" ");
-  const tail = [o.codec, o.tenBit ? "10-bit" : undefined].filter(Boolean).join(" ");
-  return { head: head || tail, tail: head ? tail : "" };
-}
 
 function mismatchLabel(m: string) {
   if (m === "OAD") return "Looks like an OAD";
@@ -188,44 +191,81 @@ function mismatchLabel(m: string) {
   return `Looks like ${m.startsWith("Final") ? "the " : ""}${m}`;
 }
 
-function speedText(o: SourceOption) {
-  switch (o.speed) {
-    case "smooth":
-      return "Converts faster than playback.";
-    case "slow":
-      return "Converts just ahead of playback, so the first seconds can stall.";
-    case "buffer":
-      return "Converts slower than playback, so expect pauses.";
-    default:
-      return "Unknown: only the season pack's size is listed.";
-  }
+/** How a file copes with TorBox's conversion: a word for the pick, a sentence for the details, bars in the list. */
+const SPEED: Record<SourceOption["speed"], { bars: number; word: string; note: string; text: string }> = {
+  smooth: { bars: 3, word: "Smooth", note: "Plays smoothly", text: "Converts faster than playback." },
+  slow: {
+    bars: 2,
+    word: "Slow start",
+    note: "Slow to start",
+    text: "Converts just ahead of playback, so the first seconds can stall.",
+  },
+  buffer: { bars: 1, word: "May buffer", note: "May buffer", text: "Converts slower than playback, so expect pauses." },
+  unknown: { bars: 0, word: "Unknown", note: "Speed unknown", text: "Unknown: only the season pack’s size is listed." },
+};
+
+/** One line on why the pick is the pick, from the same facts the list shows. */
+function pickReason(pick: SourceOption, options: SourceOption[]) {
+  if (pick.speed === "slow") return "The best file found, though the first seconds can stall.";
+  if (pick.speed === "buffer") return "The best file found, though it may pause while it converts.";
+  if (pick.speed === "unknown") return "The best file found.";
+  const sharper = options.filter((o) => !o.mismatch && resRank(o) < resRank(pick));
+  if (sharper.length === 0) return "The sharpest file that plays without stalling.";
+  if (sharper.some((o) => o.speed === "smooth")) return "The best file that plays without stalling.";
+  const top = RES_ORDER[Math.min(...sharper.map(resRank))];
+  return `The best file that plays without stalling. The ${resLabel(top)} ones can stall.`;
 }
 
 // ---------- list
 
-type Sort = "best" | "addon" | "small" | "large";
-const SORTS: { value: Sort; label: string }[] = [
-  { value: "best", label: "Best first" },
-  { value: "addon", label: "AIOStreams order" },
-  { value: "small", label: "Smallest first" },
-  { value: "large", label: "Largest first" },
-];
+type SortKey = "best" | "quality" | "speed" | "size";
+/** 1 puts the best, smoothest or largest first; -1 turns the column around. */
+type Sort = { key: SortKey; dir: 1 | -1 };
+const BEST: Sort = { key: "best", dir: 1 };
+/** A header sorts by its column, a second click turns it around, a third goes back to best first. */
+const nextSort = (sort: Sort, key: SortKey): Sort =>
+  sort.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : BEST;
+const ORDER_TEXT: Record<Exclude<SortKey, "best">, [string, string]> = {
+  quality: ["sharpest first", "lowest first"],
+  speed: ["smoothest first", "slowest first"],
+  size: ["largest first", "smallest first"],
+};
+
+function compare({ key, dir }: Sort) {
+  return (a: SourceOption, b: SourceOption) => {
+    const by =
+      key === "quality" ? (resRank(a) - resRank(b)) * dir
+      : key === "speed" ? (SPEED[b.speed].bars - SPEED[a.speed].bars) * dir
+      : key === "size" ?
+        // Files without a size stay last either way.
+        a.size === undefined || b.size === undefined ? Number(a.size === undefined) - Number(b.size === undefined)
+        : (b.size - a.size) * dir
+      : 0;
+    return by || b.score - a.score;
+  };
+}
+
+/** The four columns every row lines up on, so a file is found by scanning one: quality, audio, speed, size. */
+const COLS =
+  "grid grid-cols-[76px_minmax(0,1fr)_40px_64px] items-center gap-x-3 max-sm:grid-cols-[60px_minmax(0,1fr)_32px_56px] max-sm:gap-x-2";
+
 const ANY = "any";
 
 function SourceList({
   data,
+  art,
   currentIndex,
   currentKey,
   onPick,
 }: {
   data: SourceList;
+  art?: string;
   onPick: Pick;
 } & Current) {
   const { options } = data;
   const [res, setRes] = useState("all");
   const [audio, setAudio] = useState(ANY);
-  const [subs, setSubs] = useState(ANY);
-  const [sort, setSort] = useState<Sort>("best");
+  const [sort, setSort] = useState<Sort>(BEST);
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
   // A tab picked at the clipped edge scrolls fully into view.
@@ -252,33 +292,22 @@ function SourceList({
       .map((r) => ({ value: r, label: resLabel(r === "other" ? undefined : r), count: counts.get(r)! }));
   }, [options]);
 
-  const languageCounts = (pickOut: (o: SourceOption) => string[]) => {
+  const audioChoices = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const o of options) for (const l of new Set(pickOut(o))) counts.set(l, (counts.get(l) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, label: value, count }));
-  };
-  const audioChoices = useMemo(() => languageCounts(realLanguages), [options]); // eslint-disable-line react-hooks/exhaustive-deps
-  const subChoices = useMemo(() => languageCounts((o) => o.subtitles), [options]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const o of options) for (const l of new Set(realLanguages(o))) counts.set(l, (counts.get(l) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
+  }, [options]);
 
   const matches = options.filter(
     (o) =>
       (res === "all" || resKey(o) === res) &&
       (audio === ANY ||
         o.languages.includes(audio) ||
-        (o.languages.includes("Dual Audio") && (audio === "English" || audio === "Japanese"))) &&
-      (subs === ANY || o.subtitles.includes(subs)),
+        (o.languages.includes("Dual Audio") && (audio === "English" || audio === "Japanese"))),
   );
-  const sorted = [...matches].sort(
-    {
-      best: (a: SourceOption, b: SourceOption) => b.score - a.score,
-      addon: (a: SourceOption, b: SourceOption) => a.index - b.index,
-      small: (a: SourceOption, b: SourceOption) => (a.size ?? Infinity) - (b.size ?? Infinity),
-      large: (a: SourceOption, b: SourceOption) => (b.size ?? -1) - (a.size ?? -1),
-    }[sort],
-  );
+  const sorted = [...matches].sort(compare(sort));
   const likely = sorted.filter((o) => !o.mismatch || isCurrent(o));
   const odd = sorted.filter((o) => o.mismatch && !isCurrent(o));
-  const filtered = audio !== ANY || subs !== ANY;
 
   const row = (o: SourceOption) => (
     <SourceRow
@@ -292,84 +321,86 @@ function SourceList({
   );
 
   return (
-    // The pick and the filters stay put; only the list under them scrolls.
+    // The pick, the tabs and the column headers stay put; only the rows under them scroll.
     <div className="flex min-h-0 flex-1 flex-col">
-      {pick && <PickCard option={pick} current={isCurrent(pick)} onPick={() => onPick(pick.index, pick.key)} />}
+      {pick && (
+        <PickCard
+          option={pick}
+          art={art}
+          reason={pickReason(pick, options)}
+          current={isCurrent(pick)}
+          onPick={() => onPick(pick.index, pick.key)}
+        />
+      )}
 
-      <div className="flex shrink-0 flex-col gap-2 pt-4 pb-2">
-        {resolutions.length > 1 && (
-          <div ref={resTabs} className="flex flex-col">
-            <Segmented
-              label="Filter by resolution"
-              value={res}
-              onChange={setRes}
-              // Scrolls under the pane's edge, where it fades, with the tabs on the content's edge.
-              className="-mx-6 px-6 scroll-px-6"
-              options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
-            />
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-1">
-          <FilterMenu label="Audio" value={audio} onChange={setAudio} anyLabel="Any" choices={audioChoices} />
-          <FilterMenu label="Subtitles" value={subs} onChange={setSubs} anyLabel="Any" choices={subChoices} />
-          <FilterMenu
-            label="Sort"
-            value={sort}
-            onChange={(v) => setSort(v as Sort)}
-            choices={SORTS}
-            align="end"
-            quiet
-            className="ml-auto"
+      {resolutions.length > 1 && (
+        <div ref={resTabs} className="flex shrink-0 flex-col pt-4">
+          <Segmented
+            label="Filter by resolution"
+            value={res}
+            onChange={setRes}
+            // Scrolls under the pane's edge, where it fades, with the tabs on the content's edge.
+            className="-mx-6 px-6 scroll-px-6"
+            options={[{ value: "all", label: "All", count: options.length }, ...resolutions]}
           />
         </div>
+      )}
+
+      {/* On the rows' columns: the same padding, grid and caret slot. */}
+      <div className={cx("-mx-2 flex shrink-0 pl-2", resolutions.length > 1 ? "mt-2" : "mt-4")}>
+        <div className={cx(COLS, "min-w-0 flex-1 pr-3 max-sm:pr-2")}>
+          <SortHeader label="Quality" column="quality" sort={sort} onSort={setSort} className="justify-self-start" />
+          <AudioMenu value={audio} onChange={setAudio} choices={audioChoices} />
+          <SortHeader label="Speed" column="speed" sort={sort} onSort={setSort} className="justify-self-center" />
+          <SortHeader label="Size" column="size" sort={sort} onSort={setSort} className="justify-self-end" />
+        </div>
+        <span className="w-8 shrink-0" />
       </div>
 
       <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 scroll-fade-y">
-      {likely.length === 0 && odd.length === 0 ? (
-        <EmptyState
-          title="No files match"
-          description={`Nothing here has ${[
-            audio !== ANY && `${audio} audio`,
-            subs !== ANY && `${subs} subtitles`,
-            res !== "all" && (res === "other" ? "without a listed resolution" : `in ${resLabel(res)}`),
-          ]
-            .filter(Boolean)
-            .join(", ")}.`}
-          action={
-            <Button
-              onClick={() => {
-                setAudio(ANY);
-                setSubs(ANY);
-                setRes("all");
-              }}
-            >
-              Clear filters
-            </Button>
-          }
-        />
-      ) : (
-        <>
-          <ul className="-mx-2 flex flex-col">{likely.map(row)}</ul>
-          {odd.length > 0 && (
-            <>
-              <button
-                onClick={() => setShowOdd(!showOdd)}
-                aria-expanded={showOdd}
-                className="-mx-2 mt-2 flex h-10 items-center gap-2 rounded-control px-2 text-left text-caption text-fg-faint hover:bg-white/6 hover:text-fg"
+        {likely.length === 0 && odd.length === 0 ? (
+          <EmptyState
+            title="No files match"
+            description={`Nothing here has ${[
+              audio !== ANY && `${audio} audio`,
+              res !== "all" && (res === "other" ? "without a listed resolution" : `in ${resLabel(res)}`),
+            ]
+              .filter(Boolean)
+              .join(", ")}.`}
+            action={
+              <Button
+                onClick={() => {
+                  setAudio(ANY);
+                  setRes("all");
+                }}
               >
-                <CaretDownIcon className={cx("transition-transform duration-150 ease-out", showOdd && "rotate-180")} />
-                {showOdd ? "Hide" : "Show"} {plural(odd.length, "file", "files")} that look like another episode
-              </button>
-              {showOdd && <ul className="-mx-2 flex flex-col">{odd.map(row)}</ul>}
-            </>
-          )}
-          {filtered && (
-            <p className="mt-4 text-caption text-fg-faint">
-              {plural(matches.length, "file matches", "files match")} out of {options.length}.
-            </p>
-          )}
-        </>
-      )}
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            <ul className="-mx-2 flex flex-col">{likely.map(row)}</ul>
+            {odd.length > 0 && (
+              <>
+                <button
+                  onClick={() => setShowOdd(!showOdd)}
+                  aria-expanded={showOdd}
+                  className="-mx-2 mt-2 flex h-10 items-center gap-2 rounded-control px-2 text-left text-caption text-fg-faint hover:bg-white/6 hover:text-fg"
+                >
+                  <CaretDownIcon className={cx("transition-transform duration-150 ease-out", showOdd && "rotate-180")} />
+                  {showOdd ? "Hide" : "Show"} {plural(odd.length, "file", "files")} that look like another episode
+                </button>
+                {showOdd && <ul className="-mx-2 flex flex-col">{odd.map(row)}</ul>}
+              </>
+            )}
+            {audio !== ANY && (
+              <p className="mt-4 text-caption text-fg-faint">
+                {plural(matches.length, "file matches", "files match")} out of {options.length}.
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -377,24 +408,39 @@ function SourceList({
 
 // ---------- pieces
 
-/** A quiet tag, the same on the pick and every row: 4K reads brighter, nothing louder. */
-function ResBadge({ resolution }: { resolution?: string }) {
-  if (!resolution)
-    return (
-      <span title="Resolution not listed" className="inline-grid h-6 w-14 shrink-0 place-items-center text-caption text-fg-faint">
-        <span aria-hidden>–</span>
-        <span className="sr-only">Resolution not listed</span>
-      </span>
-    );
+/** The pick's own shape and the rows' columns while the list loads, so nothing jumps when it arrives. */
+function Loading() {
   return (
-    <span
-      className={cx(
-        "inline-grid h-6 w-14 shrink-0 place-items-center rounded-full bg-white/8 text-caption font-semibold tabular-nums",
-        resolution === "2160p" ? "text-fg" : "text-fg-muted",
-      )}
-    >
-      {resLabel(resolution)}
-    </span>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <section className="flex h-44 shrink-0 flex-col justify-between rounded-menu bg-surface p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
+        <p className="flex items-center gap-1.5 text-caption font-medium text-fg-faint">
+          <SparkleIcon weight="fill" aria-hidden />
+          Krida’s pick
+        </p>
+        <p className="flex items-center gap-2.5 text-body text-fg-muted">
+          <Spinner />
+          Asking AIOStreams for cached sources…
+        </p>
+        <div className="h-13 rounded-control bg-white/4" />
+      </section>
+      <div className="mt-6 flex flex-col">
+        {[96, 72, 120, 64, 88, 104].map((width, i) => (
+          // Ends where a row's columns end, before its caret.
+          <div key={i} className={cx(COLS, "min-h-12 pr-9 max-sm:pr-8")}>
+            <span className="flex flex-col gap-1.5">
+              <span className="skeleton h-3 w-9 rounded-sm" />
+              <span className="skeleton h-2.5 w-12 rounded-sm" />
+            </span>
+            <span className="flex flex-col gap-1.5">
+              <span className="skeleton h-3 rounded-sm" style={{ width }} />
+              <span className="skeleton h-2.5 w-18 rounded-sm" />
+            </span>
+            <span className="skeleton h-3 w-3 justify-self-center rounded-sm" />
+            <span className="skeleton h-3 w-12 justify-self-end rounded-sm" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -403,52 +449,163 @@ function PlayingTag() {
   return <span className="lens inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-caption font-medium text-fg">Playing</span>;
 }
 
-function PickCard({ option: o, current, onPick }: { option: SourceOption; current: boolean; onPick: () => void }) {
-  const { head, tail } = formatLine(o);
-  // The size leads the second line, so a long format can't push it out of view.
-  const why = [
-    o.size && formatSize(o.size),
-    audioLabel(o),
-    o.subtitles.length ? `${subsLabel(o)} subtitles` : undefined,
-  ].filter(Boolean);
+/** The title's backdrop shows on the right and fades out under the words and the facts. */
+const PICK_SCRIM =
+  "linear-gradient(90deg, var(--color-surface) 28%, oklch(0.18 0.007 60 / 0.72) 58%, oklch(0.18 0.007 60 / 0.3))," +
+  "linear-gradient(0deg, var(--color-surface) 22%, oklch(0.18 0.007 60 / 0) 62%)";
+
+function PickCard({
+  option: o,
+  art,
+  reason,
+  current,
+  onPick,
+}: {
+  option: SourceOption;
+  art?: string;
+  reason: string;
+  current: boolean;
+  onPick: () => void;
+}) {
+  const [artFailed, setArtFailed] = useState(false);
+  const picture = [o.resolution && resLabel(o.resolution), hdrName(o)].filter(Boolean).join(" ");
+  const facts = [
+    // Channels only with one language: "English, Italian 5.1" reads as if only Italian had it.
+    ["Audio", [audioLabel(o) ?? "Not listed", realLanguages(o).length <= 1 && widestChannels(o)].filter(Boolean).join(" ")],
+    ["Subtitles", subsLabel(o) ?? "None"],
+    ["Playback", SPEED[o.speed].word],
+    ["Size", formatSize(o.size) ?? "Unknown"],
+  ].filter((fact): fact is [string, string] => !!fact[1]);
   return (
-    <section aria-label="Krida's pick" className="-mx-2 flex items-center gap-3 rounded-card bg-white/6 py-3 pr-3 pl-2 shadow-[inset_0_1px_0_oklch(1_0_0/0.1)]">
-      <ResBadge resolution={o.resolution} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="flex items-center gap-1 text-caption text-fg-faint">
-          <LightningIcon weight="fill" aria-hidden />
-          Krida’s pick
-        </p>
-        <p className="truncate text-body font-medium text-fg">
-          {head || <span className="font-normal text-fg-muted">Format not listed</span>}
-          {tail && <span className="font-normal text-fg-muted"> · {tail}</span>}
-        </p>
-        {why.length > 0 && <p className="line-clamp-2 text-caption text-fg-muted tabular-nums">{why.join(" · ")}</p>}
-      </div>
-      {current ? (
-        <PlayingTag />
-      ) : (
-        <Button variant="primary" icon={<PlayIcon weight="fill" />} onClick={onPick}>
-          Play
-        </Button>
+    <section aria-label="Krida’s pick" className="relative isolate shrink-0 overflow-hidden rounded-menu bg-surface">
+      {art && !artFailed && (
+        <img
+          src={art}
+          alt=""
+          decoding="async"
+          onError={() => setArtFailed(true)}
+          className="absolute inset-0 -z-10 size-full object-cover object-[70%_30%]"
+        />
       )}
+      <div aria-hidden className="absolute inset-0 -z-10" style={{ background: PICK_SCRIM }} />
+      <div className="p-4">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-caption font-medium text-fg">
+              <SparkleIcon weight="fill" aria-hidden />
+              Krida’s pick
+            </p>
+            <p className="mt-1.5 truncate text-title font-semibold">
+              {picture || o.quality || <span className="font-normal text-fg-muted">Format not listed</span>}
+              {picture && o.quality && <span className="font-normal text-fg-muted"> · {o.quality}</span>}
+            </p>
+            <p className="mt-0.5 text-body text-pretty text-fg-muted">{reason}</p>
+          </div>
+          {current ? (
+            <span className="mt-1">
+              <PlayingTag />
+            </span>
+          ) : (
+            <Button
+              variant="primary"
+              icon={<PlayIcon weight="fill" />}
+              onClick={onPick}
+              className="shadow-[0_0_28px_-6px_oklch(1_0_0/0.45)]"
+            >
+              Play
+            </Button>
+          )}
+        </div>
+        {/* The gaps between the cells are the dividers. Each cell is as wide as its value, so a long language list
+            takes the room short sizes leave; on phones they sit two by two. */}
+        <dl className="mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 max-sm:grid max-sm:grid-cols-2">
+          {facts.map(([label, value]) => (
+            <div key={label} className="min-w-0 flex-auto bg-page/85 px-3 py-2">
+              <dt className="text-caption text-fg-faint">{label}</dt>
+              <dd className="truncate text-body font-medium tabular-nums" title={value}>
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {/* The rim sits over the artwork, which would cover an inset shadow on the card itself. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_1px_0_oklch(1_0_0/0.14),inset_0_0_0_1px_oklch(1_0_0/0.07)]"
+      />
     </section>
   );
 }
 
-/**
- * The one status a row has room for, most important first. Details tells the rest. Only a likely wrong episode
- * is colored; speed and upscaling are notes, neutral with an icon, so a list of big remuxes isn't a column of color.
- */
-type Status = { text: string; tone: "playing" | "note" | "danger"; icon?: typeof SparkleIcon };
+const BARS = [5, 9, 13];
 
-function statusOf(o: SourceOption, current: boolean): Status | undefined {
-  if (current) return { text: "Playing", tone: "playing" };
-  if (o.mismatch) return { text: mismatchLabel(o.mismatch), tone: "danger" };
-  if (o.speed === "buffer") return { text: "May buffer", tone: "note", icon: HourglassMediumIcon };
-  if (o.speed === "slow") return { text: "Slow to start", tone: "note", icon: HourglassMediumIcon };
-  if (o.upscale) return { text: "AI upscale", tone: "note", icon: SparkleIcon };
-  return undefined;
+/**
+ * How well a file keeps up in the browser, as signal bars, so the column compares at a glance. Only a file that may
+ * buffer gets a color: that one is a warning. The playing file's bars move instead.
+ */
+function SpeedMeter({ speed, playing }: { speed: SourceOption["speed"]; playing: boolean }) {
+  if (!playing && speed === "unknown") {
+    return (
+      <span title={SPEED.unknown.note} className="text-caption text-fg-faint">
+        <span aria-hidden>–</span>
+        <span className="sr-only">{SPEED.unknown.note}</span>
+      </span>
+    );
+  }
+  const { bars, note } = SPEED[speed];
+  const label = playing ? "Playing" : note;
+  return (
+    <span role="img" aria-label={label} title={label} className="flex h-3.25 items-end gap-0.5">
+      {BARS.map((height, i) => (
+        <span
+          key={height}
+          style={playing ? { height: 13, animationDelay: `${-0.35 * i}s` } : { height }}
+          className={cx(
+            "w-0.75 rounded-full",
+            playing ? "origin-bottom animate-[playing-bar_1s_ease-in-out_infinite_alternate] bg-fg motion-reduce:animate-none"
+            : i >= bars ? "bg-white/16"
+            : bars === 3 ? "bg-fg"
+            : bars === 2 ? "bg-fg-muted"
+            : "bg-warning",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+function SortHeader({
+  label,
+  column,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  column: Exclude<SortKey, "best">;
+  sort: Sort;
+  onSort: (sort: Sort) => void;
+  className?: string;
+}) {
+  const on = sort.key === column;
+  const state = on ? `${label}, ${ORDER_TEXT[column][sort.dir === 1 ? 0 : 1]}` : `Sort by ${label.toLowerCase()}`;
+  return (
+    <button
+      onClick={() => onSort(nextSort(sort, column))}
+      aria-label={state}
+      title={state}
+      className={cx(
+        // Taller to the touch than it looks.
+        "relative -mx-2 inline-flex h-8 items-center gap-0.5 rounded-full px-2 text-caption font-medium whitespace-nowrap after:absolute after:-inset-y-1.5 after:inset-x-0",
+        on ? "text-fg" : "text-fg-faint hover:bg-white/6 hover:text-fg",
+        className,
+      )}
+    >
+      {label}
+      {on && (sort.dir === 1 ? <ArrowDownIcon aria-hidden className="size-3" /> : <ArrowUpIcon aria-hidden className="size-3" />)}
+    </button>
+  );
 }
 
 function SourceRow({
@@ -464,66 +621,54 @@ function SourceRow({
   onToggle: () => void;
   onPick: () => void;
 }) {
-  const { head, tail } = formatLine(o);
   const audio = audioLabel(o);
   const subs = subsLabel(o);
-  const status = statusOf(o, current);
+  const kind = [hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
   const detailsId = `source-${o.index}`;
 
-  // Two lines at most, so people can scan the list: the file, then what it sounds like and the one thing to know.
-  // Where it was found, and how many copies, are in Details.
+  // Two lines, each column the same thing on every row: the picture, what it sounds like, how it plays, its size.
+  // Codecs, bitrates and where it was found are in the details.
   return (
     // Open, the row and its details are one card, so it's clear which file they describe.
     <li className={cx("rounded-card", open && "bg-white/4")}>
-      <div className={cx("flex rounded-card", current ? "bg-white/10 hover:bg-white/14" : "hover:bg-white/6")}>
+      <div className={cx("flex rounded-card", current ? "lens" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
           aria-current={current || undefined}
-          className="press-soft flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-2 text-left"
+          className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left max-sm:pr-2")}
         >
-          <ResBadge resolution={o.resolution} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-body font-medium text-fg">
-                {head || <span className="font-normal text-fg-muted">Format not listed</span>}
-                {tail && <span className="font-normal text-fg-muted"> · {tail}</span>}
-              </span>
-              <span className="shrink-0 text-body text-fg-muted tabular-nums">
-                {o.size ? formatSize(o.size) : <span className="text-caption text-fg-faint">Size unknown</span>}
-              </span>
+          <span className="flex min-w-0 flex-col">
+            <span className={cx("text-body font-semibold", o.resolution === "2160p" ? "text-fg" : "text-fg-muted")}>
+              {o.resolution ? resLabel(o.resolution) : (
+                <span title="Resolution not listed" className="font-normal text-fg-faint">
+                  <span aria-hidden>–</span>
+                  <span className="sr-only">Resolution not listed</span>
+                </span>
+              )}
             </span>
-            {(audio || subs || status) && (
-              <span className="flex min-w-0 items-center gap-3 text-caption text-fg-muted">
-                {audio && (
-                  <span className="flex shrink-0 items-center gap-1" title={o.languages.join(", ")}>
-                    <SpeakerHighIcon className="text-fg-faint" aria-label="Audio" />
-                    {audio}
-                  </span>
-                )}
-                {subs && (
-                  <span className="flex min-w-0 items-center gap-1" title={o.subtitles.join(", ")}>
-                    <SubtitlesIcon className="shrink-0 text-fg-faint" aria-label="Subtitles" />
-                    <span className="truncate">{subs}</span>
-                  </span>
-                )}
-                {status?.tone === "playing" ? (
-                  // Taller than the line; the row keeps its height.
-                  <span className="-my-1 ml-auto">
-                    <PlayingTag />
-                  </span>
-                ) : (
-                  status && (
-                    <span
-                      className={cx(
-                        "ml-auto flex shrink-0 items-center gap-1",
-                        status.tone === "danger" ? "font-medium text-danger" : "text-fg-muted",
-                      )}
-                    >
-                      {status.icon && <status.icon aria-hidden className="text-fg-faint" />}
-                      {status.text}
-                    </span>
-                  )
-                )}
+            {kind && <span className="truncate text-caption text-fg-faint">{kind}</span>}
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-body text-fg" title={o.languages.join(", ")}>
+              {audio ?? <span className="text-fg-faint">Audio not listed</span>}
+            </span>
+            {o.mismatch ? (
+              <span className="truncate text-caption font-medium text-danger">{mismatchLabel(o.mismatch)}</span>
+            ) : (
+              <span className="flex min-w-0 items-center gap-1 text-caption text-fg-faint" title={o.subtitles.join(", ")}>
+                <SubtitlesIcon className="shrink-0" aria-label="Subtitles" />
+                <span className="truncate">{subs ?? "None"}</span>
+              </span>
+            )}
+          </span>
+          <span className="justify-self-center">
+            <SpeedMeter speed={o.speed} playing={current} />
+          </span>
+          <span className="text-right text-body text-fg-muted tabular-nums">
+            {o.size ? formatSize(o.size) : (
+              <span title="Size unknown" className="text-fg-faint">
+                <span aria-hidden>–</span>
+                <span className="sr-only">Size unknown</span>
               </span>
             )}
           </span>
@@ -533,7 +678,7 @@ function SourceRow({
           aria-expanded={open}
           aria-controls={detailsId}
           aria-label="Details"
-          className="grid w-11 shrink-0 place-items-center self-stretch rounded-card text-fg-faint hover:text-fg"
+          className="grid w-8 shrink-0 place-items-center self-stretch rounded-card text-fg-faint hover:text-fg"
         >
           <CaretDownIcon className={cx("transition-transform duration-150 ease-out", open && "rotate-180")} />
         </button>
@@ -600,7 +745,7 @@ function SourceDetails({
     [
       "In the browser",
       <>
-        H.264 with stereo sound. {speedText(o)}
+        H.264 with stereo sound. {SPEED[o.speed].text}
         {o.dvOnly && " Dolby Vision without HDR10, so colors can look off."}
         {!o.dvOnly && o.hdr.length > 0 && " HDR is kept in 8-bit, so dark scenes can band."}
       </>,
@@ -618,8 +763,8 @@ function SourceDetails({
     ["File", <span key="file" className="[overflow-wrap:anywhere]">{o.filename ?? "Unknown"}</span>],
   ];
   return (
-    // On the title's edge (badge 56 + gap 12 + row padding 8); phones keep the width for the values.
-    <div id={id} className="flex flex-col gap-3 px-2 pt-2 pb-3 sm:pl-[76px]">
+    // On the audio column's edge (row padding 8 + quality 76 + gap 12); phones keep the width for the values.
+    <div id={id} className="flex flex-col gap-3 px-2 pt-2 pb-3 sm:pl-24">
       <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 text-caption">
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
@@ -637,28 +782,17 @@ function SourceDetails({
   );
 }
 
-// ---------- filter menu
+// ---------- audio menu
 
-function FilterMenu<T extends string>({
-  label,
+/** The Audio column's header: filters the list by audio language. */
+function AudioMenu({
   value,
   onChange,
   choices,
-  anyLabel,
-  align = "start",
-  quiet = false,
-  className,
 }: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  choices: { value: T; label: string; count?: number }[];
-  /** Offers an "any" choice first, with this label. */
-  anyLabel?: string;
-  align?: "start" | "end";
-  /** On phones only the value shows, so a row of three menus fits on one line. */
-  quiet?: boolean;
-  className?: string;
+  value: string;
+  onChange: (value: string) => void;
+  choices: { value: string; count: number }[];
 }) {
   const [open, setOpen] = useState(false);
   // Opens upward when the screen ends before the menu would.
@@ -666,9 +800,8 @@ function FilterMenu<T extends string>({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const all = anyLabel ? [{ value: ANY as T, label: anyLabel }, ...choices] : choices;
-  const current = all.find((c) => c.value === value);
-  const active = !!anyLabel && value !== ANY;
+  const all = [{ value: ANY, label: "Any audio", count: undefined }, ...choices.map((c) => ({ ...c, label: c.value }))];
+  const active = value !== ANY;
   const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])];
 
   useEffect(() => {
@@ -696,7 +829,7 @@ function FilterMenu<T extends string>({
   return (
     <div
       ref={root}
-      className={cx("relative shrink-0", className)}
+      className="relative min-w-0 justify-self-start"
       // Tabbing out closes it, like a click outside.
       onBlur={(e) => {
         if (open && !root.current?.contains(e.relatedTarget)) setOpen(false);
@@ -706,6 +839,7 @@ function FilterMenu<T extends string>({
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={active ? `Audio: ${value}` : "Filter by audio"}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -713,18 +847,17 @@ function FilterMenu<T extends string>({
           show();
         }}
         className={cx(
-          "press relative flex h-11 items-center gap-1 rounded-full px-3 text-caption whitespace-nowrap",
-          active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+          "relative -mx-2 flex h-8 max-w-[calc(100%+16px)] items-center gap-1 rounded-full px-2 text-caption font-medium whitespace-nowrap after:absolute after:-inset-y-1.5 after:inset-x-0",
+          active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-faint hover:bg-white/6 hover:text-fg",
         )}
       >
-        <span className={cx(active ? "text-fg-muted" : "text-fg-faint", quiet && "max-sm:sr-only")}>{label}</span>
-        <span className="font-medium">{current?.label}</span>
-        <CaretDownIcon className="text-fg-faint" aria-hidden />
+        <span className="truncate">{active ? `${value} audio` : "Audio"}</span>
+        <CaretDownIcon className="size-3 shrink-0" aria-hidden />
       </button>
       <div
         ref={menu}
         role="menu"
-        aria-label={label}
+        aria-label="Audio"
         data-open={open || undefined}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -748,9 +881,8 @@ function FilterMenu<T extends string>({
         }}
         className={cx(
           // Solid: it opens inside the glass sheet, and glass inside glass can't see the page.
-          "absolute z-20 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-menu bg-overlay p-1 shadow-overlay",
-          up ? "bottom-full mb-1" : "top-full mt-1",
-          align === "start" ? (up ? "left-0 origin-bottom-left" : "left-0 origin-top-left") : up ? "right-0 origin-bottom-right" : "right-0 origin-top-right",
+          "absolute -left-2 z-20 max-h-80 w-56 overflow-y-auto overscroll-contain rounded-menu bg-overlay p-1 shadow-overlay",
+          up ? "bottom-full mb-1 origin-bottom-left" : "top-full mt-1 origin-top-left",
           "invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-in",
           // Visible at once on open (only the fade and scale animate), or focus can't move in.
           "data-open:visible data-open:scale-100 data-open:opacity-100 data-open:transition-[opacity,scale] data-open:duration-200 data-open:ease-snappy",
