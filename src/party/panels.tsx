@@ -37,7 +37,7 @@ import { episodeLabel, timeLeft } from "../lib/format";
 import { errorMessage, mediaFor, type Media } from "../lib/play";
 import { playAdd, playMessage, playRemove, playSend } from "../lib/sound";
 import { Art } from "../components/artwork";
-import { Avatar, Button, cx, IconButton } from "../components/ui";
+import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
 import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion } from "./shared";
 import { presenceLine, type Presence } from "./presence";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
@@ -360,8 +360,19 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // Closed, focus goes back to the button that opened it, unless it has already moved on.
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const panel = ref.current;
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || panel?.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <motion.aside
+      ref={ref}
       aria-label={label}
       initial={{ opacity: 0, x: 24 }}
       animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
@@ -520,6 +531,15 @@ export function PartyPanel({
           <ChatBody room={room} />
         </>
       )}
+    </SidePanel>
+  );
+}
+
+/** The show's episodes beside the picture, from the player's Episodes button, in a party or on your own. */
+export function EpisodesPanel({ room, online, onClose }: { room: RoomData; online: Member[]; onClose: () => void }) {
+  return (
+    <SidePanel label="Episodes" onClose={onClose}>
+      <EpisodesView room={room} online={online} onClose={onClose} />
     </SidePanel>
   );
 }
@@ -950,7 +970,10 @@ function Thumb({ media, thumbnail, dim, compact }: { media: Media; thumbnail?: s
   );
 }
 
-/** The show's episodes, inside the panel: play one now, or line it up for after this. */
+/**
+ * The show's episodes, inside the panel: play one now (picking up where you left it), or line it up for after
+ * this. Opening an episode is intent enough to get its stream ready.
+ */
 function EpisodesView({
   room,
   online,
@@ -959,7 +982,8 @@ function EpisodesView({
 }: {
   room: RoomData;
   online: Member[];
-  onBack: () => void;
+  /** Reached from the Party panel, it goes back to the chat; from the player's own button it only closes. */
+  onBack?: () => void;
   onClose: () => void;
 }) {
   const { token } = useAuthed();
@@ -968,6 +992,7 @@ function EpisodesView({
   const progress = useQuery(api.progress.forTitle, { token, imdbId: media.imdbId });
   const requestSwitch = useMutation(api.rooms.requestSwitch);
   const setNext = useMutation(api.rooms.setNext);
+  const warm = useMutation(api.rooms.warm);
   const seasons = useMemo(() => {
     const list = [...new Set((meta.data?.videos ?? []).map((v) => v.season))].sort((a, b) => a - b);
     return [...list.filter((s) => s > 0), ...list.filter((s) => s === 0)];
@@ -978,46 +1003,82 @@ function EpisodesView({
   const episodes = (meta.data?.videos ?? []).filter((v) => v.season === season);
   const someoneElseWatching = online.some((m) => !m.isMe && m.watching);
   const current = useRef<HTMLLIElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
+  // Opened from the keyboard, focus goes in: to the episode after this one, or the first that can be picked.
+  const byKeyboard = useRef(!!document.activeElement?.matches(":focus-visible"));
   useEffect(() => {
+    if (!meta.data) return;
     current.current?.scrollIntoView({ block: "center" });
+    tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!byKeyboard.current) return;
+    byKeyboard.current = false;
+    const after = current.current?.nextElementSibling?.querySelector<HTMLButtonElement>("button:enabled");
+    (after ?? list.current?.querySelector<HTMLButtonElement>("button:enabled"))?.focus({ preventScroll: true });
   }, [meta.data]);
+  const warmed = useRef(new Set<string>());
 
   const playNow = async (v: Video) => {
-    const result = await requestSwitch({ token, roomId: room._id, media: mediaFor(meta.data!, v) }).catch((e) => {
+    const row = byVideo.get(v.id);
+    const result = await requestSwitch({
+      token,
+      roomId: room._id,
+      media: mediaFor(meta.data!, v),
+      startAt: row && !row.finished && row.position > 5 ? row.position : undefined,
+    }).catch((e) => {
       toast.error(errorMessage(e, "Couldn't switch to that"));
       return null;
     });
-    if (result === "asked") onClose();
+    // Played, it's getting ready behind the panel; asked, the prompt waits for the others.
+    if (result) onClose();
   };
 
   return (
     <>
-      <div className="flex h-16 shrink-0 items-center gap-1 pr-2 pl-2">
-        <IconButton label="Back to chat" size="sm" className={HEADER_ICON} onClick={onBack}>
-          <ArrowLeftIcon />
-        </IconButton>
+      <div className={cx("flex h-16 shrink-0 items-center gap-1 pr-2", onBack ? "pl-2" : "pl-4")}>
+        {onBack && (
+          <IconButton label="Back to chat" size="sm" className={HEADER_ICON} onClick={onBack}>
+            <ArrowLeftIcon />
+          </IconButton>
+        )}
         <h2 className="flex-1 text-title font-semibold">Episodes</h2>
         <IconButton label="Close" size="sm" className={HEADER_ICON} onClick={onClose}>
           <XIcon />
         </IconButton>
       </div>
-      <div role="tablist" aria-label="Seasons" className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-3 scrollbar-none">
-        {seasons.map((s) => (
-          <button
-            key={s}
-            role="tab"
-            aria-selected={s === season}
-            onClick={() => setSeason(s)}
-            className={cx(
-              "press h-9 shrink-0 rounded-full px-3.5 text-body font-medium pointer-coarse:h-11",
-              s === season ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
-            )}
-          >
-            {s === 0 ? "Specials" : `Season ${s}`}
-          </button>
-        ))}
-      </div>
-      <ol className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-4">
+      {seasons.length > 1 && (
+        <div ref={tabs} role="tablist" aria-label="Seasons" className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-3 scrollbar-none scroll-fade-x">
+          {seasons.map((s) => (
+            <button
+              key={s}
+              role="tab"
+              aria-selected={s === season}
+              onClick={() => {
+                setSeason(s);
+                setOpen(null);
+              }}
+              className={cx(
+                "press h-9 shrink-0 rounded-full px-3.5 text-body font-medium pointer-coarse:h-11",
+                s === season ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+              )}
+            >
+              {s === 0 ? "Specials" : `Season ${s}`}
+            </button>
+          ))}
+        </div>
+      )}
+      {!meta.data && (
+        <p className="flex items-center gap-2 px-4 py-2 text-body text-fg-faint">
+          {meta.error ? (
+            "Couldn’t load the episodes. Close this and try again."
+          ) : (
+            <>
+              <Spinner className="size-3.5" /> Loading episodes…
+            </>
+          )}
+        </p>
+      )}
+      <ol ref={list} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-4 scroll-fade-y">
         {episodes.map((v) => {
           const row = byVideo.get(v.id);
           const isCurrent = v.id === media.videoId;
@@ -1025,12 +1086,29 @@ function EpisodesView({
           const upcoming = v.released ? new Date(v.released).getTime() > Date.now() : false;
           const expanded = open === v.id && !isCurrent;
           return (
-            <li key={v.id} ref={isCurrent ? current : undefined} className={cx("rounded-card", (isCurrent || expanded) && "bg-white/6")}>
+            <li
+              key={v.id}
+              ref={isCurrent ? current : undefined}
+              // Anime seasons can run to a thousand episodes: rows out of view skip layout and paint.
+              className={cx(
+                "rounded-card [contain-intrinsic-size:auto_70px] [content-visibility:auto]",
+                (isCurrent || expanded) && "bg-white/6",
+              )}
+            >
               <button
                 disabled={upcoming || isCurrent}
-                onClick={() => setOpen(expanded ? null : v.id)}
+                onClick={() => {
+                  setOpen(expanded ? null : v.id);
+                  if (expanded || warmed.current.has(v.id)) return;
+                  warmed.current.add(v.id);
+                  void warm({ token, media: mediaFor(meta.data!, v), roomId: room._id }).catch(() => {});
+                }}
                 aria-expanded={expanded}
-                className={cx("flex w-full items-center gap-3 p-2 text-left", row?.finished && !isCurrent && "opacity-55")}
+                className={cx(
+                  "flex w-full items-center gap-3 rounded-card p-2 text-left",
+                  !expanded && "enabled:hover:bg-white/5",
+                  row?.finished && !isCurrent && "opacity-55",
+                )}
               >
                 <Art
                   src={v.thumbnail ?? art.background(media.imdbId)}
