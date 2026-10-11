@@ -171,6 +171,7 @@ async function startJob(
     ...(switching
       ? {
           stopAfter: undefined,
+          credits: undefined,
           suggestions: (room.suggestions ?? []).filter((s) => s.media.videoId !== media.videoId),
         }
       : {}),
@@ -327,6 +328,7 @@ export const get = query({
       starting: room.starting,
       switchRequest: room.switchRequest,
       stopAfter: room.stopAfter,
+      credits: room.credits,
       requestedBy: room.requestedBy,
       status: room.status,
       step: room.step,
@@ -642,6 +644,7 @@ export const stop = mutation({
       starting: undefined,
       switchRequest: undefined,
       stopAfter: undefined,
+      credits: undefined,
       jobId: (room.jobId ?? 0) + 1,
       lastActiveAt: now,
       playback: { playing: false, position: 0, anchorAt: now, seq: room.playback.seq + 1, by: profile._id, action: "stop" },
@@ -687,6 +690,18 @@ export const clearNext = mutation({
     await requireProfile(ctx, token);
     await getRoomOrThrow(ctx, roomId);
     await ctx.db.patch(roomId, { next: undefined, queue: [] });
+  },
+});
+
+/** Watch credits: Up next waits for the end of this video instead of counting down over its credits, for everyone. */
+export const watchCredits = mutation({
+  // The video the person was watching: if it has already moved on, the click is stale.
+  args: { token: v.string(), roomId: v.id("rooms"), videoId: v.string() },
+  handler: async (ctx, { token, roomId, videoId }) => {
+    const profile = await requireProfile(ctx, token);
+    const room = await getRoomOrThrow(ctx, roomId);
+    if (room.media?.videoId !== videoId || room.credits?.videoId === videoId) return;
+    await ctx.db.patch(roomId, { credits: { by: profile._id, videoId } });
   },
 });
 

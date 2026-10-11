@@ -486,6 +486,8 @@ export default defineSchema({
     switchRequest: v.optional(switchRequestValidator),
     // Autoplay is off after this video, for everyone.
     stopAfter: v.optional(v.object({ by: v.id("profiles"), videoId: v.string() })),
+    // Someone chose Watch credits on this video: Up next waits for its end.
+    credits: v.optional(v.object({ by: v.id("profiles"), videoId: v.string() })),
     requestedBy: v.optional(v.id("profiles")),
     status: v.union(
       v.literal("idle"),
