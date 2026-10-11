@@ -70,8 +70,13 @@ export function forgetStored() {
  */
 export function useStoredQuery<Q extends FunctionReference<"query">>(query: Q, args: FunctionArgs<Q>): FunctionReturnType<Q> | undefined {
   const live: FunctionReturnType<Q> | undefined = useQuery(query, ...([args] as unknown as OptionalRestArgsOrSkip<Q>));
-  const key = `${PREFIX}${BUILD}.${hash(`${getFunctionName(query)}:${JSON.stringify(args)}`)}`;
-  const kept = useMemo(() => read(key) as FunctionReturnType<Q> | undefined, [key]);
+  return useStored(getFunctionName(query), args, live);
+}
+
+/** The same for a value built from queries in the browser: `name` and `args` say which one it is. */
+export function useStored<T>(name: string, args: unknown, live: T | undefined): T | undefined {
+  const key = `${PREFIX}${BUILD}.${hash(`${name}:${JSON.stringify(args)}`)}`;
+  const kept = useMemo(() => read(key) as T | undefined, [key]);
   useEffect(() => {
     if (live === undefined) return;
     // Written when the page is idle: a big result takes a few milliseconds to serialise. Safari has no idle callback.

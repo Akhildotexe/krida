@@ -45,7 +45,7 @@ export const save = mutation({
       await changeStatus(ctx, profile, item, "watching");
     // Starting or finishing something changes what we'd recommend.
     if (!existing || (finished && !existing.finished)) {
-      await bookRecs(ctx, 15_000);
+      await bookRecs(ctx);
     }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     if (finished && !existing?.finished && !rewatching)
@@ -124,7 +124,7 @@ export const mark = mutation({
       if (tracked && drop.size) await ctx.db.patch(tracked._id, withoutEpisodes(tracked, drop));
     }
     await invalidateStats(ctx, profile._id);
-    await bookRecs(ctx, 15_000);
+    await bookRecs(ctx);
     return null;
   },
 });

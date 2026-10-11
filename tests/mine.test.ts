@@ -3,8 +3,9 @@ import { getFunctionName, type FunctionReturnType } from "convex/server";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import { MineStore, useRate, useSetSaved, useSetStatus } from "../src/lib/mine";
+import { mineFrom, type MineRow, type OwnRows, type SimklRow } from "../convex/lib/libraryViews";
 
-type Rows = FunctionReturnType<typeof api.library.mine>;
+type Rows = MineRow[];
 type Details = FunctionReturnType<typeof api.ratings.details>;
 const captured = vi.hoisted(() => ({ update: null as OptimisticUpdate<any> | null }));
 
@@ -20,10 +21,26 @@ vi.mock("convex/react", () => ({
   }),
 }));
 
+/** The tables behind these poster rows: an imported status, your own status, My list and your score. */
+function tables(rows: Rows): { own: OwnRows; simkl: SimklRow[] } {
+  const title = (id: string) => ({ type: "movie" as const, name: id });
+  return {
+    simkl: rows.flatMap((r) => (r.tracked ? [{ id: r.id, ...title(r.id), status: r.tracked }] : [])),
+    own: {
+      viewing: rows.flatMap((r) => (r.local ? [{ id: r.id, ...title(r.id), state: r.local, at: 1 }] : [])),
+      list: rows.flatMap((r) => (r.saved ? [{ imdbId: r.id, ...title(r.id), addedAt: 1 }] : [])),
+      feedback: rows.flatMap((r) => (r.rating !== undefined ? [{ id: r.id, value: null, rating: r.rating }] : [])),
+      unwatched: [],
+    },
+  };
+}
+
 function cache(mine: Rows | undefined, friends: Rows = [{ id: "title", rating: 3 }]) {
   const queries: Record<string, unknown> = {
-    "me:library:mine": mine,
-    "friend:library:mine": friends,
+    "me:library:ownRows": mine && tables(mine).own,
+    "me:library:simklRows": mine && tables(mine).simkl,
+    "friend:library:ownRows": tables(friends).own,
+    "friend:library:simklRows": tables(friends).simkl,
     "me:ratings:details": { rating: 9, state: "completed", watchStatus: "completed", parts: [], sync: "on", syncError: undefined } satisfies Details,
   };
   const key = (query: Parameters<typeof getFunctionName>[0], args: { token: string }) => `${args.token}:${getFunctionName(query)}`;
@@ -32,11 +49,16 @@ function cache(mine: Rows | undefined, friends: Rows = [{ id: "title", rating: 3
     setQuery: (query: Parameters<typeof getFunctionName>[0], args: { token: string }, value: unknown) => { queries[key(query, args)] = value; },
     getAllQueries: () => [],
   } as unknown as OptimisticLocalStore;
+  const rows = (who: string) => {
+    const own = queries[`${who}:library:ownRows`] as OwnRows | undefined;
+    return own && mineFrom(queries[`${who}:library:simklRows`] as SimklRow[], own);
+  };
   return {
     store,
-    mine: () => queries["me:library:mine"] as Rows | undefined,
-    row: (id: string) => (queries["me:library:mine"] as Rows).find((r) => r.id === id),
-    friends: () => queries["friend:library:mine"],
+    mine: () => rows("me"),
+    // A title with nothing left has no row; either way, a missing field reads as undefined.
+    row: (id: string): MineRow => ({ local: undefined, tracked: undefined, saved: undefined, rating: undefined, ...rows("me")!.find((r) => r.id === id), id }),
+    friends: () => rows("friend"),
     details: () => queries["me:ratings:details"] as Details,
   };
 }

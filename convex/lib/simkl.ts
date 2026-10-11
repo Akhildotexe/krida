@@ -1,4 +1,7 @@
 import { env } from "./providers";
+import { expandEpisodes } from "./episodes";
+
+export { expandEpisodes };
 
 /**
  * Simkl (AUTH V2): OAuth with PKCE, 7-day access tokens refreshed with a 180-day sliding refresh token.
@@ -254,20 +257,6 @@ export function withoutEpisodes(row: { watched?: string; watchedAt?: string; wat
     watchedAt: watchedAt || undefined,
     watchedEpisodes: row.watchedEpisodes === undefined ? undefined : Math.max(0, row.watchedEpisodes - removed),
   };
-}
-
-/** "1:1-3;2:2" → ["1:1", "1:2", "1:3", "2:2"]. */
-export function expandEpisodes(compact: string | undefined): string[] {
-  if (!compact) return [];
-  const out: string[] = [];
-  for (const part of compact.split(";")) {
-    const [season, ranges] = part.split(":");
-    for (const range of (ranges ?? "").split(",")) {
-      const [a, b] = range.split("-").map(Number);
-      for (let e = a; e <= (b || a) && e - a < 5000; e++) out.push(`${season}:${e}`);
-    }
-  }
-  return out;
 }
 
 export function parseLibrary(body: any): SimklEntry[] {

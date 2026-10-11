@@ -56,7 +56,7 @@ export function warmPlace(convex: ConvexReactClient, token: string, id: string) 
     for (const query of [api.catalogs.rows, api.catalogs.mine, api.catalogs.friends, api.progress.continueWatching, api.library.list] as const)
       convex.prewarmQuery({ query, args: { token }, ...keep });
   if (id === "library") {
-    convex.prewarmQuery({ query: api.library.overview, args: { token, separateStatuses: true }, ...keep });
-    for (const query of [api.library.toRate, api.simkl.status] as const) convex.prewarmQuery({ query, args: { token }, ...keep });
+    for (const query of [api.library.simklRows, api.library.ownRows, api.library.progressRows, api.simkl.syncState] as const)
+      convex.prewarmQuery({ query, args: { token }, ...keep });
   }
 }

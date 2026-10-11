@@ -36,7 +36,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
-| Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`overview`, `fromSimkl`), `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
+| Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`simklRows`, `ownRows`, `progressRows`, `fromSimkl`), `convex/lib/libraryViews.ts`, `src/lib/libraryData.ts`, `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `convex/trailers.ts` + `convex/lib/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
@@ -75,8 +75,9 @@ trending, and the AIOStreams catalogs.
 A profile with nothing to go on sees "Make Krida yours" on Home: connect Simkl, or rate a few well-known titles (the
 starter set is TMDB's most-voted per genre, cached as `tmdb:starter`).
 
-Recompute (`recs.computeAll`) is booked through `bookRecs` (`convex/lib/recsJob.ts`): one pending run, at least two
-minutes apart, stored in the `jobs` table (not on the profile, which every query reads). It runs after:
+Recompute (`recs.computeAll`) is booked through `bookRecs` (`convex/lib/recsJob.ts`): one pending run, a minute after the
+last change (each change pushes it back, up to 10 minutes from the first), at least two minutes apart, stored in the
+`jobs` table (not on the profile, which every query reads). It runs after:
 
 - a catalog refresh
 - starting or finishing something
@@ -148,13 +149,28 @@ written rows, so:
 
 - Home is three queries (`catalogs.rows`, `catalogs.mine`, `catalogs.friends`, merged by `useHome`). `rows` reads only
   `catalogRows`, the slim display copy of each catalog (`catalogCache` keeps the full rows for the recommender), so
-  playback never re-runs it. `catalogs.home` remains for tabs on an older build.
-- Playback writes progress at most once a minute (`final` saves on pause, hide and exit keep the exact spot).
+  playback never re-runs it, and reads the Simkl connection only for a profile with no picks yet (Simkl sends write
+  to it). `catalogs.home` remains for tabs on an older build.
+- The Library, To rate and every poster's status are built in the browser (`src/lib/libraryData.ts`, `MineProvider`)
+  from one query per table: `library.simklRows` (the Simkl history, the big one, changed only by syncs),
+  `library.ownRows` (statuses, My list, scores, corrections) and `library.progressRows`, with the server's own rules
+  (`convex/lib/libraryViews.ts`). A rating re-reads the ratings once, not the whole history in three queries.
+  Optimistic updates patch `ownRows`. `library.mine`, `overview` and `toRate` remain for tabs on an older build.
+- `simkl.syncState` is the connection and its sync without the library; only Settings reads `simkl.status`, which
+  counts the imported titles.
+- Stats rebuild (about 1 MB read) only while Stats was opened in the last 15 minutes; otherwise a change hides them
+  and they rebuild when Stats is next opened, or overnight (`convex/lib/statsCache.ts`, `wrapped.viewedAt`).
+  `wrapped.get` is read only while Stats or Wrapped is shown.
+- The starter sheet fetches its batch once (`convex.query`), since it freezes it anyway.
+- Party housekeeping (`rooms.sweep`) books itself every 2 minutes while a room is open, with a 15-minute cron behind
+  it. Every deployment, previews included, pays for each cron run with nobody watching.
+- Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
+  the exact spot).
 - Refreshes skip unchanged catalog rows (digest), Simkl syncs skip unchanged entries, unchanged picks aren't
   rewritten, and "More like this" is cached per title for a week (`moreLike`).
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
   title page on hover, and the dock's places their first queries (`src/lib/prefetch.ts`).
-- Home's queries and the Library's overview keep their last result in localStorage (`useStoredQuery`,
+- Home's queries and the Library keep their last result in localStorage (`useStoredQuery`, `useStored`,
   `src/lib/stored.ts`), per session and per build, cleared on sign-out, so opening Krida shows them at once while
   the live result loads. Never use it for a query that decides access.
 - Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.

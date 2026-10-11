@@ -9,6 +9,7 @@ import { mapLimit } from "./lib/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
 import { STATS_VERSION, statsValidator } from "./lib/statsShape";
+import { STATS_SETTLE_MS, STATS_VIEWING_MS } from "./lib/statsCache";
 
 /**
  * Library stats and Wrapped. Computed in an action from paginated reads (a long Simkl history is too big
@@ -55,13 +56,15 @@ export const refreshSoon = mutation({
     const job = row?.jobId ? await ctx.db.system.get(row.jobId) : null;
     const running = job?.state.kind === "pending" || job?.state.kind === "inProgress";
     const fresh = row?.stats && row.version === STATS_VERSION && Date.now() - row.computedAt < STALE && row.timeZone === (zone ?? row.timeZone);
+    // Stats are being looked at: changes for a while after this keep them up to date (invalidateStats).
+    const viewedAt = Date.now();
     if (running || fresh) {
-      if (row && zone && row.timeZone !== zone) await ctx.db.patch(row._id, { timeZone: zone });
+      if (row) await ctx.db.patch(row._id, { viewedAt, ...(zone && row.timeZone !== zone ? { timeZone: zone } : {}) });
       return null;
     }
     const jobId = await ctx.scheduler.runAfter(0, internal.wrapped.compute, { profileId: me._id });
-    if (row) await ctx.db.patch(row._id, { jobId, ...(zone ? { timeZone: zone } : {}) });
-    else await ctx.db.insert("wrapped", { profileId: me._id, version: 0, computedAt: 0, timeZone: zone, jobId });
+    if (row) await ctx.db.patch(row._id, { jobId, viewedAt, ...(zone ? { timeZone: zone } : {}) });
+    else await ctx.db.insert("wrapped", { profileId: me._id, version: 0, computedAt: 0, timeZone: zone, jobId, viewedAt });
     return null;
   },
 });
@@ -198,7 +201,9 @@ export const save = internalMutation({
   handler: async (ctx, { profileId, stats, revision }) => {
     const row = await ctx.db.query("wrapped").withIndex("by_profile", (q) => q.eq("profileId", profileId)).first();
     if ((row?.revision ?? 0) !== (revision ?? 0)) {
-      const jobId = await ctx.scheduler.runAfter(0, internal.wrapped.compute, { profileId });
+      // Something changed while this ran. Start again only if someone is looking at Stats; otherwise it waits for them.
+      const watched = row?.viewedAt !== undefined && Date.now() - row.viewedAt < STATS_VIEWING_MS;
+      const jobId = watched ? await ctx.scheduler.runAfter(STATS_SETTLE_MS, internal.wrapped.compute, { profileId }) : undefined;
       if (row) await ctx.db.patch(row._id, { jobId });
       return null;
     }

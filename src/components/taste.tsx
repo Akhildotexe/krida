@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
+import { useConvex } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
@@ -338,13 +340,21 @@ export function StarterSheet({ open, onClose }: { open: boolean; onClose: () => 
   return open ? <StarterSession onClose={onClose} /> : null;
 }
 
-/** Keep the opening batch until dismissal so saving never moves another card under the pointer. */
+/**
+ * Keep the opening batch until dismissal so saving never moves another card under the pointer. It's fetched once,
+ * not subscribed to: each score would otherwise re-read the whole Simkl history to build a list nobody looks at.
+ */
 function StarterSession({ onClose }: { onClose: () => void }) {
   const { token } = useAuthed();
-  const starter = useQuery(api.feedback.starter, { token });
-  const [batch, setBatch] = useState<typeof starter>(undefined);
-  if (starter !== undefined && batch === undefined) setBatch(starter);
-  const data = batch ?? starter;
+  const convex = useConvex();
+  const [data, setData] = useState<FunctionReturnType<typeof api.feedback.starter>>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    convex.query(api.feedback.starter, { token }).then((batch) => current && setData(batch), () => current && setFailed(true));
+    return () => { current = false; };
+  }, [convex, token, attempt]);
   const rate = useRate();
   const [local, setLocal] = useState<Record<string, number | null>>({});
   const [search, setSearch] = useState("");
@@ -368,7 +378,9 @@ function StarterSession({ onClose }: { onClose: () => void }) {
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a title in this list"
           autoComplete="off" spellCheck={false} enterKeyHint="search" className={cx(fieldClass, "rounded-full pl-10")} />
       </label>}
-      {!data ? <div aria-busy className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
+      {!data && failed ? <EmptyState icon={<StarIcon />} title="Couldn’t load titles to rate" description="Check your connection and try again."
+        action={<Button onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Try again</Button>} />
+      : !data ? <div aria-busy className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
         <span role="status" className="sr-only">Loading titles…</span>
         {Array.from({ length: 8 }, (_, i) => <div key={i} aria-hidden className="flex flex-col gap-2">
           <div className="aspect-2/3 rounded-card bg-white/6" /><div className="h-4 w-3/4 rounded-full bg-white/6" /><div className="h-3 w-1/2 rounded-full bg-white/6" />

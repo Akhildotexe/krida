@@ -184,38 +184,54 @@ export const saveConnection = internalMutation({
 // ---------------------------------------------------------------------------------------------
 // What Settings shows, and its controls
 
+/** The connection and its sync, without the library: sync bookkeeping changes it often, and it stays cheap to re-read. */
+async function connectionStatus(ctx: QueryCtx, profileId: Id<"profiles">) {
+  const c = await connectionFor(ctx, profileId);
+  if (!c) return null;
+  const waiting = await ctx.db
+    .query("syncOutbox")
+    .withIndex("by_profile", (q) => q.eq("profileId", profileId))
+    .collect();
+  return {
+    account: c.account ?? null,
+    // The page compares these with its own clock: a cached query can't know the time has passed.
+    syncingSince: c.syncing ?? null,
+    syncLease: SYNC_LEASE,
+    usage: c.usage ?? null,
+    budget: DAILY_BUDGET,
+    pausedUntil: c.backoffUntil ?? null,
+    // Older pages read these. A run clears `syncing` when it ends, and the next sync resets the count.
+    syncing: c.syncing !== undefined,
+    overBudget: (c.usage?.count ?? 0) >= DAILY_BUDGET,
+    waiting: waiting.length,
+    imported: c.snapshot !== undefined,
+    lastSyncAt: c.lastSyncAt ?? null,
+    lastError: c.lastError ?? null,
+    needsReconnect: c.needsReconnect ?? false,
+    writeBack: c.writeBack,
+    canWrite: c.scope.includes("media:write"),
+  };
+}
+
+/** Whether Simkl is connected and how its sync is going: the Library's question. */
+export const syncState = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => await connectionStatus(ctx, (await requireProfile(ctx, token))._id),
+});
+
+/** The same, with what the imported library holds, for Settings. */
 export const status = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const me = await requireProfile(ctx, token);
-    const c = await connectionFor(ctx, me._id);
+    const c = await connectionStatus(ctx, me._id);
     if (!c) return null;
     const rows = await ctx.db
       .query("tracked")
       .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
       .collect();
-    const waiting = await ctx.db
-      .query("syncOutbox")
-      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
-      .collect();
     return {
-      account: c.account ?? null,
-      // The page compares these with its own clock: a cached query can't know the time has passed.
-      syncingSince: c.syncing ?? null,
-      syncLease: SYNC_LEASE,
-      usage: c.usage ?? null,
-      budget: DAILY_BUDGET,
-      pausedUntil: c.backoffUntil ?? null,
-      // Older pages read these. A run clears `syncing` when it ends, and the next sync resets the count.
-      syncing: c.syncing !== undefined,
-      overBudget: (c.usage?.count ?? 0) >= DAILY_BUDGET,
-      waiting: waiting.length,
-      imported: c.snapshot !== undefined,
-      lastSyncAt: c.lastSyncAt ?? null,
-      lastError: c.lastError ?? null,
-      needsReconnect: c.needsReconnect ?? false,
-      writeBack: c.writeBack,
-      canWrite: c.scope.includes("media:write"),
+      ...c,
       titles: rows.length,
       watched: rows.filter((r) => r.status === "completed" || r.status === "watching").length,
       rated: rows.filter((r) => r.rating !== undefined).length,

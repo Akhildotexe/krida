@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
-import type { FunctionReturnType } from "convex/server";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
-import type { api } from "../../../convex/_generated/api";
+import type { Overview } from "../../lib/libraryData";
 import { shortDate, sortBy, titleLink, type Sort } from "../../lib/library";
 import { CardActions } from "../actions";
 import { ButtonLink, EmptyState } from "../ui";
 import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 
-type Overview = FunctionReturnType<typeof api.library.overview>;
 type Entry = Overview["watching"][number];
 export type Status = "watching" | "rewatching" | "hold" | "dropped";
 
