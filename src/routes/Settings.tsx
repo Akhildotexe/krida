@@ -12,6 +12,7 @@ import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../
 import { allRowsInOrder } from "../lib/homeRows";
 import { useHome } from "../lib/useHome";
 import { useSolidSurfaces } from "../lib/surfaces";
+import { canFullscreen, toggleFullscreen, useFullscreen } from "../lib/fullscreen";
 import { simklRedirectUri } from "./ConnectSimkl";
 
 const HUES: { hue: number; name: string }[] = [
@@ -35,6 +36,7 @@ export function Settings() {
   const { signOut } = useSession();
   const update = useUpdateProfile();
   const [solid, setSolid] = useSolidSurfaces();
+  const fullscreen = useFullscreen();
   // Back from Simkl: land on the connection, not the top of the page.
   useEffect(() => {
     if (location.hash !== "#connections") return;
@@ -127,6 +129,14 @@ export function Settings() {
           checked={solid}
           onChange={setSolid}
         />
+        {canFullscreen() && (
+          <Switch
+            label="Full screen"
+            hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
+            checked={fullscreen}
+            onChange={toggleFullscreen}
+          />
+        )}
       </Section>
 
       <Section title="Home rows">
