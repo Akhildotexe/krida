@@ -294,6 +294,10 @@ End-to-end checks (Chrome via playwright-core) take the base URL and profile pas
 - `scripts/e2e-home-rows.mjs`: Home's rows filling in without moving anything (desktop and phone), every card
   reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
   page fetching its sources once. Takes a disposable dev profile with a long My list.
+- `scripts/e2e-skip-chain.mjs`: Attack on Titan S1 E9 on a real stream: the recap and the intro it overlaps skip in
+  one seek, Up next counts down 5 s over the credits, Watch credits holds it until the end, then it moves on to E10.
+  Takes a disposable profile; on a PR, run the frontend locally against the PR's Convex preview (its URL is in the
+  Vercel build log), not dev, which other branches share.
 - `scripts/e2e-party*.mjs`: two browsers in a synced party.
 - `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
   seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
