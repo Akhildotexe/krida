@@ -31,6 +31,7 @@ function remember(key: string, load: () => Promise<Found>): Promise<Found> {
   cachePut(key, hit);
   return hit;
 }
+let lastAnswer: { token: string; query: string; data: Found } | undefined;
 
 /** The URL for a query; the Movies/Shows filter stays as it was. */
 export const paramsFor = (q: string) => (current: URLSearchParams): Record<string, string> => {
@@ -80,9 +81,13 @@ export function useSearch(query: string) {
   }, [key]);
   const data = more.key === key && more.data ? more.data : state.data;
   // The last answer, kept on screen while the next query loads, so refining a search doesn't blank it.
-  const [last, setLast] = useState<{ query: string; data: Found }>();
+  // It starts from the last answer anywhere: Enter in the nav opens the Search page on what the
+  // suggestions showed, instead of an empty page while the full query is still on its way.
+  const [last, setLast] = useState(() => (lastAnswer?.token === token ? lastAnswer : undefined));
   useEffect(() => {
-    if (data) setLast({ query, data });
+    if (!data) return;
+    lastAnswer = { token, query, data };
+    setLast(lastAnswer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
   const batches = more.key === key ? more.batches : NO_BATCHES;
