@@ -33,6 +33,7 @@ import { useUpdateProfile } from "../lib/profile";
 import { art } from "../lib/cinemeta";
 import { episodeLabel, formatSize, formatTime, languageName } from "../lib/format";
 import type { Media } from "../lib/play";
+import { inside, landing, skippedAt, type Part } from "../player/skips";
 import { useRoomSync, type Playback } from "../player/sync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
 import { Art } from "../components/artwork";
@@ -90,6 +91,8 @@ const FOLDS = [
 ];
 /** Titles in a row that may start on their own before asking whether anyone's still there. */
 const STILL_WATCHING_AFTER = 3;
+/** Up next's countdown, from the credits (or the end, after watching them). */
+const AUTO_NEXT_SECONDS = 5;
 
 function joinNames(names: string[]) {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -131,6 +134,7 @@ export function Player({
   const advance = useMutation(api.rooms.advance);
   const requestSwitch = useMutation(api.rooms.requestSwitch);
   const setStopAfter = useMutation(api.rooms.setStopAfter);
+  const watchCreditsFor = useMutation(api.rooms.watchCredits);
   const stopParty = useMutation(api.rooms.stop);
   const leave = useMutation(api.rooms.leave);
   const sendMessage = useMutation(api.messages.send);
@@ -376,9 +380,6 @@ export function Player({
         inOutro && !nextUp && upNext.kind !== "stopped"
         ? { label: "Skip credits", to: stream.outro!.end, part: "outro" }
         : null;
-  const skipIntro = useCallback(() => {
-    if (skip) seekTo(skip.to);
-  }, [skip, seekTo]);
 
   // The whole app goes full screen, so the Party panel and toasts stay on screen and it lasts after you leave.
   // iPhones only let the video itself go full screen.
@@ -458,6 +459,19 @@ export function Player({
   };
   const autoNextOn = allOn("autoNext");
 
+  // The parts that would skip themselves right now. "Watch it" keeps one playing for the rest of the title.
+  const declined = useRef(new Set<SkipPart>());
+  const autoParts: Part<SkipPart>[] = AUTO_SKIPS.flatMap(({ part, setting }) => {
+    const seg = stream[part];
+    return seg && seg.end - seg.start >= MIN_AUTO_SKIP && !declined.current.has(part) && allOn(setting)
+      ? [{ part, start: seg.start, end: seg.end }]
+      : [];
+  });
+  // Pressing Skip recap also passes an intro it lands in, when intros skip themselves.
+  const skipIntro = useCallback(() => {
+    if (skip) seekTo(landing(autoParts, skip.to));
+  }, [skip, seekTo, autoParts]);
+
   // ----- up next: what someone lined up, then the next episode. One decision for the whole room.
   // Skipping ahead mid-title is a switch, so it asks anyone else watching first.
   const playNext = useCallback(() => {
@@ -480,18 +494,26 @@ export function Player({
   // After a few titles started on their own, ask before starting another.
   const stillWatching =
     atCredits && !!nextUp && autoNextOn && room.autoStreak >= STILL_WATCHING_AFTER;
+  // Watch credits puts Up next away until the end, for everyone. Here at once, before the room says so.
+  const [creditsFor, setCreditsFor] = useState<string | null>(null);
+  const watchingCredits = (room.credits?.videoId === m.videoId || creditsFor === m.videoId) && !ended;
+  const watchCredits = () => {
+    setCreditsFor(m.videoId);
+    void watchCreditsFor({ token, roomId: room._id, videoId: m.videoId }).catch(() => {});
+  };
   const showUpNext =
-    !!nextUp && duration > 0 && !stillWatching && (atCredits || (!stream.outro && remaining < 40));
+    !!nextUp && duration > 0 && !stillWatching && !watchingCredits && (atCredits || (!stream.outro && remaining < 40));
+  const counting = atCredits && !!nextUp && autoNextOn && !stillWatching && !watchingCredits;
 
-  // Count down and move on together. Every client counts; the server takes the first request, and
-  // "Stop here" turns autoplay off for the room, which ends everyone's countdown.
+  // Count down and move on together. Every client counts; the server takes the first request. Watch credits
+  // waits for the end, and "Stop here" turns autoplay off for the room; either ends everyone's countdown.
   const [countdown, setCountdown] = useState<number | null>(null);
   useEffect(() => {
-    if (!atCredits || !nextUp || !autoNextOn || stillWatching) {
+    if (!counting) {
       setCountdown(null);
       return;
     }
-    let left = 10;
+    let left = AUTO_NEXT_SECONDS;
     setCountdown(left);
     // Stops at 0, where moving on takes over.
     const id = setInterval(() => {
@@ -499,7 +521,7 @@ export function Player({
       if (left === 0) clearInterval(id);
     }, 1000);
     return () => clearInterval(id);
-  }, [atCredits, nextUp?.media.videoId, autoNextOn, stillWatching]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [counting, nextUp?.media.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
   const moveOn = useCallback(
     (media: Media, auto = false) => {
       save();
@@ -508,7 +530,7 @@ export function Player({
     [save, advance, token, room._id, m.videoId],
   );
   useEffect(() => {
-    if (countdown === 0 && nextUp && autoNextOn && !stillWatching) moveOn(nextUp.media, true);
+    if (countdown === 0 && nextUp && counting) moveOn(nextUp.media, true);
   }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ----- who did what: someone else's pause, play or seek gets a short note with their name.
@@ -535,6 +557,14 @@ export function Player({
       text: `stopped autoplay after this${m.type === "series" ? " episode" : ""}`,
     });
   }, [room.stopAfter?.by]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastCredits = useRef(room.credits?.by ?? null);
+  useEffect(() => {
+    const by = room.credits?.by ?? null;
+    const was = lastCredits.current;
+    lastCredits.current = by;
+    if (!by || by === was || by === me._id || room.credits?.videoId !== m.videoId) return;
+    setNote({ key: Date.now(), who: room.members.find((x) => x._id === by), text: "is watching the credits" });
+  }, [room.credits?.by, room.credits?.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), 3000);
@@ -668,27 +698,26 @@ export function Player({
   // ----- auto-skip. Only playback running into an intro or recap skips it (opening an episode inside
   // one counts); a seek into one never does. The leader seeks once, for everyone.
   const lastTick = useRef<number | null>(null);
-  const declined = useRef(new Set<SkipPart>());
   useEffect(() => {
     if (!video || video.paused) return;
     const prev = lastTick.current;
     lastTick.current = time;
     if (prev !== null && Math.abs(time - prev) > 2) return;
     if (!iLead || waitingForOthers) return;
-    for (const { part, setting } of AUTO_SKIPS) {
-      const seg = stream[part];
-      if (!seg || seg.end - seg.start < MIN_AUTO_SKIP || declined.current.has(part) || !allOn(setting)) continue;
-      if ((prev === null || prev < seg.start) && time >= seg.start && time < seg.end - 1) {
-        // Just before the end, so a part that starts right where this one ends is run into, not jumped to.
-        lastTick.current = seg.end - 0.01;
-        seekTo(seg.end, "skip");
+    for (const seg of autoParts) {
+      if ((prev === null || prev < seg.start) && inside(seg, time)) {
+        // One seek past this part and any it overlaps or nearly touches (a recap running into the intro).
+        const to = landing(autoParts, seg.end);
+        // Just before the end, so a part that starts later is run into, not jumped to.
+        lastTick.current = to - 0.01;
+        seekTo(to, "skip");
         return;
       }
     }
   }, [time]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Everyone sees what was skipped, with a moment to bring it back.
-  const [receipt, setReceipt] = useState<{ part: SkipPart; seq: number } | null>(null);
+  const [receipt, setReceipt] = useState<{ parts: SkipPart[]; seq: number } | null>(null);
   // Hovering or focusing it holds the timer. Keyed to one receipt, so a hover that never got its pointerleave
   // can't hold the next.
   const [heldSeq, setHeldSeq] = useState<number | null>(null);
@@ -696,15 +725,15 @@ export function Player({
   useEffect(() => {
     const p = room.playback;
     if (p.action !== "skip" || Date.now() - p.anchorAt > RECEIPT_SECONDS * 1000) return;
-    const hit = AUTO_SKIPS.find(({ part }) => stream[part] && Math.abs(stream[part]!.end - p.position) < 1.5);
-    if (hit) setReceipt({ part: hit.part, seq: p.seq });
+    const parts = skippedAt(autoParts, p.position);
+    if (parts.length > 0) setReceipt({ parts, seq: p.seq });
   }, [room.playback.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   const watchSkipped = () => {
     if (!receipt) return;
-    declined.current.add(receipt.part);
-    const seg = stream[receipt.part];
+    for (const part of receipt.parts) declined.current.add(part);
+    const start = Math.min(...receipt.parts.map((part) => stream[part]?.start ?? Infinity));
     setReceipt(null);
-    if (seg) seekTo(seg.start);
+    if (Number.isFinite(start)) seekTo(start);
   };
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
@@ -969,7 +998,7 @@ export function Player({
               role="status"
             >
               <CheckIcon weight="bold" className="text-accent" />
-              <span className="ml-1.5 text-body font-medium">Skipped {receipt.part}</span>
+              <span className="ml-1.5 text-body font-medium">Skipped {receipt.parts.join(" and ")}</span>
               <span aria-hidden className="mr-1 ml-2.5 h-5 w-px bg-white/20" />
               <button
                 onClick={watchSkipped}
@@ -1063,7 +1092,7 @@ export function Player({
             animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
             className={cx(
-              "absolute right-4 bottom-44 flex w-[min(380px,calc(100%-32px))] gap-3 rounded-sheet glass-thick p-3 md:right-6",
+              "absolute right-4 bottom-44 flex w-[min(400px,calc(100%-32px))] gap-3 rounded-sheet glass-thick p-3 md:right-6",
               panelOpen && "md:right-[408px]",
             )}
           >
@@ -1093,7 +1122,7 @@ export function Player({
                   {mediaLabel(nextUp.media)}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
                   className="relative isolate h-9 overflow-hidden px-3.5"
@@ -1106,18 +1135,27 @@ export function Player({
                       key={nextUp.media.videoId}
                       aria-hidden
                       className="absolute inset-0 -z-10 origin-left bg-accent-hover"
-                      style={{ animation: "hero-progress 10s linear forwards" }}
+                      style={{ animation: `hero-progress ${AUTO_NEXT_SECONDS}s linear forwards` }}
                     />
                   )}
                   Play now
                 </Button>
-                <Button
-                  variant="ghost"
-                  className="h-9 px-3.5"
-                  onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: m.videoId })}
-                >
-                  Stop here
-                </Button>
+                {/* In the credits, waiting for the end; at the end (or before credits), turning autoplay off. */}
+                {counting && !ended ? (
+                  <Button variant="ghost" className="h-9 px-3.5" onClick={watchCredits}>
+                    Watch credits
+                  </Button>
+                ) : (
+                  autoNextOn && (
+                    <Button
+                      variant="ghost"
+                      className="h-9 px-3.5"
+                      onClick={() => void setStopAfter({ token, roomId: room._id, on: true, videoId: m.videoId })}
+                    >
+                      Stop here
+                    </Button>
+                  )
+                )}
               </div>
             </div>
           </motion.div>

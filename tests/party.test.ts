@@ -121,6 +121,32 @@ describe("picking from the app with the Party panel", () => {
   });
 });
 
+describe("watching the credits", () => {
+  const episode = (n: number) => ({
+    type: "series" as const, imdbId: "tt2560140", videoId: `tt2560140:1:${n}`, name: "Attack on Titan", season: 1, episode: n,
+  });
+
+  test("holds Up next for everyone on this episode, and the next episode starts fresh", async () => {
+    const { t, roomId, host, room } = await party();
+    await t.mutation(api.rooms.requestSwitch, { token: "host", roomId, media: episode(9) });
+    await t.mutation(api.rooms.watchCredits, { token: "host", roomId, videoId: episode(9).videoId });
+    expect((await t.query(api.rooms.get, { token: "friend", roomId }))?.credits).toEqual({ by: host, videoId: episode(9).videoId });
+
+    // The episode ends and the countdown moves the room on.
+    await t.run((ctx) => ctx.db.patch(roomId, { status: "ready" }));
+    await t.mutation(api.rooms.advance, { token: "friend", roomId, fromVideoId: episode(9).videoId, media: episode(10), auto: true });
+    expect((await room())?.media?.videoId).toBe(episode(10).videoId);
+    expect((await room())?.credits).toBeUndefined();
+  });
+
+  test("a click from an episode that has already moved on does nothing", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.requestSwitch, { token: "host", roomId, media: episode(10) });
+    await t.mutation(api.rooms.watchCredits, { token: "friend", roomId, videoId: episode(9).videoId });
+    expect((await room())?.credits).toBeUndefined();
+  });
+});
+
 describe("party chat", () => {
   test("a burst of reactions keeps only the newest few, so the conversation stays in the window", async () => {
     const { t, roomId } = await party();
