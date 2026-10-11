@@ -36,6 +36,7 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
+| One title, two ids (an anime's IMDb and Kitsu ids) | `convex/lib/titleIds.ts` (the rule, used by the server and the browser), `convex/lib/mergeTitle.ts` |
 | Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`simklRows`, `ownRows`, `progressRows`, `fromSimkl`), `convex/lib/libraryViews.ts`, `src/lib/libraryData.ts`, `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
@@ -136,6 +137,16 @@ All of it lives in `convex/simkl.ts`.
   - Disconnect/reconnect drops old-account pending changes. Sync callbacks carry the connection timestamp so an
     old run cannot overwrite a new connection's tokens, imported history, or My list.
   - A batch of thumbs books one pending recommendation refresh per profile.
+- **One title, two ids.** An anime opens by its IMDb id from Home, Search and TMDB, and by its Kitsu id from the
+  Kitsu addon and the import. When one tracked entry carries an IMDb id (`tracked.imdb`), that id is its alias
+  (`convex/lib/titleIds.ts`); an IMDb id shared by several entries (one per season) stays its own title.
+  - Choices about the whole title (My list, status, whole-title score) are written under the tracked id and read
+    under both; "I didn't watch this" is written under both. Plays, episode marks and season or episode scores stay
+    under the id they were made with, since Kitsu entries number episodes flat.
+  - Once a pull has landed (`simkl.mergeAfterPull`, so a second season sharing the IMDb id can arrive first), rows
+    saved under the IMDb id join the entry (`convex/lib/mergeTitle.ts`). `library.mergeAliases` (a dry run unless
+    `dryRun: false`) does the same for rows saved before this existed.
+  - The link lives in `tracked`, so disconnecting Simkl drops it: rows keep their Kitsu ids and nothing is lost.
 - **Order and conflicts.** Each sync pushes first, then pulls. A pull never overrides a list change that is still
   waiting in the outbox.
 - **Budget.** Simkl's allowance is per user (500 a day on free) and shared with their other apps. Krida counts its

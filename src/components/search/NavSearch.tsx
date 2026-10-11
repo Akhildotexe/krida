@@ -19,7 +19,7 @@ type Kind = Result["type"];
 type Option =
   | { kind: "browse" }
   | { kind: "recent"; q: string }
-  | { kind: "library"; id: string; type: Kind; name: string; poster?: string; note?: string; progress?: number; resume: boolean }
+  | { kind: "library"; id: string; imdb?: string; type: Kind; name: string; poster?: string; note?: string; progress?: number; resume: boolean }
   | { kind: "person"; name: string; role: string; photo?: string; count: number }
   | { kind: "title"; item: Result }
   | { kind: "all" };
@@ -108,13 +108,14 @@ export function NavSearch({
       const resumable = new Set([...library.watching, ...library.rewatching].map((e) => e.id));
       const match = libraryFilter("all", q);
       for (const e of allEntries(library).filter(match).slice(0, LIBRARY_ROWS))
-        out.push({ kind: "library", id: e.id, type: e.type, name: e.name, poster: e.poster ?? art.poster(("imdb" in e && e.imdb) || e.id),
+        out.push({ kind: "library", id: e.id, imdb: ("imdb" in e && e.imdb) || undefined, type: e.type, name: e.name, poster: e.poster ?? art.poster(("imdb" in e && e.imdb) || e.id),
           note: e.note, progress: "progress" in e ? e.progress : undefined, resume: resumable.has(e.id) });
     }
     if (q.length >= 2 && shown) {
       if (shown.person && !shown.tags)
         out.push({ kind: "person", name: shown.person.name, role: shown.person.role, photo: shown.person.photo, count: shown.person.titles.length });
-      const mine = new Set(out.flatMap((o) => (o.kind === "library" ? [o.id] : [])));
+      // Not suggested again under its other id (an anime's IMDb id) either.
+      const mine = new Set(out.flatMap((o) => (o.kind === "library" ? [o.id, ...(o.imdb ? [o.imdb] : [])] : [])));
       const titles = (shown.tags ? shown.genre?.results ?? [] : shown.results).filter((r) => !mine.has(r.id));
       for (const item of titles.slice(0, TITLE_ROWS)) out.push({ kind: "title", item });
     }

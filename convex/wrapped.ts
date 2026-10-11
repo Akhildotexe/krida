@@ -7,6 +7,7 @@ import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
 import { mapLimit } from "./lib/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
+import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
 import { STATS_VERSION, statsValidator } from "./lib/statsShape";
 import { STATS_SETTLE_MS, STATS_VIEWING_MS } from "./lib/statsCache";
@@ -90,7 +91,7 @@ export const trackedPage = internalQuery({
     return {
       ...page,
       page: page.page.map((t) => ({
-        id: t.id, type: t.type, name: t.name, poster: t.poster, year: t.year, status: t.status, rating: t.rating,
+        id: t.id, imdb: t.imdb, type: t.type, name: t.name, poster: t.poster, year: t.year, status: t.status, rating: t.rating,
         watchedEpisodes: t.watchedEpisodes, totalEpisodes: t.totalEpisodes, watched: t.watched, watchedAt: t.watchedAt, runtime: t.runtime,
         lastWatchedAt: t.lastWatchedAt, addedAt: t.addedAt,
       })),
@@ -275,7 +276,7 @@ export const compute = internalAction({
 });
 
 type TrackedRow = {
-  id: string; type: "movie" | "series"; name: string; poster?: string; year?: string; status: Doc<"tracked">["status"];
+  id: string; imdb?: string; type: "movie" | "series"; name: string; poster?: string; year?: string; status: Doc<"tracked">["status"];
   rating?: number; watchedEpisodes?: number; totalEpisodes?: number; watched?: string; watchedAt?: string; runtime?: number;
   lastWatchedAt?: number; addedAt?: number;
 };
@@ -292,12 +293,19 @@ type Rest = {
 
 /** One list of titles from Simkl, Krida's own playback, statuses, scores and My list. Krida's own watching wins. */
 export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: Rest): StatTitle[] {
-  const unwatched = new Map(rest.unwatched);
-  const scores = new Map(rest.feedback.map((f) => [f.id, f.score]));
+  // A title saved or played under both of its ids is one title, under the id Simkl tracks it by (lib/titleIds).
+  const canonical = canonicalWith(aliasesOf(tracked));
+  const unwatched = new Map<string, number>();
+  for (const [id, at] of rest.unwatched) unwatched.set(canonical(id), Math.max(at, unwatched.get(canonical(id)) ?? 0));
+  const scores = new Map<string, number | null>();
+  for (const f of rest.feedback) if (f.id === canonical(f.id) || !scores.has(canonical(f.id))) scores.set(canonical(f.id), f.score);
   const scoreFor = (id: string, simkl?: number) => (scores.has(id) ? scores.get(id) ?? undefined : simkl);
   const titles = new Map<string, StatTitle>();
-  const episodeKey = (id: string, season: number | undefined, episode: number | undefined) =>
-    episode === undefined ? id : `${id}:${id.startsWith("kitsu:") ? 1 : season ?? 1}:${episode}`;
+  // Kitsu entries number episodes flat, within one season; a play keeps the numbering of the id it was played under.
+  const episodeKey = (played: string, season: number | undefined, episode: number | undefined) => {
+    const id = canonical(played);
+    return episode === undefined ? id : `${id}:${played.startsWith("kitsu:") ? 1 : season ?? 1}:${episode}`;
+  };
 
   for (const t of tracked) {
     if (t.status === "plantowatch" || hiddenBy(unwatched, t.id, t.lastWatchedAt)) continue;
@@ -320,42 +328,49 @@ export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: R
   // Krida playback: real times, real minutes watched. It replaces Simkl's record of the same episode.
   for (const p of progress) {
     if (p.hidden && !p.finished) continue;
-    if (hiddenBy(unwatched, p.imdbId, p.updatedAt) || p.position < 120) continue;
+    const id = canonical(p.imdbId);
+    if (hiddenBy(unwatched, id, p.updatedAt) || p.position < 120) continue;
     const key = episodeKey(p.imdbId, p.season, p.episode);
     const event: WatchEvent = { t: p.startedAt, key, minutes: (p.finished ? p.duration : p.position) / 60, krida: true };
-    const title = titles.get(p.imdbId) ?? {
-      id: p.imdbId, type: p.type, name: p.name, poster: p.poster, year: p.year, anime: p.imdbId.startsWith("kitsu:"),
-      status: p.type === "movie" ? (p.finished ? "completed" : "watching") : "watching", score: scoreFor(p.imdbId), events: [],
+    const title = titles.get(id) ?? {
+      id, type: p.type, name: p.name, poster: p.poster, year: p.year, anime: id.startsWith("kitsu:"),
+      status: p.type === "movie" ? (p.finished ? "completed" : "watching") : "watching", score: scoreFor(id), events: [],
       lastWatchedAt: p.updatedAt,
     } satisfies StatTitle;
     // Without episode identities, preserve the imported count and use Krida to date one unknown entry.
     const unknown = p.type === "series" && !title.events.some((e) => e.key === key)
-      ? title.events.find((e) => e.key.startsWith(`${p.imdbId}:?`))?.key : undefined;
+      ? title.events.find((e) => e.key.startsWith(`${id}:?`))?.key : undefined;
     title.events = [...title.events.filter((e) => e.key !== key && e.key !== unknown), event];
     if (p.type === "series") title.watchedEpisodes = Math.max(title.watchedEpisodes ?? 0,
       title.events.filter((e) => !e.krida || progress.some((r) => r.finished && episodeKey(r.imdbId, r.season, r.episode) === e.key)).length);
     if (p.type === "movie" && p.finished) title.status = "completed";
     title.lastWatchedAt = Math.max(title.lastWatchedAt ?? 0, p.updatedAt);
-    titles.set(p.imdbId, title);
+    titles.set(id, title);
   }
 
   // Statuses chosen in Krida, and scores for titles with no other history (a score means you saw it).
-  for (const view of rest.viewing) {
-    if (view.state === "plantowatch" || hiddenBy(unwatched, view.id, view.at)) continue;
+  // Oldest first, so the newest status of a title saved under both ids is the one that stays.
+  for (const view of [...rest.viewing].sort((a, b) => a.at - b.at)) {
+    const id = canonical(view.id);
+    if (view.state === "plantowatch" || hiddenBy(unwatched, id, view.at)) continue;
     const status = view.state === "rewatching" ? "completed" : view.state;
-    const title = titles.get(view.id);
+    const title = titles.get(id);
     if (title) title.status = status;
-    else titles.set(view.id, { id: view.id, type: view.type, name: view.name, poster: view.poster, anime: view.id.startsWith("kitsu:"),
-      status, score: scoreFor(view.id), events: view.type === "movie" && status === "completed" ? [{ t: view.at, key: view.id }] : [], lastWatchedAt: view.at });
+    else titles.set(id, { id, type: view.type, name: view.name, poster: view.poster, anime: id.startsWith("kitsu:"),
+      status, score: scoreFor(id), events: view.type === "movie" && status === "completed" ? [{ t: view.at, key: id }] : [], lastWatchedAt: view.at });
   }
   for (const f of rest.feedback) {
-    if (f.score === null || titles.has(f.id) || hiddenBy(unwatched, f.id, undefined)) continue;
-    titles.set(f.id, { id: f.id, type: f.type, name: f.name, poster: f.poster, anime: f.id.startsWith("kitsu:"),
-      status: f.type === "movie" ? "completed" : "watching", score: f.score, events: f.type === "movie" ? [{ key: f.id }] : [] });
+    const id = canonical(f.id);
+    if (scores.get(id) === null || titles.has(id) || hiddenBy(unwatched, id, undefined)) continue;
+    titles.set(id, { id, type: f.type, name: f.name, poster: f.poster, anime: id.startsWith("kitsu:"),
+      status: f.type === "movie" ? "completed" : "watching", score: scores.get(id)!, events: f.type === "movie" ? [{ key: id }] : [] });
   }
-  for (const l of rest.library) if (!titles.has(l.id))
-    titles.set(l.id, { id: l.id, type: l.type, name: l.name, poster: l.poster, year: l.year, anime: l.id.startsWith("kitsu:"),
-      status: "plantowatch", addedAt: l.addedAt, events: [] });
+  for (const l of rest.library) {
+    const id = canonical(l.id);
+    if (!titles.has(id))
+      titles.set(id, { id, type: l.type, name: l.name, poster: l.poster, year: l.year, anime: id.startsWith("kitsu:"),
+        status: "plantowatch", addedAt: l.addedAt, events: [] });
+  }
   return [...titles.values()];
 }
 

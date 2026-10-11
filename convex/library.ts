@@ -12,6 +12,8 @@ import { invalidateStats } from "./lib/statsCache";
 import { feedbackRowOf, listRowOf, mineFrom, overviewFrom, progressRowOf, simklRowOf, toRateFrom, viewingRowOf, type OwnRows } from "./lib/libraryViews";
 import { trackedStatusValidator, viewingStateValidator } from "./schema";
 import { simklListFor, syncableStatus, titleStatus, type WatchStatus } from "./lib/watchStatus";
+import { canonicalTitle, titleIds } from "./lib/titleIds";
+import { mergeTitle } from "./lib/mergeTitle";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
@@ -32,7 +34,9 @@ export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: 
   // When Simkl has no list for this status, My list stays as it is and follows Simkl's nearest list.
   const syncable = syncableStatus(item.type, item.id, state);
   if (syncable) {
-    const listed = await ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", item.id)).take(100);
+    // Copies saved under the title's other id before they were merged leave My list with it.
+    const listed = (await Promise.all((await titleIds(ctx, me._id, item.id)).map((id) =>
+      ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", id)).take(100)))).flat();
     if (state === "plantowatch") {
       if (!listed.length) await ctx.db.insert("library", { profileId: me._id, imdbId: item.id, type: item.type,
         name: item.name, poster: item.poster, year: item.year, addedAt: addedAt ?? Date.now() });
@@ -59,7 +63,7 @@ export const setStatus = mutation({
   handler: async (ctx, { token, item, state }) => {
     const me = await requireProfile(ctx, token);
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
-    await changeStatus(ctx, me, item, state);
+    await changeStatus(ctx, me, await canonicalTitle(ctx, me._id, item), state);
     await bookRecs(ctx);
     return null;
   },
@@ -187,13 +191,14 @@ export const toggle = mutation({
     addedAt: v.optional(v.number()),
   },
   returns: v.union(v.number(), v.null()),
-  handler: async (ctx, { token, item, saved, addedAt }) => {
+  handler: async (ctx, { token, item: page, saved, addedAt }) => {
     const profile = await requireProfile(ctx, token);
-    const rows = await ctx.db
-      .query("library")
-      .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", item.imdbId))
-      .collect();
-    const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };
+    // Saved under the title's canonical id; removing it also removes a copy saved under its alias.
+    const ids = await titleIds(ctx, profile._id, page.imdbId);
+    const title = await canonicalTitle(ctx, profile._id, { id: page.imdbId, type: page.type, name: page.name, poster: page.poster, year: page.year });
+    const item = { type: title.type, imdbId: title.id, name: title.name, poster: title.poster, year: title.year };
+    const rows = (await Promise.all(ids.map((id) => ctx.db.query("library")
+      .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", id)).collect()))).flat();
     // Unwatched titles use the same Plan to watch path as the status menu.
     if (saved && rows.length === 0) {
       const previous = await statusOffWatchlist(ctx, profile._id, title);
@@ -206,17 +211,18 @@ export const toggle = mutation({
     }
     if (!saved && rows.length > 0) {
       for (const r of rows) await ctx.db.delete(r._id);
-      const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();
+      const locals = (await Promise.all(ids.map((id) =>
+        ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", id)).first()))).filter((r) => r !== null);
       const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profile._id).eq("id", item.imdbId)).first();
       // Simkl has it planned, or may have once a claimed write lands.
-      let planned = tracked?.status === "plantowatch" || local?.state === "plantowatch" && local.syncedAt !== undefined;
-      const queued = (await Promise.all([`list:${item.imdbId}`, `status:${item.imdbId}`].map((key) =>
+      let planned = tracked?.status === "plantowatch" || locals.some((local) => local.state === "plantowatch" && local.syncedAt !== undefined);
+      const queued = (await Promise.all(ids.flatMap((id) => [`list:${id}`, `status:${id}`]).map((key) =>
         ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", profile._id).eq("key", key)).take(100)))).flat();
       for (const op of queued) if (op.op === "plan" || op.op === "unplan" || op.item.status === "plantowatch") {
         if (!op.inFlight) await ctx.db.delete(op._id);
         else if (op.op !== "unplan") planned = true;
       }
-      if (local?.state === "plantowatch") await ctx.db.delete(local._id);
+      for (const local of locals) if (local.state === "plantowatch") await ctx.db.delete(local._id);
       if (planned) {
         const back = await statusOffWatchlist(ctx, profile._id, title);
         const out = { id: title.id, type: title.type, name: title.name, year: title.year };
@@ -230,7 +236,7 @@ export const toggle = mutation({
     }
     if (saved !== rows.length > 0) await bookRecs(ctx);
     // When it was added, for Undo.
-    return !saved && rows.length > 0 ? rows[0].addedAt : null;
+    return !saved && rows.length > 0 ? Math.min(...rows.map((r) => r.addedAt)) : null;
   },
 });
 
@@ -318,6 +324,25 @@ export const dropRatingOnlyViewing = internalMutation({
     console.log(dryRun ? "would remove" : "removed", removed);
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.library.dropRatingOnlyViewing, { cursor: page.continueCursor, dryRun });
     return { removed, isDone: page.isDone };
+  },
+});
+
+/**
+ * One-off cleanup: choices saved under an anime's IMDb id before Simkl reported it by its Kitsu id became a
+ * second copy of the title (lib/titleIds). Simkl syncs merge them from now on; this merges what's already
+ * there. Runs page by page across every profile; `dryRun` only logs what it would move.
+ */
+export const mergeAliases = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())), dryRun: v.optional(v.boolean()) },
+  returns: v.object({ moved: v.array(v.string()), isDone: v.boolean() }),
+  handler: async (ctx, { cursor, dryRun = true }) => {
+    const page = await ctx.db.query("tracked").paginate({ cursor: cursor ?? null, numItems: 100 });
+    const moved: string[] = [];
+    for (const t of page.page) if (t.imdb) moved.push(...await mergeTitle(ctx, t.profileId, t, dryRun));
+    if (moved.length && !dryRun) await Promise.all([...new Set(page.page.map((t) => t.profileId))].map((id) => invalidateStats(ctx, id)));
+    console.log(dryRun ? "would move" : "moved", moved);
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.library.mergeAliases, { cursor: page.continueCursor, dryRun });
+    return { moved, isDone: page.isDone };
   },
 });
 
@@ -463,19 +488,32 @@ async function refreshPicks(ctx: MutationCtx, me: Doc<"profiles">) {
 export const markUnwatched = mutation({
   args: { token: v.string(), item: unwatchItemValidator },
   returns: v.null(),
-  handler: async (ctx, { token, item }) => {
+  handler: async (ctx, { token, item: page }) => {
     const me = await requireProfile(ctx, token);
-    if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
-    const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
-    const doc = { profileId: me._id, id: item.id, type: item.type, name: item.name, at: Date.now() };
-    if (row) await ctx.db.replace(row._id, doc);
-    else await ctx.db.insert("unwatched", doc);
+    if (!/^tt\d+$|^kitsu:\d+$/.test(page.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    const item = await canonicalTitle(ctx, me._id, page);
+    // Saved under each of the title's ids: plays under its IMDb id stay hidden after Simkl drops the entry that linked them.
+    const ids = [...new Set([...await titleIds(ctx, me._id, item.id), page.id])];
+    const at = Date.now();
+    for (const id of ids) {
+      const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
+      const doc = { profileId: me._id, id, type: item.type, name: item.name, at };
+      if (row) await ctx.db.replace(row._id, doc);
+      else await ctx.db.insert("unwatched", doc);
+    }
     const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
-    const played = await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("media.imdbId", item.id)).first();
+    const played = (await Promise.all(ids.map((id) =>
+      ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("media.imdbId", id)).first()))).some(Boolean);
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
     // Local history can already be queued or sent even before the next Simkl import.
-    if (tracked && tracked.status !== "plantowatch" || played || viewing && viewing.state !== "plantowatch")
+    if (tracked && tracked.status !== "plantowatch" || played || viewing && viewing.state !== "plantowatch") {
       await enqueue(ctx, me._id, "unwatch", item);
+      // Plays waiting under the other id would put it back on Simkl right after.
+      for (const id of ids) if (id !== item.id)
+        for (const w of await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
+          q.eq("profileId", me._id).gte("key", `watched:${id}:`).lt("key", `watched:${id};`)).take(500))
+          if (!w.inFlight) await ctx.db.delete(w._id);
+    }
     await refreshPicks(ctx, me);
     return null;
   },
@@ -485,13 +523,18 @@ export const markUnwatched = mutation({
 export const restoreWatched = mutation({
   args: { token: v.string(), id: v.string() },
   returns: v.union(v.literal("restored"), v.literal("simkl")),
-  handler: async (ctx, { token, id }) => {
+  handler: async (ctx, { token, id: page }) => {
     const me = await requireProfile(ctx, token);
-    const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    if (row) await ctx.db.delete(row._id);
-    const op = await ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", me._id).eq("key", `unwatch:${id}`)).first();
-    if (op && !op.inFlight) await ctx.db.delete(op._id);
+    const ids = [...new Set([...await titleIds(ctx, me._id, page), page])];
+    let told = false;
+    for (const id of ids) {
+      const row = await ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).first();
+      if (row) await ctx.db.delete(row._id);
+      const op = await ctx.db.query("syncOutbox").withIndex("by_key", (q) => q.eq("profileId", me._id).eq("key", `unwatch:${id}`)).first();
+      if (op && !op.inFlight) await ctx.db.delete(op._id);
+      told ||= !!op?.inFlight || !!row?.sent;
+    }
     await refreshPicks(ctx, me);
-    return op?.inFlight || row?.sent ? "simkl" : "restored";
+    return told ? "simkl" : "restored";
   },
 });

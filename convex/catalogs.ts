@@ -587,7 +587,8 @@ async function simklRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
     .filter((v) => v.state !== "watching" && v.state !== "rewatching").map((v) => v.id));
   const rows: Row[] = [];
   const watching = (await tracked("watching"))
-    .filter((t) => !started.has(t.id) && !movedOn.has(t.id) && t.type === "series")
+    // Played or moved on under the anime's IMDb id counts too (lib/titleIds).
+    .filter((t) => ![t.id, t.imdb].some((id) => id && (started.has(id) || movedOn.has(id))) && t.type === "series")
     .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
     .slice(0, 24);
   if (watching.length >= 2)

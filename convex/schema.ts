@@ -366,6 +366,8 @@ export default defineSchema({
   })
     .index("by_profile", ["profileId", "source"])
     .index("by_profile_id", ["profileId", "id"])
+    // An IMDb id is an alias of the Kitsu entry that carries it (lib/titleIds).
+    .index("by_profile_imdb", ["profileId", "imdb"])
     .index("by_status", ["profileId", "status"])
     .index("by_profile_external", ["profileId", "source", "externalId"]),
 

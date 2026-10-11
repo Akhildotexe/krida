@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
 import { syncableStatus, watchStatusOf } from "../../convex/lib/watchStatus";
 import { mineFrom, type MineRow, type OwnRows } from "../../convex/lib/libraryViews";
+import { aliasesOf, canonicalWith } from "../../convex/lib/titleIds";
 import { useAuthed } from "./session";
 import type { WatchStatus } from "./watchStatus";
 
@@ -30,8 +31,15 @@ export class MineStore {
   private listeners = new Map<string, Set<() => void>>();
   private ready = false;
 
-  update(rows: Row[], played: Played[]) {
-    const playedById = new Map(played.map((p) => [p.id, p]));
+  /** `aliases`: another id of a title (an anime's IMDb id) and the id its rows are under (lib/titleIds). */
+  update(rows: Row[], played: Played[], aliases = new Map<string, string>()) {
+    const canonical = canonicalWith(aliases);
+    // A title played under both ids counts as played if either is unfinished.
+    const playedById = new Map<string, Played>();
+    for (const p of played) {
+      const other = playedById.get(canonical(p.id));
+      if (!other || other.finished) playedById.set(canonical(p.id), p);
+    }
     const next = new Map<string, Entry>();
     const add = (row: Row) => {
       const entry = { status: watchStatusOf({ ...row, played: playedById.get(row.id) }), saved: !!row.saved, rating: row.rating ?? null };
@@ -39,7 +47,12 @@ export class MineStore {
       next.set(row.id, old && old.status === entry.status && old.saved === entry.saved && old.rating === entry.rating ? old : entry);
     };
     for (const row of rows) add(row);
-    for (const p of played) if (!next.has(p.id)) add({ id: p.id });
+    for (const id of playedById.keys()) if (!next.has(id)) add({ id });
+    // A poster under the other id shows the same entry.
+    for (const [alias, id] of aliases) {
+      const entry = next.get(id);
+      if (entry) next.set(alias, entry);
+    }
     const changed = this.ready
       ? [...[...next].filter(([id, entry]) => this.entries.get(id) !== entry).map(([id]) => id),
         ...[...this.entries.keys()].filter((id) => !next.has(id))]
@@ -72,11 +85,12 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const simkl = useQuery(api.library.simklRows, { token });
   const own = useQuery(api.library.ownRows, { token });
   const rows = useMemo(() => (simkl && own ? mineFrom(simkl, own) : undefined), [simkl, own]);
+  const aliases = useMemo(() => (simkl ? aliasesOf(simkl) : undefined), [simkl]);
   const played = useQuery(api.progress.started, { token });
   const [store] = useState(() => new MineStore());
   useLayoutEffect(() => {
-    if (rows && played) store.update(rows, played);
-  }, [store, rows, played]);
+    if (rows && played && aliases) store.update(rows, played, aliases);
+  }, [store, rows, played, aliases]);
   return createElement(MineContext.Provider, { value: store }, children);
 }
 
@@ -103,22 +117,26 @@ type Title = { id: string; type: "movie" | "series"; name: string; poster?: stri
 function patchMine(store: OptimisticLocalStore, token: string, item: Title, change: (row: Row) => Row) {
   const own = store.getQuery(api.library.ownRows, { token });
   if (!own) return;
-  const id = item.id;
-  const simkl = (store.getQuery(api.library.simklRows, { token }) ?? []).filter((t) => t.id === id);
-  const mine = (rows: OwnRows) => mineFrom(simkl, { ...rows, viewing: rows.viewing.filter((r) => r.id === id),
-    list: rows.list.filter((l) => l.imdbId === id), feedback: rows.feedback.filter((f) => f.id === id) })[0] ?? { id };
+  // Like the server, the change lands under the title's canonical id, replacing any row under its alias.
+  const tracked = store.getQuery(api.library.simklRows, { token }) ?? [];
+  const canonical = canonicalWith(aliasesOf(tracked));
+  const id = canonical(item.id);
+  const simkl = tracked.filter((t) => t.id === id);
+  const mine = (rows: OwnRows) => mineFrom(simkl, { ...rows, viewing: rows.viewing.filter((r) => canonical(r.id) === id),
+    list: rows.list.filter((l) => canonical(l.imdbId) === id), feedback: rows.feedback.filter((f) => canonical(f.id) === id) })[0] ?? { id };
   const before = mine(own);
   const after = change(before);
   const now = Date.now();
   const next: OwnRows = { ...own };
   if (after.local !== before.local)
-    next.viewing = [...own.viewing.filter((r) => r.id !== id),
+    next.viewing = [...own.viewing.filter((r) => canonical(r.id) !== id),
       ...(after.local ? [{ id, type: item.type, name: item.name, poster: item.poster, state: after.local, at: now }] : [])];
   if (!!after.saved !== !!before.saved)
     next.list = after.saved ? [{ imdbId: id, type: item.type, name: item.name, poster: item.poster, year: item.year, addedAt: now }, ...own.list]
-      : own.list.filter((l) => l.imdbId !== id);
+      : own.list.filter((l) => canonical(l.imdbId) !== id);
   // A cleared score is a row too: it hides the one imported from Simkl.
-  if (after.rating !== before.rating) next.feedback = [...own.feedback.filter((f) => f.id !== id), { id, value: null, rating: after.rating ?? null }];
+  if (after.rating !== before.rating)
+    next.feedback = [...own.feedback.filter((f) => canonical(f.id) !== id), { id, value: null, rating: after.rating ?? null }];
   store.setQuery(api.library.ownRows, { token }, next);
 }
 
@@ -146,7 +164,8 @@ export function useSetSaved() {
   const { token } = useAuthed();
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
     const id = item.imdbId;
-    const played = store.getQuery(api.progress.started, { token })?.find((p) => p.id === id);
+    const canonical = canonicalWith(aliasesOf(store.getQuery(api.library.simklRows, { token }) ?? []));
+    const played = store.getQuery(api.progress.started, { token })?.find((p) => canonical(p.id) === canonical(id));
     patchMine(store, token, { ...item, id }, (row) => saved
       ? row.saved ? row : row.local === "completed" || row.local === "watching" || row.local === "rewatching" ||
         row.tracked === "completed" || row.tracked === "watching" || played?.finished ||
@@ -156,7 +175,7 @@ export function useSetSaved() {
     if (saved) return;
     // Removing is the one change a list can show without a server round trip.
     const list = store.getQuery(api.library.list, { token });
-    if (list) store.setQuery(api.library.list, { token }, list.filter((r) => r.imdbId !== id));
+    if (list) store.setQuery(api.library.list, { token }, list.filter((r) => canonical(r.imdbId) !== canonical(id)));
   });
   return (item: SaveItem, saved: boolean, addedAt?: number) =>
     toggle({ token, item, saved, addedAt }).catch(() => {

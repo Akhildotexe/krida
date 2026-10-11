@@ -8,6 +8,7 @@ import { changeStatus } from "./library";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { expandEpisodes, withoutEpisodes } from "./lib/simkl";
 import { invalidateStats } from "./lib/statsCache";
+import { canonicalId, canonicalTitle } from "./lib/titleIds";
 
 const FINISHED_RATIO = 0.93;
 
@@ -34,9 +35,11 @@ export const save = mutation({
     const row = { media, position, duration, finished, hidden: false, updatedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, row);
     else await ctx.db.insert("progress", { profileId: profile._id, ...row });
-    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", media.imdbId)).first();
+    // The play stays under this id; what it means for the whole title goes under the title's canonical id.
+    const item = await canonicalTitle(ctx, profile._id,
+      { id: media.imdbId, type: media.type, name: media.name, poster: media.poster, year: media.year });
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", item.id)).first();
     const rewatching = viewing?.state === "rewatching";
-    const item = { id: media.imdbId, type: media.type, name: media.name, poster: media.poster, year: media.year };
     if (finished && media.type === "movie" && viewing && viewing.state !== "completed") {
       if (rewatching) await ctx.db.patch(viewing._id, { state: "completed", at: Date.now(), syncedAt: undefined });
       else await changeStatus(ctx, profile, item, "completed");
@@ -48,8 +51,9 @@ export const save = mutation({
       await bookRecs(ctx);
     }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
+    // A movie has no episodes to number, so it goes to Simkl as the entry it's tracked as.
     if (finished && !existing?.finished && !rewatching)
-      await enqueue(ctx, profile._id, "watched", {
+      await enqueue(ctx, profile._id, "watched", media.type === "movie" ? { id: item.id, type: item.type, name: item.name, year: item.year } : {
         id: media.imdbId,
         type: media.type,
         name: media.name,
@@ -76,11 +80,14 @@ export const mark = mutation({
       m.season === undefined || m.episode === undefined))
       throw new ConvexError("Those aren’t episodes of one show.");
     const id = first.imdbId;
+    // Episodes stay under this id (its numbering); a rewatch or "I didn't watch this" belongs to the whole title.
+    const canonical = await canonicalId(ctx, profile._id, id);
     const rows = await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("media.imdbId", id)).collect();
-    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", id)).first();
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", canonical)).first();
     const rewatching = viewing?.state === "rewatching";
     // Plays from before a rewatch (or before "I didn't watch this") don't count as watched now.
-    const since = rewatching ? viewing.at : (await unwatchedFor(ctx, profile._id)).get(id) ?? 0;
+    const unwatched = await unwatchedFor(ctx, profile._id);
+    const since = rewatching ? viewing.at : Math.max(unwatched.get(id) ?? 0, unwatched.get(canonical) ?? 0);
     const current = (r: (typeof rows)[number]) => r.updatedAt > since;
     const item = { id, type: "series" as const, name: first.name, year: first.year };
     const now = Date.now();

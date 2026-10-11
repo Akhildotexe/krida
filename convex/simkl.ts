@@ -34,6 +34,9 @@ import { mapLimit } from "./lib/tmdb";
 import { mediaValidator, outboxOpValidator, trackedStatusValidator } from "./schema";
 import { scoreOf } from "./lib/ratings";
 import { syncableStatus, titleStatus, type TrackedStatus } from "./lib/watchStatus";
+import { titleIds } from "./lib/titleIds";
+import { mergeTitle } from "./lib/mergeTitle";
+import { invalidateStats } from "./lib/statsCache";
 
 /**
  * Simkl, per profile, kept in step both ways.
@@ -523,6 +526,25 @@ export async function rateOnSimkl(
   if (queued || thumbFor(tracked?.rating) !== value) await enqueue(ctx, profileId, "rate", { ...item, rating });
 }
 
+/**
+ * Choices saved under an anime's IMDb id before Simkl reported it by its Kitsu id join that entry (lib/mergeTitle).
+ * Run once a pull has landed: until then a second season carrying the same IMDb id may still be on its way.
+ */
+export const mergeAfterPull = internalMutation({
+  args: { profileId: v.id("profiles"), ids: v.array(v.string()), expectedConnectedAt: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { profileId, ids, expectedConnectedAt }) => {
+    if (expectedConnectedAt !== undefined && (await connectionFor(ctx, profileId))?.connectedAt !== expectedConnectedAt) return null;
+    let moved = 0;
+    for (const id of ids) {
+      const entry = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", id)).first();
+      if (entry?.imdb) moved += (await mergeTitle(ctx, profileId, entry)).length;
+    }
+    if (moved) await invalidateStats(ctx, profileId);
+    return null;
+  },
+});
+
 export const removeMissing = internalMutation({
   args: { profileId: v.id("profiles"), keep: v.array(v.number()), expectedConnectedAt: v.optional(v.number()) },
   returns: v.number(),
@@ -604,6 +626,9 @@ async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEn
       notPlanned: chunk.filter((r) => r.status !== "plantowatch").map((r) => r.id),
     });
   }
+  const aliased = rows.filter((r) => r.imdb).map((r) => r.id);
+  for (let i = 0; i < aliased.length; i += 100)
+    await ctx.runMutation(internal.simkl.mergeAfterPull, { profileId, ids: aliased.slice(i, i + 100), expectedConnectedAt });
   return rows.length;
 }
 
@@ -799,19 +824,29 @@ async function pending(ctx: QueryCtx, profileId: Id<"profiles">, key: string) {
  */
 export async function statusOffWatchlist(ctx: QueryCtx, profileId: Id<"profiles">,
   item: { id: string; type: "movie" | "series" }): Promise<TrackedStatus | null> {
-  const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", item.id)).first();
+  // History under the title's other id counts too: Simkl removes the whole entry, whichever id asks.
+  const ids = await titleIds(ctx, profileId, item.id);
+  const [canonical] = ids;
+  const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", canonical)).first();
   if (tracked && tracked.status !== "plantowatch") return tracked.status;
-  const local = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", item.id)).first();
-  if (local && local.state !== "plantowatch" && syncableStatus(item.type, item.id, local.state)) return local.state;
-  const watched = !!tracked?.watched || tracked?.lastWatchedAt !== undefined || (tracked?.watchedEpisodes ?? 0) > 0 ||
-    local?.state === "rewatching" ||
+  // An IMDb id several entries carry (one per season) asks Simkl about whichever it matches, so history on any of them counts.
+  const seasons = tracked || !canonical.startsWith("tt") ? [] : await ctx.db.query("tracked")
+    .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdb", canonical)).take(20);
+  const latest = seasons.filter((s) => s.status !== "plantowatch").sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))[0];
+  if (latest) return latest.status;
+  const locals = await Promise.all(ids.map((id) =>
+    ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first()));
+  for (const l of locals) if (l && l.state !== "plantowatch" && syncableStatus(item.type, l.id, l.state)) return l.state;
+  const anyOf = async (check: (id: string) => Promise<boolean>) => (await Promise.all(ids.map(check))).some(Boolean);
+  const watched = [tracked, ...seasons].some((t) => !!t?.watched || t?.lastWatchedAt !== undefined || (t?.watchedEpisodes ?? 0) > 0) ||
+    locals.some((l) => l?.state === "rewatching") ||
     // Plays waiting to be sent or in flight (";" sorts right after ":").
-    !!(await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
-      q.eq("profileId", profileId).gte("key", `watched:${item.id}:`).lt("key", `watched:${item.id};`)).first()) ||
-    !!(await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", item.id))
-      .filter((q) => q.eq(q.field("finished"), true)).first()) ||
-    !!(await ctx.db.query("partRatings").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", item.id))
-      .filter((q) => q.neq(q.field("rating"), null)).first());
+    await anyOf(async (id) => !!(await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
+      q.eq("profileId", profileId).gte("key", `watched:${id}:`).lt("key", `watched:${id};`)).first())) ||
+    await anyOf(async (id) => !!(await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id))
+      .filter((q) => q.eq(q.field("finished"), true)).first())) ||
+    await anyOf(async (id) => !!(await ctx.db.query("partRatings").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id))
+      .filter((q) => q.neq(q.field("rating"), null)).first()));
   if (!watched) return null;
   return item.type === "movie" || (tracked?.totalEpisodes && (tracked.watchedEpisodes ?? 0) >= tracked.totalEpisodes)
     ? "completed" : "watching";
@@ -1152,7 +1187,10 @@ async function push(ctx: ActionCtx, profileId: Id<"profiles">, call: ReturnType<
       const notFound = Object.values(response?.not_found ?? {}).flat();
       const rejected = group.ops.filter(({ item }) => notFound.some((entry) => {
         const row = entry as { ids?: { imdb?: string; kitsu?: number }; title?: string };
-        return row.ids?.imdb === item.id || (row.ids?.kitsu !== undefined && `kitsu:${row.ids.kitsu}` === item.id) || row.title === item.name;
+        // By id when Simkl echoes one: two entries can share a name (an anime's IMDb and Kitsu ids, remakes).
+        if (row.ids?.imdb !== undefined || row.ids?.kitsu !== undefined)
+          return row.ids.imdb === item.id || (row.ids.kitsu !== undefined && `kitsu:${row.ids.kitsu}` === item.id);
+        return row.title === item.name;
       })).map((op) => op._id);
       await ctx.runMutation(internal.simkl.settle, { profileId, sent: ids, retry: [], rejected });
     } catch (error) {
@@ -1243,16 +1281,19 @@ export const forTitle = query({
   args: { token: v.string(), id: v.string() },
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
-    const { tracked: row, local, status } = await titleStatus(ctx, me._id, id);
-    const feedback = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    if (!row && !local) return null;
+    const { ids, tracked, local, status } = await titleStatus(ctx, me._id, id);
+    const feedback = (await Promise.all(ids.map((id) =>
+      ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first()))).find(Boolean);
+    if (!tracked && !local) return null;
+    // Episodes are numbered per id: an alias's page doesn't show the Kitsu entry's as its own.
+    const row = tracked?.id === id ? tracked : null;
     return {
       // Older title pages show this; it follows the same rule as every other status.
       status: status === "rewatching" ? "watching" as const : status,
       rewatching: status === "rewatching",
       // Episodes count as watched again only from here.
       rewatchingSince: status === "rewatching" ? local?.at ?? null : null,
-      rating: feedback ? scoreOf(feedback) : row?.rating ?? null,
+      rating: feedback ? scoreOf(feedback) : tracked?.rating ?? null,
       watchedEpisodes: row?.watchedEpisodes ?? null,
       totalEpisodes: row?.totalEpisodes ?? null,
       next: row?.nextEpisode !== undefined ? { season: row.nextSeason ?? 1, episode: row.nextEpisode } : null,
