@@ -298,7 +298,8 @@ export function ExpandingPoster({
 
   const restHeight = (rest * 3) / 2;
   const scores = score ? cardScores(score).slice(0, 2) : [];
-  const facts = [item.year, ...(item.genres ?? []).slice(0, 2)].filter(Boolean).join(" · ");
+  // No year: it costs the most room (a show's is a range) and the genres say more beside the buttons.
+  const facts = (item.genres ?? []).slice(0, 2).join(" · ");
 
   return (
     <div
