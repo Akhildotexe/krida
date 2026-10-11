@@ -301,7 +301,7 @@ export function Player({
 
   const mediaRef = useRef(m);
   mediaRef.current = m;
-  // Ticks while playing may be skipped by the server; pausing, hiding the tab and leaving keep the exact spot.
+  // The server keeps a tick a minute; pausing, hiding the tab and leaving keep the exact spot.
   const save = useCallback((final = false) => {
     if (!video) return;
     const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : stream.duration ?? 0;
@@ -310,7 +310,7 @@ export function Player({
     }
   }, [video, stream.duration, saveProgress, token]);
   useEffect(() => {
-    const id = setInterval(() => !paused && save(), 15_000);
+    const id = setInterval(() => !paused && save(), 30_000);
     return () => clearInterval(id);
   }, [paused, save]);
   useEffect(() => {

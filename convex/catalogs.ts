@@ -540,12 +540,13 @@ async function catalogRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
     popular ||= !!c;
   }
 
-  // Nothing to go on yet (no history, ratings or Simkl): Home invites this profile to change that.
-  const simkl = await ctx.db
+  // Nothing to go on yet (no history, ratings or Simkl): Home invites this profile to change that. The
+  // connection is read only then: Simkl sends write to it, and that shouldn't re-run Home.
+  const personal = recs.some((r) => r.kind === "picks" && r.title === "Top picks for you");
+  const simkl = personal ? null : await ctx.db
     .query("connections")
     .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl"))
     .first();
-  const personal = recs.some((r) => r.kind === "picks" && r.title === "Top picks for you");
   return {
     rows,
     // Simkl rows (`mine`) go after this many rows, where they sat when Home was one query.

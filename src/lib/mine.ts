@@ -1,4 +1,4 @@
-import { createContext, createElement, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { OptimisticLocalStore } from "convex/browser";
@@ -7,10 +7,11 @@ import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
 import { syncableStatus, watchStatusOf } from "../../convex/lib/watchStatus";
+import { mineFrom, type MineRow, type OwnRows } from "../../convex/lib/libraryViews";
 import { useAuthed } from "./session";
 import type { WatchStatus } from "./watchStatus";
 
-type Row = FunctionReturnType<typeof api.library.mine>[number];
+type Row = MineRow;
 type Played = FunctionReturnType<typeof api.progress.started>[number];
 type SaveItem = FunctionArgs<typeof api.library.toggle>["item"];
 type RateItem = FunctionArgs<typeof api.ratings.save>["item"];
@@ -21,8 +22,8 @@ type Entry = { status: WatchStatus | null; saved: boolean; rating: number | null
 const NOTHING: Entry = { status: null, saved: false, rating: null };
 
 /**
- * Where this profile stands with every title, built from two small subscriptions with the server's
- * own status rule. Each poster listens to its own title, so a change re-renders only its cards.
+ * Where this profile stands with every title, built from the Library's subscriptions (Simkl history, your own
+ * choices, and playback) with the server's own status rule. Each poster listens to its own title, so a change re-renders only its cards.
  */
 export class MineStore {
   private entries = new Map<string, Entry>();
@@ -68,7 +69,9 @@ const MineContext = createContext<MineStore | null>(null);
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const { token } = useAuthed();
-  const rows = useQuery(api.library.mine, { token });
+  const simkl = useQuery(api.library.simklRows, { token });
+  const own = useQuery(api.library.ownRows, { token });
+  const rows = useMemo(() => (simkl && own ? mineFrom(simkl, own) : undefined), [simkl, own]);
   const played = useQuery(api.progress.started, { token });
   const [store] = useState(() => new MineStore());
   useLayoutEffect(() => {
@@ -91,13 +94,32 @@ export const useSaved = (id: string): boolean | undefined => useEntry(id, (entry
 export const useRating = (id: string): number | null | undefined => useEntry(id, (entry) => entry.rating);
 export const useWatchStatus = (id: string): WatchStatus | null | undefined => useEntry(id, (entry) => entry.status);
 
-/** Change the cached poster query, so every card shows a change before the server answers. */
-function patchMine(store: OptimisticLocalStore, token: string, id: string, change: (row: Row) => Row) {
-  const rows = store.getQuery(api.library.mine, { token });
-  if (!rows) return;
-  const index = rows.findIndex((r) => r.id === id);
-  store.setQuery(api.library.mine, { token },
-    index < 0 ? [...rows, change({ id })] : rows.map((row, i) => (i === index ? change(row) : row)));
+type Title = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
+
+/**
+ * Change this profile's cached rows, so every card and the Library show a change before the server answers:
+ * the change is to one title's status, My list or score, and lands in the rows the server would write.
+ */
+function patchMine(store: OptimisticLocalStore, token: string, item: Title, change: (row: Row) => Row) {
+  const own = store.getQuery(api.library.ownRows, { token });
+  if (!own) return;
+  const id = item.id;
+  const simkl = (store.getQuery(api.library.simklRows, { token }) ?? []).filter((t) => t.id === id);
+  const mine = (rows: OwnRows) => mineFrom(simkl, { ...rows, viewing: rows.viewing.filter((r) => r.id === id),
+    list: rows.list.filter((l) => l.imdbId === id), feedback: rows.feedback.filter((f) => f.id === id) })[0] ?? { id };
+  const before = mine(own);
+  const after = change(before);
+  const now = Date.now();
+  const next: OwnRows = { ...own };
+  if (after.local !== before.local)
+    next.viewing = [...own.viewing.filter((r) => r.id !== id),
+      ...(after.local ? [{ id, type: item.type, name: item.name, poster: item.poster, state: after.local, at: now }] : [])];
+  if (!!after.saved !== !!before.saved)
+    next.list = after.saved ? [{ imdbId: id, type: item.type, name: item.name, poster: item.poster, year: item.year, addedAt: now }, ...own.list]
+      : own.list.filter((l) => l.imdbId !== id);
+  // A cleared score is a row too: it hides the one imported from Simkl.
+  if (after.rating !== before.rating) next.feedback = [...own.feedback.filter((f) => f.id !== id), { id, value: null, rating: after.rating ?? null }];
+  store.setQuery(api.library.ownRows, { token }, next);
 }
 
 /** Mirrors an explicit status choice. Saving an already watched title can also keep a bookmark. */
@@ -113,7 +135,7 @@ const failure = (e: unknown, fallback: string) => e instanceof ConvexError && ty
 export function useSetStatus() {
   const { token } = useAuthed();
   const set = useMutation(api.library.setStatus).withOptimisticUpdate((store, { token, item, state }) =>
-    patchMine(store, token, item.id, (row) => choose(row, item, state)));
+    patchMine(store, token, item, (row) => choose(row, item, state)));
   return (item: StatusItem, state: WatchStatus) =>
     set({ token, item: { id: item.id, type: item.type, name: item.name, poster: item.poster, year: item.year }, state })
       .catch((e) => { toast.error(failure(e, `Couldn’t save your watch status for ${item.name}`)); });
@@ -125,7 +147,7 @@ export function useSetSaved() {
   const toggle = useMutation(api.library.toggle).withOptimisticUpdate((store, { token, item, saved }) => {
     const id = item.imdbId;
     const played = store.getQuery(api.progress.started, { token })?.find((p) => p.id === id);
-    patchMine(store, token, id, (row) => saved
+    patchMine(store, token, { ...item, id }, (row) => saved
       ? row.saved ? row : row.local === "completed" || row.local === "watching" || row.local === "rewatching" ||
         row.tracked === "completed" || row.tracked === "watching" || played?.finished ||
         watchStatusOf({ ...row, played }) === "watching"
@@ -135,8 +157,6 @@ export function useSetSaved() {
     // Removing is the one change a list can show without a server round trip.
     const list = store.getQuery(api.library.list, { token });
     if (list) store.setQuery(api.library.list, { token }, list.filter((r) => r.imdbId !== id));
-    for (const { args, value } of store.getAllQueries(api.library.overview))
-      if (args.token === token && value) store.setQuery(api.library.overview, args, { ...value, list: value.list.filter((r) => r.id !== id) });
   });
   return (item: SaveItem, saved: boolean, addedAt?: number) =>
     toggle({ token, item, saved, addedAt }).catch(() => {
@@ -149,7 +169,7 @@ export function useRate() {
   const { token } = useAuthed();
   const set = useMutation(api.ratings.save).withOptimisticUpdate((store, { token, item, rating, season, state }) => {
     const whole = season === undefined && rating !== undefined;
-    patchMine(store, token, item.id, (row) => {
+    patchMine(store, token, item, (row) => {
       const scored = whole ? { ...row, rating: rating ?? undefined } : row;
       if (state) return choose(scored, item, state);
       // Mirrors ratings.save: scoring a movie you haven't marked means you saw it.

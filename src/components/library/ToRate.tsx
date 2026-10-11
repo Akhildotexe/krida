@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { ArrowBendUpRightIcon, CardsIcon, CheckCircleIcon, EyeSlashIcon, InfoIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
 import { useRate } from "../../lib/mine";
+import { useBacklog, type Backlog } from "../../lib/libraryData";
 import { art } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { scoreLabels } from "../../lib/scores";
@@ -18,7 +18,7 @@ import { Button, EmptyState, Kbd, cx } from "../ui";
 import { ScaleEnds, ScoreScale } from "../taste";
 import { Growing, SectionHead } from "./shared";
 
-type Item = FunctionReturnType<typeof api.library.toRate>["items"][number];
+type Item = Backlog["items"][number];
 type Done = { score: number } | { unwatched: true };
 const GROUPS = [
   { key: "recent", title: "Finished recently" },
@@ -41,11 +41,11 @@ function metaOf(i: Item) {
  */
 export function ToRate({ show, noMatch }: { show: (i: Item) => boolean; noMatch: ReactNode }) {
   const { token } = useAuthed();
-  const live = useQuery(api.library.toRate, { token });
+  const live = useBacklog();
   const [frozen, setFrozen] = useState<typeof live>(undefined);
   if (live !== undefined && frozen === undefined) setFrozen(live);
   const data = frozen ?? live;
-  const simkl = useQuery(api.simkl.status, { token });
+  const simkl = useQuery(api.simkl.syncState, { token });
   const rate = useRate();
   const unwatch = useMutation(api.library.markUnwatched);
   const restore = useMutation(api.library.restoreWatched);

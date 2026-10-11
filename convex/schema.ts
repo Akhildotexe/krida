@@ -196,6 +196,8 @@ export default defineSchema({
     name: v.string(),
     jobId: v.optional(v.id("_scheduled_functions")),
     ranAt: v.optional(v.number()),
+    // When the change that booked the pending run came: later ones push it back, up to a limit.
+    since: v.optional(v.number()),
   }).index("by_name", ["name"]),
 
   // Features for titles someone watched, to compare candidates against.
@@ -567,6 +569,8 @@ export default defineSchema({
   wrapped: defineTable({
     profileId: v.id("profiles"), version: v.number(), computedAt: v.number(), timeZone: v.optional(v.string()),
     jobId: v.optional(v.id("_scheduled_functions")), stats: v.optional(statsValidator), revision: v.optional(v.number()),
+    // When Stats was last opened: until a while after, changes rebuild them right away (lib/statsCache.ts).
+    viewedAt: v.optional(v.number()),
   }).index("by_profile", ["profileId"]),
 
   messages: defineTable({

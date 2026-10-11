@@ -1,13 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
-import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
-import { api } from "../../../convex/_generated/api";
-import { useAuthed } from "../../lib/session";
 import { art } from "../../lib/cinemeta";
 import { allEntries, libraryFilter } from "../../lib/library";
+import { useOverview } from "../../lib/libraryData";
 import { addRecent, clearRecent, removeRecent, useRecentSearches } from "../../lib/recentSearches";
 import { Art } from "../artwork";
 import { cx, Kbd, Spinner } from "../ui";
@@ -65,7 +63,6 @@ export function NavSearch({
   /** The search capsule: suggestions rise above it, lined up with its right edge. */
   anchor: RefObject<HTMLElement | null>;
 }) {
-  const { token } = useAuthed();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [stored, setDraft] = useSearchDraft();
@@ -100,7 +97,7 @@ export function NavSearch({
   const setActive = (next: number | ((index: number) => number)) =>
     setSelection({ key: listKey, index: typeof next === "function" ? next(active) : next });
 
-  const library = useQuery(api.library.overview, open && q ? { token, separateStatuses: true } : "skip");
+  const library = useOverview(open && !!q);
   const found = useSearch(useDebounced(open ? q : "", 250));
   const shown = found.data ?? found.stale?.data;
 

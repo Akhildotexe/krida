@@ -22,6 +22,8 @@ const IDLE_CLOSE_MS = 30 * 60 * 1000;
 export const SWITCH_TTL_MS = 30_000;
 /** Everyone's in for a suggestion: this long to cancel before it starts. */
 const START_DELAY_MS = 3_000;
+/** Housekeeping (invites, people who left without leaving, idle parties) runs this often while a room is open. */
+const SWEEP_EVERY_MS = 2 * 60 * 1000;
 const SUGGESTION_LIMIT = 20;
 const QUEUE_LIMIT = 50;
 
@@ -205,6 +207,19 @@ async function startJob(
   });
 }
 
+/**
+ * Books the next sweep unless one is waiting. Sweeps book themselves while any room is open, so a deployment
+ * with no rooms (most previews, most of the day) runs none; a cron every 15 minutes picks up anything missed.
+ */
+async function bookSweep(ctx: MutationCtx) {
+  const row = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "sweep")).first();
+  const job = row?.jobId ? await ctx.db.system.get(row.jobId) : null;
+  if (job?.state.kind === "pending") return;
+  const jobId = await ctx.scheduler.runAfter(SWEEP_EVERY_MS, internal.rooms.sweep, {});
+  if (row) await ctx.db.patch(row._id, { jobId });
+  else await ctx.db.insert("jobs", { name: "sweep", jobId });
+}
+
 async function newRoom(
   ctx: MutationCtx,
   hostId: Id<"profiles">,
@@ -212,6 +227,7 @@ async function newRoom(
   media: Media | undefined,
 ) {
   const now = Date.now();
+  await bookSweep(ctx);
   return await ctx.db.insert("rooms", {
     hostId,
     kind,
@@ -353,6 +369,7 @@ export const join = mutation({
       if (Date.now() - room.closedAt > 2 * CLOSE_GRACE_MS)
         throw new ConvexError({ code: "NOT_FOUND", message: "This party has ended" });
       await ctx.db.patch(roomId, { closedAt: undefined });
+      await bookSweep(ctx);
     }
     const existing = await ctx.db
       .query("roomMembers")
@@ -448,6 +465,8 @@ export const sweep = internalMutation({
       }
       if (now - room.lastActiveAt > IDLE_CLOSE_MS) await closeRoom(ctx, room);
     }
+    // Rooms still open: come back. None: nothing runs until the next one opens.
+    if (rooms.some((r) => !(now - r.lastActiveAt > IDLE_CLOSE_MS))) await bookSweep(ctx);
   },
 });
 

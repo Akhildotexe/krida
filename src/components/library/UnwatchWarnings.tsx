@@ -9,7 +9,7 @@ import { Button, ButtonLink } from "../ui";
 export function UnwatchWarnings() {
   const { token } = useAuthed();
   const warnings = useQuery(api.library.unwatchWarnings, { token });
-  const simkl = useQuery(api.simkl.status, { token });
+  const simkl = useQuery(api.simkl.syncState, { token });
   const retry = useMutation(api.library.markUnwatched);
   const [busy, setBusy] = useState<string | null>(null);
   return warnings?.length ? <div className="mb-6 space-y-3">{warnings.map(({ error, ...item }) => <div key={item.id} role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-card bg-warning/10 p-4">

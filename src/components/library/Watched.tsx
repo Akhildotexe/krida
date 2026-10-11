@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
-import type { FunctionReturnType } from "convex/server";
 import { BookmarkSimpleIcon, CheckCircleIcon, MagnifyingGlassIcon, StarIcon } from "@phosphor-icons/react";
-import type { api } from "../../../convex/_generated/api";
+import type { Overview } from "../../lib/libraryData";
 import { art } from "../../lib/cinemeta";
 import { factsOf, monthName, sortBy, titleLink, type Sort } from "../../lib/library";
 import { plural } from "../../lib/format";
@@ -10,7 +9,6 @@ import { CardActions } from "../actions";
 import { Button, ButtonLink, EmptyState } from "../ui";
 import { Growing, POSTER_GRID, ScoreBadge, SectionHead, useGrowing } from "./shared";
 
-type Overview = FunctionReturnType<typeof api.library.overview>;
 type Entry = Overview["watched"][number];
 type ListEntry = Overview["list"][number];
 

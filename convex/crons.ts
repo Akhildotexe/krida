@@ -7,8 +7,10 @@ const crons = cronJobs();
 // Previews skip it: it spends production's TMDB and MDBList allowance.
 crons.interval("refresh catalogs", { hours: 6 }, internal.catalogs.refresh, { scheduled: true });
 
-// Party housekeeping: expire invites, drop people who left without leaving, end idle parties.
-crons.interval("sweep parties", { minutes: 1 }, internal.rooms.sweep, {});
+// Party housekeeping: expire invites, drop people who left without leaving, end idle parties. Sweeps book
+// themselves every 2 minutes while a room is open (rooms.ts); this catches any room they missed. Every minute
+// cost each deployment, previews included, 1,440 calls a day with nobody watching.
+crons.interval("sweep parties", { minutes: 15 }, internal.rooms.sweep, {});
 
 // Library stats and Wrapped, overnight (US Central) so they're fresh in the morning.
 crons.daily("compute stats", { hourUTC: 9, minuteUTC: 0 }, internal.wrapped.computeAll, {});

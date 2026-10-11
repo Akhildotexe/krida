@@ -9,7 +9,8 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
-import { useStoredQuery } from "../lib/stored";
+import { useStored } from "../lib/stored";
+import { useBacklog, useOverview, type Backlog, type Overview } from "../lib/libraryData";
 import { art } from "../lib/cinemeta";
 import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "../lib/library";
 import { plural } from "../lib/format";
@@ -23,8 +24,6 @@ import { UnwatchWarnings } from "../components/library/UnwatchWarnings";
 import { StatsView } from "../components/library/Stats";
 import { Wrapped } from "../components/library/Wrapped";
 
-type Overview = FunctionReturnType<typeof api.library.overview>;
-type Backlog = FunctionReturnType<typeof api.library.toRate>;
 export type Collection = "plan" | "watching" | "watched" | "rate" | "hold" | "dropped" | "stats";
 type Titles = Exclude<Collection, "stats">;
 
@@ -70,7 +69,7 @@ function useWide() {
 export function Library() {
   const { token, me } = useAuthed();
   // Opening the Library shows what it last held while the live list loads.
-  const data = useStoredQuery(api.library.overview, { token, separateStatuses: true });
+  const data = useStored("library:overview", { token, separateStatuses: true }, useOverview());
   return <LibraryView key={me._id} data={data} />;
 }
 
@@ -93,12 +92,13 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const [wrapped, setWrapped] = useState(false);
   const [now] = useState(Date.now);
   const [refreshError, setRefreshError] = useState(false);
-  const backlog = useQuery(api.library.toRate, { token });
+  const backlog = useBacklog();
   const [genresWanted, setGenresWanted] = useState(false);
   const genres = useGenres(data, backlog, genresWanted || filters.genre !== "all");
   const genreOptions = useMemo(() => genres && genreChoices(genres, filters.genre), [genres, filters.genre]);
-  const simkl = useQuery(api.simkl.status, { token });
-  const result = useQuery(api.wrapped.get, { token, now });
+  const simkl = useQuery(api.simkl.syncState, { token });
+  // Stats are read only while they're shown: rebuilding them rewrites this row.
+  const result = useQuery(api.wrapped.get, current === "stats" || wrapped ? { token, now } : "skip");
   const refresh = useMutation(api.wrapped.refreshSoon);
   const refreshStats = () => {
     setRefreshError(false);
@@ -299,7 +299,7 @@ function CollectionLink({ c, current, count, posters }: { c: Collection; current
 }
 
 /** Nothing anywhere yet: one welcome instead of empty collections. */
-function FirstRun({ simkl }: { simkl: FunctionReturnType<typeof api.simkl.status> | undefined }) {
+function FirstRun({ simkl }: { simkl: FunctionReturnType<typeof api.simkl.syncState> | undefined }) {
   return <div className="mt-10 flex flex-col items-center gap-4 rounded-sheet bg-surface px-6 py-16 text-center shadow-raised md:py-24">
     <BooksIcon aria-hidden className="text-[40px] text-fg-faint" />
     <h2 className="max-w-[24ch] font-display text-display font-semibold">Everything you watch collects here</h2>
