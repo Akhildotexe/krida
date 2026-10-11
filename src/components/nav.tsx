@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeftIcon,
   BooksIcon,
+  CornersInIcon,
+  CornersOutIcon,
   PopcornIcon,
   GearSixIcon,
   HouseIcon,
@@ -21,7 +23,8 @@ import { useLiquidLens } from "./lens";
 import { usePrefetchPlace } from "../lib/prefetch";
 import { useAnchorRect } from "../lib/anchor";
 import { onProduction } from "../lib/backend";
-import { Avatar, cx, IconButton } from "./ui";
+import { canFullscreen, toggleFullscreen, useFullscreen } from "../lib/fullscreen";
+import { Avatar, cx, IconButton, Kbd } from "./ui";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
@@ -204,6 +207,7 @@ function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[nu
 function ProfileMenu() {
   const { me, signOut } = useSession();
   const navigate = useNavigate();
+  const fullscreen = useFullscreen();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -292,6 +296,18 @@ function ProfileMenu() {
               <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
                 Settings
               </MenuItem>
+              {canFullscreen() && (
+                <MenuItem
+                  icon={fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
+                  shortcut="F"
+                  onClick={() => {
+                    close(false);
+                    toggleFullscreen();
+                  }}
+                >
+                  {fullscreen ? "Exit full screen" : "Full screen"}
+                </MenuItem>
+              )}
               <MenuItem
                 icon={<UserSwitchIcon />}
                 onClick={() => {
@@ -320,7 +336,17 @@ function ProfileMenu() {
   );
 }
 
-function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void }) {
+function MenuItem({
+  icon,
+  shortcut,
+  children,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  shortcut?: string;
+  children: React.ReactNode;
+  onClick: () => void;
+}) {
   return (
     <button
       role="menuitem"
@@ -330,6 +356,11 @@ function MenuItem({ icon, children, onClick }: { icon: React.ReactNode; children
     >
       <span className="text-[18px]">{icon}</span>
       {children}
+      {shortcut && (
+        <span className="ml-auto">
+          <Kbd>{shortcut}</Kbd>
+        </span>
+      )}
     </button>
   );
 }

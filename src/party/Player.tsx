@@ -26,6 +26,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
+import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../lib/fullscreen";
 import { useUpdateProfile } from "../lib/profile";
 import { art } from "../lib/cinemeta";
 import { episodeLabel, formatSize, formatTime, languageName } from "../lib/format";
@@ -108,7 +109,6 @@ export function Player({
 }) {
   const { token, me } = useAuthed();
   const stream = room.stream!;
-  const container = useRef<HTMLDivElement>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
@@ -139,7 +139,7 @@ export function Player({
   const [canPlay, setCanPlay] = useState(false);
   const [volume, setVolume] = useState(() => Number(localStorage.getItem("krida.volume") ?? 1));
   const [muted, setMuted] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreen = useFullscreen();
   const [blocked, setBlocked] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
@@ -356,18 +356,12 @@ export function Player({
     if (skip) seekTo(skip.to);
   }, [skip, seekTo]);
 
+  // The whole app goes full screen, so the Party panel and toasts stay on screen and it lasts after you leave.
+  // iPhones only let the video itself go full screen.
   const toggleFullscreen = useCallback(() => {
-    const el = container.current;
-    if (!el) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else if (el.requestFullscreen) void el.requestFullscreen();
+    if (canFullscreen()) toggleAppFullscreen();
     else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void })?.webkitEnterFullscreen?.();
   }, [video]);
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
 
   // ----- subtitles
   // Subtitles are indexed by IMDb; anime episodes look them up through their IMDb mapping.
@@ -743,7 +737,6 @@ export function Player({
 
   return (
     <div
-      ref={container}
       // Over the picture the glass is clearer than elsewhere, but still dims what's behind it by about a third
       // (Apple's figure for clear glass over bright media), so it reads over the brightest frame.
       className={cx("relative h-full w-full select-none [--glass-tint:oklch(0.18_0.006_60/0.36)]", !visible && "cursor-none")}
