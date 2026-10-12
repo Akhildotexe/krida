@@ -27,6 +27,8 @@ export type SearchResult = {
 export type SearchPerson = { id: number; name: string; role: string; photo?: string; titles: SearchResult[] };
 export type SearchCursor = { movie: number | null; tv: number | null; multi: number | null };
 export type SearchPage = { results: SearchResult[]; nextCursor: SearchCursor | null };
+/** What a search found, and whether a source it asks didn't answer (so it's kept only briefly). */
+export type Answer<T> = { found: T; partial: boolean };
 export type SearchOut = {
   results: SearchResult[];
   person: SearchPerson | null;
@@ -48,13 +50,14 @@ const toResult = (x: TmdbItem, type: Kind, id: string): SearchResult => ({
 });
 
 /** Cinemeta's search: less precise than TMDB, but it forgives typos ("intersteller"). */
-async function cinemetaSearch(query: string): Promise<SearchResult[]> {
+async function cinemetaSearch(query: string, failed: () => void): Promise<SearchResult[]> {
   const q = encodeURIComponent(query.toLowerCase());
   const lists = await Promise.all(
     (["movie", "series"] as const).map(async (type) => {
       try {
-        const res = await fetch(`${CINEMETA}/catalog/${type}/top/search=${q}.json`);
-        const body = res.ok ? ((await res.json()) as { metas?: any[] }) : {};
+        const res = await fetch(`${CINEMETA}/catalog/${type}/top/search=${q}.json`, { signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) throw new Error(`${res.status} from Cinemeta`);
+        const body = (await res.json()) as { metas?: any[] };
         return (body.metas ?? [])
           .filter((m) => typeof m?.id === "string" && m.id.startsWith("tt") && typeof m.name === "string" && m.poster)
           .slice(0, 10)
@@ -67,6 +70,7 @@ async function cinemetaSearch(query: string): Promise<SearchResult[]> {
             rating: Number.parseFloat(m.imdbRating) || undefined,
           }));
       } catch {
+        failed();
         return [];
       }
     }),
@@ -89,11 +93,13 @@ function kitsuResults(metas: any[]): SearchResult[] {
     }));
 }
 
-async function kitsuCatalog(path: string): Promise<SearchResult[]> {
+async function kitsuCatalog(path: string, failed: () => void): Promise<SearchResult[]> {
   try {
-    const res = await fetch(`${KITSU}/catalog/anime/${path}.json`);
-    return res.ok ? kitsuResults(((await res.json()) as { metas?: any[] }).metas ?? []) : [];
+    const res = await fetch(`${KITSU}/catalog/anime/${path}.json`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`${res.status} from Kitsu`);
+    return kitsuResults(((await res.json()) as { metas?: any[] }).metas ?? []);
   } catch {
+    failed();
     return [];
   }
 }
@@ -103,9 +109,9 @@ const simplify = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim
 const sameName = (name: string, query: string) => simplify(name).replace(/^the /, "") === simplify(query).replace(/^the /, "");
 
 /** Anime by Kitsu id (each season its own entry, like the anime rows on Home), when the name really matches. */
-async function kitsuSearch(query: string): Promise<SearchResult[]> {
+async function kitsuSearch(query: string, failed: () => void): Promise<SearchResult[]> {
   const q = simplify(query);
-  const found = await kitsuCatalog(`kitsu-anime-list/search=${encodeURIComponent(query)}`);
+  const found = await kitsuCatalog(`kitsu-anime-list/search=${encodeURIComponent(query)}`, failed);
   return found.filter((r) => simplify(r.name).includes(q)).slice(0, 18);
 }
 
@@ -155,10 +161,13 @@ async function tmdbPages(path: string, params: Record<string, string | number | 
  * Popular, well-rated titles for a set of tags (TMDB discover), movies and shows alternating. Anime on
  * its own comes from Kitsu, a season per entry; with other tags it is Japanese animation on TMDB.
  */
-async function discover(tags: Tags, cursor?: SearchCursor): Promise<SearchPage> {
+async function discover(tags: Tags, failed: () => void, cursor?: SearchCursor): Promise<SearchPage> {
   const animeOnly = tags.genres.length === 1 && tags.genres[0] === "Anime" && !tags.language && !tags.years && !tags.sort;
   if (animeOnly) {
-    const [popular, rated] = await Promise.all([kitsuCatalog("kitsu-anime-popular"), kitsuCatalog("kitsu-anime-rating")]);
+    let down = 0;
+    const [popular, rated] = await Promise.all([kitsuCatalog("kitsu-anime-popular", () => down++), kitsuCatalog("kitsu-anime-rating", () => down++)]);
+    if (down === 2) throw new Error("Kitsu didn't answer");
+    if (down) failed();
     const seen = new Set<string>();
     const results = [...popular, ...rated]
       .filter((r) => {
@@ -203,7 +212,10 @@ async function discover(tags: Tags, cursor?: SearchCursor): Promise<SearchPage> 
     }),
   );
   if (kinds.length && failures.length === kinds.length) throw failures[0];
-  if (failures.length) console.warn("tmdb discover partly failed", failures[0] instanceof Error ? failures[0].message : failures[0]);
+  if (failures.length) {
+    failed();
+    console.warn("tmdb discover partly failed", failures[0] instanceof Error ? failures[0].message : failures[0]);
+  }
   const mixed: { x: TmdbItem; t: TmdbType }[] = [];
   for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) mixed.push(list[i]);
   const map = await imdbForTmdb(mixed.map(({ x, t }) => ({ tmdbId: x.id, tmdbType: t })));
@@ -217,30 +229,36 @@ async function discover(tags: Tags, cursor?: SearchCursor): Promise<SearchPage> 
 const cleanQuery = (q: string) => q.trim().slice(0, 100);
 
 /** The next batch of a search, with the same filters as the opening one and without repeating its extra rails. */
-export async function searchPage(q: string, cursor: SearchCursor): Promise<SearchPage> {
+export async function searchPage(q: string, cursor: SearchCursor): Promise<Answer<SearchPage>> {
+  let partial = false;
+  const answer = (found: SearchPage) => ({ found, partial });
   const query = cleanQuery(q);
-  if (query.length < 2) return { results: [], nextCursor: null };
+  if (query.length < 2) return answer({ results: [], nextCursor: null });
   const tags = parseTags(query);
-  if (tags) return await discover(tags, cursor);
-  if (cursor.multi === null) return { results: [], nextCursor: null };
+  if (tags) return answer(await discover(tags, () => (partial = true), cursor));
+  if (cursor.multi === null) return answer({ results: [], nextCursor: null });
   const page = await tmdbPages("/search/multi", { query, include_adult: "false" }, cursor.multi);
   const titles = page.results.filter((x) =>
     (x.media_type === "movie" || x.media_type === "tv") && x.poster_path && ((x.vote_count ?? 0) >= 10 || (x.popularity ?? 0) >= 8));
   const ids = await imdbForTmdb(titles.map((x) => ({ tmdbId: x.id, tmdbType: x.media_type as TmdbType })));
-  return {
+  return answer({
     results: titles.flatMap((x) => {
       const t = x.media_type as TmdbType;
       const id = ids.get(`${t}:${x.id}`);
       return id ? [toResult(x, kindOf(t), id)] : [];
     }),
     nextCursor: cursorOrEnd({ movie: null, tv: null, multi: page.nextPage }),
-  };
+  });
 }
 
-export async function search(q: string): Promise<SearchOut> {
-  const empty: SearchOut = { results: [], person: null, anime: [], genre: null };
+/** A search. TMDB not answering fails it (the browser then asks Cinemeta itself); a smaller source missing makes it partial. */
+export async function search(q: string): Promise<Answer<SearchOut>> {
+  let partial = false;
+  const failed = () => {
+    partial = true;
+  };
   const query = cleanQuery(q);
-  if (query.length < 2) return empty;
+  if (query.length < 2) return { found: { results: [], person: null, anime: [], genre: null }, partial };
   const tags = parseTags(query);
 
   const noTitles = { results: [] as TmdbItem[], nextPage: null };
@@ -249,14 +267,14 @@ export async function search(q: string): Promise<SearchOut> {
   const nameable = tags && !tags.language && !tags.years && !tags.sort && tags.genres.length === 1;
   const [primary, fuzzy, anime, discovery] = await Promise.all([
     !tags
-      ? tmdbPages("/search/multi", { query, include_adult: "false" }).catch(() => noTitles)
+      ? tmdbPages("/search/multi", { query, include_adult: "false" })
       : nameable
         ? tmdb<{ results: TmdbItem[] }>("/search/multi", { query, include_adult: "false" })
-          .then(({ results }) => ({ results, nextPage: null }), () => noTitles)
+          .then(({ results }) => ({ results, nextPage: null }), () => (failed(), noTitles))
         : Promise.resolve(noTitles),
-    tags ? Promise.resolve([]) : cinemetaSearch(query),
-    tags ? Promise.resolve([]) : kitsuSearch(query),
-    tags ? discover(tags) : Promise.resolve({ results: [], nextCursor: null }),
+    tags ? Promise.resolve([]) : cinemetaSearch(query, failed),
+    tags ? Promise.resolve([]) : kitsuSearch(query, failed),
+    tags ? discover(tags, failed) : Promise.resolve({ results: [], nextCursor: null }),
   ]);
   const all = primary.results;
   const titles = all.filter(
@@ -298,6 +316,7 @@ export async function search(q: string): Promise<SearchOut> {
         titles: [],
       };
     } catch {
+      failed();
       person = null;
     }
   }
@@ -325,7 +344,7 @@ export async function search(q: string): Promise<SearchOut> {
   if (person && person.titles.length < 3) person = null;
   // Their films already have a row; the grid below shows everything else.
   const inPersonRow = new Set(person?.titles.map((t) => t.id) ?? []);
-  return {
+  const found: SearchOut = {
     results: results.filter((r) => !inPersonRow.has(r.id)),
     person,
     // Two or more seasons or films make the anime row worth showing.
@@ -334,6 +353,7 @@ export async function search(q: string): Promise<SearchOut> {
     tags,
     nextCursor: tags ? discovery.nextCursor : cursorOrEnd({ movie: null, tv: null, multi: primary.nextPage }),
   };
+  return { found, partial };
 }
 
 /** A search cursor from the query string ("movie,tv,multi" pages, "-" for done). */

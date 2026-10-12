@@ -29,7 +29,9 @@ async function aioBase() {
   const base = env("AIOSTREAMS_URL").replace(/\/$/, "");
   const uuid = env("AIOSTREAMS_UUID");
   if (!encryptedPassword) {
-    const res = await fetch(`${base}/api/v1/user`, { headers: { authorization: `Basic ${btoa(`${uuid}:${env("AIOSTREAMS_PASSWORD")}`)}` } });
+    const res = await fetch(`${base}/api/v1/user`, {
+      headers: { authorization: `Basic ${btoa(`${uuid}:${env("AIOSTREAMS_PASSWORD")}`)}` }, signal: AbortSignal.timeout(10_000),
+    });
     const enc = ((await res.json().catch(() => null)) as { data?: { encryptedPassword?: string } } | null)?.data?.encryptedPassword;
     if (!res.ok || !enc) throw new Error(`AIOStreams sign-in failed (${res.status})`);
     encryptedPassword = enc;
@@ -95,37 +97,51 @@ async function tmdbTrending(type: Kind): Promise<CatalogItem[]> {
   return await fromTmdb(pages.flatMap((p) => p.results.map((r) => ({ r, t }))));
 }
 
+type AioCatalog = { id: string; type: string; name?: string; extra?: { name: string; isRequired?: boolean }[] };
+
+/** The catalogs Krida's AIOStreams lists; while it can't be reached, the last list it gave (its rows keep their last answer). */
+async function aioCatalogs(): Promise<{ base: string | null; catalogs: AioCatalog[] }> {
+  try {
+    const base = await aioBase();
+    const res = await fetch(`${base}/manifest.json`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`AIOStreams answered ${res.status}`);
+    const catalogs = ((await res.json()) as { catalogs?: AioCatalog[] }).catalogs ?? [];
+    if (catalogs.length) await keep("aio-catalogs", catalogs, 30 * DAY);
+    return { base, catalogs };
+  } catch (error) {
+    encryptedPassword = undefined;
+    console.warn("AIOStreams catalogs unavailable", error instanceof Error ? error.message : error);
+    return { base: null, catalogs: (await peek<AioCatalog[]>("aio-catalogs")) ?? [] };
+  }
+}
+
 /** Every row Home can show: AIOStreams' catalogs, TMDB trending, Cinemeta popular and genre rows. */
 async function entries(): Promise<Entry[]> {
   const out: Entry[] = [];
   const metas = (url: string) => async () => (await fetchMetas(url)).slice(0, 60);
-  try {
-    const base = await aioBase();
-    const manifest = (await (await fetch(`${base}/manifest.json`)).json()) as { catalogs?: any[] };
-    for (const c of manifest.catalogs ?? []) {
-      // Catalogs that only answer a search can't be shown as rows.
-      if ((c.extra ?? []).some((e: any) => e.isRequired && e.name !== "skip")) continue;
-      const type = c.type === "movie" ? "movie" : "series";
-      const key = `aio:${c.id}:${c.type}`;
-      const load = metas(`${base}/catalog/${c.type}/${encodeURIComponent(c.id)}.json`);
-      out.push({
-        key,
-        title: String(c.name ?? c.id),
-        type,
-        source: c.type === "anime" ? "anime" : "aio",
-        // Ten places, always: the addon drops titles it can't match, so Netflix's weekly list fills in.
-        load: /netflix-top10/.test(key)
-          ? async () => {
-            const items = await load();
-            if (items.length >= 10) return items;
-            const weekly = await netflixWeekly(type).catch(() => []);
-            return [...items, ...weekly.filter((w) => !items.some((i) => i.id === w.id))].slice(0, 10);
-          }
-          : load,
-      });
-    }
-  } catch (error) {
-    console.warn("AIOStreams catalogs unavailable", error instanceof Error ? error.message : error);
+  const { base, catalogs } = await aioCatalogs();
+  for (const c of catalogs) {
+    // Catalogs that only answer a search can't be shown as rows.
+    if ((c.extra ?? []).some((e: any) => e.isRequired && e.name !== "skip")) continue;
+    const type = c.type === "movie" ? "movie" : "series";
+    const key = `aio:${c.id}:${c.type}`;
+    // Without AIOStreams, a row can only show its last answer.
+    const load = base ? metas(`${base}/catalog/${c.type}/${encodeURIComponent(c.id)}.json`) : async () => [];
+    out.push({
+      key,
+      title: String(c.name ?? c.id),
+      type,
+      source: c.type === "anime" ? "anime" : "aio",
+      // Ten places, always: the addon drops titles it can't match, so Netflix's weekly list fills in.
+      load: /netflix-top10/.test(key)
+        ? async () => {
+          const items = await load();
+          if (items.length >= 10) return items;
+          const weekly = await netflixWeekly(type).catch(() => []);
+          return [...items, ...weekly.filter((w) => !items.some((i) => i.id === w.id))].slice(0, 10);
+        }
+        : load,
+    });
   }
   for (const type of ["movie", "series"] as const) {
     out.push({ key: `tmdb:trending:${type}`, title: type === "movie" ? "Trending movies this week" : "Trending shows this week", type, source: "tmdb",
@@ -185,7 +201,8 @@ export type ShownRow = { key: string; title: string; style: "poster" | "top10"; 
 
 /** TMDB's poster (and backdrop) for titles a catalog gave none, by IMDb id, else by name. Kept a month. */
 function posterFor(item: CatalogItem) {
-  return cached(`row-poster:${item.id}`, 30 * DAY, async () => {
+  // A miss is asked about again the next day; TMDB may have been down, or add it later.
+  return cached(`row-poster:${item.id}`, (p) => (p ? 30 * DAY : DAY), async () => {
     const f = await found(item.id).catch(() => null);
     if (f?.poster) return { poster: f.poster, background: f.background };
     // TMDB doesn't know every special by IMDb id ("…: Holidays"): its name, then the show it belongs to.
@@ -239,7 +256,8 @@ async function buildShown(): Promise<ShownRow[]> {
  * genre so every rating says something different about taste. Kept a day.
  */
 export function starterTitles(): Promise<CatalogItem[]> {
-  return cached("starter", DAY, async () => {
+  // A thin list (TMDB answered for few genres) isn't kept, so the next ask fills it.
+  return cached("starter", (items) => (items.length >= 30 ? DAY : 0), async () => {
     const genres: { t: TmdbType; id: number; take: number }[] = [
       ...[28, 35, 18, 878, 80, 16, 27, 10749, 53, 14, 12, 10751].map((id) => ({ t: "movie" as const, id, take: 3 })),
       ...[10759, 35, 18, 10765, 80, 16, 9648].map((id) => ({ t: "tv" as const, id, take: 2 })),

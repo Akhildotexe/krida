@@ -34,7 +34,8 @@ let store: Store | undefined;
 function runtime(): Store {
   if (store) return store;
   if (process.env.VERCEL) {
-    const cache = getCache({ namespace: "krida" });
+    // Bumped when what's kept changes shape, so a deploy never reads an older kind of answer.
+    const cache = getCache({ namespace: "krida-1" });
     return (store = { get: (key) => cache.get(key), set: (key, value, ttl) => cache.set(key, value, { ttl }) });
   }
   return (store = local);

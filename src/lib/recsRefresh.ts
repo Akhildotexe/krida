@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../convex/_generated/api";
@@ -11,6 +11,8 @@ import { useTables } from "./sync";
 
 // The catalogs refresh every 6 hours, so picks worked out longer ago than that are worked out again.
 const STALE_MS = 6 * 60 * 60 * 1000;
+// How often an open tab checks whether its picks have gone stale, with nothing else changing.
+const CHECK_MS = 30 * 60_000;
 // After a change (a rating, a status, a finished title) picks wait for things to settle, so ten ratings in a row are
 // one recompute; on opening Krida a short wait lets the first screens load first.
 const AFTER_CHANGE_MS = 60_000;
@@ -29,7 +31,14 @@ export function useRecsRefresh() {
   const tables = useTables();
   const saved = useQuery(api.recs.rows, { token });
   const save = useMutation(api.recs.save);
-  const job = useRef<{ digest?: string; timer?: ReturnType<typeof setTimeout>; ranAt: number; opened: boolean }>({ ranAt: 0, opened: false });
+  const job = useRef<{ key?: string; timer?: ReturnType<typeof setTimeout>; running: boolean; ranAt: number; seen: boolean }>(
+    { running: false, ranAt: 0, seen: false });
+  // Re-checks staleness now and then, for a tab left open.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), CHECK_MS);
+    return () => clearInterval(id);
+  }, []);
   const known = saved !== undefined;
   const digest = saved?.digest ?? null;
   const computedAt = saved?.computedAt ?? 0;
@@ -40,22 +49,25 @@ export function useRecsRefresh() {
   useEffect(() => {
     if (!tables || !known) return;
     const state = job.current;
+    const first = !state.seen;
+    state.seen = true;
     const taste = tasteOf(historyOf(tables), Date.now());
     const mine = tasteDigest(taste);
-    const next = `${mine}|${others}`;
+    const key = `${mine}|${others}`;
     if (mine === digest && others === othersUsed && Date.now() - computedAt < STALE_MS) {
       clearTimeout(state.timer);
       state.timer = undefined;
       return;
     }
-    // Already waiting to work out this taste: a play saving its position doesn't push it back.
-    if (state.timer && state.digest === next) return;
+    // Already waiting to work out this taste, or working it out: a play saving its position doesn't push it back,
+    // and the answer arriving runs this again.
+    if (state.running || (state.timer && state.key === key)) return;
     clearTimeout(state.timer);
-    state.digest = next;
-    // The first look after opening waits briefly; a change waits for the next to settle.
-    const delay = Math.max(state.opened ? AFTER_CHANGE_MS : ON_OPEN_MS, state.ranAt + MIN_GAP_MS - Date.now());
-    state.opened = true;
+    state.key = key;
+    const delay = Math.max(first ? ON_OPEN_MS : AFTER_CHANGE_MS, state.ranAt + MIN_GAP_MS - Date.now());
     state.timer = setTimeout(async () => {
+      state.timer = undefined;
+      state.running = true;
       state.ranAt = Date.now();
       try {
         const friends = await convex.query(api.recs.others, { token });
@@ -68,13 +80,18 @@ export function useRecsRefresh() {
         const { rows } = (await res.json()) as { rows: BuiltRow[] };
         await save({ token, rows, taste, digest: mine, othersDigest: others });
       } catch (error) {
-        // Picks stay as they were; the next change or visit tries again.
+        // Picks stay as they were; the next change, check or visit tries again (at most every 2 minutes).
         console.warn("Couldn't refresh picks", error);
       } finally {
-        state.timer = undefined;
+        state.running = false;
+        state.key = undefined;
       }
     }, delay);
-  }, [tables, known, digest, computedAt, others, othersUsed, convex, token, save]);
+  }, [tables, known, digest, computedAt, others, othersUsed, tick, convex, token, save]);
 
-  useEffect(() => () => clearTimeout(job.current.timer), []);
+  useEffect(() => () => {
+    clearTimeout(job.current.timer);
+    job.current.timer = undefined;
+    job.current.seen = false;
+  }, []);
 }

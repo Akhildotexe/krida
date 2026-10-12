@@ -38,6 +38,10 @@ const DAY = 24 * 60 * 60 * 1000;
 const HALF_LIFE_DAYS = 30;
 const IMPORTED_HALF_LIFE_DAYS = 365;
 export const MAX_SEEDS = 30;
+// A taste is stored and sent whole; these keep it well inside Convex's 8,192 values per array, whatever the library.
+export const MAX_EXCLUDE = 6000;
+export const MAX_FRANCHISES = 3000;
+const MAX_NAME = 120;
 
 export function tasteOf({ progress, library, tracked, feedback, viewing }: History, now: number): Taste {
   const decay = (t: number, halfLife: number) => Math.pow(0.5, (now - t) / DAY / halfLife);
@@ -126,13 +130,23 @@ export function tasteOf({ progress, library, tracked, feedback, viewing }: Histo
   const seeds = [...weights.entries()]
     .sort((a, b) => b[1].weight - a[1].weight)
     .slice(0, MAX_SEEDS)
-    .map(([id, s]): Seed => ({ id, ...s, name: names.get(id), imdb: aliases.get(id) }));
-  return { seeds, exclude: [...exclude], disliked: disliked.slice(0, 15), seenFranchises: [...seenFranchises] };
+    .map(([id, s]): Seed => ({ id, ...s, name: names.get(id)?.slice(0, MAX_NAME), imdb: aliases.get(id) }));
+  return {
+    seeds,
+    // Plays, My list and statuses come first, then the Simkl history, so a capped list keeps Krida's own.
+    exclude: [...exclude].slice(0, MAX_EXCLUDE),
+    disliked: disliked.slice(0, 15),
+    seenFranchises: [...seenFranchises].filter((f) => f.length <= MAX_NAME).slice(0, MAX_FRANCHISES),
+  };
 }
 
-/** A short digest of a taste, so a profile's picks are recomputed only when it changed. */
+/**
+ * A short digest of what a taste's rows depend on: which titles are seeds (and seen or loved), what's excluded and
+ * what was turned down. Weights are left out: they move as a play saves its position and as time passes, and the
+ * 6-hourly refresh catches that drift.
+ */
 export function tasteDigest(taste: Taste) {
-  const text = JSON.stringify([taste.seeds.map((s) => [s.id, Math.round(s.weight * 100), s.seen, s.loved]), [...taste.exclude].sort(), taste.disliked]);
+  const text = JSON.stringify([taste.seeds.map((s) => [s.id, s.seen, s.loved]).sort(), [...taste.exclude].sort(), taste.disliked.map((d) => d.id).sort()]);
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);

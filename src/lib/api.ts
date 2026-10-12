@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ImdbTrailer } from "../../shared/imdb";
+import { CONVEX_URL } from "./backend";
+import { SESSION_KEY } from "./session";
 import type { ShownRow } from "../../server/catalogs";
 import type { RecItem } from "../../server/meta";
 import type { SearchCursor, SearchOut, SearchPage } from "../../server/search";
@@ -15,11 +17,23 @@ type Params = Record<string, string | number | undefined>;
 
 export class ApiError extends Error {}
 
-async function get<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
+/** Endpoints that spend a limited allowance ask who's asking (server/session.ts). Answers are the same for everyone. */
+function sessionHeaders(): Record<string, string> {
+  const token = localStorage.getItem(SESSION_KEY);
+  return token ? { "x-krida-backend": CONVEX_URL, "x-krida-session": token } : {};
+}
+
+async function get<T>(path: string, params: Params = {}, { signed = false } = {}): Promise<T> {
   const url = new URL(`/api/${path}`, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
-  const res = await fetch(url, { signal });
-  const body = (await res.json().catch(() => null)) as T | { error?: string } | null;
+  const res = await fetch(url, { headers: signed ? sessionHeaders() : {} });
+  const text = await res.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new ApiError(`Krida's server answered ${res.status} without data`);
+  }
   if (!res.ok) throw new ApiError((body as { error?: string } | null)?.error ?? `Krida's server answered ${res.status}`);
   return body as T;
 }
@@ -31,10 +45,10 @@ export type TitleInfo = { ratings: Facts["ratings"]; certification: string | nul
 export const search = (q: string) => get<SearchOut>("search", { q });
 export const searchPage = (q: string, cursor: SearchCursor) =>
   get<SearchPage>("search-page", { q, cursor: [cursor.movie, cursor.tv, cursor.multi].map((x) => x ?? "-").join(",") });
-export const titleInfo = (id: string, type: Kind) => get<TitleInfo>("title", { id, type });
+export const titleInfo = (id: string, type: Kind) => get<TitleInfo>("title", { id, type }, { signed: true });
 export const artwork = (id: string, lookup: { name?: string; year?: string; type?: Kind } = {}) => get<Art>("artwork", { id, ...lookup });
 export const animeBackdrop = (tmdbId: string, type: Kind) => get<string | null>("anime-backdrop", { tmdbId, type });
-export const moreLike = (id: string, type: Kind) => get<RecItem[]>("more-like", { id, type });
+export const moreLike = (id: string, type: Kind) => get<RecItem[]>("more-like", { id, type }, { signed: true });
 export const trailers = (ids: string[]) => get<ImdbTrailer[]>("trailers", { ids: [...ids].sort().join(",") });
 export const starter = () => get<{ items: Pick<RecItem, "id" | "type" | "name" | "poster" | "year">[] }>("starter");
 export const rows = () => get<{ rows: ShownRow[] }>("rows");

@@ -79,9 +79,10 @@ export const others = query({
     for (const p of await ctx.db.query("profiles").collect()) {
       if (p._id === me._id || p.expiresAt !== undefined) continue;
       const kept = await ctx.db.query("tastes").withIndex("by_profile", (q) => q.eq("profileId", p._id)).first();
-      if (kept) out.push({ name: p.name, taste: kept.taste });
+      if (kept) out.push({ name: p.name, taste: kept.taste, at: kept.at });
     }
-    return out;
+    // The recommender takes five; the ones in use lately.
+    return out.sort((a, b) => b.at - a.at).slice(0, 5).map(({ name, taste }) => ({ name, taste }));
   },
 });
 

@@ -7,12 +7,8 @@ import { cachedMany, HOUR } from "./cache.js";
  */
 export async function trailersFor(ids: string[]): Promise<ImdbTrailer[]> {
   const ttl = (t: ImdbTrailer) => Math.max(0, Math.min(12 * HOUR, Math.floor((t.expires - Date.now()) / 1000) - 6 * HOUR));
-  const found = await cachedMany<ImdbTrailer>("imdb-trailer", ids, ttl, async (missing) => {
-    const answers = await imdbTrailers(missing).catch((error: unknown) => {
-      console.warn("imdb trailers failed", error instanceof Error ? error.message : error);
-      return [];
-    });
-    return new Map(answers.map((t) => [t.id, t]));
-  });
+  // IMDb failing outright fails the request, so the browser's retry asks again instead of reading an empty answer.
+  const found = await cachedMany<ImdbTrailer>("imdb-trailer", ids, ttl, async (missing) =>
+    new Map((await imdbTrailers(missing)).map((t) => [t.id, t])));
   return ids.flatMap((id) => found.get(id) ?? []);
 }

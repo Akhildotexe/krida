@@ -24,10 +24,11 @@ export async function candidatePool() {
  */
 export function moreLike(id: string, type: "movie" | "series"): Promise<RecItem[]> {
   return cached(`more-like:${type}:${id}`, (items) => (items.length ? 7 * DAY : DAY), async () => {
-    const target = await featuresFor(id, type).catch(() => null);
+    const target = await featuresFor(id, type);
     if (!target) return [];
     const fans: SimilarEntry[] = id.startsWith("tt") ? ((await similarTo(id).catch(() => null)) ?? []) : [];
     const base = await candidatePool();
+    if (base.length === 0) throw new Error("No catalogs to compare with");
     const pool = [...base, ...(await featuresForMany(fans, base))].filter((c) => c.id !== id);
     const targetLang = target.lang ?? (await langsFor([id], 1)).get(id);
     const fanRank = new Map(fans.map((f, i) => [f.id, (1 - i / 25) * fanTrust(targetLang, f)]));

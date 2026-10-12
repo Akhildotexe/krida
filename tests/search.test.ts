@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { clearCache } from "../server/cache";
-import { search, searchPage } from "../server/search";
+import { search as answerSearch, searchPage as answerPage, type SearchCursor } from "../server/search";
+
+const search = async (q: string) => (await answerSearch(q)).found;
+const searchPage = async (q: string, cursor: SearchCursor) => (await answerPage(q, cursor)).found;
 
 type Page = { results: Record<string, unknown>[]; total_pages: number };
 const requests: URL[] = [];
@@ -155,9 +158,12 @@ describe("search lookups", () => {
       const page = pageOf(url);
       return { results: Array.from({ length: 20 }, (_, i) => item(page * 20 + i)), total_pages: 3 };
     };
-    const first = await search("telugu comedy");
+    const opened = await answerSearch("telugu comedy");
+    const first = opened.found;
     expect(first.genre?.results).toHaveLength(40);
     expect(first.nextCursor).toEqual({ movie: 3, tv: 1, multi: null });
+    // Shows were missing: kept only briefly, so the next search has them again.
+    expect(opened.partial).toBe(true);
     expect(requests.some((url) => url.pathname.endsWith("/multi"))).toBe(false);
     expect(others).toEqual([]);
     // The shows that failed come with the next batch, from their first page.
@@ -169,6 +175,13 @@ describe("search lookups", () => {
     // When every discover call fails, the search says so rather than showing nothing.
     answer = () => { throw new Error("Controlled outage"); };
     await expect(search("telugu drama")).rejects.toThrow("Controlled outage");
+  });
+
+  test("a search where every source answered is complete; TMDB not answering fails it", async () => {
+    answer = (url) => ({ results: url.pathname.endsWith("/multi") ? [item(1)] : [], total_pages: 1 });
+    expect((await answerSearch("star wars")).partial).toBe(false);
+    answer = () => { throw new Error("Controlled outage"); };
+    await expect(answerSearch("star trek")).rejects.toThrow("Controlled outage");
   });
 
   test("a one-genre tag search still finds a title of that name, from one TMDB page", async () => {

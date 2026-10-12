@@ -95,7 +95,9 @@ export type Scores = ReturnType<typeof scoresFrom>;
 /** A title page's ratings, certification and trailer link. */
 export async function infoFor(id: string, type: Kind) {
   const f = (await factsFor([{ id, type }], 1)).get(id);
-  return f ? { ratings: f.ratings, certification: f.certification ?? null, trailer: f.trailer ?? null } : null;
+  // Not answered for (MDBList down or out of requests): an error, so nobody is shown "no ratings" for a day.
+  if (!f) throw new Error("MDBList didn't answer");
+  return { ratings: f.ratings, certification: f.certification ?? null, trailer: f.trailer ?? null };
 }
 
 // ---------------------------------------------------------------------------------------------
