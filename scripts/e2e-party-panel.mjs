@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
-const [base = "http://localhost:5173", nameA = "Party-QA-A", nameB = "Party-QA-B"] = process.argv.slice(2);
+const [base = (process.env.KRIDA_URL ?? `http://localhost:${process.env.PORT ?? 5173}`), nameA = "Party-QA-A", nameB = "Party-QA-B"] = process.argv.slice(2);
 const password = process.env.KRIDA_QA_PASSWORD;
 const qa = /^(Party|Nav)-QA-/;
 if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !qa.test(nameA) || !qa.test(nameB) || !password)

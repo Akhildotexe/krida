@@ -41,5 +41,5 @@ function vercelFunctions(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), vercelFunctions()],
-  server: { port: 5173, strictPort: true },
+  server: { port: Number(process.env.PORT) || 5173, strictPort: true },
 });

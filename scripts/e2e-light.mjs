@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
-const base = process.argv[2] ?? "http://localhost:5173";
+const base = process.argv[2] ?? (process.env.KRIDA_URL ?? `http://localhost:${process.env.PORT ?? 5173}`);
 const profile = process.argv[3] ?? "QA";
 const password = process.env.KRIDA_QA_PASSWORD;
 if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !(profile === "QA" || /-QA-/.test(profile)) || !password)
