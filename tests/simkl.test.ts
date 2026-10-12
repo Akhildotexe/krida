@@ -203,8 +203,8 @@ describe("watch-status menu and library", () => {
     await t.mutation(api.library.setStatus, { token, item: show, state: "hold" });
     expect(await rows()).toEqual([]);
     expect(await t.query(api.library.statusFor, { token, id: movie.id })).toMatchObject({ state: "hold", sync: "off" });
-    await expect(t.mutation(api.library.setStatus, { token: "bad-session", item: show, state: "completed" })).rejects.toThrow();
-    await expect(t.mutation(api.library.setStatus, { token, item: { ...show, id: "not-an-id" }, state: "completed" })).rejects.toThrow();
+    await expect(t.mutation(api.library.setStatus, { token: "bad-session", item: show, state: "completed" })).rejects.toThrow("Sign in to continue");
+    await expect(t.mutation(api.library.setStatus, { token, item: { ...show, id: "not-an-id" }, state: "completed" })).rejects.toThrow("This title does not have a supported ID yet.");
   });
 });
 
@@ -253,7 +253,7 @@ describe("ratings", () => {
     expect(ratings.has("tt0000004")).toBe(false);
     await expect(t.query(api.feedback.mine, {
       token: "invalid", source: "krida", paginationOpts: { cursor: null, numItems: 10 },
-    })).rejects.toThrow();
+    })).rejects.toThrow("Sign in to continue");
   });
 
   test("paged imported ratings omit neutral and unrated titles without losing the cursor", async () => {
@@ -382,7 +382,7 @@ describe("ratings", () => {
 
   test("ratings require a valid profile session", async () => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow();
+    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow("Sign in to continue");
     expect(await rows()).toEqual([]);
   });
 
@@ -517,7 +517,7 @@ describe("exact and scoped ratings", () => {
 
   test.each([0, 11, 7.5, -1])("invalid score %i leaves no changes", async (rating) => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.ratings.save, { token, item: movie, rating })).rejects.toThrow();
+    await expect(t.mutation(api.ratings.save, { token, item: movie, rating })).rejects.toThrow("Choose a whole-number rating from 1 to 10.");
     expect(await rows()).toEqual([]);
     expect(await t.run(async (ctx) => await ctx.db.query("feedback").collect())).toEqual([]);
   });
@@ -629,9 +629,9 @@ describe("exact and scoped ratings", () => {
 
   test("scoped ratings require a real profile session", async () => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 8 })).rejects.toThrow();
+    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 8 })).rejects.toThrow("Sign in to continue");
     expect(await rows()).toEqual([]);
-    await expect(t.query(api.ratings.details, { token: "invalid", id: movie.id })).rejects.toThrow();
+    await expect(t.query(api.ratings.details, { token: "invalid", id: movie.id })).rejects.toThrow("Sign in to continue");
   });
 });
 

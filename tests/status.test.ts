@@ -253,7 +253,7 @@ describe("reading status", () => {
   });
 
   test("every reader agrees with the shared status rule", async () => {
-    const { t, profileId, tracked } = await fixture();
+    const { t, tracked } = await fixture();
     const cases: { id: string; setup: () => Promise<unknown>; status: WatchStatus | null }[] = [
       // Planned on Simkl, but taken off My list in Krida.
       { id: "tt0000001", setup: () => tracked({ id: "tt0000001", externalId: 1, status: "plantowatch" }), status: null },

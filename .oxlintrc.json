@@ -16,5 +16,23 @@
           "message": "Define mutations with convex/functions.ts (mutation, internalMutation), so browsers learn about the rows they change." }
       ]
     }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["tests/**"],
+      "plugins": ["jest"],
+      "rules": {
+        "jest/valid-expect": "off",
+        "jest/no-conditional-expect": "off",
+        "jest/require-to-throw-message": "error",
+        "jest/no-restricted-matchers": ["error", {
+          "toBeDefined": "Assert the exact value (toBe, toEqual, toMatchObject with a literal); a loose matcher passes when the code returns the wrong thing.",
+          "toBeTruthy": "Assert the exact value (toBe, toEqual, toMatchObject with a literal); a loose matcher passes when the code returns the wrong thing.",
+          "toBeFalsy": "Assert the exact value (toBe, toEqual, toMatchObject with a literal); a loose matcher passes when the code returns the wrong thing.",
+          "not.toThrow": "Assert what the call returns or changes; not throwing passes when it does nothing.",
+          "toHaveBeenCalled": "Assert the payload with toHaveBeenCalledWith."
+        }]
+      }
+    }
+  ]
 }
