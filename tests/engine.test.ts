@@ -48,7 +48,8 @@ async function fixture(audioLang = "eng", items = [item(0), item(1)]) {
       playback: { playing: false, position: 0, anchorAt: now, seq: 0 }, createdAt: now, lastActiveAt: now,
     });
   });
-  await t.mutation(internal.sources.putList, { key: `series:${videoId}`, items });
+  const file = await t.run(async (ctx) => await ctx.storage.store(new Blob([JSON.stringify(items)])));
+  await t.mutation(internal.sources.putList, { key: `series:${videoId}`, file });
   return { t, roomId };
 }
 
@@ -271,11 +272,14 @@ describe("source lists", () => {
       t.action(internal.sources.prefetch, { type: "movie", videoId: "tt999" }),
     ]);
     expect(aio()).toBe(1);
-    const [list, status] = await t.run(async (ctx) => [
-      await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", listKey)).unique(),
-      await ctx.db.query("sourceFetches").withIndex("by_key", (q) => q.eq("key", listKey)).unique(),
-    ] as const);
-    expect(list?.items).toHaveLength(1);
+    const [items, status] = await t.run(async (ctx) => {
+      const list = await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", listKey)).unique();
+      // The list is a file, so checking it reads a few bytes of the database.
+      expect(list?.items).toBeUndefined();
+      const blob = list?.file ? await ctx.storage.get(list.file) : null;
+      return [blob ? JSON.parse(await blob.text()) : null, await ctx.db.query("sourceFetches").withIndex("by_key", (q) => q.eq("key", listKey)).unique()] as const;
+    });
+    expect(items).toHaveLength(1);
     expect(status?.fetchingSince).toBeUndefined();
   });
 
@@ -310,7 +314,8 @@ describe("old source lists", () => {
   const put = (t: ReturnType<typeof convexTest>, key: string, age: number) =>
     t.run(async (ctx) => {
       const fetchedAt = Date.now() - age;
-      await ctx.db.insert("sourceLists", { key, items: [item(0)], fetchedAt });
+      const file = await ctx.storage.store(new Blob([JSON.stringify([item(0)])]));
+      await ctx.db.insert("sourceLists", { key, file, fetchedAt });
       await ctx.db.insert("sourceFetches", { key, fetchedAt });
     });
   const keys = (t: ReturnType<typeof convexTest>) =>
@@ -319,12 +324,15 @@ describe("old source lists", () => {
       (await ctx.db.query("sourceFetches").collect()).map((l) => l.key).sort(),
     ]);
 
-  test("are dropped after two days with their status", async () => {
+  test("are dropped after two days with their status and their file", async () => {
     const t = convexTest(schema, modules);
     await put(t, "movie:old", 3 * DAY);
     await put(t, "movie:new", DAY);
+    const files = () => t.run(async (ctx) => (await ctx.db.system.query("_storage").collect()).length);
+    expect(await files()).toBe(2);
     await t.mutation(internal.sources.sweep, {});
     expect(await keys(t)).toEqual([["movie:new"], ["movie:new"]]);
+    expect(await files()).toBe(1);
   });
 
   test("a full batch books the next one", async () => {

@@ -440,10 +440,13 @@ export default defineSchema({
     .index("by_profile_video", ["profileId", "media.videoId"])
     .index("by_profile_imdb", ["profileId", "media.imdbId", "updatedAt"]),
 
-  // Raw addon results stay on the server: their URLs carry account credentials.
+  // Raw addon results stay on the server: their URLs carry account credentials. The list itself (about 120 KB, mostly
+  // playback URLs) is a file in Convex's storage, so checking and reading it costs no database reads.
   sourceLists: defineTable({
     key: v.string(),
-    items: v.array(
+    file: v.optional(v.id("_storage")),
+    // Lists saved before files: dropped within two days by the sweep.
+    items: v.optional(v.array(
       v.object({
         url: v.string(),
         name: v.string(),
@@ -451,7 +454,7 @@ export default defineSchema({
         filename: v.optional(v.string()),
         size: v.optional(v.number()),
       }),
-    ),
+    )),
     fetchedAt: v.number(),
   }).index("by_key", ["key"]).index("by_fetchedAt", ["fetchedAt"]),
 
