@@ -8,7 +8,7 @@ import { useTables, type Tables } from "./sync";
 
 /*
  * What the Library's old queries answered, built from this profile's synced tables with the same rules: the Simkl
- * history, your own choices, your plays, Continue watching and My list. Pure functions of the tables, so optimistic
+ * history, your own choices, your plays, Continue watching and Plan to watch. Pure functions of the tables, so optimistic
  * patches (mine.ts) work them out the same way.
  */
 
@@ -18,7 +18,7 @@ export const simklRowsOf = (t: Pick<Tables, "tracked">) => t.tracked.map(simklRo
 
 export const unwatchedOf = (t: Pick<Tables, "unwatched">) => new Map(t.unwatched.map((u) => [u.id, u.at]));
 
-/** Your own statuses, My list (newest first), scores and "I didn't watch this". */
+/** Your own statuses, Plan to watch (newest first), scores and "I didn't watch this". */
 export const ownRowsOf = (t: Pick<Tables, "viewing" | "library" | "feedback" | "unwatched">): OwnRows => ({
   viewing: t.viewing.map(viewingRowOf),
   list: [...t.library].sort((a, b) => b.addedAt - a.addedAt).map(listRowOf),
@@ -91,7 +91,7 @@ export function useContinueWatching() {
   return useMemo(() => (progress && unwatched ? continueOf({ progress, unwatched }) : undefined), [progress, unwatched]);
 }
 
-/** My list, newest first. */
+/** Plan to watch, newest first. */
 export function useMyList() {
   const library = useTables()?.library;
   return useMemo(() => (library ? [...library].sort((a, b) => b.addedAt - a.addedAt) : undefined), [library]);

@@ -13,7 +13,7 @@ function useRows() {
   return { simkl: useSimklRows(), own: useOwnRows(), progress: useProgressRows() };
 }
 
-/** My list and the collections. Undefined while loading, or when not `enabled`. */
+/** Plan to watch and the collections. Undefined while loading, or when not `enabled`. */
 export function useOverview(enabled = true): Overview | undefined {
   const { simkl, own, progress } = useRows();
   return useMemo(() => (enabled && simkl && own && progress ? overviewFrom(own, progress, simkl, true) : undefined), [enabled, simkl, own, progress]);

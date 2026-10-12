@@ -124,7 +124,7 @@ export const progressPage = internalQuery({
   },
 });
 
-/** Everything small about a profile: scores, statuses, My list, "didn't watch", time together. */
+/** Everything small about a profile: scores, statuses, Plan to watch, "didn't watch", time together. */
 export const rest = internalQuery({
   args: { profileId: v.id("profiles") },
   handler: async (ctx, { profileId }) => {
@@ -300,7 +300,7 @@ type Rest = {
   unwatched: [string, number][];
 };
 
-/** One list of titles from Simkl, Krida's own playback, statuses, scores and My list. Krida's own watching wins. */
+/** One list of titles from Simkl, Krida's own playback, statuses, scores and Plan to watch. Krida's own watching wins. */
 export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: Rest): StatTitle[] {
   // A title saved or played under both of its ids is one title, under the id Simkl tracks it by (lib/titleIds).
   const canonical = canonicalWith(aliasesOf(tracked));

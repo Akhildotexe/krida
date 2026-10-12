@@ -5,7 +5,7 @@ import type { QueryCtx } from "../_generated/server";
 
 /*
  * One title can have two ids: an anime opens by its IMDb id from Home, Search and TMDB, and by its Kitsu id from
- * the Kitsu addon and Simkl's import. A profile's choices about a title (My list, status, whole-title score,
+ * the Kitsu addon and Simkl's import. A profile's choices about a title (Plan to watch, status, whole-title score,
  * "I didn't watch this") live under the id Simkl tracks it by; the other id is an alias of it. Plays, episode
  * marks and season or episode scores stay under the id they were made with, since episodes are numbered
  * differently (Kitsu entries are one season, numbered flat).

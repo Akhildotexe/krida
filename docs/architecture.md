@@ -71,6 +71,17 @@ reads the database.
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 | Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/lib/refraction.ts`; Settings → Solid surfaces in `src/lib/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. (Pricing a glass change: `docs/performance.md`.) |
 
+## How a stream starts
+
+1. `rooms.create` makes a room and schedules `engine.prepare`.
+2. `prepare` asks AIOStreams for sources, follows the chosen source's redirects until it reaches TorBox (torrent id and
+   file id), then calls TorBox `createstream`.
+3. Clients load `GET <convex-site>/hls/playlist.m3u8?s=<stream>&a=<audio>&t=<session>`. The HTTP action fetches the
+   playlist with the TorBox key, rewrites segment paths to absolute CDN URLs, and refreshes expired stream sessions.
+   Video segments load straight from TorBox's CDN, so the key never reaches the browser.
+4. Each room stores one playback anchor (position, playing, server time). Clients measure their clock offset, seek
+   when more than 1 s off, and nudge the playback rate for small drift.
+
 ## API limits
 
 - Simkl: see `docs/simkl.md`. Never poll on a timer, or the client id gets suspended.

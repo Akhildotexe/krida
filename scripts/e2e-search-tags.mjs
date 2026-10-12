@@ -14,7 +14,7 @@ for (const q of ["best korean thrillers", "90s horror movies", "sci-fi shows"]) 
   assert.deepEqual(parseTags(formatTags(parseTags(q))), parseTags(q));
 }
 
-const [base = "http://localhost:5188", profile = "QA", out = ".agents/shots/search-verified"] = process.argv.slice(2);
+const [base = "http://localhost:5188", profile = "QA", out = ".artifacts/search-verified"] = process.argv.slice(2);
 assert.ok(process.env.KRIDA_QA_PASSWORD, "Set KRIDA_QA_PASSWORD for the test profile");
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });

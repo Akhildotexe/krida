@@ -85,7 +85,7 @@ function BackendSwitch() {
       </div>
       <p className="max-w-[44ch] text-caption text-fg-faint">
         {onProduction
-          ? "This branch, on your real Krida: ratings, My list and what you watch are saved for real. If the branch changes the backend, use preview profiles."
+          ? "This branch, on your real Krida: ratings, Plan to watch and what you watch are saved for real. If the branch changes the backend, use preview profiles."
           : "This branch, with its own throwaway profiles and data. Switch to try it on your real account."}
       </p>
     </div>

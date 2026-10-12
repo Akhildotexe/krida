@@ -4,7 +4,7 @@ declare const process: { env: Record<string, string | undefined> };
 /*
  * For tabs still on the build from before /api: their calls to the old actions (titles.*, trailers.imdb,
  * recs.moreLikeThis) get the same answers from the Vercel functions that replaced them. Remove once those tabs have
- * reloaded, with the old queries listed in AGENTS.md.
+ * reloaded, with the old queries listed in docs/database-reads.md.
  */
 const SITE = "https://krida-tv.vercel.app";
 

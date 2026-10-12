@@ -5,8 +5,8 @@ import { titleIds } from "./titleIds";
 type Entry = Pick<Doc<"tracked">, "id" | "type" | "name" | "poster" | "year">;
 
 /**
- * Move a profile's choices saved under a title's alias onto the id Simkl tracks it by (lib/titleIds): My list,
- * status, whole-title score and "I didn't watch this". The newest status and correction win and My list keeps the
+ * Move a profile's choices saved under a title's alias onto the id Simkl tracks it by (lib/titleIds): Plan to watch,
+ * status, whole-title score and "I didn't watch this". The newest status and correction win and Plan to watch keeps the
  * earliest save; a score already under the canonical id stays, as the Library shows it. Plays and season or
  * episode scores stay where they are, numbered for their own id.
  * Waits while a change under the alias is still on its way to Simkl. Says what it moved (or would, if `dryRun`).

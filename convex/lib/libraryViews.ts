@@ -26,7 +26,7 @@ export type ProgressRow = {
   media: { type: Kind; imdbId: string; videoId: string; name: string; poster?: string; year?: string; season?: number; episode?: number };
   position: number; duration: number; finished: boolean; hidden?: boolean; updatedAt: number;
 };
-/** A profile's own choices: statuses, My list (newest first), scores and "I didn't watch this". */
+/** A profile's own choices: statuses, Plan to watch (newest first), scores and "I didn't watch this". */
 export type OwnRows = { viewing: ViewingRow[]; list: ListRow[]; feedback: FeedbackRow[]; unwatched: [string, number][] };
 
 export type MineRow = { id: string; local?: WatchStatus; tracked?: TrackedStatus; saved?: boolean; rating?: number };
@@ -53,7 +53,7 @@ function canonicalRows(simkl: SimklRow[], own: OwnRows) {
   return { canonical, unwatched, viewing, feedback };
 }
 
-/** What every poster needs about this profile: the inputs to its status, whether it's in My list, and its score. */
+/** What every poster needs about this profile: the inputs to its status, whether it's in Plan to watch, and its score. */
 export function mineFrom(simkl: SimklRow[], own: OwnRows): MineRow[] {
   const { canonical, unwatched, viewing, feedback } = canonicalRows(simkl, own);
   const rows = new Map<string, MineRow>();
@@ -94,7 +94,7 @@ export type LibraryEntry = {
 const episode = (s?: number, e?: number) => (s !== undefined && e !== undefined ? `S${s} E${e}` : "");
 
 /**
- * The Library: My list, what you're in the middle of, and what you've watched, from Krida and Simkl together.
+ * The Library: Plan to watch, what you're in the middle of, and what you've watched, from Krida and Simkl together.
  * Krida's own history wins where both know a title. `progress` is the latest 400 plays, newest first.
  */
 export function overviewFrom(own: OwnRows, progress: ProgressRow[], simkl: SimklRow[], separateStatuses?: boolean) {
@@ -124,7 +124,7 @@ export function overviewFrom(own: OwnRows, progress: ProgressRow[], simkl: Simkl
     const played = p && !p.hidden ? p : undefined;
     const status = watchStatusOf({ local: view?.state, tracked: t?.status, saved: saved.has(id),
       played: played ? { type: played.media.type, finished: played.finished } : null });
-    // My list comes from the list itself.
+    // Plan to watch comes from the list itself.
     if (!status || status === "plantowatch") continue;
     const f = feedback.get(id);
     const rating = f ? scoreOf(f) : t?.rating;

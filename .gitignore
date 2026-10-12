@@ -24,7 +24,11 @@ dist-ssr
 *.sw?
 
 .vercel
-
-.vercel
 .env*
 .artifacts/
+# Screenshots, QA sessions and local backends. Script output goes to .artifacts/.
+.qa/
+.convex/
+shots/
+screenshots/
+.agents/shots/

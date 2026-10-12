@@ -3,8 +3,8 @@
 Convex bills database bandwidth, and the free plan is easy to pass. Every write re-runs each query that read the
 written rows, so:
 
-- `scripts/usage.mjs` ranks functions by database reads and writes from recent logs and prints the month so Run it with `--prod` only with the owner's go (`docs/ops.md`).
-  far. The budget is about 33 MB a day.
+- `scripts/usage.mjs` ranks functions by database reads and writes from recent logs and prints the month so far. The
+  budget is about 33 MB a day. Run it with `--prod` only with the owner's go (`docs/ops.md`).
 - Public data never touches Convex (see "What runs where" in `docs/architecture.md`). Home is `/api/rows` plus two small queries: `recs.rows`
   (this profile's picks; it reads the Simkl connection only for a profile with no picks yet) and `catalogs.friends`.
 - A profile's own tables are pulled by what changed (`sync.pull`), so a rating reads a row or two and a play saving

@@ -8,7 +8,7 @@ import { CONVEX_URL } from "./backend";
 import { useAuthed } from "./session";
 
 /*
- * This profile's own tables (Simkl history, statuses, My list, scores, plays), kept in the browser. Opening Krida reads
+ * This profile's own tables (Simkl history, statuses, Plan to watch, scores, plays), kept in the browser. Opening Krida reads
  * the copy from IndexedDB and then only what changed since (convex/sync.ts), so a rating or a play saving its position
  * reads one row from the database instead of the whole library. Everything built from these tables (posters' statuses,
  * the Library, Home's rows, To rate) is worked out here with the server's own rules.

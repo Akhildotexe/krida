@@ -26,8 +26,8 @@ export function simklListFor(type: "movie" | "series", id: string, state: WatchS
 
 /**
  * Where a profile stands with a title. One rule for every screen: an explicit choice in Krida, then
- * Simkl's On hold or Dropped, then playback in Krida, then the rest of Simkl, then My list. Plan to
- * watch only counts while the title is in My list.
+ * Simkl's On hold or Dropped, then playback in Krida, then the rest of Simkl, then Plan to watch. Plan to
+ * watch only counts while the title is in Plan to watch.
  */
 export function watchStatusOf({ local, tracked, saved, played }: {
   local?: WatchStatus | null; tracked?: TrackedStatus | null; saved?: boolean; played?: Played | null;

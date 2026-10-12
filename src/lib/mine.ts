@@ -115,7 +115,7 @@ const pendingDoc = <T,>(fields: T) =>
   ({ _id: `pending:${++pending}` as Id<never>, _creationTime: Date.now(), profileId: "" as Id<"profiles">, ...fields });
 
 /**
- * A change to one title's status, My list or score, as a patch on this profile's tables, so every card and the Library
+ * A change to one title's status, Plan to watch or score, as a patch on this profile's tables, so every card and the Library
  * show it before the server answers. It lands in the rows the server would write.
  */
 function patchMine(item: Title, change: (row: Row, tables: Tables) => Row): Patch {

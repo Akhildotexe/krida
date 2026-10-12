@@ -1,7 +1,7 @@
 /**
  * Which Convex backend this tab talks to. Branch previews get their own backend with throwaway
  * profiles; to try a change on your real account, a preview can switch to production instead. That
- * runs the branch's frontend against real data, so what you do there (ratings, My list, watching)
+ * runs the branch's frontend against real data, so what you do there (ratings, Plan to watch, watching)
  * is saved for real. Production and local builds always use their own backend.
  */
 const PRODUCTION = "https://marvelous-hare-564.convex.cloud";

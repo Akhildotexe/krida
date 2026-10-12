@@ -36,7 +36,7 @@ import { invalidateStats } from "./lib/statsCache";
  * episodes), then only what /sync/activities says moved. It runs while someone is using Krida (on
  * open and on coming back to the tab, at most every ten minutes) or on Sync now, never on a timer.
  *
- * Krida → Simkl: finishing a movie or an episode, and adding or removing a title from My list, go
+ * Krida → Simkl: finishing a movie or an episode, and adding or removing a title from Plan to watch, go
  * into an outbox. It's sent in batches (one request per kind of change, a second apart, as Simkl
  * asks), retried with backoff, and sent first in every sync so Simkl's answer already includes it.
  *
@@ -550,7 +550,7 @@ export const removeMissing = internalMutation({
       if (!keepSet.has(r.externalId)) {
         await ctx.db.delete(r._id);
         removed++;
-        // Gone from Simkl: also gone from My list if it was kept in step, unless Krida is about to add it back.
+        // Gone from Simkl: also gone from Plan to watch if it was kept in step, unless Krida is about to add it back.
         const listed = await ctx.db
           .query("library")
           .withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", r.id))
@@ -606,7 +606,7 @@ async function store(ctx: ActionCtx, profileId: Id<"profiles">, entries: SimklEn
     const chunk = rows.slice(i, i + 100);
     await ctx.runMutation(internal.simkl.applyEntries, { profileId, entries: chunk, ratingsOnly, expectedConnectedAt });
     if (ratingsOnly) continue;
-    // The Simkl watchlist is part of My list.
+    // The Simkl watchlist is part of Plan to watch.
     await ctx.runMutation(internal.library.fromSimkl, {
       profileId,
       expectedConnectedAt,
@@ -1035,7 +1035,7 @@ export const settle = internalMutation({
         if (row && row.at <= op.at) await ctx.db.patch(row._id, { sent: !error,
           syncError: error ? "Simkl couldn't remove this title. It is still hidden in Krida." : undefined });
       }
-      // On the Simkl watchlist now: My list keeps it in step from here on.
+      // On the Simkl watchlist now: Plan to watch keeps it in step from here on.
       if ((op.op === "plan" || op.op === "status" && op.item.status === "plantowatch") && !error) {
         const row = await ctx.db
           .query("library")

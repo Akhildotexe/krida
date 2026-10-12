@@ -45,7 +45,7 @@ export const save = mutation({
       if (rewatching) await ctx.db.patch(viewing._id, { state: "completed", at: Date.now(), syncedAt: undefined });
       else await changeStatus(ctx, profile, item, "completed");
     } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
-      // A movie stays on My list and the Simkl watchlist: Simkl has no Watching for movies.
+      // A movie stays in Plan to watch and the Simkl watchlist: Simkl has no Watching for movies.
       await changeStatus(ctx, profile, item, "watching");
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     // A movie has no episodes to number, so it goes to Simkl as the entry it's tracked as.

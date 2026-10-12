@@ -42,3 +42,11 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
   Branches named `rebuild/*` build no preview (`ignoreCommand` in `vercel.json`): cloud agents check those with
   `npm run regress` on a local backend instead. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
   an existing file.
+
+## One-off repairs
+
+Older versions wrote a watch-status override alongside each rating. To review them, run
+`npx convex run --prod library:dropRatingOnlyViewing '{"dryRun":true}'`. It scans in pages and logs matching rows,
+skipping accepted writes, pending status changes, rewatches and completed movies. Equal rating and status timestamps
+mark candidates, not proof of intent, so read the dry run before running it with `{"dryRun":false}`. Nothing runs it
+automatically.
