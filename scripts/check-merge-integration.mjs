@@ -43,6 +43,11 @@ function context() {
     get: async (id) => structuredClone(data.get(id) ?? null),
     patch: async (id, values) => { for (const [key, value] of Object.entries(values)) { if (value === undefined) delete data.get(id)[key]; else data.get(id)[key] = structuredClone(value); } },
     insert: async (table, values) => { const id = `new${++serial}`; data.set(id, { ...structuredClone(values), _id: id, table }); return id; },
+    replace: async (id, values) => { data.set(id, { ...structuredClone(values), _id: id, table: data.get(id)?.table }); },
+    delete: async (id) => { data.delete(id); },
+    // Mutations change rows through convex/functions.ts, which asks each id's table; none of these is a synced one.
+    normalizeId: () => null,
+    system: {},
     query: (table) => {
       const filters = [];
       const builder = {
