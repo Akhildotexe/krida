@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { useModalMark } from "../../lib/modal";
+import { useModalMark } from "../../../lib/modal";
 import { ArrowDownIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import type { Stats } from "../../../convex/lib/statsShape";
-import { art } from "../../lib/cinemeta";
-import { hoursLabel } from "../../lib/library";
-import { Art } from "../artwork";
-import { Button, cx, EmptyState, IconButton } from "../ui";
-import { plural } from "../../lib/format";
+import type { Stats } from "../../../../convex/lib/statsShape";
+import { art } from "../../../lib/cinemeta";
+import { hoursLabel } from "../filters";
+import { Art } from "../../../components/artwork";
+import { Button, cx, EmptyState, IconButton } from "../../../components/ui";
+import { plural } from "../../../lib/format";
 import { KindBar } from "./Stats";
 
 /** A scrollable retrospective. Nothing advances on a timer, and every chapter has a real record behind it. */

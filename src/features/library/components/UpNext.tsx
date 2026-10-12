@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
-import type { Overview } from "../../lib/libraryData";
-import { shortDate, sortBy, titleLink, type Sort } from "../../lib/library";
-import { CardActions } from "../actions";
-import { ButtonLink, EmptyState } from "../ui";
+import type { Overview } from "../libraryData";
+import { shortDate, sortBy, titleLink, type Sort } from "../filters";
+import { CardActions } from "../../../components/actions";
+import { ButtonLink, EmptyState } from "../../../components/ui";
 import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 
 type Entry = Overview["watching"][number];

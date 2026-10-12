@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { overviewFrom, toRateFrom, type Backlog, type Overview } from "../../convex/lib/libraryViews";
-import { useOwnRows, useProgressRows, useSimklRows } from "./rows";
+import { overviewFrom, toRateFrom, type Backlog, type Overview } from "../../../convex/lib/libraryViews";
+import { useOwnRows, useProgressRows, useSimklRows } from "../../lib/rows";
 
 /*
  * The Library, built here from this profile's synced tables (lib/sync.tsx) with the server's own rules, so a rating

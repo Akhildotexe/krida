@@ -7,22 +7,22 @@ import {
   BookmarkSimpleIcon, BooksIcon, CaretLeftIcon, CaretRightIcon, ChartBarIcon, CheckCircleIcon, MagnifyingGlassIcon, PauseCircleIcon,
   PlayCircleIcon, PlugsConnectedIcon, SparkleIcon, StarIcon, XCircleIcon, type Icon,
 } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { useStored } from "../lib/stored";
-import { useBacklog, useOverview, type Backlog, type Overview } from "../lib/libraryData";
-import { art } from "../lib/cinemeta";
-import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "../lib/library";
-import { plural } from "../lib/format";
-import { Art } from "../components/artwork";
-import { Button, ButtonLink, cx, EmptyState } from "../components/ui";
-import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "../components/library/shared";
-import { UpNext } from "../components/library/UpNext";
-import { PlanToWatch, Watched } from "../components/library/Watched";
-import { ToRate } from "../components/library/ToRate";
-import { UnwatchWarnings } from "../components/library/UnwatchWarnings";
-import { StatsView } from "../components/library/Stats";
-import { Wrapped } from "../components/library/Wrapped";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { useStored } from "../../lib/stored";
+import { useBacklog, useOverview, type Backlog, type Overview } from "./libraryData";
+import { art } from "../../lib/cinemeta";
+import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "./filters";
+import { plural } from "../../lib/format";
+import { Art } from "../../components/artwork";
+import { Button, ButtonLink, cx, EmptyState } from "../../components/ui";
+import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "./components/shared";
+import { UpNext } from "./components/UpNext";
+import { PlanToWatch, Watched } from "./components/Watched";
+import { ToRate } from "./components/ToRate";
+import { UnwatchWarnings } from "./components/UnwatchWarnings";
+import { StatsView } from "./components/Stats";
+import { Wrapped } from "./components/Wrapped";
 
 export type Collection = "plan" | "watching" | "watched" | "rate" | "hold" | "dropped" | "stats";
 type Titles = Exclude<Collection, "stats">;

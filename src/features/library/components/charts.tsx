@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Stats } from "../../../convex/lib/statsShape";
-import { monthName } from "../../lib/library";
-import { cx } from "../ui";
+import type { Stats } from "../../../../convex/lib/statsShape";
+import { monthName } from "../filters";
+import { cx } from "../../../components/ui";
 
 type Period = Stats["periods"][number];
 const SERIES = [
