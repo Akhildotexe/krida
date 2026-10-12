@@ -27,7 +27,7 @@ Browser artifacts are local and ignored under `.artifacts/library-qa/`: desktop/
 
 ## Repeating browser checks
 
-Run the frontend against an isolated local Convex backend. Seed a disposable profile whose name begins `Library-QA` or `Library QA`, with at least one unrated finished movie and other sample history. Set `KRIDA_QA_TOKEN` to that local session and `KRIDA_QA_CONVEX_URL` to the local backend, then run:
+Run the frontend against an isolated local Convex backend. Seed a disposable profile whose name contains `-QA-` (like `Library-QA-1`), with at least one unrated finished movie and other sample history. Set `KRIDA_QA_TOKEN` to that local session and `KRIDA_QA_CONVEX_URL` to the local backend, then run:
 
 ```sh
 node scripts/e2e-library.mjs http://127.0.0.1:5187

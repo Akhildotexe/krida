@@ -1,12 +1,17 @@
-// Skip intro / credits check: Breaking Bad S1 E2 (intro 5:14–5:31, credits from 47:23) and
-// Interstellar (credits from 2:43:59, nothing up next).
-// Usage: node scripts/e2e-skips.mjs <base> <password> <screenshotDir>
+// Skip intro and credits: Breaking Bad S1 E2 (intro 5:14–5:31, credits from 47:23 with Up next) and Interstellar
+// (credits from 2:43:59, nothing up next). Needs a *-QA-* profile on the dev backend (real TorBox streams).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-skips.mjs [base] [profile] [outDir]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, pw, outDir] = process.argv.slice(2);
+const [baseArg, name, outDir = ".artifacts/skips"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const br = await chromium.launch({ channel: "chrome" });
 const page = await (await br.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-page.on("pageerror", (e) => console.log("PAGEERROR", String(e).slice(0, 300)));
+const { check, finish } = checks(page);
 const t0 = Date.now();
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1) + "s", ...a);
 const state = () =>
@@ -31,11 +36,7 @@ const seek = async (seconds) => {
   await page.mouse.click(bar.x + (bar.width * seconds) / d, bar.y + bar.height / 2);
 };
 
-await page.goto(base);
-await page.getByRole("button", { name: "Kausthubh" }).click();
-await page.fill("#password", pw);
-await page.keyboard.press("Enter");
-await page.getByRole("link", { name: "Krida home" }).waitFor();
+await signIn(page, base, profile);
 await page.waitForTimeout(1500);
 const leave = page.getByRole("button", { name: "Leave party" });
 if (await leave.isVisible().catch(() => false)) await leave.click();
@@ -51,7 +52,8 @@ await page.waitForTimeout(600);
 await page.screenshot({ path: `${outDir}/skip-intro.png` });
 await page.getByRole("button", { name: "Skip intro" }).click();
 await page.waitForTimeout(1500);
-log("after Skip intro", JSON.stringify(await state()));
+const skipped = await state();
+check("Skip intro lands past the intro (5:31)", skipped.t >= 331, JSON.stringify(skipped));
 await seek(2846);
 await page.getByText(/Up next in/).waitFor({ timeout: 30000 });
 log("credits reached, Up next countdown showing");
@@ -78,3 +80,4 @@ if (await page.getByRole("button", { name: "Audio language" }).count()) {
   log("audio language menu opened");
 }
 await br.close();
+finish();

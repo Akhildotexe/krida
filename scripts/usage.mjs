@@ -1,4 +1,5 @@
-// Which Convex functions read and write the most, from the deployment's recent logs, and the totals so far.
+// Which Convex functions read and write the most, from the deployment's recent logs, and the totals so far. Reads the
+// dev backend through `npx convex logs`; --prod only with the owner's go (docs/ops.md). No browser, no profile.
 //   node scripts/usage.mjs            # dev
 //   node scripts/usage.mjs --prod     # production
 //   node scripts/usage.mjs --prod --history 5000

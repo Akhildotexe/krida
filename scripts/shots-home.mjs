@@ -1,24 +1,25 @@
-// Screenshots of the home screen, a title page with More like this, an anime title, and Home rows
-// settings; then plays an anime episode to check Kitsu titles stream.
-// Usage: node scripts/shots-home.mjs <base> <password> <screenshotDir> [width] [height]
+// Screenshots of Home, a title page with More like this, an anime title, and Home rows in Settings; at 1000px and
+// wider, also plays an anime episode to check Kitsu titles stream. Needs a *-QA-* profile with picks on the dev
+// backend (real TorBox streams).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/shots-home.mjs [base] [profile] [outDir] [width] [height]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, pw, outDir, width = "1280", height = "800"] = process.argv.slice(2);
+const [baseArg, name, outDir = ".artifacts/shots-home", width = "1280", height = "800"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const br = await chromium.launch({ channel: "chrome" });
 const page = await (await br.newContext({ viewport: { width: +width, height: +height } })).newPage();
-const errors = [];
-page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
+const { check, finish } = checks(page);
 const shot = async (name) => {
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${outDir}/${width}-${name}.png` });
   console.log("shot", name);
 };
 
-await page.goto(base);
-await page.getByRole("button", { name: "Kausthubh" }).click();
-await page.fill("#password", pw);
-await page.keyboard.press("Enter");
-await page.getByRole("link", { name: "Krida home" }).waitFor();
+await signIn(page, base, profile);
 const leave = page.getByRole("button", { name: "Leave party" });
 if (await leave.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
   await leave.click();
@@ -58,7 +59,7 @@ if (+width >= 1000) {
     const v = document.querySelector("video");
     return { w: v.videoWidth, h: v.videoHeight, d: Math.round(v.duration), title: document.title };
   });
-  console.log("anime playing:", JSON.stringify(s));
+  check("an anime episode streams", s.w > 0 && s.d > 0, JSON.stringify(s));
 }
-console.log("errors:", JSON.stringify(errors));
 await br.close();
+finish();

@@ -1,19 +1,29 @@
-// A whole watch party in two browsers: start empty, invite, pick together, queue, switch mid-movie,
-// skip an intro, browse away and come back, auto-advance, and go back to picking.
-// Usage: node scripts/e2e-party-flow.mjs <base> <pwKausthubh> <pwFriend> <screenshotDir>
+// A whole watch party in two browsers (Chrome and Edge): start empty, invite, pick together, queue, switch mid-movie,
+// skip an intro, browse away and come back, auto-advance, and go back to picking, staying in sync throughout.
+// Needs two *-QA-* profiles on the dev backend (real TorBox streams).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-party-flow.mjs [base] [profileA] [profileB] [outDir]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, p1, p2, outDir] = process.argv.slice(2);
+const [baseArg, nameA, nameB, outDir = ".artifacts/party-flow"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [pa, pb] = qaProfiles([nameA, nameB]);
+// Beyond this the player itself seeks to catch up (src/player/sync.ts), so the two are out of sync.
+const DRIFT_S = 2.5;
+await mkdir(outDir, { recursive: true });
 const A = await chromium.launch({ channel: "chrome" });
 const B = await chromium.launch({ channel: "msedge" });
 const mk = async (br, label) => {
   const page = await (await br.newContext({ viewport: { width: 1280, height: 760 } })).newPage();
-  page.on("pageerror", (e) => console.log(label, "PAGEERROR", String(e).slice(0, 300)));
   page.on("console", (m) => m.type() === "error" && console.log(label, "console:", m.text().slice(0, 200)));
   return page;
 };
 const a = await mk(A, "A");
 const b = await mk(B, "B");
+const { check, finish, watch } = checks();
+watch(a, "A");
+watch(b, "B");
 const t0 = Date.now();
 const log = (...args) => console.log(((Date.now() - t0) / 1000).toFixed(1) + "s", ...args);
 const shot = (page, name) => page.screenshot({ path: `${outDir}/flow-${name}.png` });
@@ -32,12 +42,9 @@ const wake = async (page) => {
   await page.mouse.move(640, 360);
   await page.waitForTimeout(150);
 };
-const login = async (page, name, pw) => {
-  await page.goto(base);
-  await page.getByRole("button", { name }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+const drift = (sa, sb) => Math.abs(sa.t - sb.t);
+const login = async (page, profile) => {
+  await signIn(page, base, profile);
   // Start clean: a party from an earlier run would otherwise still be open.
   const leave = page.getByRole("button", { name: "Leave party" });
   if (await leave.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
@@ -46,12 +53,12 @@ const login = async (page, name, pw) => {
   }
 };
 
-await login(a, "Kausthubh", p1);
-await login(b, "Friend", p2);
+await login(a, pa);
+await login(b, pb);
 
-// 1. Start an empty party from the nav and invite Friend
+// 1. Start an empty party from the nav and invite B
 await a.getByRole("button", { name: "Watch party" }).click();
-await a.getByRole("button", { name: /Start and invite Friend/ }).click();
+await a.getByRole("button", { name: `Start and invite ${pb.name}` }).click();
 await a.waitForURL(/\/watch\//);
 await a.getByText("What are we watching?").waitFor();
 log("A in the lobby");
@@ -80,12 +87,12 @@ log("B saw A's Up next addition");
 await b.getByRole("textbox", { name: "Search movies and shows" }).fill("dune part two");
 await b.getByText("Dune: Part Two", { exact: true }).first().click();
 await b.getByRole("button", { name: /^(Watch this|Resume)$/ }).click();
-await a.getByText(/picked by Friend/).waitFor({ timeout: 20000 });
+await a.getByText(`picked by ${pb.name}`).waitFor({ timeout: 20000 });
 await shot(a, "preparing");
 await Promise.all([playing(a), playing(b)]);
 await a.waitForTimeout(5000);
 let sa = await state(a), sb = await state(b);
-log("Dune playing for both", JSON.stringify({ A: sa, B: sb }), "drift", Math.abs(sa.t - sb.t).toFixed(2));
+check("Dune plays in sync for both", drift(sa, sb) < DRIFT_S, `drift ${drift(sa, sb).toFixed(2)} s, ${JSON.stringify({ A: sa, B: sb })}`);
 
 // 4. A switches mid-movie to the queued episode from the Up next panel
 await wake(a);
@@ -109,14 +116,14 @@ await a.getByRole("button", { name: "Skip intro" }).click();
 await b.waitForTimeout(3000);
 sa = await state(a);
 sb = await state(b);
-log("after skip intro", JSON.stringify({ A: sa.t, B: sb.t }));
+check("Skip intro takes both past the intro (3:19)", sa.t >= 199 && sb.t >= 199, JSON.stringify({ A: sa.t, B: sb.t }));
 
 // 6. A steps out to browse; the party bar follows, B keeps watching
 await wake(a);
 await a.getByRole("button", { name: "Back" }).first().click();
 await a.getByRole("region", { name: "Your watch party" }).waitFor();
 await a.goto(base + "/title/movie/tt0816692");
-await a.getByText(/You’re in a party with Friend/).waitFor();
+await a.getByText(`You’re in a party with ${pb.name}`).waitFor();
 await a.waitForTimeout(1200);
 await shot(a, "title-in-party");
 await wake(b);
@@ -131,7 +138,7 @@ await playing(a);
 await a.waitForTimeout(4000);
 sa = await state(a);
 sb = await state(b);
-log("A back in the party", JSON.stringify({ A: sa.t, B: sb.t }), "drift", Math.abs(sa.t - sb.t).toFixed(2));
+check("A back in the party, in sync", drift(sa, sb) < DRIFT_S, `drift ${drift(sa, sb).toFixed(2)} s, ${JSON.stringify({ A: sa.t, B: sb.t })}`);
 
 // 7. Auto-advance: jump to the end, let the countdown run, land on the queued movie
 await wake(b);
@@ -157,3 +164,4 @@ await b.waitForTimeout(800);
 await shot(b, "lobby-after");
 await A.close();
 await B.close();
+finish();

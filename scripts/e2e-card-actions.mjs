@@ -1,34 +1,26 @@
-// Save and rate from a poster: hover shows the buttons, saving updates the badge, removing from Plan to watch
-// offers Undo and Undo puts it back, keyboard focus shows them too, and touch screens never see them.
-// Use a disposable dev profile named CardActions-*. Removes its test save and rating on success.
-// Usage: node scripts/e2e-card-actions.mjs <base> <profile> <password> <screenshotDir>
-import { chromium } from "playwright-core";
+// Save and rate from a poster: hover shows the buttons, saving updates the badge, removing from Plan to watch offers
+// Undo and Undo puts it back, keyboard focus shows them too, and touch screens never see them. Removes its test save
+// and rating on success. Needs the QA app (npm run qa -- up) or a *-QA-* profile on dev.
+// Usage: node scripts/e2e-card-actions.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, name, pw, outDir] = process.argv.slice(2);
-if (!base || !name?.startsWith("CardActions-") || !pw || !outDir)
-  throw new Error("Pass a base URL, disposable CardActions-* dev profile, password, and screenshot directory");
+const [baseArg, name, outDir = ".artifacts/card-actions"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
 const QUERY = "dune part two";
 const TITLE = "Dune: Part Two";
 const br = await chromium.launch({ channel: "chrome" });
+const { check, finish, watch } = checks();
 try {
-const errors = [];
-const check = (ok, what) => {
-  console.log(ok ? "ok  " : "FAIL", what);
-  if (!ok) process.exitCode = 1;
-};
-
 async function open(options) {
   const ctx = await br.newContext(options);
   const page = await ctx.newPage();
-  page.on("pageerror", (e) => { errors.push(String(e).slice(0, 300)); console.error(e); });
+  watch(page);
   page.on("console", (m) => { if (m.type() === "error") console.error(m.text().slice(0, 500)); });
-  await page.goto(base);
-  await page.getByRole("button", { name }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  await signIn(page, base, profile);
   return page;
 }
 const card = (page) => page.locator("main li").filter({ hasText: TITLE }).first();
@@ -49,33 +41,33 @@ if ((await rate.getAttribute("aria-label")).startsWith("Your rating")) {
   await card(page).locator("[role=group] [aria-pressed=true]").click();
   await card(page).getByRole("button", { name: "Rate this" }).waitFor();
 }
-check((await opacity(save)) === "1", "hover shows the buttons");
+check("hover shows the buttons", (await opacity(save)) === "1");
 await page.mouse.move(5, 5);
-check((await opacity(save)) === "0", "moving away hides them");
+check("moving away hides them", (await opacity(save)) === "0");
 
 await card(page).hover();
 await save.click();
 await card(page).getByRole("button", { name: "Remove from Plan to watch" }).waitFor();
-check(await card(page).getByText("In Plan to watch").isVisible(), "saving shows the In Plan to watch badge");
+check("saving shows the In Plan to watch badge", await card(page).getByText("In Plan to watch").isVisible());
 
 await rate.click();
 await card(page).getByRole("button", { name: "I like this", exact: true }).click();
 await card(page).getByRole("button", { name: "Your rating: I like this. Change it" }).waitFor();
-check(true, "rating from the card");
-check(await rate.evaluate(el => el === document.activeElement), "choosing a rating returns focus to its button");
+check("rating from the card", true);
+check("choosing a rating returns focus to its button", await rate.evaluate(el => el === document.activeElement));
 await page.screenshot({ path: `${outDir}/card-saved-rated.png` });
 
 // Keyboard: Tab from the poster's link lands on the buttons and shows them.
 await page.mouse.move(5, 5);
 await card(page).getByRole("link").focus();
 await page.keyboard.press("Tab");
-check((await opacity(save)) === "1", "keyboard focus shows the buttons");
-check(await save.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), "Tab reaches Save with visible focus");
+check("keyboard focus shows the buttons", (await opacity(save)) === "1");
+check("Tab reaches Save with visible focus", await save.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
 await page.keyboard.press("Tab");
 await page.keyboard.press("Enter");
 await card(page).getByRole("group", { name: "Rate", exact: true }).waitFor();
 await page.keyboard.press("Escape");
-check(await rate.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), "Escape closes ratings and restores focus");
+check("Escape closes ratings and restores focus", await rate.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'));
 
 // Plan to watch: removing makes the card leave, Undo brings it back.
 await page.goto(`${base}/library`);
@@ -83,13 +75,13 @@ await card(page).waitFor({ timeout: 20000 });
 await card(page).hover();
 await card(page).getByRole("button", { name: "Remove from Plan to watch" }).click();
 await page.getByText(`Removed ${TITLE} from Plan to watch`).waitFor();
-check((await card(page).count()) === 0, "removed card leaves Plan to watch");
+check("removed card leaves Plan to watch", (await card(page).count()) === 0);
 await page.getByRole("button", { name: "Undo" }).click();
 await card(page).waitFor({ timeout: 10000 });
-check(true, "Undo puts it back");
+check("Undo puts it back", true);
 await page.reload();
 await card(page).waitFor({ timeout: 10000 });
-check(true, "Undo persists after reload");
+check("Undo persists after reload", true);
 await page.screenshot({ path: `${outDir}/card-undo.png` });
 
 // Clean up.
@@ -105,26 +97,25 @@ const phone = await open({ viewport: { width: 390, height: 844 }, hasTouch: true
 await phone.goto(`${base}/search?q=${encodeURIComponent(QUERY)}`);
 await card(phone).waitFor({ timeout: 30000 });
 const phoneSave = card(phone).getByRole("button", { name: /Plan to watch$/ });
-check((await opacity(phoneSave)) === "0", "touch: buttons hidden");
+check("touch: buttons hidden", (await opacity(phoneSave)) === "0");
 const box = await phoneSave.boundingBox();
 await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 await phone.waitForURL(/\/title\//, { timeout: 10000 });
-check(true, "touch: tapping where the button sits opens the title");
+check("touch: tapping where the button sits opens the title", true);
 await phone.getByRole("heading", { name: TITLE, exact: true }).waitFor({ timeout: 30000 });
-check(await phone.getByRole("button", { name: "Add to Plan to watch", exact: true }).first().isVisible(), "touch: title page retains Save");
+check("touch: title page retains Save", await phone.getByRole("button", { name: "Add to Plan to watch", exact: true }).first().isVisible());
 
 await page.goto(base);
 const homeCard = page.locator('main [class~="group/card"]').first();
 await homeCard.waitFor({ timeout: 30000 });
 await homeCard.hover();
-check((await opacity(homeCard.getByRole("button", { name: /Plan to watch$/ }))) === "1", "Home rails show shared hover actions");
+check("Home rails show shared hover actions", (await opacity(homeCard.getByRole("button", { name: /Plan to watch$/ }))) === "1");
 await page.goto(`${base}/title/movie/tt15239678`);
 const related = page.locator('main [class~="group/card"]').first();
 await related.waitFor({ timeout: 30000 });
 await related.hover();
-check((await opacity(related.getByRole("button", { name: /Plan to watch$/ }))) === "1", "More like this shows shared hover actions");
-
-check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
+check("More like this shows shared hover actions", (await opacity(related.getByRole("button", { name: /Plan to watch$/ }))) === "1");
 } finally {
   await br.close();
 }
+finish();

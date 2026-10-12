@@ -1,26 +1,27 @@
-// Screenshots of what TMDB, MDBList and Simkl add: search (titles and a person), title ratings,
-// the Simkl connection in Settings, and the home rows. Starts the Simkl connect flow up to Simkl's
-// consent page without signing in there.
-// Usage: node scripts/shots-integrations.mjs <base> <password> <screenshotDir> [width] [height]
+// Screenshots of what TMDB, MDBList and Simkl add: search (titles, a person, a typo), title ratings, the Simkl
+// connection in Settings, and the home rows; starts the Simkl connect flow up to Simkl's consent page without signing
+// in there. Needs a *-QA-* profile with picks on the dev backend (SIMKL_CLIENT_ID is a Convex env variable there).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/shots-integrations.mjs [base] [profile] [outDir] [width] [height]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, pw, outDir, width = "1280", height = "800"] = process.argv.slice(2);
+const [baseArg, name, outDir = ".artifacts/shots-integrations", width = "1280", height = "800"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const br = await chromium.launch({ channel: "chrome" });
 const page = await (await br.newContext({ viewport: { width: +width, height: +height } })).newPage();
-const errors = [];
-page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 300)));
+const { finish } = checks(page);
+const consoleErrors = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text().slice(0, 300)));
 const shot = async (name) => {
   await page.waitForTimeout(1000);
   await page.screenshot({ path: `${outDir}/${width}-${name}.png` });
   console.log("shot", name);
 };
 
-await page.goto(base);
-await page.getByRole("button", { name: "Kausthubh" }).click();
-await page.fill("#password", pw);
-await page.keyboard.press("Enter");
-await page.getByRole("link", { name: "Krida home" }).waitFor();
+await signIn(page, base, profile);
 
 for (const [q, name] of [
   ["breaking bad", "search-title"],
@@ -58,5 +59,7 @@ const url = new URL(page.url());
 console.log("simkl:", url.origin + url.pathname, [...url.searchParams.keys()].join(","));
 await shot("simkl-consent");
 
-console.log("errors:", JSON.stringify(errors));
+// Console errors include Simkl's own page, so they're shown, not counted.
+console.log("console errors:", JSON.stringify(consoleErrors));
 await br.close();
+finish();

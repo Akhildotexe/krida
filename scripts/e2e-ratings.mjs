@@ -1,13 +1,14 @@
-// Uses a disposable profile on the dev backend. Never run against a production profile.
+// Ratings: exact scores on a reported title, episode and season scores kept apart, stable Settings cards after rating
+// and clearing, rating an untracked movie adding it to Watched, and the phone sheet persisting across a reload.
+// Needs the QA app (npm run qa -- up) or a *-QA-* profile on the dev backend; it writes ratings, not to Simkl.
+// Usage: node scripts/e2e-ratings.mjs [base] [profile]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
-const base = process.argv[2] ?? "http://localhost:5197";
-const profile = process.argv[3] ?? "Ratings-QA-October7";
-const password = process.env.KRIDA_QA_PASSWORD;
-if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !profile.startsWith("Ratings-QA-") || !password)
-  throw new Error("Use a local dev URL, a Ratings-QA-* profile and KRIDA_QA_PASSWORD.");
+const base = baseUrl(process.argv[2]);
+const [profile] = qaProfiles([process.argv[3]]);
 const out = ".artifacts/ratings-check";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -25,11 +26,7 @@ const save = async () => {
 let checks = 0;
 const passed = (name) => { checks++; console.log("PASS", name); };
 try {
-  await page.goto(base);
-  await page.getByRole("button", { name: profile, exact: true }).click();
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  await signIn(page, base, profile);
 
   await page.goto(`${base}/title/series/${showId}`);
   await rate().click();

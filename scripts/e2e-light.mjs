@@ -1,14 +1,14 @@
-// Krida with public data on Vercel (/api) and the profile's tables synced into the browser.
-// Uses a disposable profile on the dev backend. Never run against a production profile.
+// The general check: Home from /api/rows, the synced copy in IndexedDB, search, a title page's ratings and More like
+// this, a rating showing at once and surviving a reload, the Library and Settings, and no old whole-library queries.
+// Needs the QA app (npm run qa -- up) or a *-QA-* profile on the dev backend. Screenshots in .artifacts/light-check.
+// Usage: node scripts/e2e-light.mjs [base] [profile]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
-const base = process.argv[2] ?? (process.env.KRIDA_URL ?? `http://localhost:${process.env.PORT ?? 5173}`);
-const profile = process.argv[3] ?? "QA";
-const password = process.env.KRIDA_QA_PASSWORD;
-if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !(profile === "QA" || /-QA-/.test(profile)) || !password)
-  throw new Error("Use a local dev URL, a QA profile and KRIDA_QA_PASSWORD.");
+const base = baseUrl(process.argv[2]);
+const [profile] = qaProfiles([process.argv[3]]);
 const out = ".artifacts/light-check";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -26,11 +26,7 @@ const passed = (name) => { checks++; console.log("PASS", name); };
 const film = { id: "tt0047478", name: "Seven Samurai" };
 
 try {
-  await page.goto(base);
-  await page.getByRole("button", { name: profile, exact: true }).click();
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  await signIn(page, base, profile);
 
   // Home: catalog rows from /api/rows, personal rows from Convex.
   await page.getByRole("heading", { name: /Popular movies|Top 10/ }).first().waitFor({ timeout: 60_000 });

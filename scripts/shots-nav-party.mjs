@@ -1,35 +1,21 @@
-// Screenshots of the top nav and the Party panel against a realistic party: a long chat with many
-// suggestions, votes, hold-offs, leaving and lining things up. Nav at 390, 1280 and 1920, over the
-// hero and scrolled, with and without a party; the panel while browsing and in the player.
-// Two disposable dev profiles only (Nav-QA-* or Party-QA-*). Never run against production profiles.
-// Usage: KRIDA_QA_PASSWORD=… node scripts/shots-nav-party.mjs http://localhost:5173 Nav-QA-A Nav-QA-B <outDir> [nav|party|all]
-import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+// Screenshots of the top nav and the Party panel against a realistic party seeded through Convex: a long chat with
+// many suggestions, votes, hold-offs, leaving and lining things up. Nav at 390, 820, 1280 and 1920, over the hero and
+// scrolled, with and without a party; the panel while browsing and in the player. Needs two QA profiles: the QA app
+// (npm run qa -- up) or two *-QA-* profiles on the dev backend.
+// Usage: node scripts/shots-nav-party.mjs [base] [profileA] [profileB] [outDir] [nav|party|all]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { ConvexHttpClient } from "convex/browser";
+import { baseUrl, checks, convexSignIn, convexUrls, qaProfiles } from "./lib/qa.ts";
 
-const [base = (process.env.KRIDA_URL ?? `http://localhost:${process.env.PORT ?? 5173}`), nameA = "Nav-QA-A", nameB = "Nav-QA-B", out = ".artifacts/nav-party", phase = "all"] =
-  process.argv.slice(2);
-const password = process.env.KRIDA_QA_PASSWORD;
-const qa = /^(Nav|Party)-QA-/;
-assert.ok(/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base), "Local dev URLs only");
-assert.ok(qa.test(nameA) && qa.test(nameB) && password, "Use two Nav-QA-* or Party-QA-* profiles and KRIDA_QA_PASSWORD");
+const [baseArg, nameA, nameB, out = ".artifacts/nav-party", phase = "all"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [pa, pb] = qaProfiles([nameA, nameB]);
 await mkdir(out, { recursive: true });
 
-const env = await readFile(".env.local", "utf8");
-const convexUrl = env.match(/^VITE_CONVEX_URL=(\S+)/m)?.[1];
-assert.ok(convexUrl?.includes("bold-stingray-467"), "Dev deployment only");
-const client = new ConvexHttpClient(convexUrl);
-const profiles = await client.query("profiles:list", {});
-const signIn = async (name) => {
-  const profile = profiles.find((p) => p.name === name);
-  assert.ok(profile, `No profile named ${name}`);
-  const result = await client.mutation("profiles:signIn", { profileId: profile._id, password });
-  assert.ok(result.ok, result.message);
-  return { ...profile, token: result.token };
-};
-const A = await signIn(nameA);
-const B = await signIn(nameB);
+const client = new ConvexHttpClient(convexUrls().url);
+const A = await convexSignIn(client, pa);
+const B = await convexSignIn(client, pb);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const as = (who) => ({
   m: (name, args = {}) => client.mutation(name, { token: who.token, ...args }),
@@ -43,7 +29,7 @@ for (const who of [A, B]) {
 }
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const errors = [];
+const { finish, watch } = checks();
 const open = async (who, viewport, panel = "closed") => {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   await context.addInitScript(
@@ -54,7 +40,7 @@ const open = async (who, viewport, panel = "closed") => {
     [who.token, panel],
   );
   const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(`${who.name}: ${e.message}`));
+  watch(page, who.name);
   return page;
 };
 const settle = async (page, ready = 'a[aria-label="Krida home"]') => {
@@ -168,7 +154,7 @@ try {
       await page.context().close();
     }
   }
-  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
 }
+finish();
