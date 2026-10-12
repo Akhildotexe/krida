@@ -50,7 +50,11 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 - Doctor: `npm run doctor` (deps match the lockfile, `.env.local` points at dev, `/api` keys, port, Chrome, how far
   behind `origin/main`). Run it first in a new worktree and whenever anything looks off; `-- --fix` copies a missing
   `.env.local` from the main checkout.
-- Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken). Scripts read `KRIDA_URL`.
+- Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken).
+- QA app: `npm run qa -- up` runs this checkout on a throwaway local Convex backend with two seeded QA profiles and
+  prints the URL; `npm run qa -- down` stops it. Scripts in `scripts/` find it through `.qa/session.json`.
+- Regression gate: `npm run regress` walks every screen on `HEAD` and on your working tree and fails if anything a
+  person sees differs. Report: `.artifacts/regress/report.html`. `-- --base <ref>` compares with another commit.
 - Test one file: `npx vitest run tests/simkl.test.ts`. All tests: `npm test`.
 - Typecheck and lint: `npm run typecheck` (all four tsconfigs) and `npm run lint` (oxlint with a warning cap).
 - Full check: `npm run check`. It runs the same steps as CI (`npm ci`, then `check:ci`: build, typecheck, lint,
@@ -60,10 +64,12 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 ## Proving a change works
 
 - Done means you saw it work, not that it compiles. Run the feature the way a user would and look at the result.
-- Make a disposable QA profile on dev (`npx convex run profiles:add`, name like `Ratings-QA-x`), run the matching
-  script from `scripts/` against your dev server, then remove the profile. `docs/e2e-scripts.md` lists the scripts.
-  `scripts/e2e-light.mjs` is the general check. Home is `e2e-home-rows`, ratings `e2e-ratings`, the player
-  `e2e-episodes`, parties `e2e-party*`.
+  The `verify-krida` skill (`.agents/skills/verify-krida/`) is the recipe: QA app, driving each feature, evidence.
+- A refactor or move must leave `npm run regress` green. A visible change shows up there as CHANGED; check that the
+  report shows only what you meant to change.
+- Playback, Simkl and anything else needing provider keys can't run on the local backend: make a disposable QA
+  profile on dev (`npx convex run profiles:add`, name like `Ratings-QA-x`), run the matching script from `scripts/`,
+  then remove the profile. `docs/e2e-scripts.md` lists the scripts.
 - For UI changes, take a screenshot of the result. For speed changes, compare with a `main` build using `scripts/perf.mjs`.
 - Tests assert exact results. Never edit or delete a test to make it pass; if the test is wrong, say so and why.
 - A skipped check is not a pass. Report what you ran, what you saw and what you did not check.

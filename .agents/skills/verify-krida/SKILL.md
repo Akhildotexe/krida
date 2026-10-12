@@ -1,0 +1,110 @@
+---
+name: verify-krida
+description: "Drive Krida (the streaming web app in this repo) in a real browser to prove a change works: start it on a throwaway local backend with seeded QA profiles, use the changed screen like a person would, capture an accessibility snapshot and a screenshot, and run the regression gate that proves nothing else changed. Use before saying any change to Krida is done, after a refactor or move, and when a screen looks wrong."
+---
+
+# Verify Krida
+
+Two tools, both on this machine and never on dev or production data:
+
+- **`npm run qa -- up`** starts Krida with this checkout's code against a throwaway local Convex backend, seeded with
+  two QA profiles that have real-sized libraries. Use it to see and drive your change.
+- **`npm run regress`** walks every screen on the base commit and on your working tree and fails if anything a person
+  sees differs. Use it to prove a change you meant to be invisible (a refactor, a move, a dependency bump) is invisible,
+  and to see exactly what a visible change changed.
+
+## Doctor
+
+Run `npm run doctor` first in a new worktree and whenever something looks off. It must show PASS for Dependencies,
+.env.local, Dev port, Convex HTTP and Chrome. `npm run doctor -- --fix` copies a missing `.env.local` from the main
+checkout. Doctor is read-only otherwise.
+
+## Launch
+
+```sh
+npm run qa -- up        # prints the URL, e.g. http://127.0.0.1:55762, and the two profiles
+npm run qa -- status    # UP or DOWN, with the PIDs it started
+npm run qa -- down      # stops both processes by PID and deletes the backend's data
+```
+
+- Ready when `up` prints `Krida is up at <url>`; `status` exits 0 while the page answers.
+- Profiles: `Regress-QA-one` (the main one: 31 titles in Plan to watch, ratings, Watching, Dropped, On hold, Continue
+  watching) and `Regress-QA-two` (a smaller library, so friend rows have data). The password is printed by `up` and
+  stored in `.qa/session.json`. It is local-only, not a secret.
+- Vite hot-reloads your edits. Backend edits in `convex/` need `down` then `up` (the local backend loads functions
+  once; seeding takes about a minute).
+- Only one QA app or regress run at a time: both use the local backend's ports 3210 and 3211.
+- `/api` (catalog rows, search, title ratings) needs `TMDB_API_KEY` and `MDBLIST_API_KEY` in `.env.local`. Doctor warns
+  when they're missing; then those parts load empty in the QA app. `npm run regress` doesn't need them.
+- Playing a stream, Simkl and anything else that needs provider keys can't run on the local backend. For those, use
+  the dev backend with a disposable `*-QA-*` profile (AGENTS.md, "Proving a change works") and remove it after.
+
+## Drive
+
+Use Playwright (`playwright-core`, `chromium.launch({ channel: "chrome" })`). Helpers in `scripts/lib/qa.ts`:
+
+```ts
+import { chromium } from "playwright-core";
+import { checks, qaSession, signIn } from "./lib/qa.ts";   // from scripts/
+
+const s = qaSession();                                       // URL and profiles from `npm run qa -- up`
+const browser = await chromium.launch({ channel: "chrome" });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const { check, finish } = checks(page);                      // fails the script on a failed check or a page error
+await signIn(page, s.url, s.profiles[0]);                    // refuses non-local URLs and non-QA profiles
+```
+
+Run a script like this with `node scripts/<name>.ts`. Stable handles, from the app's accessible names:
+
+- Sign in: button with the profile's name, textbox `Password`, button `Sign in`; signed in when link `Krida home` shows.
+- Home: rows are level-2 headings. Title page: `/title/movie/<imdb id>` or `/title/series/<id>`, heading = the title.
+- Plan to watch (title page): button `Add <title> to Plan to watch or set a watch status` opens menu `Watch status for
+  <title>`; menuitemradio `Plan to watch` saves it, and the button becomes `Plan to watch. Change watch status for
+  <title>`.
+- Rate: button `Rate <title>`, the radio whose name starts `8,`, then `Save changes` (cards save on the tap alone); the
+  button becomes `Your rating: 8 out of 10.
+  Change your rating for <title>`.
+- Library: `/library`, navigation `Library` with one link per collection (name ends in its count), button `Filters`
+  opens dialog `Filter your Library`. Search: `/search?q=<text>`, field `Search titles, people, genres and languages`.
+  Settings: `/settings`.
+
+The feature map in `features/` lists each feature's entry points and end states. Read the file for the feature you
+changed before driving it.
+
+## Evidence
+
+- Put screenshots and snapshots in `.artifacts/<task>/` (ignored by git), named after what they show.
+- Capture the action and its result: the screen before, the screen after, and `await page.locator("body").ariaSnapshot()`
+  of the result. For a write (save, rate, status), reload or open a second screen that reads it back.
+- Drive the real path a person uses. Don't call mutations directly to stand in for clicking.
+- Show UI changes as images in your reply, before and after.
+
+## Regression gate
+
+```sh
+npm run regress                    # base = HEAD, so it checks your uncommitted change
+npm run regress -- --base main     # or any commit with the same package-lock.json
+```
+
+- It checks out the base under `.artifacts/regress/base-tree`, runs each side on its own fresh local backend with the
+  same seed, and walks the steps in `scripts/regress/walk.ts`: profile gate, sign-in, Home, three title pages, Search,
+  every Library collection, the filter, Settings, saving and rating a title, and Home on a phone.
+- Outside data (`/api`, artwork, Cinemeta) comes from `.artifacts/regress/network/`. A response it hasn't seen is
+  fetched once: `/api` GETs from the live site's public endpoints, other GETs from where they point. `--offline`
+  refuses anything new. Trailers and every POST are refused the same way on both sides.
+- PASS means every step's accessibility tree is identical and under 0.2% of pixels changed, with no new page errors.
+  Read `.artifacts/regress/report.html` for side-by-side screenshots, a red difference image and the tree diff.
+- What never counts as a change: Convex ids, clock times like `6:44 PM`, and the pixels inside an image showing the
+  same file in the same box on both sides (blue in the difference image; Chrome sometimes paints a big backdrop late).
+  Pages see the time the store was recorded (`.artifacts/regress/network/meta.json`), so "Updated 1 h ago" holds.
+  Delete `.artifacts/regress/network/` to record fresh data; both sides of the next run then share the new store.
+- A change you meant to make shows up as CHANGED. Check the report shows only that, and say so when you report.
+- Takes about 5 to 10 minutes. It removes the base worktree and both backends when it ends, pass or fail.
+- When you add a screen or a feature, add a step to `walk.ts` so the gate covers it.
+
+## Cleanup
+
+- `npm run qa -- down` stops only the two processes `up` recorded. Never stop processes by name.
+- Evidence in `.artifacts/` stays. Logs stay in `.qa/`.
+- If a run was killed midway: `git worktree list` may show `.artifacts/regress/base-tree`; the next `npm run regress`
+  removes it, or run `git worktree remove --force .artifacts/regress/base-tree`.
