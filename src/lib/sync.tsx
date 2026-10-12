@@ -1,4 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+// The pull's cursor changes on every answer; the cached hook would keep each old cursor's subscription open.
+// oxlint-disable-next-line no-restricted-imports
 import { useConvex, useQuery, type ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";

@@ -22,7 +22,7 @@ import emotionalDamage from "./sounds/emotional-damage.mp3";
  * tab from before this still shows them; the sound plays for everyone in the party. In rows of four:
  * hype, tension, and things going wrong.
  */
-export const REACTIONS = [
+const REACTIONS = [
   { emoji: "🤩", label: "Anime wow", short: "Wow", sound: animeWow },
   { emoji: "😏", label: "Rizz", short: "Rizz", sound: rizz },
   { emoji: "💥", label: "Vine boom", short: "Boom", sound: vineBoom },
@@ -49,7 +49,7 @@ const GAIN = 0.7;
 const PREF_KEY = "krida.reactionSounds";
 const soundsOn = () => localStorage.getItem(PREF_KEY) !== "off";
 
-export function useReactionSoundsPref() {
+function useReactionSoundsPref() {
   const [on, setOn] = useState(soundsOn);
   useEffect(() => {
     const onStorage = (e: StorageEvent) => e.key === PREF_KEY && setOn(e.newValue !== "off");

@@ -46,11 +46,12 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 
 - Install: `npm install`
 - Backend on dev: `npx convex dev` (writes `.env.local`); push once with `npx convex dev --once --typecheck enable`
+  Every worktree shares dev, so a push replaces the functions another branch pushed. Push only for backend changes.
 - Doctor: `npm run doctor` (deps, `.env.local` points at dev, port free). Run it first when anything looks off.
 - Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken). Scripts read `KRIDA_URL`.
 - Test one file: `npx vitest run tests/simkl.test.ts`. All tests: `npm test`.
-- Typecheck and lint: `npx tsc -b && npx oxlint src convex server api shared`
-- Full check: `npm run check`. It runs the same steps as CI (`npm ci`, build, typecheck, oxlint capped at 54 warnings,
+- Typecheck and lint: `npm run typecheck` (all four tsconfigs) and `npm run lint` (oxlint with a warning cap).
+- Full check: `npm run check`. It runs the same steps as CI (`npm ci`, then `check:ci`: build, typecheck, lint,
   tests). It reinstalls dependencies and is slow. Run it before you merge.
 - Git Bash: set `MSYS_NO_PATHCONV=1` when passing `/title/...` paths. `npx convex logs` never exits; give it a timeout.
 

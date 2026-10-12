@@ -4,11 +4,17 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
-    "no-restricted-imports": ["error", { "paths": [
-      { "name": "./_generated/server", "importNames": ["mutation", "internalMutation"],
-        "message": "Define mutations with ./functions, so browsers learn about the rows they change." },
-      { "name": "../_generated/server", "importNames": ["mutation", "internalMutation"],
-        "message": "Define mutations with ./functions, so browsers learn about the rows they change." }
-    ] }]
+    "no-restricted-imports": ["error", {
+      "paths": [
+        { "name": "convex/server", "importNames": ["mutationGeneric", "internalMutationGeneric"],
+          "message": "Define mutations with convex/functions.ts (mutation, internalMutation), so browsers learn about the rows they change." },
+        { "name": "convex/react", "importNames": ["useQuery", "useQueries"],
+          "message": "Use useQuery from convex-helpers/react/cache/hooks, which shares one subscription per query across components." }
+      ],
+      "patterns": [
+        { "group": ["**/_generated/server", "**/_generated/server.js"], "importNames": ["mutation", "internalMutation"],
+          "message": "Define mutations with convex/functions.ts (mutation, internalMutation), so browsers learn about the rows they change." }
+      ]
+    }]
   }
 }
