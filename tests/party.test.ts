@@ -67,6 +67,7 @@ describe("picking from the app with the Party panel", () => {
     await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
     await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: false });
     await t.mutation(api.rooms.suggest, { token: "host", roomId, media: dune });
+    expect((await room())!.suggestions.map((s) => s.media.videoId)).toEqual([dune.videoId]);
     // Alone in the room, there's nobody to agree with: no countdown, Play now is the way.
     expect((await room())?.starting).toBeUndefined();
   });
@@ -144,6 +145,9 @@ describe("watching the credits", () => {
     await t.mutation(api.rooms.requestSwitch, { token: "host", roomId, media: episode(10) });
     await t.mutation(api.rooms.watchCredits, { token: "friend", roomId, videoId: episode(9).videoId });
     expect((await room())?.credits).toBeUndefined();
+    // The same click from the episode that's on holds Up next.
+    await t.mutation(api.rooms.watchCredits, { token: "friend", roomId, videoId: episode(10).videoId });
+    expect((await room())?.credits?.videoId).toBe(episode(10).videoId);
   });
 });
 

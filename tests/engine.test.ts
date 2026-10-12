@@ -98,7 +98,7 @@ describe("prepared streams", () => {
       await ctx.db.insert("streams", streamFor(undefined));
     });
     await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
-    expect(tried().length).toBeGreaterThan(0);
+    expect(tried()).toEqual([0, 1]);
     expect((await room(t, roomId))?.status).toBe("error");
   });
 });
@@ -122,7 +122,7 @@ describe("the screen", () => {
     const { t, roomId } = await fixture("eng");
     const forHdr = await t.run(async (ctx) => await ctx.db.insert("streams", streamFor("eng|#hdr")));
     await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0, screen: "sdr" });
-    expect(tried().length).toBeGreaterThan(0);
+    expect(tried()).toEqual([0, 1]);
     expect((await room(t, roomId))?.streamId).toBeUndefined();
     const forSdr = await t.run(async (ctx) => await ctx.db.insert("streams", streamFor("eng|#sdr")));
     await t.run(async (ctx) => { await ctx.db.patch(roomId, { jobId: 2, status: "preparing" }); });
@@ -168,7 +168,7 @@ describe("streams from earlier", () => {
     const { t, roomId } = await fixture("eng");
     await earlier(t, 2 * DAY);
     await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
-    expect(tried().length).toBeGreaterThan(0);
+    expect(tried()).toEqual([0, 1]);
   });
 
   test("not started in a month are swept and not restarted", async () => {
@@ -219,7 +219,7 @@ describe("builds in flight", () => {
     // With nothing under way it builds, and lets go of its claim when done.
     await t.mutation(internal.engine.releaseBuild, { videoId, rankedFor: "", claimId: claim.claimId! });
     await t.action(internal.engine.warm, { media });
-    expect(tried().length).toBeGreaterThan(0);
+    expect(tried()).toEqual([0, 1]);
     expect(await t.run(async (ctx) => await ctx.db.query("streamBuilds").collect())).toEqual([]);
   });
 });
@@ -235,7 +235,7 @@ describe("a build under way", () => {
     // When the warm-up lets go without a stream, the Play builds for itself.
     await t.mutation(internal.engine.releaseBuild, { videoId, rankedFor: "", claimId: claim.claimId! });
     await prepare;
-    expect(tried().length).toBeGreaterThan(0);
+    expect(tried()).toEqual([0, 1]);
   });
 });
 

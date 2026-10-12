@@ -17,7 +17,7 @@ test("preview setup creates usable separate profiles and preserves them on anoth
   await t.mutation(internal.preview.seed, {});
   expect(await t.query(api.profiles.list, {})).toEqual(first);
   const session = await t.mutation(api.profiles.signIn, { profileId: first[0]._id, password: "preview-test-password" });
-  expect(session.token).toBeTruthy();
+  expect(session.token).toMatch(/^[0-9a-f]{32,}$/);
 });
 
 test("preview setup cannot seed production or a deployment without a password", async () => {

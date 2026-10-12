@@ -315,14 +315,16 @@ describe("ratings", () => {
     const { t, tracked, rows } = await fixture();
     await tracked();
     await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    expect((await rows()).map((r) => r.item.rating)).toEqual([7]);
     await t.mutation(api.feedback.set, { token, item: movie, value: null });
-    expect((await rows()).some((r) => (r.item.rating ?? 0) > 0)).toBe(false);
+    expect((await rows()).map((r) => r.item.rating ?? 0)).toEqual([0]);
   });
 
   test("an exact Simkl rating in the selected band is kept", async () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
     await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
     expect(await rows()).toEqual([]);
   });
 
@@ -427,18 +429,20 @@ describe("ratings", () => {
 });
 
 describe("exact and scoped ratings", () => {
+  const deathNote = { id: "kitsu:1376", name: "Death Note", type: "series" };
   test.each([
-    ["whole anime score and Done", { rating: 10, state: "completed" }],
-    ["season score", { rating: 5, season: 1 }],
-    ["episode score", { rating: 8, season: 1, episode: 3 }],
-    ["Watching status", { state: "watching" }],
-  ] as const)("a poster-bearing %s saves with Simkl connected", async (_label, change) => {
+    ["whole anime score and Done", { rating: 10, state: "completed" }, [["rate", { ...deathNote, rating: 10 }], ["watched", { ...deathNote, status: "completed" }]]],
+    // Season and episode scores stay in Krida (partRatings); scoring one marks it watched on Simkl.
+    ["season score", { rating: 5, season: 1 }, [["watched", { ...deathNote, season: 1 }]]],
+    ["episode score", { rating: 8, season: 1, episode: 3 }, [["watched", { ...deathNote, season: 1, episode: 3 }]]],
+    ["Watching status", { state: "watching" }, [["status", { ...deathNote, status: "watching" }]]],
+  ] as const)("a poster-bearing %s saves with Simkl connected", async (_label, change, queued) => {
     const { t, tracked, rows } = await fixture();
     const item = { id: "kitsu:1376", type: "series" as const, name: "Death Note", poster: "https://example.com/death-note.webp" };
     if ("state" in change && change.state === "watching") await tracked({ ...item, watched: "1:1-37" });
     await t.mutation(api.ratings.save, { token, item, ...change });
     const pending = await rows();
-    expect(pending.length).toBeGreaterThan(0);
+    expect(pending.map((r) => [r.op, r.item])).toEqual(queued);
     for (const row of pending) {
       expect(row.item).toMatchObject({ id: item.id, type: item.type, name: item.name });
       expect(row.item).not.toHaveProperty("poster");
@@ -806,8 +810,8 @@ describe("outbox", () => {
     expect(job?.state.kind).toBe("canceled");
     await t.mutation(api.simkl.setWriteBack, { token, writeBack: true });
     const after = await t.run(async (ctx) => await ctx.db.get(connectionId));
-    expect(after?.flushJobId).toBeDefined();
     expect(after?.flushJobId).not.toBe(before?.flushJobId);
+    expect(await t.run(async (ctx) => (await ctx.db.system.get(after!.flushJobId!))?.state.kind)).toBe("pending");
   });
 
   test("reconnecting clears old-account writes and fences old import callbacks", async () => {

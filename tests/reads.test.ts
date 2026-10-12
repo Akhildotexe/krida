@@ -143,7 +143,7 @@ describe("party housekeeping", () => {
         if (job.name.includes("sweep") && job.state.kind === "pending") await ctx.scheduler.cancel(job._id);
     });
     await t.mutation(internal.rooms.sweep, {});
-    expect((await t.run(async (ctx) => await ctx.db.get(roomId)))?.closedAt).toBeDefined();
+    expect((await t.run(async (ctx) => await ctx.db.get(roomId)))?.closedAt).toBe(now + 60 * 60_000);
     expect(await jobs("rooms:sweep")).toHaveLength(0);
   });
 });

@@ -63,7 +63,7 @@ describe("leaving My list never deletes plays on Simkl", () => {
     const flush = t.action(internal.simkl.flush, { profileId });
     await vi.runAllTimersAsync();
     await flush;
-    expect(paths.length).toBeGreaterThan(0);
+    expect(paths).toEqual(sent ? ["/sync/add-to-list"] : ["/sync/history", "/sync/add-to-list"]);
     expect(paths).not.toContain("/sync/history/remove");
   });
 
@@ -229,6 +229,7 @@ describe("one write path for status", () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ status: "completed" });
     await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    expect(await t.run(async (ctx) => (await ctx.db.query("viewing").collect()).map((r) => [r.id, r.state]))).toEqual([[movie.id, "watching"]]);
     expect(await rows()).toEqual([]);
   });
 
