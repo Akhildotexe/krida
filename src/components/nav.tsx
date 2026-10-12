@@ -7,6 +7,7 @@ import {
   BooksIcon,
   CornersInIcon,
   CornersOutIcon,
+  EyeSlashIcon,
   PopcornIcon,
   GearSixIcon,
   HouseIcon,
@@ -15,6 +16,7 @@ import {
   UserSwitchIcon,
 } from "@phosphor-icons/react";
 import { useSession } from "../lib/session";
+import { useUpdateProfile } from "../lib/profile";
 import { canGoBack } from "../party/shared";
 import { PartyNavButton, usePartyEntry } from "./partyEntry";
 import { DockTip } from "./dockTip";
@@ -204,8 +206,25 @@ function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[nu
   );
 }
 
+/** Your avatar, marked while private mode is on so it isn't left on by mistake. */
+function YouAvatar({ size }: { size: number }) {
+  const { me } = useSession();
+  if (!me) return null;
+  return (
+    <span className="relative inline-grid">
+      <Avatar name={me.name} hue={me.hue} size={size} />
+      {me.prefs.private && (
+        <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-page text-fg ring-1 ring-line">
+          <EyeSlashIcon aria-hidden size={10} weight="bold" />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function ProfileMenu() {
-  const { me, signOut } = useSession();
+  const { token, me, signOut } = useSession();
+  const update = useUpdateProfile();
   const navigate = useNavigate();
   const fullscreen = useFullscreen();
   const [open, setOpen] = useState(false);
@@ -231,7 +250,7 @@ function ProfileMenu() {
   // Focus goes into the menu once it's on screen, so arrow keys and Tab work from the first item.
   const shown = open && !!at;
   useEffect(() => {
-    if (shown) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    if (shown) menu.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
   }, [shown]);
 
   if (!me) return null;
@@ -240,7 +259,7 @@ function ProfileMenu() {
     navigate(to);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
     const to =
       e.key === "ArrowDown" ? (i + 1) % items.length
@@ -264,12 +283,12 @@ function ProfileMenu() {
         data-lens="you"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${me.name}, profile menu`}
+        aria-label={`${me.name}${me.prefs.private ? ", private mode on" : ""}, profile menu`}
         onClick={() => setOpen(!open)}
         className={cx("dock-item press relative grid size-13 place-items-center rounded-full", open ? "bg-white/10" : "hover:bg-white/8")}
       >
-        <Avatar name={me.name} hue={me.hue} size={30} />
-        {!open && <DockTip>{me.name}</DockTip>}
+        <YouAvatar size={30} />
+        {!open && <DockTip>{me.prefs.private ? `${me.name} · Private` : me.name}</DockTip>}
       </button>
       {createPortal(
         <AnimatePresence>
@@ -293,6 +312,13 @@ function ProfileMenu() {
                 <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
               </div>
               <div className="mb-1 h-px bg-line" />
+              <MenuItem
+                icon={<EyeSlashIcon />}
+                checked={!!me.prefs.private}
+                onClick={() => token && void update({ token, prefsPatch: { private: !me.prefs.private } })}
+              >
+                Private mode
+              </MenuItem>
               <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
                 Settings
               </MenuItem>
@@ -339,17 +365,21 @@ function ProfileMenu() {
 function MenuItem({
   icon,
   shortcut,
+  checked,
   children,
   onClick,
 }: {
   icon: React.ReactNode;
   shortcut?: string;
+  /** A setting the item turns on and off; it stays open so you see it change. */
+  checked?: boolean;
   children: React.ReactNode;
   onClick: () => void;
 }) {
   return (
     <button
-      role="menuitem"
+      role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={checked}
       tabIndex={-1}
       onClick={onClick}
       className="flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-body text-fg-muted outline-offset-[-2px] hover:bg-white/8 hover:text-fg focus-visible:bg-white/8 focus-visible:text-fg"
@@ -361,6 +391,16 @@ function MenuItem({
           <Kbd>{shortcut}</Kbd>
         </span>
       )}
+      {checked !== undefined && (
+        <span aria-hidden className={cx("relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
+          <span
+            className={cx(
+              "absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
+              checked ? "translate-x-3 bg-on-accent" : "bg-white",
+            )}
+          />
+        </span>
+      )}
     </button>
   );
 }
@@ -370,7 +410,6 @@ function MenuItem({
  * go onto the tab you stop on.
  */
 export function BottomNav() {
-  const { me } = useSession();
   const place = usePlace();
   const { entry, go, panelOpen, unread } = usePartyEntry();
   const live = entry.kind !== "none";
@@ -470,7 +509,7 @@ export function BottomNav() {
             onClick={() => press("you")}
             className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
           >
-            {me && <Avatar name={me.name} hue={me.hue} size={22} />}
+            <YouAvatar size={22} />
             You
           </NavLink>
         </li>

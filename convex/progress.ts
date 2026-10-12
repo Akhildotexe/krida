@@ -23,16 +23,17 @@ export const save = mutation({
     const profile = await requireProfile(ctx, token);
     if (!(duration > 0) || !(position >= 0)) return;
     const finished = position / duration >= FINISHED_RATIO;
+    const unseen = profile.prefs.private === true;
     const existing = await ctx.db
       .query("progress")
       .withIndex("by_profile_video", (q) =>
         q.eq("profileId", profile._id).eq("media.videoId", media.videoId),
       )
       .first();
-    if (existing && !final && !existing.hidden && existing.finished === finished && Date.now() - existing.updatedAt < TICK_WRITE_MS &&
-      Math.abs(existing.position - position) < 90)
+    if (existing && !final && !existing.hidden && existing.finished === finished && !!existing.private === unseen &&
+      Date.now() - existing.updatedAt < TICK_WRITE_MS && Math.abs(existing.position - position) < 90)
       return;
-    const row = { media, position, duration, finished, hidden: false, updatedAt: Date.now() };
+    const row = { media, position, duration, finished, hidden: false, private: unseen, updatedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, row);
     else await ctx.db.insert("progress", { profileId: profile._id, ...row });
     // The play stays under this id; what it means for the whole title goes under the title's canonical id.
@@ -81,6 +82,7 @@ export const mark = mutation({
     const rows = await ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("media.imdbId", id)).collect();
     const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profile._id).eq("id", canonical)).first();
     const rewatching = viewing?.state === "rewatching";
+    const unseen = profile.prefs.private === true;
     // Plays from before a rewatch (or before "I didn't watch this") don't count as watched now.
     const unwatched = await unwatchedFor(ctx, profile._id);
     const since = rewatching ? viewing.at : Math.max(unwatched.get(id) ?? 0, unwatched.get(canonical) ?? 0);
@@ -98,10 +100,10 @@ export const mark = mutation({
         const later = rows.filter((r) => current(r) && order(r.media) > order(m)).map((r) => r.updatedAt - 1);
         const updatedAt = Math.max(since + 1, Math.min(now, ...later));
         if (row) {
-          await ctx.db.patch(row._id, { finished: true, hidden: false, updatedAt });
+          await ctx.db.patch(row._id, { finished: true, hidden: false, private: unseen, updatedAt });
           Object.assign(row, { finished: true, updatedAt });
         } else {
-          const doc = { profileId: profile._id, media: m, position: 0, duration: 0, finished: true, hidden: false, updatedAt };
+          const doc = { profileId: profile._id, media: m, position: 0, duration: 0, finished: true, hidden: false, private: unseen, updatedAt };
           rows.push({ _id: await ctx.db.insert("progress", doc), _creationTime: now, ...doc });
         }
         marked.unshift(m);

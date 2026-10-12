@@ -985,7 +985,8 @@ export const live = query({
       const others = [];
       for (const m of present) {
         const p = await ctx.db.get(m.profileId);
-        if (p) others.push({ ...publicProfile(p), lastSeenAt: m.lastSeenAt });
+        // In private mode only a party shows: one you start is meant to be joined.
+        if (p && (room.kind === "party" || !p.prefs.private)) others.push({ ...publicProfile(p), lastSeenAt: m.lastSeenAt });
       }
       if (others.length === 0) continue;
       out.push({

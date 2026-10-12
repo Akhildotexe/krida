@@ -225,7 +225,7 @@ async function friendRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
     const seen = new Set<string>();
     const items = [];
     for (const p of progress) {
-      if (seen.has(p.media.imdbId)) continue;
+      if (p.private || seen.has(p.media.imdbId)) continue;
       seen.add(p.media.imdbId);
       items.push({
         id: p.media.imdbId,

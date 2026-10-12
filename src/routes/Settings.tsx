@@ -39,6 +39,8 @@ export function Settings() {
   const update = useUpdateProfile();
   const [solid, setSolid] = useSolidSurfaces();
   const fullscreen = useFullscreen();
+  const others = (useQuery(api.profiles.list) ?? []).filter((p) => !p.temporary && p._id !== me._id);
+  const friend = others.length === 1 ? others[0].name : "Others";
   // Back from Simkl: land on the connection, not the top of the page.
   useEffect(() => {
     if (location.hash !== "#connections") return;
@@ -81,6 +83,15 @@ export function Settings() {
       <Section id="connections" title="Your taste">
         <SimklConnection />
         <Ratings />
+      </Section>
+
+      <Section title="Privacy">
+        <Switch
+          label="Private mode"
+          hint={`${friend} won’t see what you watch while it’s on: not on their Home, not under the party button. Parties you start still reach them.`}
+          checked={!!me.prefs.private}
+          onChange={(on) => void update({ token, prefsPatch: { private: on } })}
+        />
       </Section>
 
       <Section title="Playback">
