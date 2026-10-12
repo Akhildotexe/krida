@@ -40,8 +40,9 @@ function runtime(): Store {
   return (store = local);
 }
 
-/** For tests: forget everything. */
+/** For tests: forget everything, and keep answers in memory (Vercel's builds, which run them, look like Vercel). */
 export function clearCache() {
+  store = local;
   memory.clear();
   loading.clear();
   kept.clear();
