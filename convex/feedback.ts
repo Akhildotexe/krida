@@ -5,6 +5,7 @@ import { mutation, query } from "./_generated/server";
 import { requireProfile } from "./lib/auth";
 import { rateOnSimkl, thumbFor } from "./simkl";
 import { scoreOf } from "./lib/ratings";
+import { canonicalTitle, titleIds } from "./lib/titleIds";
 
 /**
  * A profile's own ratings, Netflix-style: Not for me, I like this, Love this. They're the strongest
@@ -27,8 +28,9 @@ export const set = mutation({
     value: v.union(valueValidator, v.null()),
   },
   returns: v.null(),
-  handler: async (ctx, { token, item, value }) => {
+  handler: async (ctx, { token, item: page, value }) => {
     const me = await requireProfile(ctx, token);
+    const item = await canonicalTitle(ctx, me._id, page);
     const existing = await ctx.db
       .query("feedback")
       .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id))
@@ -85,8 +87,9 @@ export const mine = query({
 export const forTitle = query({
   args: { token: v.string(), id: v.string() },
   returns: v.union(valueValidator, v.null()),
-  handler: async (ctx, { token, id }) => {
+  handler: async (ctx, { token, id: page }) => {
     const me = await requireProfile(ctx, token);
+    const [id] = await titleIds(ctx, me._id, page);
     const row = await ctx.db
       .query("feedback")
       .withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id))

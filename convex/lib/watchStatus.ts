@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { titleIds } from "./titleIds";
 import { hiddenBy } from "./unwatched";
 
 // The browser imports this file too; runtime imports must stay browser-safe.
@@ -40,20 +41,31 @@ export function watchStatusOf({ local, tracked, saved, played }: {
   return saved ? "plantowatch" : null;
 }
 
-/** Everything that decides one title's status, read with indexes. */
+/** The newest of a title's rows under each of its ids (rows from before both ids were known as one). */
+const newest = <T>(rows: (T | null)[], at: (row: T) => number) =>
+  rows.reduce<T | null>((best, row) => (row && (!best || at(row) > at(best)) ? row : best), null);
+
+/** Everything that decides one title's status, read with indexes, under the title's ids (lib/titleIds). */
 export async function titleStatus(ctx: QueryCtx, profileId: Id<"profiles">, id: string) {
-  const [localRow, trackedRow, saved, latestRow, correction] = await Promise.all([
-    ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
-    ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
-    ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id)).first(),
-    ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id)).order("desc").first(),
-    ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first(),
+  const ids = await titleIds(ctx, profileId, id);
+  const [canonical] = ids;
+  const each = <T>(read: (id: string) => Promise<T | null>) => Promise.all(ids.map(read));
+  const [localRows, trackedRow, savedRows, latestRows, corrections] = await Promise.all([
+    each((id) => ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first()),
+    ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", canonical)).first(),
+    each((id) => ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("imdbId", id)).first()),
+    each((id) => ctx.db.query("progress").withIndex("by_profile_imdb", (q) => q.eq("profileId", profileId).eq("media.imdbId", id)).order("desc").first()),
+    each((id) => ctx.db.query("unwatched").withIndex("by_title", (q) => q.eq("profileId", profileId).eq("id", id)).first()),
   ]);
-  const corrections = new Map(correction ? [[id, correction.at]] : []);
-  const local = localRow && (localRow.state === "plantowatch" || !hiddenBy(corrections, id, localRow.at)) ? localRow : null;
-  const tracked = trackedRow && (trackedRow.status === "plantowatch" || !hiddenBy(corrections, id, trackedRow.lastWatchedAt)) ? trackedRow : null;
-  const latest = latestRow && !hiddenBy(corrections, id, latestRow.updatedAt) ? latestRow : null;
+  const correction = newest(corrections, (r) => r.at);
+  const hidden = (at: number | undefined) => hiddenBy(new Map(correction ? [[canonical, correction.at]] : []), canonical, at);
+  const localRow = newest(localRows, (r) => r.at);
+  const latestRow = newest(latestRows, (r) => r.updatedAt);
+  const saved = savedRows.find(Boolean) ?? null;
+  const local = localRow && (localRow.state === "plantowatch" || !hidden(localRow.at)) ? localRow : null;
+  const tracked = trackedRow && (trackedRow.status === "plantowatch" || !hidden(trackedRow.lastWatchedAt)) ? trackedRow : null;
+  const latest = latestRow && !hidden(latestRow.updatedAt) ? latestRow : null;
   const played = latest && !latest.hidden ? { type: latest.media.type, finished: latest.finished } : null;
-  return { local, tracked, saved, latest, played,
+  return { ids, local, tracked, saved, latest, played,
     status: watchStatusOf({ local: local?.state, tracked: tracked?.status, saved: !!saved, played }) };
 }

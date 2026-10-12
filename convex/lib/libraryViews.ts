@@ -1,6 +1,7 @@
 import { expandEpisodes } from "./episodes";
 import { scoreOf, type Thumb } from "./ratings";
 import { watchedEnough } from "./stats";
+import { aliasesOf, canonicalWith } from "./titleIds";
 import { hiddenBy } from "./unwatched";
 import { watchStatusOf, type TrackedStatus, type WatchStatus } from "./watchStatus";
 
@@ -30,9 +31,31 @@ export type OwnRows = { viewing: ViewingRow[]; list: ListRow[]; feedback: Feedba
 
 export type MineRow = { id: string; local?: WatchStatus; tracked?: TrackedStatus; saved?: boolean; rating?: number };
 
+/**
+ * A profile's own rows with every id replaced by its title's canonical one (lib/titleIds). Rows saved under both
+ * ids before Simkl merged them become one: the newest status and correction, and the score under the canonical id.
+ */
+function canonicalRows(simkl: SimklRow[], own: OwnRows) {
+  const canonical = canonicalWith(aliasesOf(simkl));
+  const unwatched = new Map<string, number>();
+  for (const [id, at] of own.unwatched) unwatched.set(canonical(id), Math.max(at, unwatched.get(canonical(id)) ?? 0));
+  const viewing = new Map<string, ViewingRow>();
+  for (const view of own.viewing) {
+    const id = canonical(view.id);
+    const other = viewing.get(id);
+    if (!other || view.at > other.at) viewing.set(id, { ...view, id });
+  }
+  const feedback = new Map<string, FeedbackRow>();
+  for (const f of own.feedback) {
+    const id = canonical(f.id);
+    if (f.id === id || !feedback.has(id)) feedback.set(id, { ...f, id });
+  }
+  return { canonical, unwatched, viewing, feedback };
+}
+
 /** What every poster needs about this profile: the inputs to its status, whether it's in My list, and its score. */
 export function mineFrom(simkl: SimklRow[], own: OwnRows): MineRow[] {
-  const unwatched = new Map(own.unwatched);
+  const { canonical, unwatched, viewing, feedback } = canonicalRows(simkl, own);
   const rows = new Map<string, MineRow>();
   const row = (id: string) => rows.get(id) ?? rows.set(id, { id }).get(id)!;
   for (const t of simkl) {
@@ -40,11 +63,11 @@ export function mineFrom(simkl: SimklRow[], own: OwnRows): MineRow[] {
     row(t.id).tracked = t.status;
     if (t.rating !== undefined) row(t.id).rating = t.rating;
   }
-  for (const view of own.viewing)
+  for (const view of viewing.values())
     if (view.state === "plantowatch" || !hiddenBy(unwatched, view.id, view.at)) row(view.id).local = view.state;
-  for (const entry of own.list) row(entry.imdbId).saved = true;
+  for (const entry of own.list) row(canonical(entry.imdbId)).saved = true;
   // A Krida score, or a cleared one, overrides the imported score.
-  for (const f of own.feedback) {
+  for (const f of feedback.values()) {
     const score = scoreOf(f);
     if (score === null) delete row(f.id).rating;
     else row(f.id).rating = score;
@@ -75,13 +98,22 @@ const episode = (s?: number, e?: number) => (s !== undefined && e !== undefined 
  * Krida's own history wins where both know a title. `progress` is the latest 400 plays, newest first.
  */
 export function overviewFrom(own: OwnRows, progress: ProgressRow[], simkl: SimklRow[], separateStatuses?: boolean) {
-  const unwatched = new Map(own.unwatched);
+  const { canonical, unwatched, viewing: views, feedback } = canonicalRows(simkl, own);
   const tracked = new Map(simkl.filter((t) => t.status === "plantowatch" || !hiddenBy(unwatched, t.id, t.lastWatchedAt)).map((t) => [t.id, t]));
-  const viewing = new Map(own.viewing.filter((view) => view.state === "plantowatch" || !hiddenBy(unwatched, view.id, view.at)).map((view) => [view.id, view]));
-  const feedback = new Map(own.feedback.map((f) => [f.id, f]));
+  const viewing = new Map([...views].filter(([, view]) => view.state === "plantowatch" || !hiddenBy(unwatched, view.id, view.at)));
   const latest = new Map<string, ProgressRow>();
-  for (const p of progress) if (!hiddenBy(unwatched, p.media.imdbId, p.updatedAt) && !latest.has(p.media.imdbId)) latest.set(p.media.imdbId, p);
-  const saved = new Set(own.list.map((l) => l.imdbId));
+  for (const p of progress) {
+    const id = canonical(p.media.imdbId);
+    if (!hiddenBy(unwatched, id, p.updatedAt) && !latest.has(id)) latest.set(id, p);
+  }
+  // One card per title, in its newest save's place, shown as the canonical row when that one is saved too.
+  const byId = new Map(own.list.map((l) => [l.imdbId, l]));
+  const listed = new Map<string, ListRow>();
+  for (const l of own.list) {
+    const id = canonical(l.imdbId);
+    if (!listed.has(id)) listed.set(id, byId.get(id) ?? l);
+  }
+  const saved = new Set(listed.keys());
 
   const sections = { watching: new Map<string, LibraryEntry>(), completed: new Map<string, LibraryEntry>(), rewatching: new Map<string, LibraryEntry>(),
     hold: new Map<string, LibraryEntry>(), dropped: new Map<string, LibraryEntry>() };
@@ -97,7 +129,8 @@ export function overviewFrom(own: OwnRows, progress: ProgressRow[], simkl: Simkl
     const f = feedback.get(id);
     const rating = f ? scoreOf(f) : t?.rating;
     const entry: LibraryEntry = {
-      id,
+      // Played under the title's other id: the card opens that page, where Play carries on.
+      id: p?.media.imdbId ?? id,
       type: view?.type ?? p?.media.type ?? t!.type,
       name: view?.name ?? p?.media.name ?? t!.name,
       poster: view?.poster ?? p?.media.poster ?? (t && !t.id.startsWith("tt") ? t.poster : undefined),
@@ -118,12 +151,13 @@ export function overviewFrom(own: OwnRows, progress: ProgressRow[], simkl: Simkl
   const { watching, completed: watched, rewatching, hold, dropped } = sections;
   const byRecent = (a: LibraryEntry, b: LibraryEntry) => b.at - a.at;
   return {
-    list: own.list.map((l) => ({
-      id: l.imdbId,
+    list: [...listed].map(([id, l]): LibraryEntry => ({
+      id,
       type: l.type,
       name: l.name,
       poster: l.poster,
       year: l.year,
+      imdb: tracked.get(id)?.imdb,
       note: "Plan to watch",
       at: l.addedAt,
     })),
@@ -150,12 +184,11 @@ export type RateItem = {
  * count. History logged in bulk on Simkl gets its own group, since some of it may not be yours.
  */
 export function toRateFrom(own: OwnRows, progress: ProgressRow[], simkl: SimklRow[]) {
-  const unwatched = new Map(own.unwatched);
-  const scored = new Map(own.feedback.map((f) => [f.id, scoreOf(f)]));
+  const { canonical, unwatched, viewing: statuses, feedback } = canonicalRows(simkl, own);
+  const scored = new Map([...feedback].map(([id, f]) => [id, scoreOf(f)]));
   // Copies: imported rows are corrected below with what Krida knows.
   const tracked = simkl.filter((t) => t.status !== "plantowatch" && !hiddenBy(unwatched, t.id, t.lastWatchedAt)).map((t) => ({ ...t }));
-  const viewing = own.viewing;
-  const statuses = new Map(viewing.map((row) => [row.id, row]));
+  const viewing = [...statuses.values()];
   // Imported counts can lag local playback. Merge episode identities before deciding whether to ask.
   for (const t of tracked) {
     const local = progress.filter((p) => p.media.imdbId === t.id && p.finished && !hiddenBy(unwatched, t.id, p.updatedAt));
@@ -200,7 +233,8 @@ export function toRateFrom(own: OwnRows, progress: ProgressRow[], simkl: SimklRo
   // Finished in Krida (or marked finished there) but not on Simkl.
   const local = new Map<string, { media: ProgressRow["media"]; episodes: Set<string>; at: number; finished: boolean }>();
   for (const p of progress) {
-    if (seen.has(p.media.imdbId) || hiddenBy(unwatched, p.media.imdbId, p.updatedAt)) continue;
+    // Played under the alias of a title Simkl has: Simkl's entry is the one to score.
+    if (seen.has(canonical(p.media.imdbId)) || hiddenBy(unwatched, canonical(p.media.imdbId), p.updatedAt)) continue;
     const cur = local.get(p.media.imdbId) ?? { media: p.media, episodes: new Set<string>(), at: p.updatedAt, finished: false };
     if (p.finished) { cur.episodes.add(p.media.videoId); cur.finished = true; }
     local.set(p.media.imdbId, cur);

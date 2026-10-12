@@ -9,6 +9,7 @@ import { viewingStateValidator } from "./schema";
 import { changeStatus } from "./library";
 import { invalidateStats } from "./lib/statsCache";
 import { titleStatus } from "./lib/watchStatus";
+import { canonicalTitle } from "./lib/titleIds";
 
 const itemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()) });
@@ -28,8 +29,10 @@ export const save = mutation({
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     const now = Date.now();
     await invalidateStats(ctx, me._id);
-    const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
-    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
+    // Season and episode scores stay with this page's numbering; everything about the whole title goes under its canonical id.
+    const title = await canonicalTitle(ctx, me._id, item);
+    const tracked = await ctx.db.query("tracked").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", title.id)).first();
+    const viewing = await ctx.db.query("viewing").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", title.id)).first();
     if (rating !== undefined) {
       if (season !== undefined) {
         const row = await ctx.db.query("partRatings").withIndex("by_part", (q) =>
@@ -39,22 +42,22 @@ export const save = mutation({
         if (rating !== null && (state ?? viewing?.state) !== "rewatching")
           await enqueue(ctx, me._id, "watched", { ...item, season, episode });
       } else {
-        const row = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", item.id)).first();
+        const row = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", title.id)).first();
         const shown = row ? scoreOf(row) : tracked?.rating ?? null;
-        const doc = { profileId: me._id, ...item, value: bandOf(rating), rating, at: now };
+        const doc = { profileId: me._id, ...title, value: bandOf(rating), rating, at: now };
         if (row) await ctx.db.replace(row._id, doc);
         else await ctx.db.insert("feedback", doc);
         if (shown !== rating || await ctx.db.query("syncOutbox").withIndex("by_key", (q) =>
-          q.eq("profileId", me._id).eq("key", `rate:${item.id}`)).first())
-          await enqueue(ctx, me._id, "rate", { ...item, rating: rating ?? 0 });
+          q.eq("profileId", me._id).eq("key", `rate:${title.id}`)).first())
+          await enqueue(ctx, me._id, "rate", { ...title, rating: rating ?? 0 });
       }
     }
     // Status is its own choice: a score never sets one, except that scoring a movie means you saw it.
     // Clearing a score never removes watch history.
-    if (state !== undefined) await changeStatus(ctx, me, item, state);
-    else if (rating !== undefined && rating !== null && season === undefined && item.type === "movie" && !viewing &&
+    if (state !== undefined) await changeStatus(ctx, me, title, state);
+    else if (rating !== undefined && rating !== null && season === undefined && title.type === "movie" && !viewing &&
       tracked?.status !== "completed")
-      await changeStatus(ctx, me, item, "completed");
+      await changeStatus(ctx, me, title, "completed");
     await bookRecs(ctx);
     return null;
   },
@@ -67,8 +70,10 @@ export const details = query({
     sync: v.union(v.literal("disconnected"), v.literal("reconnect"), v.literal("on"), v.literal("off")), syncError: v.optional(v.string()) }),
   handler: async (ctx, { token, id }) => {
     const me = await requireProfile(ctx, token);
-    const row = await ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first();
-    const { tracked, local: viewing, status } = await titleStatus(ctx, me._id, id);
+    const { ids, tracked, local: viewing, status } = await titleStatus(ctx, me._id, id);
+    // The whole title's score lives under its canonical id; season and episode scores under this page's.
+    const row = (await Promise.all(ids.map((id) =>
+      ctx.db.query("feedback").withIndex("by_profile_id", (q) => q.eq("profileId", me._id).eq("id", id)).first()))).find(Boolean);
     const parts = await ctx.db.query("partRatings").withIndex("by_title", (q) => q.eq("profileId", me._id).eq("id", id)).collect();
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
     const sync: "disconnected" | "reconnect" | "on" | "off" = !connection ? "disconnected" : connection.needsReconnect ? "reconnect" : connection.writeBack ? "on" : "off";

@@ -146,4 +146,18 @@ describe("poster store", () => {
     expect(store.get("c")?.status).toBe("watching");
     expect(store.get("unknown")).toEqual({ status: null, saved: false, rating: null });
   });
+
+  test("a poster under an anime's IMDb id shows its Kitsu entry, played under either id", () => {
+    const store = new MineStore();
+    const heard: string[] = [];
+    store.subscribe("tt1", () => heard.push("tt1"));
+    const aliases = new Map([["tt1", "kitsu:1"]]);
+    store.update([{ id: "kitsu:1", tracked: "plantowatch", saved: true, rating: 8 }], [], aliases);
+    expect(store.get("tt1")).toEqual({ status: "plantowatch", saved: true, rating: 8 });
+    heard.length = 0;
+    store.update([{ id: "kitsu:1", tracked: "plantowatch", saved: true, rating: 8 }], [{ id: "tt1", type: "series", finished: false }], aliases);
+    expect(heard).toEqual(["tt1"]);
+    expect(store.get("tt1")).toBe(store.get("kitsu:1"));
+    expect(store.get("kitsu:1")?.status).toBe("watching");
+  });
 });
