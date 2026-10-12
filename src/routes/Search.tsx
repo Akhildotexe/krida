@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../shared/tags";
 import { addRecent, clearRecent, useRecentSearches } from "../lib/recentSearches";
+import { useBlurOnLeave } from "../lib/keyboard";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
 import { BrowseAll, RecentLine, TagBar } from "../components/search/Browse";
 import {
@@ -48,6 +49,7 @@ export function Search() {
     return () => clearTimeout(t);
   }, [input, urlQuery, setParams]);
 
+  useBlurOnLeave(inputRef);
   useEffect(() => {
     if (!urlQuery) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps

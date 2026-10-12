@@ -15,6 +15,7 @@ import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
 import { startRefraction } from "./lib/refraction";
 import { applySurfaces } from "./lib/surfaces";
+import { startKeyboardRepair } from "./lib/keyboard";
 import { ProfileGate } from "./routes/ProfileGate";
 import { JoinTemporary } from "./routes/JoinTemporary";
 import { Search } from "./routes/Search";
@@ -58,6 +59,7 @@ const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();
 applySurfaces();
 startRefraction();
+startKeyboardRepair();
 
 function Gate() {
   const { token, me, setToken } = useSession();
