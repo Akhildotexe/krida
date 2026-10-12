@@ -35,8 +35,8 @@ import { RateButton } from "../components/taste";
 import { CardActions } from "../components/actions";
 import { ListButton, toolbarItem } from "../components/watchStatus";
 import { RatingsStrip } from "../components/ratings";
-import { TrailerDialog } from "../components/trailer";
-import { trailerIds } from "../lib/trailers";
+import { TrailerDialog } from "../features/trailers/trailer";
+import { trailerIds } from "../features/trailers/trailers";
 
 export function Title() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useModalMark } from "../lib/modal";
+import { useModalMark } from "../../lib/modal";
 import { ArrowUpRightIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
-import { loadYouTube, youtubeError } from "../lib/youtube";
-import { Art } from "./artwork";
-import { buttonClass, IconButton, Spinner } from "./ui";
+import { loadYouTube, youtubeError } from "./youtube";
+import { Art } from "../../components/artwork";
+import { buttonClass, IconButton, Spinner } from "../../components/ui";
 
 /**
  * A title's trailer, full screen over the page. It plays for this viewer only, even in a party, and

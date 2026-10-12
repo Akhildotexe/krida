@@ -13,13 +13,13 @@ import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../li
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
 import { useContinueWatching, useMyList } from "../lib/rows";
-import { useTitleTrailer } from "../lib/trailerSources";
-import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
+import { useTitleTrailer } from "../features/trailers/trailerSources";
+import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../features/trailers/ambient";
 import { useNow } from "../party/shared";
 import { Art, ART_FALLBACK, TitleArt } from "../components/artwork";
-import { AmbientTrailer } from "../components/ambientTrailer";
-import { ExpandingPoster } from "../components/expandingPoster";
-import { useWarmRow } from "../lib/warmRow";
+import { AmbientTrailer } from "../features/trailers/ambientTrailer";
+import { ExpandingPoster } from "../features/trailers/expandingPoster";
+import { useWarmRow } from "../features/trailers/warmRow";
 import { cardScores, itemMeta, scoreSource } from "../components/scores";
 import { CardActions } from "../components/actions";
 import { usePartyEntry } from "../components/partyEntry";

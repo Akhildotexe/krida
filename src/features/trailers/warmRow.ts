@@ -1,6 +1,6 @@
-import type { PreviewItem } from "../components/expandingPoster";
+import type { PreviewItem } from "./expandingPoster";
 import { useAmbientTrailers } from "./ambient";
-import { getMeta } from "./cinemeta";
+import { getMeta } from "../../lib/cinemeta";
 import { warmYouTube } from "./trailerPlayer";
 import { askImdb } from "./trailerSources";
 

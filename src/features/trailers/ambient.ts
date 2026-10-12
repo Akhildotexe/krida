@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { useAuthed } from "./session";
+import { useAuthed } from "../../lib/session";
 
 /**
  * What the muted trailers on Home share: whether sound is on (for the visit, so turning it on once

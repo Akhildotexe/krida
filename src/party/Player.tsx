@@ -34,7 +34,7 @@ import { art } from "../lib/cinemeta";
 import { episodeLabel, formatTime, languageName } from "../lib/format";
 import type { Media } from "../lib/play";
 import { inside, landing, skippedAt, type Part } from "../player/skips";
-import { useRoomSync, type Playback } from "../player/sync";
+import { useRoomSync, type Playback } from "../player/playbackSync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
 import { Art, TitleArt } from "../components/artwork";
 import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";

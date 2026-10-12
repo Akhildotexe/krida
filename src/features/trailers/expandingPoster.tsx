@@ -3,17 +3,17 @@ import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { AnimatePresence, motion, spring } from "motion/react";
 import { PlayIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
-import { Art } from "./artwork";
+import { Art } from "../../components/artwork";
 import { AmbientTrailer } from "./ambientTrailer";
-import { POSTER_WIDTH } from "./rail";
-import { cardScores, ScoreStack, type ScoreSource } from "./scores";
-import { cx, IconButton, Spinner } from "./ui";
-import { art, type MediaType } from "../lib/cinemeta";
-import { warmYouTube } from "../lib/trailerPlayer";
-import { useTitleTrailer } from "../lib/trailerSources";
-import { usePrefetchTitle } from "../lib/prefetch";
-import { useWarmOnHover, type Media } from "../lib/play";
-import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "../lib/ambient";
+import { POSTER_WIDTH } from "../../components/rail";
+import { cardScores, ScoreStack, type ScoreSource } from "../../components/scores";
+import { cx, IconButton, Spinner } from "../../components/ui";
+import { art, type MediaType } from "../../lib/cinemeta";
+import { warmYouTube } from "./trailerPlayer";
+import { useTitleTrailer } from "./trailerSources";
+import { usePrefetchTitle } from "../../lib/prefetch";
+import { useWarmOnHover, type Media } from "../../lib/play";
+import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "./ambient";
 
 // Resting this long on a poster opens it (hover-intent guidance is 300-500 ms); once one is open, its
 // neighbours open almost at once. Resting means settling on the artwork: drifting further than REST_PX starts
