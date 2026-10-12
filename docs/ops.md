@@ -37,5 +37,7 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
   (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
-  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
+  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full.
+  Branches named `rebuild/*` build no preview (`ignoreCommand` in `vercel.json`): cloud agents check those with
+  `npm run regress` on a local backend instead. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
   an existing file.
