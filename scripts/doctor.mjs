@@ -1,30 +1,61 @@
+// Is this checkout ready to run and verify Krida? `npm run doctor`, or `npm run doctor -- --fix` to copy a missing
+// .env.local from the main checkout (only when that one points at dev). Read-only otherwise.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { checkEnv, lockDrift, mainCheckout, missingApiKeys } from "./lib/doctor.ts";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
+const fix = process.argv.includes("--fix");
 let failed = false;
-function report(ok, name, detail) {
-  if (!ok) failed = true;
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}: ${detail}`);
+function report(state, name, detail) {
+  if (state === "FAIL") failed = true;
+  console.log(`${state} ${name}: ${detail}`);
+}
+const readJson = (path) => {
+  try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; }
+};
+const readEnv = (path) => {
+  try { return parseEnv(readFileSync(path, "utf8")); } catch { return undefined; }
+};
+
+// Dependencies: npm's record of node_modules against the lockfile, so a pull that changed the lockfile shows up here.
+if (!existsSync("node_modules")) {
+  report("FAIL", "Dependencies", "node_modules is missing; run npm ci");
+} else {
+  const drift = lockDrift(readJson("package-lock.json") ?? {}, readJson("node_modules/.package-lock.json"));
+  report(drift.length ? "FAIL" : "PASS", "Dependencies", drift.length
+    ? `${drift.length} differ from package-lock.json (${drift.slice(0, 3).join("; ")}${drift.length > 3 ? "; …" : ""}); run npm ci`
+    : "node_modules matches package-lock.json");
 }
 
-const dependencies = spawnSync("npm ls --depth=0", { shell: true, encoding: "utf8", timeout: 30_000 });
-report(dependencies.status === 0, "Dependencies", dependencies.status === 0 ? "npm ls --depth=0 exits 0" : "run npm ci; npm ls --depth=0 failed");
-
-let env = {};
-try {
-  env = parseEnv(readFileSync(".env.local", "utf8"));
-  const deployment = env.CONVEX_DEPLOYMENT;
-  const url = new URL(env.VITE_CONVEX_URL);
-  const isDev = deployment?.split(/\s/)[0] === "dev:bold-stingray-467" && url.protocol === "https:" && url.hostname === "bold-stingray-467.convex.cloud";
-  const isProd = Object.entries(env).some(([key, value]) => key.includes("CONVEX") && value.includes("marvelous-hare-564"));
-  report(isDev && !isProd, ".env.local", isDev && !isProd ? "uses bold-stingray-467 dev" : "must use the dev deployment and URL, never production");
-} catch {
-  report(false, ".env.local", "missing file or invalid Convex deployment/URL");
+// .env.local: T3 copies it into new worktrees, but not always. --fix copies the main checkout's when it is dev.
+const main = mainCheckout(spawnSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout ?? "");
+if (!existsSync(".env.local") && fix && main) {
+  const source = join(main, ".env.local");
+  const verdict = checkEnv(readEnv(source) ?? {});
+  if (verdict.ok) {
+    copyFileSync(source, ".env.local");
+    console.log(`FIXED .env.local: copied from ${source}`);
+  } else {
+    console.log(`WARN .env.local: not copied; the main checkout's ${verdict.detail}`);
+  }
+}
+const env = readEnv(".env.local");
+if (!env) {
+  report("FAIL", ".env.local", "missing; run `npm run doctor -- --fix` to copy the main checkout's, or `npx convex dev`");
+} else {
+  const verdict = checkEnv(env);
+  report(verdict.ok ? "PASS" : "FAIL", ".env.local", verdict.detail);
+  const missing = missingApiKeys(env);
+  if (missing.length) {
+    report("WARN", "/api keys", `${missing.join(", ")} missing from .env.local: Home, Search and Title pages load empty in dev`);
+  } else {
+    report("PASS", "/api keys", "set");
+  }
 }
 
 const port = Number(process.env.PORT) || 5173;
@@ -34,23 +65,23 @@ try {
     server.once("error", reject);
     server.listen({ port, exclusive: true }, () => server.close((error) => error ? reject(error) : resolve()));
   });
-  report(true, "Dev port", `${port} is free`);
+  report("PASS", "Dev port", `${port} is free`);
 } catch (error) {
-  report(false, "Dev port", `${port} is unavailable (${error.code ?? "invalid port"})`);
+  report("FAIL", "Dev port", `${port} is unavailable (${error.code ?? "invalid port"}); pick another with PORT=`);
 }
 
 try {
-  const url = new URL(env.VITE_CONVEX_URL);
+  const url = new URL(env?.VITE_CONVEX_URL);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Invalid protocol");
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   await response.body?.cancel();
   // Convex's root can return 404 while the deployment is reachable.
-  report(true, "Convex HTTP", `deployment answered HTTP ${response.status}`);
+  report("PASS", "Convex HTTP", `deployment answered HTTP ${response.status}`);
 } catch {
-  report(false, "Convex HTTP", "VITE_CONVEX_URL is missing, invalid or unreachable");
+  report("FAIL", "Convex HTTP", "VITE_CONVEX_URL is missing, invalid or unreachable");
 }
 
-// Existing browser scripts use Playwright's stable Chrome channel.
+// Browser scripts use Playwright's stable Chrome channel.
 const chromePaths = process.platform === "win32"
   ? [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"],
       process.env.HOMEDRIVE && `${process.env.HOMEDRIVE}\\Program Files`,
@@ -62,19 +93,21 @@ const chromePaths = process.platform === "win32"
 const chrome = chromePaths.find((path) => {
   try { return statSync(path).isFile(); } catch { return false; }
 });
-report(Boolean(chrome), "Chrome", chrome ?? "stable Chrome is missing at the paths used by browser scripts");
+report(chrome ? "PASS" : "FAIL", "Chrome", chrome ?? "stable Chrome is missing at the paths used by browser scripts");
 
 const fetched = spawnSync("git", ["fetch", "origin"], { encoding: "utf8", timeout: 30_000 });
 if (fetched.status !== 0) {
   console.log("WARN origin/main: git fetch failed; behind count unknown");
 } else {
-  const behind = spawnSync("git", ["rev-list", "--count", "HEAD..origin/main"], { encoding: "utf8" });
-  const count = behind.stdout?.trim();
-  if (behind.status !== 0 || !/^\d+$/.test(count ?? "")) {
-    console.log("WARN origin/main: behind count unavailable");
-  } else {
-    console.log(`${Number(count) > 0 ? "WARN" : "PASS"} origin/main: ${count} commits behind after git fetch`);
-  }
+  const behind = (ref) => {
+    const out = spawnSync("git", ["rev-list", "--count", `${ref}..origin/main`], { encoding: "utf8" });
+    return out.status === 0 && /^\d+$/.test(out.stdout.trim()) ? Number(out.stdout.trim()) : undefined;
+  };
+  const count = behind("HEAD");
+  console.log(count === undefined ? "WARN origin/main: behind count unavailable" : `${count > 0 ? "WARN" : "PASS"} origin/main: this branch is ${count} commits behind`);
+  // New worktrees copy the main checkout's .env.local and start from it, so a stale main spreads.
+  const mainBehind = behind("main");
+  if (mainBehind) console.log(`WARN main: local main is ${mainBehind} commits behind origin/main; pull it in the main checkout`);
 }
 
 process.exitCode = failed ? 1 : 0;

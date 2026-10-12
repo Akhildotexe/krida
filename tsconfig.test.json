@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ESNext", "lib": ["ES2023", "DOM"], "module": "ESNext",
     "moduleResolution": "Bundler", "strict": true, "skipLibCheck": true,
-    "noEmit": true, "jsx": "react-jsx", "types": ["node", "vite/client"]
+    "noEmit": true, "allowImportingTsExtensions": true, "jsx": "react-jsx", "types": ["node", "vite/client"]
   },
   "include": ["tests/**/*.ts", "vitest.config.ts"]
 }

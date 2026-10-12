@@ -47,7 +47,9 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 - Install: `npm install`
 - Backend on dev: `npx convex dev` (writes `.env.local`); push once with `npx convex dev --once --typecheck enable`
   Every worktree shares dev, so a push replaces the functions another branch pushed. Push only for backend changes.
-- Doctor: `npm run doctor` (deps, `.env.local` points at dev, port free). Run it first when anything looks off.
+- Doctor: `npm run doctor` (deps match the lockfile, `.env.local` points at dev, `/api` keys, port, Chrome, how far
+  behind `origin/main`). Run it first in a new worktree and whenever anything looks off; `-- --fix` copies a missing
+  `.env.local` from the main checkout.
 - Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken). Scripts read `KRIDA_URL`.
 - Test one file: `npx vitest run tests/simkl.test.ts`. All tests: `npm test`.
 - Typecheck and lint: `npm run typecheck` (all four tsconfigs) and `npm run lint` (oxlint with a warning cap).

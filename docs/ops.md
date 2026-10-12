@@ -40,8 +40,8 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
   the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full.
   Branches named `rebuild/*` build no preview (`ignoreCommand` in `vercel.json`): cloud agents check those with
-  `npm run regress` on a local backend instead. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
-  an existing file.
+  `npm run regress` on a local backend instead. T3 usually copies the main checkout's `.env.local` into new
+  worktrees; when it didn't, `npm run doctor -- --fix` copies it (only if it points at dev).
 
 ## One-off repairs
 
