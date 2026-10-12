@@ -17,7 +17,7 @@ type Caching = {
 export function json(body: unknown, { cdn, stale = cdn, browser = 0 }: Caching): Response {
   return Response.json(body, {
     headers: {
-      "Cache-Control": browser ? `public, max-age=${browser}` : "no-cache",
+      "Cache-Control": `public, max-age=${browser}`,
       "Vercel-CDN-Cache-Control": `max-age=${cdn}, stale-while-revalidate=${stale}, stale-if-error=${stale}`,
     },
   });

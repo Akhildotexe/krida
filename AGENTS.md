@@ -20,8 +20,31 @@ Product feel (who uses it, how it should feel, rules) lives in `.critly/intent.m
 ## Stack
 
 Vite 8 + React 19 + TypeScript + Tailwind v4 (tokens in `src/styles.css`, oklch), react-router 8, motion,
-sonner, Phosphor icons (`*Icon` names), hls.js. Backend is Convex (queries, mutations, actions, HTTP actions, crons).
-Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and screenshots.
+sonner, Phosphor icons (`*Icon` names), hls.js. Backend is Convex (queries, mutations, actions, HTTP actions, crons)
+and Vercel functions (`api/`). Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and screenshots.
+
+## What runs where
+
+Convex holds what's yours and what has to sync: profiles, each profile's own tables, picks, parties and chat, and
+the stream pipeline (it holds the TorBox key). Everything that's the same for everyone runs on Vercel, so it never
+reads the database.
+
+- **Vercel functions (`api/*.ts`, code in `server/`):** search, title ratings, artwork, IMDb trailers, More like this,
+  Home's catalog rows (`/api/rows`), the starter titles, and the recommender (`POST /api/recs`). Answers are cached by
+  Vercel's CDN (`Vercel-CDN-Cache-Control`, per deployment) and what they ask TMDB, MDBList, Cinemeta and AIOStreams
+  is kept in Vercel's runtime cache (`server/cache.ts`, per region, kept across deploys). `/api/recs` checks the
+  Krida session against the deployment's Convex (prod only trusts prod). In dev, Vite runs the same functions
+  (`vite.config.ts`) with keys from `.env.local`.
+- **`shared/`:** plain TypeScript that the browser, Convex and Vercel all use (TMDB, MDBList, IMDb, tags, taste).
+  Relative imports there and in `server/` name their `.js` file, which Vercel's Node runtime needs.
+- **The browser's copy of a profile's tables** (`tracked`, `viewing`, `library`, `feedback`, `partRatings`,
+  `unwatched`, `progress`): every mutation is built with `convex/functions.ts`, whose triggers note each changed row
+  in `changes`; `convex/sync.ts` pulls only rows changed since a cursor, and `src/lib/sync.tsx` keeps the copy in
+  IndexedDB. The Library, poster statuses, Home's Simkl rows, Continue watching, My list, Settings' counts, the
+  starter sheet and the recommender's taste are built from it (`src/lib/rows.ts`). Optimistic changes are patches on
+  the copy (`SyncStore.optimistic`) until the server's rows arrive. A title page's own queries (`progress.forTitle`,
+  `simkl.forTitle`, `ratings.details`) stay Convex queries: they read one title. Changes are kept 30 days; a copy
+  older than that fetches everything again.
 
 ## Where things are
 
@@ -32,16 +55,18 @@ Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and scr
 | Rooms and watch parties | `convex/rooms.ts`, `convex/invites.ts`, `convex/messages.ts`, `src/routes/Watch.tsx`, `src/party/*`, `src/player/sync.ts` |
 | Episodes in the player (capsule button or More → a side panel in the Party panel's place; E, Shift+N for next) | `EpisodesPanel` / `EpisodesView` in `src/party/panels.tsx`, the capsule and `FOLDS` in `src/party/Player.tsx`, `panel` in `src/routes/Watch.tsx` |
 | Party reactions (meme sounds, played on every device in the party) | `src/party/soundboard.tsx`, clips in `src/party/sounds/` (trimmed, normalized to -16 LUFS) |
-| Home rows and catalogs | `convex/catalogs.ts` (refresh every 6 h in `convex/crons.ts`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
-| Recommendations | `convex/recs.ts` (seeds, scoring, rows), `convex/titles.ts` (TMDB similar, MDBList ratings) |
-| Search and genre browsing | `convex/titles.ts` (`search`, `browse`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
+| Public data on Vercel | `api/*.ts` (one file per endpoint), `server/` (`titles.ts` ids, ratings, similar, artwork; `search.ts`; `catalogs.ts`; `moreLike.ts`; `cache.ts`; `http.ts`), `src/lib/api.ts` (the browser's client) |
+| A profile's tables in the browser | `convex/functions.ts` (wrapped mutations, change triggers), `convex/sync.ts`, `src/lib/sync.tsx`, `src/lib/rows.ts` |
+| Home rows and catalogs | `server/catalogs.ts` (`/api/rows`, each row fetched at most every 6 h), `convex/recs.ts` (`rows`: this profile's picks), `convex/catalogs.ts` (`friends`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
+| Recommendations | `shared/taste.ts` (seeds, in the browser), `server/recs.ts` and `server/score.ts` (scoring, rows), `src/lib/recsRefresh.ts` (when to recompute), `convex/recs.ts` (`save`, `others`) |
+| Search and genre browsing | `server/search.ts` (`/api/search`, `/api/search-page`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
 | Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
 | One title, two ids (an anime's IMDb and Kitsu ids) | `convex/lib/titleIds.ts` (the rule, used by the server and the browser), `convex/lib/mergeTitle.ts` |
 | Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`simklRows`, `ownRows`, `progressRows`, `fromSimkl`), `convex/lib/libraryViews.ts`, `src/lib/libraryData.ts`, `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
 | Title page | `src/routes/Title.tsx` |
 | Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
-| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `convex/trailers.ts` + `convex/lib/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `server/trailers.ts` + `shared/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
 | Nav (glass dock of icons with tooltips on wide screens, labelled tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/dockTip.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
 | Pages kept between visits (Home and Library stay mounted, hidden with `<Activity>`) | `src/routes/Pages.tsx`, `src/lib/places.ts` |
 | Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
@@ -65,7 +90,7 @@ language the profile watches (`tmdb:lang:*` rows, never shown on Home). Each can
 - popularity
 
 That score is weighed by fit: the profile's mix of worlds (anime, Indian cinema, other languages; `cultureOf` in
-`recs.ts`) and era (titles much older than what it watches drift down). Titles under IMDb 6 never make a row; Top
+`server/score.ts`) and era (titles much older than what it watches drift down). Titles under IMDb 6 never make a row; Top
 picks and For you two need 6.5. Top picks keep about the profile's mix of anime, films and shows, and skip
 franchises it has already watched. Because rows stay in their seed's world.
 
@@ -75,17 +100,14 @@ For you and <friend>, and taste-based genre rows. Home also shows Still watching
 trending, and the AIOStreams catalogs.
 
 A profile with nothing to go on sees "Make Krida yours" on Home: connect Simkl, or rate a few well-known titles (the
-starter set is TMDB's most-voted per genre, cached as `tmdb:starter`).
+starter set is TMDB's most-voted per genre, `/api/starter`).
 
-Recompute (`recs.computeAll`) is booked through `bookRecs` (`convex/lib/recsJob.ts`): one pending run, a minute after the
-last change (each change pushes it back, up to 10 minutes from the first), at least two minutes apart, stored in the
-`jobs` table (not on the profile, which every query reads). It runs after:
-
-- a catalog refresh
-- starting or finishing something
-- saving to My list
-- rating something
-- a Simkl sync that changed anything
+Picks are worked out in the browser's refresher (`src/lib/recsRefresh.ts`): it builds the profile's taste from its
+synced tables (`shared/taste.ts`), sends it with the others' tastes (`recs.others`) to `POST /api/recs`, and saves the
+rows and the taste (`recs.save`, which rewrites nothing when they're unchanged). It recomputes when the taste's digest
+changes (a minute after the last change, at least two minutes apart), when another profile's taste changes (for "For
+you and…"), and when picks are 6 hours old (the catalogs move on), a few seconds after Krida opens. Nothing reads a
+profile's history from the database for this.
 
 ## Simkl sync (both ways)
 
@@ -159,32 +181,32 @@ All of it lives in `convex/simkl.ts`.
 Convex bills database bandwidth, and the free plan is easy to pass. Every write re-runs each query that read the
 written rows, so:
 
-- Home is three queries (`catalogs.rows`, `catalogs.mine`, `catalogs.friends`, merged by `useHome`). `rows` reads only
-  `catalogRows`, the slim display copy of each catalog (`catalogCache` keeps the full rows for the recommender), so
-  playback never re-runs it, and reads the Simkl connection only for a profile with no picks yet (Simkl sends write
-  to it). `catalogs.home` remains for tabs on an older build.
-- The Library, To rate and every poster's status are built in the browser (`src/lib/libraryData.ts`, `MineProvider`)
-  from one query per table: `library.simklRows` (the Simkl history, the big one, changed only by syncs),
-  `library.ownRows` (statuses, My list, scores, corrections) and `library.progressRows`, with the server's own rules
-  (`convex/lib/libraryViews.ts`). A rating re-reads the ratings once, not the whole history in three queries.
-  Optimistic updates patch `ownRows`. `library.mine`, `overview` and `toRate` remain for tabs on an older build.
-- `simkl.syncState` is the connection and its sync without the library; only Settings reads `simkl.status`, which
-  counts the imported titles.
+- `scripts/usage.mjs [--prod]` ranks functions by database reads and writes from recent logs and prints the month so
+  far. The budget is about 33 MB a day.
+- Public data never touches Convex (see "What runs where"). Home is `/api/rows` plus two small queries: `recs.rows`
+  (this profile's picks; it reads the Simkl connection only for a profile with no picks yet) and `catalogs.friends`.
+- A profile's own tables are pulled by what changed (`sync.pull`), so a rating reads a row or two and a play saving
+  its position reads one. A browser starting fresh reads them once, page by page (`sync.snapshot`).
+- `catalogs.rows`, `mine` and `home`, `library.simklRows`, `ownRows`, `progressRows`, `mine`, `overview` and `toRate`,
+  `progress.started` and `continueWatching`, `simkl.status`, `feedback.starter` and `summary` remain only for tabs on
+  an older build, with the `catalogCache`, `catalogRows` and `metaCache` rows they read. Remove them once those tabs
+  have reloaded, with the tables nothing uses any more (`titleInfo`, `moreLike`, and `jobs`' recs row).
+- `simkl.syncState` is the connection and its sync without the library.
 - Stats rebuild (about 1 MB read) only while Stats was opened in the last 15 minutes; otherwise a change hides them
   and they rebuild when Stats is next opened, or overnight (`convex/lib/statsCache.ts`, `wrapped.viewedAt`).
   `wrapped.get` is read only while Stats or Wrapped is shown.
-- The starter sheet fetches its batch once (`convex.query`), since it freezes it anyway.
+- Source lists (about 120 KB each, mostly playback URLs) are files in Convex storage (`sourceLists.file`), so checking
+  and reading one costs no database reads.
 - Party housekeeping (`rooms.sweep`) books itself every 2 minutes while a room is open, with a 15-minute cron behind
   it. Every deployment, previews included, pays for each cron run with nobody watching.
 - Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
   the exact spot).
-- Refreshes skip unchanged catalog rows (digest), Simkl syncs skip unchanged entries, unchanged picks aren't
-  rewritten, and "More like this" is cached per title for a week (`moreLike`).
+- Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
   title page on hover, and the dock's places their first queries (`src/lib/prefetch.ts`).
-- Home's queries and the Library keep their last result in localStorage (`useStoredQuery`, `useStored`,
-  `src/lib/stored.ts`), per session and per build, cleared on sign-out, so opening Krida shows them at once while
-  the live result loads. Never use it for a query that decides access.
+- Home's queries and catalog rows keep their last result in localStorage (`useStoredQuery`, `useStored`,
+  `src/lib/stored.ts`), per session and per build, and the profile's tables live in IndexedDB; both are cleared on
+  sign-out, so opening Krida shows them at once while the live result loads. Never use either for what decides access.
 - Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.
 
 ## Speed
@@ -193,7 +215,7 @@ written rows, so:
   AIOStreams only). Resting the pointer on any Play button for 300 ms prepares the whole stream, TorBox included
   (`useWarmOnHover` → `rooms.warm`). One fetch per source list and one build per episode run at a time
   (`sourceFetches`, `streamBuilds`); a Play that arrives meanwhile waits for it and shows its step. Source lists can
-  be hundreds of KB, so freshness and waiting read `sourceFetches`, never the list.
+  be hundreds of KB, so freshness and waiting read `sourceFetches`, and the list itself is a file.
 - A prepared stream starts at once for 3 hours. For 30 days after that (TorBox keeps a file that long after its
   last download), Play restarts the same file with one `createstream` call instead of searching again, and falls
   back to a full build if TorBox has dropped it. Daily crons drop source lists after 2 days and streams nobody
@@ -237,7 +259,7 @@ written rows, so:
   or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.
 
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
-`titles.artwork` (by IMDb id, then exact title), cached in `titleInfo`. Cards show scores through
+`/api/artwork` (by IMDb id, then exact title; `server/titles.ts`). Cards show scores through
 `src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
 
 Card sizes come from `--poster-w` and `--wide-w` in `styles.css`. From 1024px a poster follows the screen's height
@@ -247,9 +269,13 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
 ## Rules
 
 - **Secrets stay on the server.** TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live
-  in Convex env or tables and never reach the browser or the repo. Env: `TORBOX_API_KEY`, `AIOSTREAMS_URL`,
-  `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`, `TMDB_API_KEY`, `MDBLIST_API_KEY`, `SIMKL_CLIENT_ID`,
-  `SIMKL_CLIENT_SECRET` (set on both dev and prod).
+  in Convex env or tables, or Vercel's env, and never reach the browser or the repo. Convex env: `TORBOX_API_KEY`,
+  `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`, `TMDB_API_KEY`, `MDBLIST_API_KEY`, `SIMKL_CLIENT_ID`,
+  `SIMKL_CLIENT_SECRET` (set on both dev and prod). Vercel env (Production and Preview): `TMDB_API_KEY`,
+  `MDBLIST_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`; for local dev put the same in
+  `.env.local` (only `VITE_` variables reach the browser).
+- **Every mutation comes from `convex/functions.ts`**, never `_generated/server` (lint enforces it), or browsers won't
+  learn about the rows it changes.
 - **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
   optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
@@ -259,11 +285,11 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
   the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
-  an existing file. Server provider secrets stay in Convex, not in the frontend environment.
+  an existing file.
 - **Respect API limits.**
   - Simkl: see "Simkl sync" below. Never poll on a timer, or the client id gets suspended.
   - MDBList: free plan is 1000 requests a day; batch up to 200 ids per POST, and ratings are cached for 7 days.
-  - TMDB: no daily cap, but cache id mappings (`titleInfo`).
+  - TMDB: no daily cap, but cache id mappings (`server/titles.ts` keeps them in the runtime cache).
 - **Simkl redirect URLs** registered on the Simkl app are exactly `https://krida-tv.vercel.app/connect/simkl` and
   `http://localhost/connect/simkl`. Local dev on :5173 can start the flow but can't finish it.
 - **Design:** use the Critly skill (`.claude/skills/critly`, also in `.agents/skills/critly`) for any UI work. Read
@@ -277,13 +303,13 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
 npm install
 npx convex dev                       # backend against dev (writes .env.local)
 npm run dev                          # http://localhost:5173
-npx tsc -b && npx oxlint src convex  # typecheck and lint
+npx tsc -b && npx oxlint src convex server api shared   # typecheck and lint
 npm test                            # Convex regression checks with fake accounts and HTTP
 npx tsc -p tsconfig.test.json --noEmit
 npx convex dev --once --typecheck enable   # push backend to dev once
 npx convex deploy -y                 # backend to prod
 git push origin main                 # frontend to prod (Vercel)
-npx convex run --prod catalogs:refresh     # rebuild catalog rows now (also recomputes picks)
+node scripts/usage.mjs --prod        # which functions read the most, and the month so far
 npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
 npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
 npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
@@ -293,6 +319,9 @@ npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities
 
 End-to-end checks (Chrome via playwright-core) take the base URL and profile passwords as arguments:
 
+- `scripts/e2e-light.mjs`: Home from `/api/rows`, the synced copy in IndexedDB, search, a title page's ratings and More
+  like this, a rating showing at once and surviving a reload, the Library and Settings, and that none of the old
+  whole-library queries are asked for. A `QA` or `*-QA-*` dev profile and `KRIDA_QA_PASSWORD`; local URLs only.
 - `scripts/shots-personal.mjs`: new profile, ratings, personal picks, genre and anime search, switching profiles.
 - `scripts/e2e-ratings.mjs`: exact scores, reported title, independent parts, stable Settings cards, Watched and
   mobile persistence. Requires a disposable `Ratings-QA-*` dev profile and `KRIDA_QA_PASSWORD`; local URLs only.
