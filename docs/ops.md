@@ -2,8 +2,9 @@
 
 **Stop. Everything on this page touches production, or sets it up. Do not run any of it without the owner's explicit
 go for that command, in this conversation.** That includes `--prod` commands, deploys, password changes and exports.
-Some of these functions (`admin:resetActivity`, `profiles:remove`, `profiles:resetPassword`) wipe or change real data on
-whatever deployment they run against. Worktrees and tests use the dev backend (`bold-stingray-467`), never these.
+Some of these functions (`admin:resetActivity`, `profiles:remove`, `profiles:resetPassword`) wipe or change real data.
+On production they refuse to run without `"confirmProd": true` (`convex/lib/deployment.ts`). Worktrees and tests use
+the dev backend (`bold-stingray-467`), never these.
 
 ## Commands
 
@@ -12,7 +13,7 @@ npx convex deploy -y                 # backend to prod
 git push origin main                 # frontend to prod (Vercel)
 node scripts/usage.mjs --prod        # which functions read the most, and the month so far
 npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
-npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
+npx convex run --prod profiles:resetPassword '{"name":"…","password":"…","confirmProd":true}'
 npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
 npx convex run --prod simkl:queue '{"profileId":"…","op":"plan","item":{…}}'   # queue a change as if made in Krida
 npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens

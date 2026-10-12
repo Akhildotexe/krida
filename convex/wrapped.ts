@@ -4,6 +4,7 @@ import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
+import { isPreview } from "./preview";
 import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
 import { mapLimit } from "../shared/tmdb";
@@ -82,6 +83,7 @@ export const computeAll = internalAction({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
+    if (isPreview()) return null;
     const profiles: { _id: Id<"profiles"> }[] = await ctx.runQuery(internal.wrapped.profiles, {});
     for (const [i, p] of profiles.entries()) await ctx.scheduler.runAfter(i * 60_000, internal.wrapped.compute, { profileId: p._id });
     return null;

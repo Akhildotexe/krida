@@ -29,3 +29,15 @@ test("preview setup cannot seed production or a deployment without a password", 
   await expect(t.mutation(internal.preview.seed, {})).rejects.toThrow("Set KRIDA_PREVIEW_PASSWORD");
   expect(await t.query(api.profiles.list, {})).toEqual([]);
 });
+
+test("nightly stats schedule one job per profile, except on previews", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.profiles.add, { name: "Stats-QA", hue: 145, password: "pw" });
+  const scheduled = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((job) => job.name));
+  vi.stubEnv("KRIDA_PREVIEW", "true");
+  await t.action(internal.wrapped.computeAll, {});
+  expect(await scheduled()).toEqual([]);
+  vi.stubEnv("KRIDA_PREVIEW", "false");
+  await t.action(internal.wrapped.computeAll, {});
+  expect(await scheduled()).toEqual(["wrapped:compute"]);
+});

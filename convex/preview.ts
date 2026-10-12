@@ -5,7 +5,7 @@ import { hashPassword, randomHex } from "./lib/auth";
 // Convex modules are also imported by the frontend's typecheck.
 declare const process: { env: Record<string, string | undefined> };
 
-/** Branch previews share production's provider keys, so they skip background work nobody looks at. */
+/** Branch previews share production's provider keys, so the nightly stats job (`wrapped.computeAll`) skips them. */
 export const isPreview = () => process.env.KRIDA_PREVIEW === "true";
 
 /** Fresh previews have their own profiles, without copying either friend's account or history. */

@@ -4,6 +4,7 @@ import { internalMutation, mutation } from "./functions";
 import { prefsValidator } from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { assertSafeTarget } from "./lib/deployment";
 import { mergePrefs, prefsPatchValidator } from "./lib/prefs";
 import {
   hashPassword,
@@ -250,8 +251,9 @@ export const seed = internalMutation({
 });
 
 export const resetPassword = internalMutation({
-  args: { name: v.string(), password: v.string() },
-  handler: async (ctx, { name, password }) => {
+  args: { name: v.string(), password: v.string(), confirmProd: v.optional(v.boolean()) },
+  handler: async (ctx, { name, password, confirmProd }) => {
+    assertSafeTarget("profiles:resetPassword", confirmProd);
     const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
     if (!profile) throw new Error("No such profile");
     const salt = randomHex(16);
@@ -285,8 +287,9 @@ export const add = internalMutation({
 
 /** Removes a profile and everything that belongs only to it (from the CLI). */
 export const remove = internalMutation({
-  args: { name: v.string() },
-  handler: async (ctx, { name }) => {
+  args: { name: v.string(), confirmProd: v.optional(v.boolean()) },
+  handler: async (ctx, { name, confirmProd }) => {
+    assertSafeTarget("profiles:remove", confirmProd);
     const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
     if (!profile) throw new Error("No such profile");
     await removeProfile(ctx, profile._id);
