@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Link, useLocation } from "react-router";
 import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../lib/cinemeta";
+import { useBlurOnLeave } from "../../lib/keyboard";
 import { Art } from "../artwork";
 import { Button, cx } from "../ui";
 import { activeFilters, ERAS, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../../lib/library";
@@ -16,6 +17,7 @@ const toolbar = "h-11 rounded-full ring-1 ring-line ring-inset";
 
 export function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
+  useBlurOnLeave(ref);
   return (
     <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
       <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[18px] text-fg-faint" />
