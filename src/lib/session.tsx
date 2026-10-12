@@ -5,9 +5,10 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
+import { forgetSynced } from "./sync";
 
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
-const KEY = onProduction ? "krida.session.production" : "krida.session";
+export const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
 
 export type Me = {
   _id: Id<"profiles">;
@@ -39,15 +40,16 @@ type Session = {
 const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(() => localStorage.getItem(KEY));
+  const [token, setTokenState] = useState<string | null>(() => localStorage.getItem(SESSION_KEY));
   const me = useQuery(api.profiles.me, token ? { token } : "skip");
   const signOutMutation = useMutation(api.profiles.signOut);
 
   const setToken = useCallback((next: string | null) => {
-    if (next) localStorage.setItem(KEY, next);
+    if (next) localStorage.setItem(SESSION_KEY, next);
     else {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(SESSION_KEY);
       forgetStored();
+      void forgetSynced();
     }
     setTokenState(next);
   }, []);

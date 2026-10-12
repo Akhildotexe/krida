@@ -77,6 +77,24 @@ export const recItemValidator = v.object({
   trailer: v.optional(v.string()),
 });
 
+/** The title a "Because you watched" row grows from, shown as the row's first tile. */
+export const seedValidator = v.object({
+  id: v.string(), name: v.string(), loved: v.boolean(), type: v.optional(v.union(v.literal("movie"), v.literal("series"))), poster: v.optional(v.string()),
+});
+
+const kindValidator = v.union(v.literal("movie"), v.literal("series"));
+
+/** A profile's taste as the recommender reads it (shared/taste.ts), worked out in its browser. */
+export const tasteValidator = v.object({
+  seeds: v.array(v.object({
+    id: v.string(), type: kindValidator, weight: v.number(), seen: v.boolean(), loved: v.boolean(),
+    name: v.optional(v.string()), imdb: v.optional(v.string()),
+  })),
+  exclude: v.array(v.string()),
+  disliked: v.array(v.object({ id: v.string(), type: kindValidator })),
+  seenFranchises: v.array(v.string()),
+});
+
 export const ratingsValidator = v.object({
   score: v.optional(v.number()),
   imdb: v.optional(v.number()),
@@ -212,13 +230,22 @@ export default defineSchema({
     kind: v.union(v.literal("picks"), v.literal("because"), v.literal("together"), v.literal("taste")),
     title: v.string(),
     seedId: v.optional(v.string()),
+    seed: v.optional(seedValidator),
     genres: v.optional(v.array(v.string())),
     // On the taste row: the languages this profile watches most ("anime" for anime), best first.
     langs: v.optional(v.array(v.string())),
     items: v.array(recItemValidator),
     order: v.number(),
     computedAt: v.number(),
+    // On the taste row (always order 0): the digest of the taste these rows were computed from (shared/taste.ts), and
+    // of the others' tastes the "For you and…" rows used.
+    digest: v.optional(v.string()),
+    othersDigest: v.optional(v.string()),
   }).index("by_profile", ["profileId", "order"]),
+
+  // Each profile's taste from its last recompute, for the "For you and…" rows of the others.
+  tastes: defineTable({ profileId: v.id("profiles"), taste: tasteValidator, digest: v.string(), at: v.number() })
+    .index("by_profile", ["profileId"]),
 
   // Ratings and ids for a title from MDBList and TMDB, and the titles TMDB says its fans also liked.
   titleInfo: defineTable({
@@ -371,6 +398,15 @@ export default defineSchema({
     .index("by_status", ["profileId", "status"])
     .index("by_profile_external", ["profileId", "source", "externalId"]),
 
+  // Which of a profile's rows changed when (one row per document, moved forward on each change), so each browser
+  // fetches only what changed since it last looked (convex/sync.ts). Kept 30 days.
+  changes: defineTable({ profileId: v.id("profiles"), table: v.string(), docId: v.string(), at: v.number() })
+    .index("by_profile_at", ["profileId", "at"])
+    .index("by_doc", ["docId"])
+    .index("by_at", ["at"]),
+  // The newest change forgotten per profile: a copy from before it can't catch up by pulling.
+  syncFloors: defineTable({ profileId: v.id("profiles"), at: v.number() }).index("by_profile", ["profileId"]),
+
   sessions: defineTable({
     profileId: v.id("profiles"),
     tokenHash: v.string(),
@@ -406,10 +442,13 @@ export default defineSchema({
     .index("by_profile_video", ["profileId", "media.videoId"])
     .index("by_profile_imdb", ["profileId", "media.imdbId", "updatedAt"]),
 
-  // Raw addon results stay on the server: their URLs carry account credentials.
+  // Raw addon results stay on the server: their URLs carry account credentials. The list itself (about 120 KB, mostly
+  // playback URLs) is a file in Convex's storage, so checking and reading it costs no database reads.
   sourceLists: defineTable({
     key: v.string(),
-    items: v.array(
+    file: v.optional(v.id("_storage")),
+    // Lists saved before files: dropped within two days by the sweep.
+    items: v.optional(v.array(
       v.object({
         url: v.string(),
         name: v.string(),
@@ -417,7 +456,7 @@ export default defineSchema({
         filename: v.optional(v.string()),
         size: v.optional(v.number()),
       }),
-    ),
+    )),
     fetchedAt: v.number(),
   }).index("by_key", ["key"]).index("by_fetchedAt", ["fetchedAt"]),
 

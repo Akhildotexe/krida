@@ -2,6 +2,8 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import { historyOf } from "../src/lib/rows";
+import { tasteOf } from "../shared/taste";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { enqueue } from "../convex/simkl";
@@ -271,18 +273,16 @@ describe("ratings", () => {
     expect(next.isDone).toBe(true);
   });
 
-  test("rating several titles books one recommendation refresh", async () => {
+  test("rating several titles books no server work, and notes each score once for the browser's copy", async () => {
     const { t, profileId } = await fixture();
     for (let i = 0; i < 10; i++) {
       await t.mutation(api.feedback.set, { token, item: { ...movie, id: `tt${i + 1000000}` }, value: "up" });
     }
-    // The booking lives in its own row, so the profile (read by every query) isn't rewritten.
-    const profile = await t.run(async (ctx) => await ctx.db.get(profileId));
-    expect(profile?.recsJobId).toBeUndefined();
-    const booking = await t.run(async (ctx) => await ctx.db.query("jobs").collect());
-    expect(booking).toHaveLength(1);
+    // Picks are worked out from the browser's copy (lib/recsRefresh.ts), so nothing is scheduled for them here.
     const jobs = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
-    expect(jobs.filter((j) => j.name.includes("recs") && j.state.kind === "pending")).toHaveLength(1);
+    expect(jobs.filter((j) => j.name.includes("recs"))).toEqual([]);
+    const changes = await t.run(async (ctx) => await ctx.db.query("changes").collect());
+    expect(changes.filter((c) => c.table === "feedback" && c.profileId === profileId)).toHaveLength(10);
   });
 
   test("Like on a new movie goes to Simkl; Not for me on a new title stays local", async () => {
@@ -409,8 +409,16 @@ describe("ratings", () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ rating: 10 });
     await t.mutation(api.feedback.set, { token, item: movie, value: null });
-    const history = await t.query(internal.recs.history, { profileId });
-    expect(history.feedback).toMatchObject([{ value: null }]);
+    // The browser's taste (shared/taste.ts) reads the same rows its synced copy holds.
+    const tables = await t.run(async (ctx) => {
+      const all = async <T extends "tracked" | "viewing" | "library" | "feedback" | "partRatings" | "unwatched" | "progress">(table: T) =>
+        (await ctx.db.query(table).collect()).filter((r) => r.profileId === profileId);
+      return { tracked: await all("tracked"), viewing: await all("viewing"), library: await all("library"), feedback: await all("feedback"),
+        partRatings: await all("partRatings"), unwatched: await all("unwatched"), progress: await all("progress") };
+    });
+    const history = historyOf(tables);
+    expect(history.feedback).toMatchObject([{ id: movie.id, score: null }]);
+    expect(tasteOf(history, now).seeds.find((s) => s.id === movie.id)?.loved).toBe(false);
     expect(await t.query(api.feedback.summary, { token })).toMatchObject({ love: 0, up: 0, down: 0 });
     expect(await t.query(api.feedback.starter, { token })).toMatchObject({ rated: 0, fromHistory: 1 });
     expect(await t.query(api.feedback.mine, { token, source: "krida", paginationOpts: { cursor: null, numItems: 200 } }))

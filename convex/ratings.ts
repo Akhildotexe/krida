@@ -1,7 +1,7 @@
-import { bookRecs } from "./lib/recsJob";
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { bandOf, scoreOf } from "./lib/ratings";
 import { enqueue } from "./simkl";
@@ -58,7 +58,6 @@ export const save = mutation({
     else if (rating !== undefined && rating !== null && season === undefined && title.type === "movie" && !viewing &&
       tracked?.status !== "completed")
       await changeStatus(ctx, me, title, "completed");
-    await bookRecs(ctx);
     return null;
   },
 });

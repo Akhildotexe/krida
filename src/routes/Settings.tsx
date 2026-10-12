@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
@@ -14,6 +14,8 @@ import { useHome } from "../lib/useHome";
 import { useSolidSurfaces } from "../lib/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../lib/fullscreen";
 import { simklRedirectUri } from "./ConnectSimkl";
+import { scoreOf } from "../../convex/lib/ratings";
+import { useTables } from "../lib/sync";
 
 const HUES: { hue: number; name: string }[] = [
   { hue: 28, name: "Orange" },
@@ -170,7 +172,16 @@ function ago(at: number) {
 /** This profile's Simkl account: connect, see what came in, keep it in sync, or let it go. */
 function SimklConnection() {
   const { token } = useAuthed();
-  const status = useQuery(api.simkl.status, { token });
+  const connection = useQuery(api.simkl.syncState, { token });
+  const tracked = useTables()?.tracked;
+  // What the imported library holds, counted from this profile's synced copy.
+  const status = useMemo(() => connection && tracked ? {
+    ...connection,
+    titles: tracked.length,
+    watched: tracked.filter((r) => r.status === "completed" || r.status === "watching").length,
+    rated: tracked.filter((r) => r.rating !== undefined).length,
+    planned: tracked.filter((r) => r.status === "plantowatch").length,
+  } : connection === null ? null : undefined, [connection, tracked]);
   const start = useMutation(api.simkl.start);
   const syncNow = useMutation(api.simkl.syncNow);
   const setWriteBack = useMutation(api.simkl.setWriteBack);
@@ -371,8 +382,11 @@ function HomeRows() {
 
 /** Your own ratings: how many, and a way to rate more. */
 function Ratings() {
-  const { token } = useAuthed();
-  const summary = useQuery(api.feedback.summary, { token });
+  const t = useTables();
+  const [feedback, tracked] = [t?.feedback, t?.tracked];
+  const summary = useMemo(() => feedback && tracked
+    ? { rated: feedback.filter((f) => scoreOf(f) !== null).length, onSimkl: tracked.filter((r) => r.rating !== undefined).length }
+    : undefined, [feedback, tracked]);
   const total = summary?.rated ?? 0;
   const parts = summary
     ? [

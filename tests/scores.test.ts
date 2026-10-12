@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseRating, publicScores } from "../src/lib/scores";
-import { mdbBatch } from "../convex/lib/mdblist";
+import { mdbBatch } from "../shared/mdblist";
 
 describe("publicScores", () => {
   test("formats each source the way it shows itself, in a fixed order", () => {

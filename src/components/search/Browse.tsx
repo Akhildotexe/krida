@@ -1,10 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useQuery } from "convex-helpers/react/cache/hooks";
 import { CaretDownIcon, CheckIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
-import { api } from "../../../convex/_generated/api";
-import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../convex/lib/tags";
-import { useAuthed } from "../../lib/session";
+import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../shared/tags";
+import { useCatalogRows } from "../../lib/api";
 import { art } from "../../lib/cinemeta";
 import { Art } from "../artwork";
 import { cx } from "../ui";
@@ -177,8 +175,7 @@ export function BrowseAll({ onEdit }: { onEdit: Edit }) {
 
 /** TMDB's trending movies and shows, interleaved, as a short ranked list. */
 function Trending() {
-  const { token } = useAuthed();
-  const home = useQuery(api.catalogs.rows, { token });
+  const home = useCatalogRows();
   const items = useMemo(() => {
     const rows = (home?.rows ?? []).filter((r) => r.key.startsWith("tmdb:trending:"));
     const out: (typeof rows)[number]["items"] = [];
@@ -186,7 +183,7 @@ function Trending() {
       for (const row of rows) if (row.items[i] && out.length < 10 && !out.some((x) => x.id === row.items[i].id)) out.push(row.items[i]);
     return out;
   }, [home]);
-  if (home && items.length === 0) return null;
+  if (home !== undefined && items.length === 0) return null;
   const list = "grid md:grid-flow-col md:grid-cols-2 md:grid-rows-5 md:gap-x-10";
   return (
     <section aria-labelledby="browse-trending" className="flex flex-col gap-3">

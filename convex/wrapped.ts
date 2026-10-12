@@ -1,11 +1,12 @@
 import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
+import { internalAction, internalQuery, query, type ActionCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
 import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
-import { mapLimit } from "./lib/tmdb";
+import { mapLimit } from "../shared/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
@@ -70,12 +71,18 @@ export const refreshSoon = mutation({
   },
 });
 
+/** Every lasting profile (not a party guest's). */
+export const profiles = internalQuery({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("profiles").collect()).filter((p) => p.expiresAt === undefined).map((p) => ({ _id: p._id, name: p.name })),
+});
+
 /** Nightly, for everyone, spread out so the addon lookups don't all land at once. */
 export const computeAll = internalAction({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
-    const profiles: { _id: Id<"profiles"> }[] = await ctx.runQuery(internal.recs.profiles, {});
+    const profiles: { _id: Id<"profiles"> }[] = await ctx.runQuery(internal.wrapped.profiles, {});
     for (const [i, p] of profiles.entries()) await ctx.scheduler.runAfter(i * 60_000, internal.wrapped.compute, { profileId: p._id });
     return null;
   },

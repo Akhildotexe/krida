@@ -1,6 +1,6 @@
-import { bookRecs } from "./lib/recsJob";
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { mediaValidator } from "./schema";
 import { enqueue } from "./simkl";
@@ -46,10 +46,6 @@ export const save = mutation({
     } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
       // A movie stays on My list and the Simkl watchlist: Simkl has no Watching for movies.
       await changeStatus(ctx, profile, item, "watching");
-    // Starting or finishing something changes what we'd recommend.
-    if (!existing || (finished && !existing.finished)) {
-      await bookRecs(ctx);
-    }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     // A movie has no episodes to number, so it goes to Simkl as the entry it's tracked as.
     if (finished && !existing?.finished && !rewatching)
@@ -131,7 +127,6 @@ export const mark = mutation({
       if (tracked && drop.size) await ctx.db.patch(tracked._id, withoutEpisodes(tracked, drop));
     }
     await invalidateStats(ctx, profile._id);
-    await bookRecs(ctx);
     return null;
   },
 });

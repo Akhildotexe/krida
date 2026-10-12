@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalAction, internalMutation, mutation, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { action, internalAction, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
 import { fetchSources, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
@@ -36,12 +37,13 @@ const fetching = (status: Status, now: number) => !!status?.fetchingSince && now
  */
 export const claimList = internalMutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }): Promise<{ items: RawSource[] } | { wait: true } | { claimedAt: number }> => {
+  handler: async (ctx, { key }): Promise<{ file: Id<"_storage"> } | { items: RawSource[] } | { wait: true } | { claimedAt: number }> => {
     const now = Date.now();
     const status = await statusOf(ctx, key);
     if (fresh(status, now)) {
       const list = await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", key)).first();
-      if (list) return { items: list.items };
+      if (list?.file) return { file: list.file };
+      if (list?.items) return { items: list.items };
     }
     if (fetching(status, now)) return { wait: true };
     if (status) await ctx.db.patch(status._id, { fetchingSince: now });
@@ -59,27 +61,23 @@ export const releaseList = internalMutation({
   },
 });
 
+/** Drops a list and its file. */
+async function dropList(ctx: MutationCtx, list: Doc<"sourceLists">) {
+  if (list.file) await ctx.storage.delete(list.file);
+  await ctx.db.delete(list._id);
+}
+
+/** Keeps a list fetched just now (its file already stored), replacing the one before. */
 export const putList = internalMutation({
-  args: {
-    key: v.string(),
-    items: v.array(
-      v.object({
-        url: v.string(),
-        name: v.string(),
-        description: v.string(),
-        filename: v.optional(v.string()),
-        size: v.optional(v.number()),
-      }),
-    ),
-  },
-  handler: async (ctx, { key, items }) => {
+  args: { key: v.string(), file: v.id("_storage") },
+  handler: async (ctx, { key, file }) => {
     const existing = await ctx.db
       .query("sourceLists")
       .withIndex("by_key", (q) => q.eq("key", key))
       .collect();
-    for (const e of existing) await ctx.db.delete(e._id);
+    for (const e of existing) await dropList(ctx, e);
     const now = Date.now();
-    await ctx.db.insert("sourceLists", { key, items, fetchedAt: now });
+    await ctx.db.insert("sourceLists", { key, file, fetchedAt: now });
     const status = await statusOf(ctx, key);
     if (status) await ctx.db.patch(status._id, { fetchedAt: now, fetchingSince: undefined });
     else await ctx.db.insert("sourceFetches", { key, fetchedAt: now });
@@ -96,7 +94,7 @@ export const sweep = internalMutation({
       .withIndex("by_fetchedAt", (q) => q.lt("fetchedAt", now - KEEP_MS))
       .take(SWEEP_BATCH);
     for (const list of old) {
-      await ctx.db.delete(list._id);
+      await dropList(ctx, list);
       const status = await statusOf(ctx, list.key);
       if (status && !fetching(status, now)) await ctx.db.delete(status._id);
     }
@@ -114,9 +112,17 @@ export async function loadSources(
 ): Promise<RawSource[]> {
   const key = listKey(type, videoId);
   let claimedAt: number | undefined;
+  let gone = 0;
   while (!force) {
     const claim = await ctx.runMutation(internal.sources.claimList, { key });
     if ("items" in claim) return claim.items;
+    if ("file" in claim) {
+      const blob = await ctx.storage.get(claim.file);
+      if (blob) return JSON.parse(await blob.text()) as RawSource[];
+      // Replaced a moment ago: ask again, which finds the new one (or, past a few tries, fetch it ourselves).
+      if (++gone >= 3) break;
+      continue;
+    }
     if ("claimedAt" in claim) {
       claimedAt = claim.claimedAt;
       break;
@@ -125,7 +131,8 @@ export async function loadSources(
   }
   try {
     const items = await fetchSources(type, videoId);
-    await ctx.runMutation(internal.sources.putList, { key, items });
+    const file = await ctx.storage.store(new Blob([JSON.stringify(items)], { type: "application/json" }));
+    await ctx.runMutation(internal.sources.putList, { key, file });
     return items;
   } catch (error) {
     if (claimedAt !== undefined) await ctx.runMutation(internal.sources.releaseList, { key, claimedAt });

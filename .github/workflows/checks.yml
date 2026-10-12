@@ -23,7 +23,7 @@ jobs:
       - run: npm run build
       - run: npx --no-install tsc -p convex/tsconfig.json --noEmit
       - run: npx --no-install tsc -p tsconfig.test.json --noEmit
-      - run: npx --no-install oxlint src convex
+      - run: npx --no-install oxlint src convex server api shared
       - run: npm test
       - run: node scripts/vercel-build.test.mjs
       - run: node scripts/delete-convex-preview.test.mjs

@@ -96,33 +96,6 @@ describe("Simkl status", () => {
   });
 });
 
-describe("recommendation refreshes", () => {
-  const rate = (t: Awaited<ReturnType<typeof fixture>>["t"], id: string, rating: number) =>
-    t.mutation(api.ratings.save, { token, item: { id, type: "movie", name: id }, rating });
-
-  test("a burst of changes books one run, a minute after the last", async () => {
-    const { t, jobs } = await fixture();
-    for (let i = 0; i < 5; i++) {
-      await rate(t, `tt400000${i}`, 7);
-      vi.setSystemTime(Date.now() + 20_000);
-    }
-    const pending = await jobs("recs:computeAll");
-    expect(pending).toHaveLength(1);
-    expect(pending[0].scheduledTime).toBe(now + 4 * 20_000 + 60_000);
-  });
-
-  test("changes that never stop still get a run within ten minutes", async () => {
-    const { t, jobs } = await fixture();
-    for (let i = 0; i < 40; i++) {
-      await rate(t, `tt5${String(i).padStart(6, "0")}`, 7);
-      vi.setSystemTime(Date.now() + 30_000);
-    }
-    const pending = await jobs("recs:computeAll");
-    expect(pending).toHaveLength(1);
-    expect(pending[0].scheduledTime).toBe(now + 10 * 60_000);
-  });
-});
-
 describe("stats", () => {
   async function withStats() {
     const f = await fixture();

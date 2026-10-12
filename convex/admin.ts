@@ -1,4 +1,4 @@
-import { internalMutation } from "./_generated/server";
+import { internalMutation } from "./functions";
 
 /** Clears watch activity (rooms, chat, invites, progress, saved lists, sessions). Profiles stay. */
 export const resetActivity = internalMutation({
@@ -8,7 +8,10 @@ export const resetActivity = internalMutation({
     const counts: Record<string, number> = {};
     for (const table of tables) {
       const rows = await ctx.db.query(table).collect();
-      for (const r of rows) await ctx.db.delete(r._id);
+      for (const r of rows) {
+        if ("file" in r && r.file) await ctx.storage.delete(r.file);
+        await ctx.db.delete(r._id);
+      }
       counts[table] = rows.length;
     }
     return counts;

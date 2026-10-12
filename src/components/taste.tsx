@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { useConvex } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
+import { starter } from "../lib/api";
+import { starterBatch, type StarterBatch, type StarterItem } from "../lib/starter";
+import { useOwnRows, useSimklRows } from "../lib/rows";
 import { WATCH_STATUSES } from "../lib/watchStatus";
 import { scoreLabels } from "../lib/scores";
 import { art, getMeta, useAsync } from "../lib/cinemeta";
@@ -341,20 +342,23 @@ export function StarterSheet({ open, onClose }: { open: boolean; onClose: () => 
 }
 
 /**
- * Keep the opening batch until dismissal so saving never moves another card under the pointer. It's fetched once,
- * not subscribed to: each score would otherwise re-read the whole Simkl history to build a list nobody looks at.
+ * Keep the opening batch until dismissal so saving never moves another card under the pointer. It's built once, from the
+ * profile's synced rows and the well-known titles from /api/starter.
  */
 function StarterSession({ onClose }: { onClose: () => void }) {
-  const { token } = useAuthed();
-  const convex = useConvex();
-  const [data, setData] = useState<FunctionReturnType<typeof api.feedback.starter>>();
+  const simkl = useSimklRows();
+  const own = useOwnRows();
+  const [popular, setPopular] = useState<StarterItem[]>();
+  const [data, setData] = useState<StarterBatch>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
-    convex.query(api.feedback.starter, { token }).then((batch) => current && setData(batch), () => current && setFailed(true));
+    starter().then((r) => current && setPopular(r.items.map((x) => ({ ...x, rating: null }))), () => current && setFailed(true));
     return () => { current = false; };
-  }, [convex, token, attempt]);
+  }, [attempt]);
+  // Frozen the moment everything it needs is here.
+  if (!data && simkl && own && popular) setData(starterBatch(simkl, own, popular));
   const rate = useRate();
   const [local, setLocal] = useState<Record<string, number | null>>({});
   const [search, setSearch] = useState("");

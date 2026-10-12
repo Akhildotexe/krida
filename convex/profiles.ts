@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalQuery, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { prefsValidator } from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -301,6 +302,7 @@ async function removeProfile(ctx: MutationCtx, id: Id<"profiles">) {
     ...(await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
     ...(await ctx.db.query("partRatings").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
     ...(await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
+    ...(await ctx.db.query("tastes").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
     ...(await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
     ...(await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
     ...(await ctx.db.query("syncOutbox").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
@@ -309,5 +311,7 @@ async function removeProfile(ctx: MutationCtx, id: Id<"profiles">) {
     ...(await ctx.db.query("roomMembers").withIndex("by_profile", (q) => q.eq("profileId", id)).collect()),
   ];
   for (const doc of owned) await ctx.db.delete(doc._id);
+  // Last: deleting its rows above noted those changes too.
+  for (const doc of await ctx.db.query("changes").withIndex("by_profile_at", (q) => q.eq("profileId", id)).collect()) await ctx.db.delete(doc._id);
   await ctx.db.delete(id);
 }

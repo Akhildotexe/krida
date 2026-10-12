@@ -2,16 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { CaretDownIcon, CheckIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
+import type { SearchOut } from "../../lib/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "../../lib/party";
 import { art, getMeta, useAsync } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { mediaFor, usePlay } from "../../lib/play";
 import { useWatchStatus } from "../../lib/mine";
+import { useMovieProgress } from "../../lib/rows";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../../lib/ambient";
 import { useTitleTrailer } from "../../lib/trailerSources";
 import { useWarmRow } from "../../lib/warmRow";
@@ -27,7 +28,7 @@ import { Button, cx, IconButton } from "../ui";
 import { statusLabel, type WatchStatus } from "../../lib/watchStatus";
 import { playPlan } from "./playPlan";
 
-export type Found = FunctionReturnType<typeof api.titles.search>;
+export type Found = SearchOut;
 export type Result = Found["results"][number];
 type Person = NonNullable<Found["person"]>;
 
@@ -59,6 +60,7 @@ const GAP = 16;
 /** A result's poster; in the grid it takes the column's width (`--card`). */
 export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; width?: string }) {
   const status = useWatchStatus(m.id);
+  const progress = useMovieProgress(m.id, m.type);
   const startTitle = useStartTitle();
   const target = useTitleTarget();
   return (
@@ -67,7 +69,7 @@ export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; wi
       subtitle={resultSubtitle(m)}
       score={{ rating: m.rating, ratingSource: "tmdb" }}
       badge={status ? <WatchBadge status={status} /> : undefined}
-      progress={m.progress}
+      progress={progress}
       actions={<CardActions item={m} />}
       onPlay={() => startTitle(m)}
       playMedia={async () => (await target(m)).media}

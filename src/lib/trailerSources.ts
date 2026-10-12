@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useConvex, type ConvexReactClient } from "convex/react";
-import { api } from "../../convex/_generated/api";
+import { trailers } from "./api";
 import { getMeta, useAsync, type MediaType } from "./cinemeta";
-import { useSession } from "./session";
 import { trailerIds } from "./trailers";
 import type { TrailerSource } from "./trailerPlayer";
 
@@ -10,7 +8,7 @@ type TrailerFile = { height: number; url: string };
 
 // Asked again this soon when IMDb didn't answer (it failed), rather than never for the visit.
 const RETRY_MS = 10 * 60_000;
-// The most one request asks about (`trailers.imdb` takes 30).
+// The most one request asks about (/api/trailers takes 30).
 const PER_REQUEST = 30;
 const NONE: TrailerFile[] = [];
 
@@ -20,9 +18,10 @@ let batch: Map<string, (files: TrailerFile[]) => void> | null = null;
 
 /**
  * A title's IMDb trailer files (none when it has no trailer or IMDb can't be reached), kept until their links
- * expire. Titles asked for in the same moment (a row coming into reach) go in one request.
+ * expire. Titles asked for in the same moment (a row coming into reach) go in one request. Asking ahead of time
+ * means a trailer is known before its poster is rested on.
  */
-function imdbTrailer(convex: ConvexReactClient, token: string, id: string): Promise<TrailerFile[]> {
+export function askImdb(id: string): Promise<TrailerFile[]> {
   const hit = known.get(id);
   if (hit && hit.expires > Date.now()) return Promise.resolve(hit.files);
   let ask = asking.get(id);
@@ -32,7 +31,7 @@ function imdbTrailer(convex: ConvexReactClient, token: string, id: string): Prom
         const waiting = (batch = new Map());
         setTimeout(() => {
           batch = null;
-          void send(convex, token, waiting);
+          void send(waiting);
         });
       }
       batch.set(id, resolve);
@@ -42,11 +41,11 @@ function imdbTrailer(convex: ConvexReactClient, token: string, id: string): Prom
   return ask;
 }
 
-async function send(convex: ConvexReactClient, token: string, waiting: Map<string, (files: TrailerFile[]) => void>) {
+async function send(waiting: Map<string, (files: TrailerFile[]) => void>) {
   const ids = [...waiting.keys()];
   const parts = [];
   for (let i = 0; i < ids.length; i += PER_REQUEST) parts.push(ids.slice(i, i + PER_REQUEST));
-  const found = (await Promise.all(parts.map((part) => convex.action(api.trailers.imdb, { token, ids: part }).catch(() => [])))).flat();
+  const found = (await Promise.all(parts.map((part) => trailers(part).catch(() => [])))).flat();
   for (const t of found) known.set(t.id, { files: t.files, expires: t.expires });
   const answered = new Set(found.map((t) => t.id));
   for (const [id, resolve] of waiting) {
@@ -56,26 +55,17 @@ async function send(convex: ConvexReactClient, token: string, waiting: Map<strin
   }
 }
 
-/** Asks IMDb about a title ahead of time, so its trailer is known before its poster is rested on. */
-export function useAskImdb() {
-  const convex = useConvex();
-  const { token } = useSession();
-  return (id: string) => (token ? imdbTrailer(convex, token, id) : Promise.resolve(NONE));
-}
-
 /** IMDb's trailer files for a title: none when it has none (`imdbId` null), undefined until known. */
 function useImdbFiles(imdbId: string | null | undefined) {
-  const convex = useConvex();
-  const { token } = useSession();
   const [answer, setAnswer] = useState<{ id: string; files: TrailerFile[] }>();
   useEffect(() => {
-    if (!imdbId || !token) return;
+    if (!imdbId) return;
     let alive = true;
-    void imdbTrailer(convex, token, imdbId).then((files) => alive && setAnswer({ id: imdbId, files }));
+    void askImdb(imdbId).then((files) => alive && setAnswer({ id: imdbId, files }));
     return () => {
       alive = false;
     };
-  }, [convex, token, imdbId]);
+  }, [imdbId]);
   return imdbId === null ? NONE : answer && answer.id === imdbId ? answer.files : undefined;
 }
 

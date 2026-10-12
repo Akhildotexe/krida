@@ -1,7 +1,7 @@
-import { bookRecs } from "./lib/recsJob";
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { enqueue, isStatusChoice, listChangePending, statusOffWatchlist } from "./simkl";
 import { internal } from "./_generated/api";
@@ -64,7 +64,6 @@ export const setStatus = mutation({
     const me = await requireProfile(ctx, token);
     if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
     await changeStatus(ctx, me, await canonicalTitle(ctx, me._id, item), state);
-    await bookRecs(ctx);
     return null;
   },
 });
@@ -234,7 +233,6 @@ export const toggle = mutation({
         }
       }
     }
-    if (saved !== rows.length > 0) await bookRecs(ctx);
     // When it was added, for Undo.
     return !saved && rows.length > 0 ? Math.min(...rows.map((r) => r.addedAt)) : null;
   },
@@ -481,7 +479,6 @@ export const unwatchWarnings = query({
 
 async function refreshPicks(ctx: MutationCtx, me: Doc<"profiles">) {
   await invalidateStats(ctx, me._id);
-  await bookRecs(ctx);
 }
 
 /** "I didn't watch this": out of Watched, stats, ratings and picks, and out of Simkl's history if write-back is on. */

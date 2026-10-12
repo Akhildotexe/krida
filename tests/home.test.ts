@@ -1,12 +1,17 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
-import { api, internal } from "../convex/_generated/api";
+import { describe, expect, test, vi } from "vitest";
+import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { cultureOf, togetherReason, type Seed } from "../convex/recs";
-import type { CatalogItem } from "../convex/catalogs";
+import { togetherReason, type Seed } from "../server/recs";
+import { cultureOf } from "../server/score";
+import type { CatalogItem } from "../server/meta";
+import type { ShownRow } from "../server/catalogs";
 import { updatedLabel } from "../src/lib/homeRows";
+import { homeRows } from "../src/lib/useHome";
+
+vi.mock("../src/lib/sync", () => ({ useTables: vi.fn() }));
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const token = "home-session";
@@ -17,99 +22,103 @@ const item = (id: string, name = id): CatalogItem => ({
 const items = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `tt000000${i}`, type: "movie" as const, name: `Title ${i}`, genres: ["Drama"] }));
 const prefs = { audioLang: "en", sounds: false };
+const taste = { seeds: [{ id: "tt1", type: "movie" as const, weight: 1, seen: true, loved: true }], exclude: ["tt1"], disliked: [], seenFranchises: [] };
 
 async function fixture() {
   const t = convexTest(schema, modules);
-  await t.run(async (ctx) => {
+  const ids = await t.run(async (ctx) => {
     const me = await ctx.db.insert("profiles", {
       name: "Kausthubh", hue: 60, passwordHash: "unused", salt: "unused", order: 0, failedAttempts: 0, prefs,
     });
-    await ctx.db.insert("profiles", {
+    const friend = await ctx.db.insert("profiles", {
       name: "Sahir", hue: 205, passwordHash: "unused", salt: "unused", order: 1, failedAttempts: 0, prefs,
     });
     await ctx.db.insert("sessions", { profileId: me, tokenHash: await sha256(token), createdAt: now });
-    const rec = { profileId: me, items: items(6), computedAt: now };
-    await ctx.db.insert("recs", { ...rec, kind: "picks", title: "Top picks for you", order: 0 });
-    await ctx.db.insert("recs", { ...rec, kind: "because", title: "Because you loved Dune: Part Two", seedId: "tt15239678", order: 1 });
-    await ctx.db.insert("recs", { ...rec, kind: "because", title: "Because you watched Frieren", seedId: "kitsu:46474", order: 2 });
-    await ctx.db.insert("recs", { ...rec, kind: "together", title: "For you and Sahir", order: 3 });
-    await ctx.db.insert("metaCache", {
-      item: { ...item("tt15239678", "Dune: Part Two"), poster: "https://example.com/dune.jpg" }, fetchedAt: now,
-    });
-    await ctx.db.insert("catalogCache", {
-      key: "aio:netflix-top10:series", title: "Top 10", type: "series", source: "aio",
-      items: Array.from({ length: 10 }, (_, i) => item(`tt100000${i}`)), fetchedAt: now - 3_600_000,
-    });
+    await ctx.db.insert("sessions", { profileId: friend, tokenHash: await sha256("friend"), createdAt: now });
+    return { me, friend };
   });
-  return t;
+  return { t, ...ids };
 }
 
-describe("home rows", () => {
+const rows = [
+  { kind: "taste" as const, title: "Taste", genres: ["Drama", "Comedy"], items: [] },
+  { kind: "picks" as const, title: "Top picks for you", items: items(6) },
+  { kind: "because" as const, title: "Because you loved Dune: Part Two", seedId: "tt15239678", items: items(6),
+    seed: { id: "tt15239678", name: "Dune: Part Two", loved: true, type: "movie" as const, poster: "https://example.com/dune.jpg" } },
+  { kind: "because" as const, title: "Because you watched Frieren", seedId: "kitsu:46474", items: items(6),
+    seed: { id: "kitsu:46474", name: "Frieren", loved: false } },
+  { kind: "together" as const, title: "For you and Sahir", items: items(6) },
+];
+
+describe("personal rows", () => {
   test("rows say why they exist, with optional fields only where they apply", async () => {
-    const t = await fixture();
-    const home = await t.query(api.catalogs.home, { token });
-    const row = (key: string) => home.rows.find((r) => r.key === key)!;
+    const { t } = await fixture();
+    await t.mutation(api.recs.save, { token, rows, taste, digest: "a" });
+    const personal = await t.query(api.recs.rows, { token });
+    const row = (key: string) => personal.rows.find((r) => r.key === key)!;
 
     expect(row("picks").subtitle).toBe("From what you watch and rate");
     expect(row("together")).toMatchObject({
       subtitle: "From what you both watch and rate",
       people: [{ name: "Kausthubh", hue: 60 }, { name: "Sahir", hue: 205 }],
     });
-    // The seed's name comes from the row title; its poster and type from the cached meta when there is one.
-    expect(row("because:1").seed).toEqual({
-      id: "tt15239678", name: "Dune: Part Two", loved: true, type: "movie", poster: "https://example.com/dune.jpg",
-    });
-    expect(row("because:2").seed).toEqual({ id: "kitsu:46474", name: "Frieren", loved: false });
-    const top10 = row("aio:netflix-top10:series");
-    expect(top10).toMatchObject({ style: "top10", updatedAt: now - 3_600_000 });
-    expect(top10.subtitle).toBeUndefined();
+    expect(row("because:2").seed).toEqual(rows[2].seed);
+    expect(row("because:3").seed).toEqual({ id: "kitsu:46474", name: "Frieren", loved: false });
     expect(row("picks").seed).toBeUndefined();
+    expect(personal).toMatchObject({ taste: ["Drama", "Comedy"], digest: "a", coldStart: false });
+  });
+
+  test("saving the same rows again rewrites nothing but when they were worked out", async () => {
+    const { t, me } = await fixture();
+    await t.mutation(api.recs.save, { token, rows, taste, digest: "a" });
+    const ids = async () => (await t.run(async (ctx) => await ctx.db.query("recs").collect())).filter((r) => r.profileId === me).map((r) => r._id);
+    const before = await ids();
+    await t.mutation(api.recs.save, { token, rows: rows.map((r) => ({ ...r })), taste, digest: "b" });
+    expect(await ids()).toEqual(before);
+    expect((await t.query(api.recs.rows, { token })).digest).toBe("b");
+    await t.mutation(api.recs.save, { token, rows: rows.slice(0, 2), taste, digest: "c" });
+    expect(await ids()).toHaveLength(2);
+  });
+
+  test("each profile's taste is there for the others' For you and… rows, never its own", async () => {
+    const { t } = await fixture();
+    expect(await t.query(api.recs.others, { token })).toEqual([]);
+    const before = (await t.query(api.recs.rows, { token })).others;
+    await t.mutation(api.recs.save, { token: "friend", rows: [rows[0]], taste, digest: "f" });
+    expect(await t.query(api.recs.others, { token })).toEqual([{ name: "Sahir", taste }]);
+    expect(await t.query(api.recs.others, { token: "friend" })).toEqual([]);
+    // Their taste changing is how this profile knows to work out "For you and Sahir" again.
+    const after = (await t.query(api.recs.rows, { token })).others;
+    expect(after).not.toBe(before);
+    expect(after).toContain(":f");
+  });
+
+  test("a profile with nothing to go on is invited to make Krida its own", async () => {
+    const { t } = await fixture();
+    expect(await t.query(api.recs.rows, { token })).toMatchObject({ rows: [], taste: null, coldStart: true, computedAt: 0 });
   });
 });
 
-describe("split home queries", () => {
-  const full = (n: number) => Array.from({ length: n }, (_, i) => ({
-    ...item(`tt200000${i}`, `Show ${i}`), description: "A long synopsis", cast: ["Someone"], logo: "https://example.com/l.png",
-  }));
+describe("home rows", () => {
+  const catalog = (key: string, title: string, source: string, style: ShownRow["style"] = "poster"): ShownRow =>
+    ({ key, title, source, style, updatedAt: now - 3_600_000, items: items(10) });
 
-  test("slim rows keep only what cards show, and an unchanged refresh rewrites nothing", async () => {
-    const t = await fixture();
-    const row = { key: "aio:nfx:series", title: "Netflix", type: "series" as const, source: "aio", url: "" };
-    expect(await t.mutation(internal.catalogs.put, { ...row, items: full(30) })).toBe(true);
-    const before = await t.run(async (ctx) => await ctx.db.query("catalogRows").collect());
-    expect(await t.mutation(internal.catalogs.put, { ...row, items: full(30) })).toBe(false);
-    const after = await t.run(async (ctx) => await ctx.db.query("catalogRows").collect());
-    expect(after.map((r) => r.cacheId)).toEqual(before.map((r) => r.cacheId));
-    expect(await t.run(async (ctx) => (await ctx.db.query("catalogCache").collect()).length)).toBe(2);
-
-    const { rows } = await t.query(api.catalogs.rows, { token });
-    const nfx = rows.find((r) => r.key === "aio:nfx:series")!;
-    expect(nfx.items).toHaveLength(24);
-    // No synopsis or logo outside a Top 10: only a Top 10's first title can lead the hero.
-    expect(nfx.items[0]).toEqual({ id: "tt2000000", type: "movie", name: "Show 0", genres: ["Drama"] });
-  });
-
-  test("a decorated row carries each title's trailer, so a poster can play it without a lookup", async () => {
-    const t = await fixture();
-    const row = { key: "aio:nfx:series", title: "Netflix", type: "series" as const, source: "aio", url: "" };
-    await t.mutation(internal.catalogs.put, { ...row, items: full(3) });
-    await t.mutation(internal.catalogs.decorate, { key: row.key, scores: [], posters: [], trailers: [{ id: "tt2000001", trailer: "U2Qp5pL3ovA" }] });
-    // A run from before trailers were sent leaves the ones a row has.
-    await t.mutation(internal.catalogs.decorate, { key: row.key, scores: [], posters: [] });
-    const { rows } = await t.query(api.catalogs.rows, { token });
-    const items = rows.find((r) => r.key === row.key)!.items;
-    expect(items.map((i) => i.trailer)).toEqual([undefined, "U2Qp5pL3ovA", undefined]);
-  });
-
-  test("the combined query matches the split ones", async () => {
-    const t = await fixture();
-    await t.mutation(internal.catalogs.put, { key: "aio:nfx:series", title: "Netflix", type: "series", source: "aio", url: "", items: full(5) });
-    const home = await t.query(api.catalogs.home, { token });
-    const rows = await t.query(api.catalogs.rows, { token });
-    const mine = await t.query(api.catalogs.mine, { token });
-    const friends = await t.query(api.catalogs.friends, { token });
-    expect(home.rows).toEqual([...rows.rows.slice(0, rows.recRows), ...mine, ...rows.rows.slice(rows.recRows)]);
-    expect(home.friends).toEqual(friends);
+  test("picks, Simkl rows, catalogs, the genres you watch and what's popular, in that order", () => {
+    const personal = { rows: [{ key: "picks", title: "Top picks for you", style: "poster" as const, items: items(6) }],
+      taste: ["Comedy"], hidden: [], order: [], coldStart: false, computedAt: now, digest: "a", others: "", othersDigest: "" };
+    const simkl = [{ key: "simkl:watching", title: "Still watching", style: "poster" as const, items: items(2) }];
+    const shown = [
+      catalog("cinemeta:top:movie", "Popular movies", "cinemeta"),
+      catalog("cinemeta:genre:series:Comedy", "Top-rated comedy shows", "genre"),
+      catalog("tmdb:trending:movie", "Trending movies this week", "tmdb"),
+      catalog("aio:netflix-top10:series", "Top 10 shows on Netflix", "aio", "top10"),
+    ];
+    const { rows: out, empty } = homeRows(personal, simkl, shown);
+    expect(out.map((r) => r.key)).toEqual(["picks", "simkl:watching", "aio:netflix-top10:series", "tmdb:trending:movie", "genre:0", "popular:movie"]);
+    expect(out.find((r) => r.key === "genre:0")).toMatchObject({ title: "Top-rated comedy shows", subtitle: "One of the genres you watch most" });
+    expect(out.find((r) => r.key === "aio:netflix-top10:series")).toMatchObject({ style: "top10", updatedAt: now - 3_600_000 });
+    expect(empty).toBe(false);
+    expect(homeRows({ ...personal, taste: null }, [], []).empty).toBe(true);
   });
 });
 
@@ -126,7 +135,7 @@ describe("taste worlds", () => {
 });
 
 describe("reasons", () => {
-  const seed = (id: string, name: string, extra: Partial<Seed> = {}): Seed => ({ item: item(id, name), weight: 1, seen: true, ...extra });
+  const seed = (id: string, name: string, extra: Partial<Seed> = {}): Seed => ({ item: item(id, name), weight: 1, seen: true, loved: false, ...extra });
 
   test("together picks name what each of you liked", () => {
     const arcane = seed("tt1", "Arcane", { loved: true });

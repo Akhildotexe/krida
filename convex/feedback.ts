@@ -1,7 +1,7 @@
-import { bookRecs } from "./lib/recsJob";
 import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { rateOnSimkl, thumbFor } from "./simkl";
 import { scoreOf } from "./lib/ratings";
@@ -47,7 +47,6 @@ export const set = mutation({
     // Positive ratings can add a previously untracked title on Simkl.
     await rateOnSimkl(ctx, me._id, item, value);
     // One pending recompute per profile, even if the starter sheet sends many ratings.
-    await bookRecs(ctx);
     return null;
   },
 });

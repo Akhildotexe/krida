@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useAction, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import type { FunctionReturnType } from "convex/server";
 import {
   CheckCircleIcon,
   CheckIcon,
@@ -14,6 +13,7 @@ import {
   UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
+import { moreLike, titleInfo, type RecItem, type TitleInfo } from "../lib/api";
 import { useAuthed } from "../lib/session";
 import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
 import { useAnimeFill } from "../lib/animeFill";
@@ -763,13 +763,11 @@ function EpisodeRow({
 
 /** The closest titles to this one, scored the same way as your picks. */
 function MoreLikeThis({ meta }: { meta: Meta }) {
-  const { token } = useAuthed();
-  const find = useAction(api.recs.moreLikeThis);
   const [items, setItems] = useState<RecItem[] | null>(() => similarCache.get(meta.id) ?? null);
   useEffect(() => {
     if (similarCache.has(meta.id)) return;
     let alive = true;
-    find({ token, type: meta.type, id: meta.id }).then(
+    moreLike(meta.id, meta.type).then(
       (r) => {
         similarCache.set(meta.id, r);
         if (alive) setItems(r);
@@ -779,7 +777,7 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
     return () => {
       alive = false;
     };
-  }, [meta.id, meta.type, token, find]);
+  }, [meta.id, meta.type]);
   if (!items || items.length < 4) return null;
   return (
     <div className="mt-12">
@@ -800,8 +798,6 @@ function MoreLikeThis({ meta }: { meta: Meta }) {
   );
 }
 
-type RecItem = FunctionReturnType<typeof api.recs.moreLikeThis>[number];
-type TitleInfo = FunctionReturnType<typeof api.titles.info>;
 const infoCache = new Map<string, TitleInfo>();
 const similarCache = new Map<string, RecItem[]>();
 
@@ -810,13 +806,11 @@ const similarCache = new Map<string, RecItem[]>();
  * asks with the IMDb id the Kitsu addon maps it to. Undefined while loading, null when there's nothing.
  */
 function useTitleInfo(type: Meta["type"], imdbId: string | undefined) {
-  const { token } = useAuthed();
-  const load = useAction(api.titles.info);
   const [info, setInfo] = useState<TitleInfo | undefined>(() => (imdbId ? infoCache.get(imdbId) : null));
   useEffect(() => {
     if (!imdbId || infoCache.has(imdbId)) return;
     let alive = true;
-    load({ token, type, id: imdbId }).then(
+    titleInfo(imdbId, type).then(
       (r) => {
         infoCache.set(imdbId, r);
         if (alive) setInfo(r);
@@ -826,7 +820,7 @@ function useTitleInfo(type: Meta["type"], imdbId: string | undefined) {
     return () => {
       alive = false;
     };
-  }, [imdbId, type, token, load]);
+  }, [imdbId, type]);
   return info;
 }
 

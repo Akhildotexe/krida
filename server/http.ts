@@ -1,0 +1,74 @@
+/*
+ * Krida's endpoints on Vercel (/api/*). Most are public data (titles, ratings, search, catalogs, trailers), the same for
+ * everyone. Answers are kept by Vercel's CDN, so a repeat costs no function run at all, and they never touch Convex.
+ */
+
+export class BadRequest extends Error {}
+export class Unauthorized extends Error {}
+
+type Caching = {
+  /** Seconds Vercel's CDN keeps the answer, and how long after that it may still serve it while refreshing. */
+  cdn: number;
+  stale?: number;
+  /** Seconds the browser keeps it. */
+  browser?: number;
+};
+
+export function json(body: unknown, { cdn, stale = cdn, browser = 0 }: Caching): Response {
+  return Response.json(body, {
+    headers: {
+      "Cache-Control": `public, max-age=${browser}`,
+      "Vercel-CDN-Cache-Control": `max-age=${cdn}, stale-while-revalidate=${stale}, stale-if-error=${stale}`,
+    },
+  });
+}
+
+const fail = (status: number, message: string) => Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+
+/** An endpoint: its query string (and request) in, an answer out (`json` for a cached one). Failures are never cached. */
+export function endpoint(handle: (params: URLSearchParams, request: Request) => Promise<Response>) {
+  return {
+    async fetch(request: Request) {
+      if (request.method !== "GET" && request.method !== "POST") return fail(405, "Method not allowed");
+      try {
+        return await handle(new URL(request.url).searchParams, request);
+      } catch (error) {
+        if (error instanceof BadRequest) return fail(400, error.message);
+        if (error instanceof Unauthorized) return fail(401, error.message);
+        console.error(new URL(request.url).pathname, error);
+        return fail(502, "Couldn't reach the service behind this. Try again in a moment.");
+      }
+    },
+  };
+}
+
+const IMDB = /^tt\d{1,10}$/;
+const TITLE = /^(tt\d{1,10}|kitsu:\d{1,8})$/;
+
+export function param(params: URLSearchParams, name: string, max = 200) {
+  const value = params.get(name)?.trim();
+  if (!value) throw new BadRequest(`Missing ${name}`);
+  return value.slice(0, max);
+}
+
+export const optional = (params: URLSearchParams, name: string, max = 200) => params.get(name)?.trim().slice(0, max) || undefined;
+
+export function kind(params: URLSearchParams, name = "type"): "movie" | "series" {
+  const value = params.get(name);
+  if (value !== "movie" && value !== "series") throw new BadRequest(`${name} must be movie or series`);
+  return value;
+}
+
+export const optionalKind = (params: URLSearchParams, name = "type") => (params.get(name) ? kind(params, name) : undefined);
+
+export function titleId(params: URLSearchParams, name = "id") {
+  const id = param(params, name, 20);
+  if (!TITLE.test(id)) throw new BadRequest(`${name} isn't an IMDb or Kitsu id`);
+  return id;
+}
+
+export function imdbIds(params: URLSearchParams, name: string, max: number) {
+  const ids = [...new Set((params.get(name) ?? "").split(",").map((x) => x.trim()).filter((x) => IMDB.test(x)))];
+  if (ids.length > max) throw new BadRequest(`At most ${max} ids`);
+  return ids.sort();
+}
