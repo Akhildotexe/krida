@@ -9,7 +9,8 @@
     "build:vercel": "node scripts/vercel-build.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "npm ci && npm run build && npx --no-install tsc -p convex/tsconfig.json --noEmit && npx --no-install tsc -p tsconfig.test.json --noEmit && npx --no-install oxlint src convex server api shared --max-warnings 54 && npm test && node scripts/vercel-build.test.mjs && node scripts/delete-convex-preview.test.mjs && node scripts/check-merge-integration.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",
