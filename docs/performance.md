@@ -1,0 +1,64 @@
+# Performance
+
+## Speed
+
+- Play is prepared before it's pressed. A title page fetches the sources its Play button would use (`sources.warm`,
+  AIOStreams only). Resting the pointer on any Play button for 300 ms prepares the whole stream, TorBox included
+  (`useWarmOnHover` → `rooms.warm`). One fetch per source list and one build per episode run at a time
+  (`sourceFetches`, `streamBuilds`); a Play that arrives meanwhile waits for it and shows its step. Source lists can
+  be hundreds of KB, so freshness and waiting read `sourceFetches`, and the list itself is a file.
+- A prepared stream starts at once for 3 hours. For 30 days after that (TorBox keeps a file that long after its
+  last download), Play restarts the same file with one `createstream` call instead of searching again, and falls
+  back to a full build if TorBox has dropped it. Daily crons drop source lists after 2 days and streams nobody
+  started in 30 days (`sources.sweep`, `engine.sweep`, batched).
+- TorBox re-encodes every file to 8-bit H.264 but keeps HDR as HDR (PQ, BT.2020), and a browser on an SDR screen
+  (or an HDR one with HDR off in Windows) squeezes it into SDR dark and dull. So each device sends its screen
+  (`dynamic-range`, `src/lib/screen.ts`) with Play, warm-ups, the source list and heartbeats; an SDR screen ranks
+  HDR files below SDR copies (`rank.ts`), a room plays SDR if anyone there is on SDR (`screenFor` in `rooms.ts`),
+  and prepared streams are kept per screen (`rankedFor`). Test HDR in Chrome with `--force-color-profile=hdr10`.
+- Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
+  then about two screens' width, more as they scroll. Posters become springs only when one opens.
+- A poster opening into its trailer lays out once, then only moves things (`expandingPoster.tsx`): the row's cards
+  glide by FLIP on CSS transitions whose easing is the spring (`String(spring(...))`), which the compositor runs.
+  Don't animate a width or a scroll position per frame there.
+- Trailers on Home play IMDb's own trailer file in a plain `<video>` when the title has one (about 88% do):
+  nothing is drawn over it and it starts in about 0.3 s. `trailers.imdb` asks IMDb's GraphQL API (undocumented;
+  it needs `x-imdb-client-name`, and only IMDb's own sites may call it from a browser) for up to 30 titles at once.
+  Nothing is stored: the links are signed for about a day, and the browser keeps them until they expire.
+  - Otherwise YouTube, cropped like Hayase: the frame is 200 px taller than the picture, so YouTube's title bar and
+    logo strip (drawn at the frame's edges) fall outside it, and it shows as soon as it plays. Its pause button in
+    the middle stays for the first 3 s of playback; nothing can crop that, and no setting turns it off.
+  - The banner and the posters each keep one YouTube player (`trailerPlayer.ts`) and move it into the next slot
+    with `moveBefore`, which doesn't reload a frame (re-parenting any other way does). Browsers without
+    `moveBefore` get a player per trailer. A poster player is only warmed for rows with a title IMDb lacks.
+  - A mouse entering a row asks IMDb about its titles (`useWarmRow`); a rest of 100 ms starts the trailer hidden.
+  - Measured on dev (Chrome, 1440 px): a poster opens about 470 ms after the pointer settles and its trailer shows
+    about 80 ms later (median 0.55 s; 3.9 s with YouTube alone, which hid until its overlay faded).
+- Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
+  `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
+- Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
+  page is half built, so the browser lays it out twice. The lens (`lens.tsx`) measures on the next frame, and
+  only the nav the screen shows is mounted (the dock from 768px, the tab bar below).
+- Home and Library are kept (`Pages.tsx`), so going back to them re-runs effects but builds nothing. Rows skip
+  layout off screen (`content-visibility: auto` on `Rail`), so measure a row in a ResizeObserver callback, not
+  in an effect: reading `scrollWidth` there lays out the row it was skipping (86 ms across Home). Status menus
+  build their options only once their trigger is reached for (`watchStatus.tsx`); Home had 600 hidden buttons.
+- Switching pages has no fade: one over the whole page composites every glass surface on it per frame and
+  dropped frames on each switch. The dock never changes shape on scroll or navigation; the lens is the motion.
+- `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
+  disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
+  or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.
+
+## Artwork, scores and card sizes
+
+Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
+`/api/artwork` (by IMDb id, then exact title; `server/titles.ts`). Cards show scores through
+`src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
+
+Card sizes come from `--poster-w` and `--wide-w` in `styles.css`. From 1024px a poster follows the screen's height
+(184px on a laptop, up to 288px), so big and ultrawide screens show larger posters and more of them while keeping
+about two and a half rows in view. Grids use the same sizes (`grid-posters`, `grid-wide`), as many columns as fit.
+
+## Liquid glass
+
+To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way. The glass classes, tokens and files are in the Liquid glass row of the map in `docs/architecture.md`.

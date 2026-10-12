@@ -1,0 +1,78 @@
+# Architecture
+
+## What it is
+
+Krida is a private streaming site for two friends: Kausthubh and Sahir. Each has a password-protected profile. They
+search any movie, show or anime, press Play, and it streams in the browser from the owner's TorBox account. Or they
+watch together in a watch party with synced playback, a shared queue, chat and reactions.
+
+It is a Netflix-style app on top of Stremio-style sources:
+
+- **Sources:** an AIOStreams config (cached TorBox results) → TorBox `createstream` → HLS in the browser.
+- **Metadata:** Cinemeta (IMDb ids) and the Kitsu addon (anime, `kitsu:` ids).
+- **Discovery:** TMDB (search, people, trending, "fans also liked", genre browsing), MDBList (ratings from IMDb,
+  Rotten Tomatoes, Metacritic and Letterboxd), and Simkl (each profile's own watch history).
+- **Live:** https://krida-tv.vercel.app. Repo `kausthubh-coder/krida`; pushing to `main` deploys the frontend on Vercel.
+  Convex prod is `marvelous-hare-564`, dev is `bold-stingray-467`.
+
+## Stack
+
+Vite 8 + React 19 + TypeScript + Tailwind v4 (tokens in `src/styles.css`, oklch), react-router 8, motion,
+sonner, Phosphor icons (`*Icon` names), hls.js. Backend is Convex (queries, mutations, actions, HTTP actions, crons)
+and Vercel functions (`api/`). Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and screenshots.
+
+## What runs where
+
+Convex holds what's yours and what has to sync: profiles, each profile's own tables, picks, parties and chat, and
+the stream pipeline (it holds the TorBox key). Everything that's the same for everyone runs on Vercel, so it never
+reads the database.
+
+- **Vercel functions (`api/*.ts`, code in `server/`):** search, title ratings, artwork, IMDb trailers, More like this,
+  Home's catalog rows (`/api/rows`), the starter titles, and the recommender (`POST /api/recs`). Answers are cached by
+  Vercel's CDN (`Vercel-CDN-Cache-Control`, per deployment) and what they ask TMDB, MDBList, Cinemeta and AIOStreams
+  is kept in Vercel's runtime cache (`server/cache.ts`, per region, kept across deploys). `/api/recs` checks the
+  Krida session against the deployment's Convex (prod only trusts prod). In dev, Vite runs the same functions
+  (`vite.config.ts`) with keys from `.env.local`.
+- **`shared/`:** plain TypeScript that the browser, Convex and Vercel all use (TMDB, MDBList, IMDb, tags, taste).
+  Relative imports there and in `server/` name their `.js` file, which Vercel's Node runtime needs.
+- **The browser's copy of a profile's tables** (`tracked`, `viewing`, `library`, `feedback`, `partRatings`,
+  `unwatched`, `progress`): every mutation is built with `convex/functions.ts`, whose triggers note each changed row
+  in `changes`; `convex/sync.ts` pulls only rows changed since a cursor, and `src/lib/sync.tsx` keeps the copy in
+  IndexedDB. The Library, poster statuses, Home's Simkl rows, Continue watching, Plan to watch, Settings' counts, the
+  starter sheet and the recommender's taste are built from it (`src/lib/rows.ts`). Optimistic changes are patches on
+  the copy (`SyncStore.optimistic`) until the server's rows arrive. A title page's own queries (`progress.forTitle`,
+  `simkl.forTitle`, `ratings.details`) stay Convex queries: they read one title. Changes are kept 30 days; a copy from
+  before one of its profile's forgotten changes (`syncFloors`) fetches everything again.
+
+## Where things are
+
+| Area | Files |
+| --- | --- |
+| Profiles, sessions, passwords | `convex/profiles.ts`, `convex/lib/auth.ts`, `src/routes/ProfileGate.tsx`, `src/lib/session.tsx` |
+| Stream pipeline | `convex/engine.ts`, `convex/sources.ts`, `convex/lib/providers.ts`, `convex/lib/parse.ts`, `convex/http.ts` (HLS playlist proxy) |
+| Rooms and watch parties | `convex/rooms.ts`, `convex/invites.ts`, `convex/messages.ts`, `src/routes/Watch.tsx`, `src/party/*`, `src/player/sync.ts` |
+| Episodes in the player (capsule button or More → a side panel in the Party panel's place; E, Shift+N for next) | `EpisodesPanel` / `EpisodesView` in `src/party/panels.tsx`, the capsule and `FOLDS` in `src/party/Player.tsx`, `panel` in `src/routes/Watch.tsx` |
+| Party reactions (meme sounds, played on every device in the party) | `src/party/soundboard.tsx`, clips in `src/party/sounds/` (trimmed, normalized to -16 LUFS) |
+| Public data on Vercel | `api/*.ts` (one file per endpoint), `server/` (`titles.ts` ids, ratings, similar, artwork; `search.ts`; `catalogs.ts`; `moreLike.ts`; `cache.ts`; `http.ts`), `src/lib/api.ts` (the browser's client) |
+| A profile's tables in the browser | `convex/functions.ts` (wrapped mutations, change triggers), `convex/sync.ts`, `src/lib/sync.tsx`, `src/lib/rows.ts` |
+| Home rows and catalogs | `server/catalogs.ts` (`/api/rows`, each row fetched at most every 6 h), `convex/recs.ts` (`rows`: this profile's picks), `convex/catalogs.ts` (`friends`), `src/routes/Home.tsx`, `src/lib/homeRows.ts`, `src/lib/useHome.ts` |
+| Recommendations | `shared/taste.ts` (seeds, in the browser), `server/recs.ts` and `server/score.ts` (scoring, rows), `src/lib/recsRefresh.ts` (when to recompute), `convex/recs.ts` (`save`, `others`) |
+| Search and genre browsing | `server/search.ts` (`/api/search`, `/api/search-page`), `src/routes/Search.tsx` (Browse and results), `src/components/search/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/components/search/useSearch.ts` (shared query cache) |
+| Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/components/taste.tsx` |
+| Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/routes/ConnectSimkl.tsx`, Settings → Connections |
+| One title, two ids (an anime's IMDb and Kitsu ids) | `convex/lib/titleIds.ts` (the rule, used by the server and the browser), `convex/lib/mergeTitle.ts` |
+| Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`simklRows`, `ownRows`, `progressRows`, `fromSimkl`), `convex/lib/libraryViews.ts`, `src/lib/libraryData.ts`, `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/routes/Library.tsx`, `src/components/library/*` |
+| Title page | `src/routes/Title.tsx` |
+| Private mode (the others don't see what you watch: no "has been watching" row on their Home, no solo room to join; parties still show) | `prefs.private`, `progress.private` (set per play, so it stays hidden after you turn it off), `friendRowsFor` in `convex/catalogs.ts`, `rooms.live`, Settings → Privacy, the profile menu in `src/components/nav.tsx` |
+| Trailers (YouTube, just for the viewer) | `src/lib/trailers.ts`, `src/lib/youtube.ts`, `src/components/trailer.tsx` |
+| Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/components/ambientTrailer.tsx`, `src/components/expandingPoster.tsx`, `src/lib/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/lib/trailerSources.ts`, `server/trailers.ts` + `shared/imdb.ts`, `src/lib/warmRow.ts`, `src/lib/ambient.ts`, Settings → Play trailers on Home |
+| Nav (glass dock of icons with tooltips on wide screens, labelled tab bar on phones, back + wordmark on top) | `src/components/nav.tsx`, `src/components/dockTip.tsx`, `src/components/search/NavSearch.tsx` (search inside the dock), `src/components/lens.tsx` (the sliding lens) |
+| Pages kept between visits (Home and Library stay mounted, hidden with `<Activity>`) | `src/routes/Pages.tsx`, `src/lib/places.ts` |
+| Shared UI | `src/components/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
+| Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/lib/refraction.ts`; Settings → Solid surfaces in `src/lib/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/lib/sound.ts`. The accent is white, not a hue. (Pricing a glass change: `docs/performance.md`.) |
+
+## API limits
+
+- Simkl: see `docs/simkl.md`. Never poll on a timer, or the client id gets suspended.
+- MDBList: free plan is 1000 requests a day; batch up to 200 ids per POST, and ratings are cached for 7 days.
+- TMDB: no daily cap, but cache id mappings (`server/titles.ts` keeps them in the runtime cache).

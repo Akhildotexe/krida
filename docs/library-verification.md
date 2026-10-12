@@ -2,7 +2,7 @@
 
 Verified on October 7, 2026 after merging main through `0b0137e`.
 
-The Library uses four tabs: Up next, My list, Watched and Stats. To rate is a view inside Watched (`?tab=rate` still opens it). Redesign notes and direction mockups: `docs/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
+The Library uses four tabs: Up next, Plan to watch, Watched and Stats. To rate is a view inside Watched (`?tab=rate` still opens it). Redesign notes and direction mockups: `docs/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
 
 ## Checks
 

@@ -1,0 +1,41 @@
+# Production and ops
+
+**Stop. Everything on this page touches production, or sets it up. Do not run any of it without the owner's explicit
+go for that command, in this conversation.** That includes `--prod` commands, deploys, password changes and exports.
+Some of these functions (`admin:resetActivity`, `profiles:remove`, `profiles:resetPassword`) wipe or change real data on
+whatever deployment they run against. Worktrees and tests use the dev backend (`bold-stingray-467`), never these.
+
+## Commands
+
+```sh
+npx convex deploy -y                 # backend to prod
+git push origin main                 # frontend to prod (Vercel)
+node scripts/usage.mjs --prod        # which functions read the most, and the month so far
+npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
+npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
+npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
+npx convex run --prod simkl:queue '{"profileId":"…","op":"plan","item":{…}}'   # queue a change as if made in Krida
+npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens
+```
+
+## Secrets
+
+TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live
+in Convex env or tables, or Vercel's env, and never reach the browser or the repo. Convex env: `TORBOX_API_KEY`,
+`AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`, `TMDB_API_KEY`, `MDBLIST_API_KEY`, `SIMKL_CLIENT_ID`,
+`SIMKL_CLIENT_SECRET` (set on both dev and prod). Vercel env (Production and Preview): `TMDB_API_KEY`,
+`MDBLIST_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`; for local dev put the same in
+`.env.local` (only `VITE_` variables reach the browser).
+
+## Deploying
+
+- **People may be watching while you deploy.** Keep backend changes compatible with the frontend that's live (add
+  optional fields, keep old function signatures) and deploy Convex before pushing the frontend.
+- **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
+  frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
+  profile screen can switch to "My real account", which runs the branch's frontend against production
+  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
+  build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
+  projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
+  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
+  an existing file.
