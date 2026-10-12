@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { playJoin } from "../lib/sound";
-import { cx } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { playJoin } from "../../lib/sound";
+import { cx } from "../../components/ui";
 import type { Member, RoomData } from "./shared";
 
 /** Someone landing in your party is the rare moment that earns a sound and a little ceremony. */

@@ -17,8 +17,8 @@ import {
 } from "@phosphor-icons/react";
 import { useSession } from "../lib/session";
 import { useUpdateProfile } from "../lib/profile";
-import { canGoBack } from "../party/shared";
-import { PartyNavButton, usePartyEntry } from "./partyEntry";
+import { canGoBack } from "../features/party/shared";
+import { PartyNavButton, usePartyEntry } from "../features/party/partyEntry";
 import { DockTip } from "./dockTip";
 import { NavSearch } from "./search/NavSearch";
 import { useLiquidLens } from "./lens";

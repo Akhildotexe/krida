@@ -2,11 +2,11 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { art } from "../lib/cinemeta";
-import { Art } from "../components/artwork";
-import { Avatar, Button, cx } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { art } from "../../lib/cinemeta";
+import { Art } from "../../components/artwork";
+import { Avatar, Button, cx } from "../../components/ui";
 import { mediaLabel, useServerNow, type RoomData } from "./shared";
 
 /** Matches SWITCH_TTL_MS on the server. */

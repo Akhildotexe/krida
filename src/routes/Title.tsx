@@ -19,11 +19,11 @@ import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../
 import { useAnimeFill } from "../lib/animeFill";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
-import { useParty } from "../lib/party";
+import { useParty } from "../features/party/party";
 import { parseRating, publicScores } from "../lib/scores";
-import { useOpenStartParty } from "../components/partyEntry";
-import { AfterThisButton, SuggestIcon, usePartyRoom } from "../components/partyActions";
-import { ONLINE_MS, useNow } from "../party/shared";
+import { useOpenStartParty } from "../features/party/partyEntry";
+import { AfterThisButton, SuggestIcon, usePartyRoom } from "../features/party/partyActions";
+import { ONLINE_MS, useNow } from "../features/party/shared";
 import { playAdd } from "../lib/sound";
 import { Art, PosterCard, TitleArt } from "../components/artwork";
 import { itemMeta, scoreSource } from "../components/scores";

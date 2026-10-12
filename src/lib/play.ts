@@ -6,7 +6,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAuthed } from "./session";
-import { useParty } from "./party";
+import { useParty } from "../features/party/party";
 import type { Meta, Video } from "./cinemeta";
 import { episodeTitle, nextEpisode } from "./cinemeta";
 import { playAdd } from "./sound";

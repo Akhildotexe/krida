@@ -4,16 +4,16 @@ import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { PopcornIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { useParty, type MyParty } from "../lib/party";
-import { errorMessage, useStartParty, type Media } from "../lib/play";
-import { useNow } from "../party/shared";
-import { useUnread } from "../party/panels";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { useParty, type MyParty } from "./party";
+import { errorMessage, useStartParty, type Media } from "../../lib/play";
+import { useNow } from "./shared";
+import { useUnread } from "./panels";
 import { StartPartySheet } from "./together";
-import { cx } from "./ui";
-import { DockTip } from "./dockTip";
+import { cx } from "../../components/ui";
+import { DockTip } from "../../components/dockTip";
 
 type Ctx = {
   openStartParty: (media?: Media, startAt?: number) => void;

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { CheckIcon, UsersThreeIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { art } from "../lib/cinemeta";
-import { episodeLabel } from "../lib/format";
-import type { Media } from "../lib/play";
-import { Sheet } from "./sheet";
-import { Art } from "./artwork";
-import { Avatar, Button, cx } from "./ui";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { art } from "../../lib/cinemeta";
+import { episodeLabel } from "../../lib/format";
+import type { Media } from "../../lib/play";
+import { Sheet } from "../../components/sheet";
+import { Art } from "../../components/artwork";
+import { Avatar, Button, cx } from "../../components/ui";
 
 /**
  * Start a watch party. With a title it starts playing right away; without one everybody picks

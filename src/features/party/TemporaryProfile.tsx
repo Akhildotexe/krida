@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { errorMessage } from "../lib/play";
-import { Sheet } from "../components/sheet";
-import { Button } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { errorMessage } from "../../lib/play";
+import { Sheet } from "../../components/sheet";
+import { Button } from "../../components/ui";
 
 export function TemporaryProfile({ roomId }: { roomId: Id<"rooms"> }) {
   const { token } = useAuthed();

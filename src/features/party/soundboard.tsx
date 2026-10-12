@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { cx, Toggle } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { cx, Toggle } from "../../components/ui";
 import animeWow from "./sounds/anime-wow.mp3";
 import rizz from "./sounds/rizz.mp3";
 import vineBoom from "./sounds/vine-boom.mp3";

@@ -25,23 +25,23 @@ import {
   TranslateIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { currentScreen } from "../lib/screen";
-import { useAuthed } from "../lib/session";
-import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../lib/fullscreen";
-import { useUpdateProfile } from "../lib/profile";
-import { art } from "../lib/cinemeta";
-import { episodeLabel, formatTime, languageName } from "../lib/format";
-import type { Media } from "../lib/play";
-import { inside, landing, skippedAt, type Part } from "../player/skips";
-import { useRoomSync, type Playback } from "../player/playbackSync";
-import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
-import { Art, TitleArt } from "../components/artwork";
-import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import { currentScreen } from "../../lib/screen";
+import { useAuthed } from "../../lib/session";
+import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../../lib/fullscreen";
+import { useUpdateProfile } from "../../lib/profile";
+import { art } from "../../lib/cinemeta";
+import { episodeLabel, formatTime, languageName } from "../../lib/format";
+import type { Media } from "../../lib/play";
+import { inside, landing, skippedAt, type Part } from "./skips";
+import { useRoomSync, type Playback } from "./playbackSync";
+import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "./subtitles";
+import { Art, TitleArt } from "../../components/artwork";
+import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../../components/ui";
 import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
-import { ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
-import { ReactionPicker } from "./soundboard";
-import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "./shared";
+import { ReactionLayer, useChatOverlayPref, type UpNext } from "../party";
+import { ReactionPicker } from "../party";
+import { mediaLabel, SITE, useServerNow, type Member, type RoomData } from "../party";
 
 // ---------------------------------------------------------------------------------------------
 // The player

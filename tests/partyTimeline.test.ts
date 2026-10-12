@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { buildTimeline, parseEvent, timeLabel, type Row } from "../src/party/timeline";
-import { presenceLine, type Presence } from "../src/party/presence";
+import { buildTimeline, parseEvent, timeLabel, type Row } from "../src/features/party/timeline";
+import { presenceLine, type Presence } from "../src/features/party/presence";
 
 const ME = "me";
 const SAHIR = "sahir";

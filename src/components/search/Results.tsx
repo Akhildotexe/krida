@@ -7,7 +7,7 @@ import { CaretDownIcon, CheckIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, 
 import { api } from "../../../convex/_generated/api";
 import type { SearchOut } from "../../lib/api";
 import { useAuthed } from "../../lib/session";
-import { useParty } from "../../lib/party";
+import { useParty } from "../../features/party/party";
 import { art, getMeta, useAsync } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { mediaFor, usePlay } from "../../lib/play";
@@ -22,7 +22,7 @@ import { AmbientTrailer } from "../../features/trailers/ambientTrailer";
 import { CardActions } from "../actions";
 import { ExpandingPoster } from "../../features/trailers/expandingPoster";
 import { ListButton } from "../watchStatus";
-import { useOpenStartParty } from "../partyEntry";
+import { useOpenStartParty } from "../../features/party/partyEntry";
 import { POSTER_WIDTH, Rail } from "../rail";
 import { Button, cx, IconButton } from "../ui";
 import { statusLabel, type WatchStatus } from "../../lib/watchStatus";

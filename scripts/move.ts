@@ -30,7 +30,8 @@ function walk(dir: string, out: string[] = []): string[] {
 /** The file an import specifier points at, the way TypeScript (bundler and nodenext) would find it. */
 function resolveImport(from: string, spec: string): string | undefined {
   const base = resolve(dirname(from), spec);
-  const tries = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")];
+  // convex/_generated/api is a .js file with a .d.ts beside it.
+  const tries = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.d.ts`, join(base, "index.ts"), join(base, "index.tsx")];
   if (/\.(js|mjs)$/.test(spec)) tries.push(base.replace(/\.m?js$/, ".ts"), base.replace(/\.m?js$/, ".tsx"));
   return tries.find((p) => existsSync(p) && statSync(p).isFile());
 }
@@ -42,7 +43,7 @@ function specifier(fromFile: string, target: string, old: string): string {
   const ext = extname(old);
   if (/^\.(js|mjs)$/.test(ext) && /\.tsx?$/.test(path)) return path.replace(/\.tsx?$/, ext);
   if (ext && extname(path) === ext) return path;
-  const bare = path.replace(/\.(tsx?|mts)$/, "");
+  const bare = path.replace(/\.(d\.ts|tsx?|mts|m?js)$/, "");
   // `import "./search"` that meant search/index.ts stays a folder import.
   if (!/\/index$/.test(old) && /\/index$/.test(bare)) return bare.replace(/\/index$/, "");
   return bare;

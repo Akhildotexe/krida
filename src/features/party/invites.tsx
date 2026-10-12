@@ -2,14 +2,14 @@ import { useEffect, useRef } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { playInvite } from "../lib/sound";
-import { episodeLabel } from "../lib/format";
-import { Avatar, Button, cx } from "./ui";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { playInvite } from "../../lib/sound";
+import { episodeLabel } from "../../lib/format";
+import { Avatar, Button, cx } from "../../components/ui";
 import { PopcornIcon } from "@phosphor-icons/react";
-import { Art } from "./artwork";
+import { Art } from "../../components/artwork";
 import { useEnterParty } from "./partyEntry";
 
 /**

@@ -17,7 +17,7 @@ import { startRefraction } from "./lib/refraction";
 import { applySurfaces } from "./lib/surfaces";
 import { startKeyboardRepair } from "./lib/keyboard";
 import { ProfileGate } from "./routes/ProfileGate";
-import { JoinTemporary } from "./routes/JoinTemporary";
+import { JoinTemporary } from "./features/party/JoinTemporary";
 import { Search } from "./routes/Search";
 import { Title } from "./routes/Title";
 import { Settings } from "./routes/Settings";
@@ -28,10 +28,10 @@ import { SearchDraftProvider } from "./components/search/draft";
 import { useSearchShortcut } from "./components/search/shortcut";
 import { useFullscreenShortcut } from "./lib/fullscreen";
 import { useMedia } from "./lib/media";
-import { InviteListener } from "./components/invites";
-import { PartyUIProvider } from "./components/partyEntry";
-import { PartyProvider } from "./lib/party";
-import { PartyDock } from "./party/Dock";
+import { InviteListener } from "./features/party/invites";
+import { PartyUIProvider } from "./features/party/partyEntry";
+import { PartyProvider } from "./features/party/party";
+import { PartyDock } from "./features/party/Dock";
 import { Spinner } from "./components/ui";
 import { CONVEX_URL } from "./lib/backend";
 import { warmPlace } from "./lib/prefetch";
@@ -39,7 +39,7 @@ import { keptPlace } from "./lib/places";
 import { Pages } from "./routes/Pages";
 
 // The player (and hls.js) loads only when someone starts watching.
-const Watch = lazy(() => import("./routes/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
+const Watch = lazy(() => import("./features/player/Watch").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
 
 /**
  * A tab opened before a deploy still asks for the old build's chunks, which are gone, so the import

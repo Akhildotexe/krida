@@ -29,15 +29,15 @@ import {
   UserPlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "../lib/session";
-import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Video } from "../lib/cinemeta";
-import { episodeLabel, timeLeft } from "../lib/format";
-import { errorMessage, mediaFor, type Media } from "../lib/play";
-import { playAdd, playMessage, playRemove, playSend } from "../lib/sound";
-import { Art } from "../components/artwork";
-import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Video } from "../../lib/cinemeta";
+import { episodeLabel, timeLeft } from "../../lib/format";
+import { errorMessage, mediaFor, type Media } from "../../lib/play";
+import { playAdd, playMessage, playRemove, playSend } from "../../lib/sound";
+import { Art } from "../../components/artwork";
+import { Avatar, Button, cx, IconButton, Spinner } from "../../components/ui";
 import { mediaLabel, useServerNow, type Member, type RoomData, type Suggestion } from "./shared";
 import { presenceLine, type Presence } from "./presence";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";

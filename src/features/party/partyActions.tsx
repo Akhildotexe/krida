@@ -4,12 +4,12 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CheckIcon, HandPointingIcon, QueueIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { useParty } from "../lib/party";
-import { getMeta, type MediaType } from "../lib/cinemeta";
-import { mediaFor, playTarget, useSuggest } from "../lib/play";
-import { cx, IconButton } from "./ui";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { useParty } from "./party";
+import { getMeta, type MediaType } from "../../lib/cinemeta";
+import { mediaFor, playTarget, useSuggest } from "../../lib/play";
+import { cx, IconButton } from "../../components/ui";
 
 /** The party you're in, in full (what's on the table, who's in), or undefined outside one. */
 export function usePartyRoom() {
