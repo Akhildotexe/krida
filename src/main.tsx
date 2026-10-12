@@ -8,6 +8,8 @@ import { Toaster } from "sonner";
 import "./styles.css";
 import { SessionProvider, useSession } from "./lib/session";
 import { MineProvider } from "./lib/mine";
+import { SyncProvider } from "./lib/sync";
+import { useRecsRefresh } from "./lib/recsRefresh";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./lib/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./lib/sound";
@@ -105,12 +107,21 @@ function Gate() {
     <PartyProvider>
       <PartyUIProvider>
         <InviteListener />
-        <MineProvider key={token}>
-          <Outlet />
-        </MineProvider>
+        <SyncProvider key={token}>
+          <MineProvider>
+            <RecsRefresh />
+            <Outlet />
+          </MineProvider>
+        </SyncProvider>
       </PartyUIProvider>
     </PartyProvider>
   );
+}
+
+/** Keeps this profile's picks up to date while it's signed in. */
+function RecsRefresh() {
+  useRecsRefresh();
+  return null;
 }
 
 function Shell() {

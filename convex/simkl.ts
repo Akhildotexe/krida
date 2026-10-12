@@ -1,15 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import {
-  action,
-  internalAction,
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-  type ActionCtx,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { action, internalAction, internalQuery, query, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { randomHex, requireProfile } from "./lib/auth";
@@ -296,7 +287,7 @@ export const disconnect = mutation({
   },
 });
 
-/** After disconnecting: revoke the grant, drop the imported titles, and recompute picks without them. */
+/** After disconnecting: revoke the grant and drop the imported titles (picks follow from the browser's copy). */
 export const forget = internalAction({
   args: { profileId: v.id("profiles"), token: v.string() },
   handler: async (ctx, { profileId, token }) => {
@@ -304,7 +295,6 @@ export const forget = internalAction({
     while (await ctx.runMutation(internal.simkl.clearSome, { profileId })) {
       // Deleting in batches keeps each mutation small.
     }
-    await ctx.runMutation(internal.recs.book, {});
   },
 });
 
@@ -714,14 +704,12 @@ export const sync = internalAction({
       await push(ctx, profileId, call, conn.connectedAt);
       const activities = await call<any>("/sync/activities");
       const prev = conn.snapshot ? JSON.parse(conn.snapshot) : null;
-      let changed = false;
       if (!prev) {
         // First import: the whole library, one type at a time as Simkl asks.
         const entries: SimklEntry[] = [];
         for (const type of ["shows", "movies", "anime"]) entries.push(...(await pullType(call, type)));
         await store(ctx, profileId, entries, conn.connectedAt);
         await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep: entries.map((e) => e.simklId), expectedConnectedAt: conn.connectedAt });
-        changed = true;
       } else if (activities?.all !== prev.all) {
         const from: string = prev.all;
         const blocks = ["tv_shows", "anime", "movies"];
@@ -729,18 +717,16 @@ export const sync = internalAction({
         if (["watching", "plantowatch", "hold", "completed", "dropped"].some(moved)) {
           const params = { date_from: from, language: "en", extended: "full", include_all_episodes: "yes", episode_watched_at: "yes" };
           await store(ctx, profileId, parseLibrary(await call<any>("/sync/all-items", { params })), conn.connectedAt);
-          changed = true;
-        }
+          }
         if (moved("rated_at")) {
           await store(ctx, profileId, parseLibrary(await call<any>("/sync/ratings", { params: { date_from: from, language: "en" } })), conn.connectedAt, true);
-          changed = true;
-        }
+          }
         if (moved("removed_from_list")) {
           const body = await call<any>("/sync/all-items", { params: { extended: "simkl_ids_only" } });
           const keep = simklIds(body);
           // An answer in a shape we don't recognise must never wipe the library.
           if (keep.length > 0 || Object.keys(body ?? {}).length === 0) {
-            if ((await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep, expectedConnectedAt: conn.connectedAt })) > 0) changed = true;
+            await ctx.runMutation(internal.simkl.removeMissing, { profileId, keep, expectedConnectedAt: conn.connectedAt });
           }
         }
       }
@@ -750,7 +736,6 @@ export const sync = internalAction({
         patch: { snapshot: JSON.stringify(activities), lastSyncAt: Date.now(), needsReconnect: false, done: true },
         calls: state.calls,
       });
-      if (changed) await ctx.runMutation(internal.recs.book, {});
     } catch (error) {
       await failed(ctx, profileId, error, state.calls, conn.connectedAt);
     }

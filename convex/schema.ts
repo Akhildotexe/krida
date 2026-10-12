@@ -237,8 +237,10 @@ export default defineSchema({
     items: v.array(recItemValidator),
     order: v.number(),
     computedAt: v.number(),
-    // On the taste row: the digest of the taste these rows were computed from (shared/taste.ts).
+    // On the taste row (always order 0): the digest of the taste these rows were computed from (shared/taste.ts), and
+    // of the others' tastes the "For you and…" rows used.
     digest: v.optional(v.string()),
+    othersDigest: v.optional(v.string()),
   }).index("by_profile", ["profileId", "order"]),
 
   // Each profile's taste from its last recompute, for the "For you and…" rows of the others.
@@ -395,6 +397,13 @@ export default defineSchema({
     .index("by_profile_imdb", ["profileId", "imdb"])
     .index("by_status", ["profileId", "status"])
     .index("by_profile_external", ["profileId", "source", "externalId"]),
+
+  // Which of a profile's rows changed when (one row per document, moved forward on each change), so each browser
+  // fetches only what changed since it last looked (convex/sync.ts). Kept 30 days.
+  changes: defineTable({ profileId: v.id("profiles"), table: v.string(), docId: v.string(), at: v.number() })
+    .index("by_profile_at", ["profileId", "at"])
+    .index("by_doc", ["docId"])
+    .index("by_at", ["at"]),
 
   sessions: defineTable({
     profileId: v.id("profiles"),

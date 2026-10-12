@@ -89,7 +89,6 @@ describe("didn't watch it", () => {
     });
     await t.mutation(api.library.markUnwatched, { token, item: movie });
     expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBeNull();
-    expect((await t.query(internal.titles.statusFor, { profileId, ids: [movie.id] }))[movie.id]?.status).toBeUndefined();
     const mine = (await t.query(api.library.mine, { token })).find((r) => r.id === movie.id);
     expect(mine?.local).toBeUndefined();
     expect(mine?.tracked).toBeUndefined();

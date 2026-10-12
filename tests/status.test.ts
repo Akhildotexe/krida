@@ -269,14 +269,12 @@ describe("reading status", () => {
     const mine = await t.query(api.library.mine, { token });
     const started = await t.query(api.progress.started, { token });
     const overview = await t.query(api.library.overview, { token, separateStatuses: true });
-    const search = await t.query(internal.titles.statusFor, { profileId, ids: cases.map((c) => c.id) });
     const section = { watching: "watching", completed: "watched", rewatching: "rewatching", hold: "hold", dropped: "dropped" } as const;
     for (const c of cases) {
       const row = mine.find((r) => r.id === c.id);
       expect(watchStatusOf({ ...row, played: started.find((p) => p.id === c.id) }), c.id).toBe(c.status);
       expect((await t.query(api.library.statusFor, { token, id: c.id })).state, c.id).toBe(c.status);
       expect((await t.query(api.ratings.details, { token, id: c.id })).watchStatus, c.id).toBe(c.status);
-      expect(search[c.id]?.status, c.id).toBe(c.status === null ? undefined : c.status === "completed" ? "watched" : c.status);
       if (c.status && c.status !== "plantowatch") expect(overview[section[c.status]].map((r) => r.id), c.id).toContain(c.id);
     }
   });

@@ -1,4 +1,4 @@
-import { internalMutation } from "./_generated/server";
+import { internalMutation } from "./functions";
 
 /** Clears watch activity (rooms, chat, invites, progress, saved lists, sessions). Profiles stay. */
 export const resetActivity = internalMutation({

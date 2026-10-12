@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalAction, internalMutation, mutation, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { action, internalAction, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";

@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import type { PersonalRow } from "../../convex/recs";
 import { useCatalogRows, type RecItem, type ShownRow } from "./api";
 import { useStored, useStoredQuery } from "./stored";
+import { useTables, type Tables } from "./sync";
 
 type Personal = FunctionReturnType<typeof api.recs.rows>;
-type SimklRows = FunctionReturnType<typeof api.catalogs.mine>;
 
 export type HomeRow = Omit<PersonalRow, "style"> & {
   style: "poster" | "top10";
@@ -25,11 +26,40 @@ const NO_ROWS: ShownRow[] = [];
 // Genre rows before Krida has learned what someone watches.
 const DEFAULT_GENRES = ["Drama", "Comedy", "Action"];
 
+/** From Simkl: shows you're partway through elsewhere, and your plan-to-watch list. */
+function simklRows(t: Pick<Tables, "tracked" | "progress" | "viewing">): HomeRow[] {
+  const item = (row: Doc<"tracked">, reason?: string): RecItem => ({
+    id: row.id, type: row.type, name: row.name,
+    // IMDb titles use the same artwork as every other row; anime brings Simkl's.
+    poster: row.id.startsWith("tt") ? undefined : row.poster, year: row.year, genres: [], reason,
+  });
+  const started = new Set([...t.progress].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200).map((p) => p.media.imdbId));
+  // A status set here (watched, on hold, dropped…) moves the show out now, not after the Simkl round trip.
+  const movedOn = new Set(t.viewing.filter((v) => v.state !== "watching" && v.state !== "rewatching").map((v) => v.id));
+  const rows: HomeRow[] = [];
+  const watching = t.tracked
+    // Played or moved on under the anime's IMDb id counts too (lib/titleIds).
+    .filter((r) => r.status === "watching" && r.type === "series" && ![r.id, r.imdb].some((id) => id && (started.has(id) || movedOn.has(id))))
+    .sort((a, b) => (b.lastWatchedAt ?? 0) - (a.lastWatchedAt ?? 0))
+    .slice(0, 24);
+  if (watching.length >= 2)
+    rows.push({
+      key: "simkl:watching", title: "Still watching", subtitle: "Partway through on Simkl", style: "poster",
+      items: watching.map((r) => item(r, r.watchedEpisodes && r.totalEpisodes ? `${r.watchedEpisodes} of ${r.totalEpisodes} episodes` : r.year)),
+    });
+  const planned = t.tracked
+    .filter((r) => r.status === "plantowatch" && !started.has(r.id))
+    .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))
+    .slice(0, 24);
+  if (planned.length >= 2) rows.push({ key: "simkl:planned", title: "On your Simkl watchlist", style: "poster", items: planned.map((r) => item(r)) });
+  return rows;
+}
+
 /**
  * Home's rows in order: this profile's picks, its Simkl rows, the catalogs, the genres it watches most (movies and
  * shows alternating) and what's popular.
  */
-function homeRows(personal: Personal, simkl: SimklRows, catalog: ShownRow[]) {
+export function homeRows(personal: Personal, simkl: HomeRow[], catalog: ShownRow[]) {
   const sourced = (source: string) => catalog.filter((r) => r.source === source);
   const lookup = (key: string) => catalog.find((r) => r.key === key);
   const shown = [...sourced("aio"), ...sourced("anime"), ...sourced("tmdb")];
@@ -50,14 +80,16 @@ function homeRows(personal: Personal, simkl: SimklRows, catalog: ShownRow[]) {
 }
 
 /**
- * Home's rows. The catalogs come from /api/rows (the same for everyone, cached by Vercel); this profile's picks,
- * Simkl rows and friends from three small queries, so playing something (which moves this profile's progress, or a
- * friend's) only re-runs the small ones. Opening Krida shows the rows it last saw while these load.
+ * Home's rows. The catalogs come from /api/rows (the same for everyone, cached by Vercel), this profile's picks and its
+ * friends' plays from two small queries, and its Simkl rows from its synced tables. Opening Krida shows the rows it
+ * last saw while these load.
  */
 export function useHome(token: string): HomeData | undefined {
   const personal = useStoredQuery(api.recs.rows, { token });
-  const simkl = useStoredQuery(api.catalogs.mine, { token });
   const friends = useStoredQuery(api.catalogs.friends, { token });
+  const t = useTables();
+  const [tracked, progress, viewing] = [t?.tracked, t?.progress, t?.viewing];
+  const simkl = useMemo(() => (tracked && progress && viewing ? simklRows({ tracked, progress, viewing }) : undefined), [tracked, progress, viewing]);
   const fetched = useCatalogRows();
   const catalog = useStored("api.rows", {}, fetched ?? undefined);
   const rows = catalog?.rows ?? (fetched === null ? NO_ROWS : undefined);

@@ -7,12 +7,12 @@ import { CaretRightIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon, SpeakerHighIco
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuthed } from "../lib/session";
-import { useStoredQuery } from "../lib/stored";
 import { art, getMeta, nextEpisode, type MediaType } from "../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../lib/format";
 import { mediaFor, playTarget, usePlay, useWarmOnHover, type Media } from "../lib/play";
 import { orderRows, updatedLabel } from "../lib/homeRows";
 import { useHome, type HomeData } from "../lib/useHome";
+import { useContinueWatching, useMyList } from "../lib/rows";
 import { useTitleTrailer } from "../lib/trailerSources";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../lib/ambient";
 import { useNow } from "../party/shared";
@@ -40,8 +40,8 @@ export function Home() {
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(dismissKey) === "1");
   const [rating, setRating] = useState(false);
   // Like the rows (useHome), these open with what Home last showed while the live results load.
-  const continueRows = useStoredQuery(api.progress.continueWatching, { token });
-  const myList = useStoredQuery(api.library.list, { token });
+  const continueRows = useContinueWatching();
+  const myList = useMyList();
   const slides = useMemo(() => buildSlides(continueRows, home), [continueRows, home]);
 
   const rows = useMemo(() => {

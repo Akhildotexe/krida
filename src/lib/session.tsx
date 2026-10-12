@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
+import { forgetSynced } from "./sync";
 
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
 const KEY = onProduction ? "krida.session.production" : "krida.session";
@@ -48,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     else {
       localStorage.removeItem(KEY);
       forgetStored();
+      void forgetSynced();
     }
     setTokenState(next);
   }, []);

@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalQuery, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation } from "./functions";
 import { prefsValidator } from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";

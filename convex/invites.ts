@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./functions";
 import { publicProfile, requireProfile } from "./lib/auth";
 
 /** An invite that goes unanswered this long expires: the inviter can send another. */

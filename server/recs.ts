@@ -27,7 +27,7 @@ import { langsFor, ratingsFor, scoresFrom, similarFor, type SimilarEntry } from 
 const COLLAB_SEEDS = 20;
 
 type Kind = "movie" | "series";
-type Seed = { item: CatalogItem; weight: number; seen: boolean; loved: boolean };
+export type Seed = { item: CatalogItem; weight: number; seen: boolean; loved: boolean };
 /** A taste with its seeds' features looked up, ready to score against. */
 type Resolved = { seeds: Seed[]; exclude: Set<string>; disliked: CatalogItem[]; aliases: Map<string, string>; seenFranchises: Set<string> };
 type Similar = Map<string, SimilarEntry[]>;

@@ -40,7 +40,7 @@ test("a host's one-use link creates a signed-in profile already in the party", a
   expect(await t.query(api.profiles.temporaryInvite, { code })).toBeNull();
   await expect(t.mutation(api.profiles.joinTemporary, { code })).rejects.toThrow(/already used/);
   await expect(t.mutation(api.profiles.signIn, { profileId: me!._id, password: "anything" })).rejects.toThrow(/join link/);
-  expect((await t.query(internal.recs.profiles, {})).map((p) => p.name)).toEqual(["Host", "Friend"]);
+  expect((await t.query(internal.wrapped.profiles, {})).map((p) => p.name)).toEqual(["Host", "Friend"]);
 });
 
 test("only the permanent host can create links, with valid names and a bounded guest count", async () => {

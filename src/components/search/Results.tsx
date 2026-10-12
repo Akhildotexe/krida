@@ -12,6 +12,7 @@ import { art, getMeta, useAsync } from "../../lib/cinemeta";
 import { plural } from "../../lib/format";
 import { mediaFor, usePlay } from "../../lib/play";
 import { useWatchStatus } from "../../lib/mine";
+import { useMovieProgress } from "../../lib/rows";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound } from "../../lib/ambient";
 import { useTitleTrailer } from "../../lib/trailerSources";
 import { useWarmRow } from "../../lib/warmRow";
@@ -57,17 +58,9 @@ const grid = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-posters";
 const GAP = 16;
 
 /** A result's poster; in the grid it takes the column's width (`--card`). */
-/** How far into a movie you are, from Continue watching (which Home keeps), for its card's progress bar. */
-function useMovieProgress(item: Result) {
-  const { token } = useAuthed();
-  const rows = useQuery(api.progress.continueWatching, item.type === "movie" ? { token } : "skip");
-  const row = rows?.find((p) => p.media.imdbId === item.id);
-  return row && !row.finished ? row.position / Math.max(1, row.duration) : undefined;
-}
-
 export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; width?: string }) {
   const status = useWatchStatus(m.id);
-  const progress = useMovieProgress(m);
+  const progress = useMovieProgress(m.id, m.type);
   const startTitle = useStartTitle();
   const target = useTitleTarget();
   return (

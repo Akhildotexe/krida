@@ -55,11 +55,8 @@ export function warmPlace(convex: ConvexReactClient, token: string, id: string) 
   const keep = { extendSubscriptionFor: KEEP_MS };
   if (id === "home") {
     prefetchCatalogRows();
-    for (const query of [api.recs.rows, api.catalogs.mine, api.catalogs.friends, api.progress.continueWatching, api.library.list] as const)
-      convex.prewarmQuery({ query, args: { token }, ...keep });
+    for (const query of [api.recs.rows, api.catalogs.friends] as const) convex.prewarmQuery({ query, args: { token }, ...keep });
   }
-  if (id === "library") {
-    for (const query of [api.library.simklRows, api.library.ownRows, api.library.progressRows, api.simkl.syncState] as const)
-      convex.prewarmQuery({ query, args: { token }, ...keep });
-  }
+  // The Library is built from this profile's synced tables, which are already here.
+  if (id === "library") convex.prewarmQuery({ query: api.simkl.syncState, args: { token }, ...keep });
 }

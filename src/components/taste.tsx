@@ -8,6 +8,7 @@ import { useAuthed } from "../lib/session";
 import { useRate, type RatingChange } from "../lib/mine";
 import { starter } from "../lib/api";
 import { starterBatch, type StarterBatch, type StarterItem } from "../lib/starter";
+import { useOwnRows, useSimklRows } from "../lib/rows";
 import { WATCH_STATUSES } from "../lib/watchStatus";
 import { scoreLabels } from "../lib/scores";
 import { art, getMeta, useAsync } from "../lib/cinemeta";
@@ -342,12 +343,11 @@ export function StarterSheet({ open, onClose }: { open: boolean; onClose: () => 
 
 /**
  * Keep the opening batch until dismissal so saving never moves another card under the pointer. It's built once, from the
- * Library rows every screen already has and the well-known titles from /api/starter.
+ * profile's synced rows and the well-known titles from /api/starter.
  */
 function StarterSession({ onClose }: { onClose: () => void }) {
-  const { token } = useAuthed();
-  const simkl = useQuery(api.library.simklRows, { token });
-  const own = useQuery(api.library.ownRows, { token });
+  const simkl = useSimklRows();
+  const own = useOwnRows();
   const [popular, setPopular] = useState<StarterItem[]>();
   const [data, setData] = useState<StarterBatch>();
   const [failed, setFailed] = useState(false);
