@@ -14,6 +14,7 @@ export const prefsPatchValidator = v.object({
   skipRecap: v.optional(v.boolean()),
   autoNext: v.optional(v.boolean()),
   trailers: v.optional(v.boolean()),
+  private: v.optional(v.boolean()),
 });
 export type PrefsPatch = Infer<typeof prefsPatchValidator>;
 

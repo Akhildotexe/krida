@@ -32,6 +32,8 @@ export const prefsValidator = v.object({
   autoNext: v.optional(v.boolean()),
   // Muted trailers on Home (the banner, and posters you rest on). Unset means on.
   trailers: v.optional(v.boolean()),
+  // Private mode: what this profile watches isn't shown to the others (their Home, the party button). Unset means off.
+  private: v.optional(v.boolean()),
 });
 
 /** A title as catalogs and the recommender see it: display fields plus the features used to compare. */
@@ -436,6 +438,8 @@ export default defineSchema({
     duration: v.number(),
     finished: v.boolean(),
     hidden: v.optional(v.boolean()),
+    // Played or marked in private mode: kept off the others' "has been watching" rows, even once it's turned off.
+    private: v.optional(v.boolean()),
     updatedAt: v.number(),
   })
     .index("by_profile_updated", ["profileId", "updatedAt"])

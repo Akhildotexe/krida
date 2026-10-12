@@ -27,6 +27,8 @@ export type Me = {
     autoNext?: boolean;
     // Muted trailers on Home. Unset means on.
     trailers?: boolean;
+    // Private mode: the others don't see what this profile watches.
+    private?: boolean;
   };
 };
 
