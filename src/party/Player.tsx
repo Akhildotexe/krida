@@ -31,12 +31,12 @@ import { useAuthed } from "../lib/session";
 import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../lib/fullscreen";
 import { useUpdateProfile } from "../lib/profile";
 import { art } from "../lib/cinemeta";
-import { episodeLabel, formatSize, formatTime, languageName } from "../lib/format";
+import { episodeLabel, formatTime, languageName } from "../lib/format";
 import type { Media } from "../lib/play";
 import { inside, landing, skippedAt, type Part } from "../player/skips";
 import { useRoomSync, type Playback } from "../player/sync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "../player/subtitles";
-import { Art } from "../components/artwork";
+import { Art, TitleArt } from "../components/artwork";
 import { Avatar, Button, cx, IconButton, Spinner, Toggle } from "../components/ui";
 import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import { ReactionLayer, useChatOverlayPref, type UpNext } from "./panels";
@@ -749,10 +749,6 @@ export function Player({
     [stream.recap, stream.intro, stream.outro],
   );
   const nextIsEpisode = !!nextUp && nextUp.media.type === "series" && nextUp.media.imdbId === m.imdbId;
-  const episode = m.season !== undefined ? [episodeLabel(m.season, m.episode), m.episodeTitle].filter(Boolean).join(" · ") : "";
-  const sourceInfo = [room.source?.resolution === "2160p" ? "4K" : room.source?.resolution, room.source?.quality, formatSize(room.source?.size)]
-    .filter(Boolean)
-    .join(" · ");
   const manyAudios = stream.audios.length > 1;
   const fold = FOLDS[Number(manyAudios) + Number(isSeries)];
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -1264,19 +1260,14 @@ export function Player({
           panelOpen && "md:pr-[408px]",
         )}
       >
-        {/* Like a cinema: the title, a thin timeline with the time at each end, then two small capsules of glass. */}
-        <div className={cx("flex min-w-0 items-baseline gap-3 px-1 [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}>
-          <p className="min-w-0 truncate text-title font-semibold">{m.name}</p>
-          {(episode || sourceInfo) && (
-            // The episode stays on phones; the file's details only where there's room.
-            <p className="min-w-0 flex-1 truncate text-body text-fg-muted">
-              {episode}
-              {sourceInfo && (
-                <span className="max-md:hidden">
-                  {episode && " · "}
-                  {sourceInfo}
-                </span>
-              )}
+        {/* Like a cinema: the title's logo and the episode, a thin timeline with the time at each end, then two small
+            capsules of glass. The file's details are in Change source, beside "Playing". */}
+        <div className={cx("flex min-w-0 flex-col items-start gap-1.5 px-1", fade(visible))}>
+          <TitleArt imdbId={m.imdbId} name={m.name} logo={m.logo} size="player" />
+          {m.season !== undefined && (
+            <p className="max-w-full truncate text-subhead [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]">
+              <span className="font-medium">{episodeLabel(m.season, m.episode)}</span>
+              {m.episodeTitle && <span className="text-fg-muted"> · {m.episodeTitle}</span>}
             </p>
           )}
         </div>
