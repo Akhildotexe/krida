@@ -112,15 +112,16 @@ export async function loadSources(
 ): Promise<RawSource[]> {
   const key = listKey(type, videoId);
   let claimedAt: number | undefined;
+  let gone = 0;
   while (!force) {
     const claim = await ctx.runMutation(internal.sources.claimList, { key });
     if ("items" in claim) return claim.items;
     if ("file" in claim) {
-      // Replaced or swept a moment ago: fetch it again.
       const blob = await ctx.storage.get(claim.file);
       if (blob) return JSON.parse(await blob.text()) as RawSource[];
-      force = true;
-      break;
+      // Replaced a moment ago: ask again, which finds the new one (or, past a few tries, fetch it ourselves).
+      if (++gone >= 3) break;
+      continue;
     }
     if ("claimedAt" in claim) {
       claimedAt = claim.claimedAt;

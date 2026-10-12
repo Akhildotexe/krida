@@ -53,14 +53,16 @@ describe("the change log", () => {
     expect(theirs).toMatchObject({ reset: false, changes: [] });
   });
 
-  test("a copy older than the changes still kept is told to start again", async () => {
+  test("a copy from before a forgotten change starts again; one with nothing forgotten never does", async () => {
     const { t } = await fixture();
     vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-10-01T00:00:00Z") });
     try {
       await t.mutation(api.ratings.save, { token, item: movie, rating: 8 });
       vi.setSystemTime(Date.parse("2026-12-01T00:00:00Z"));
       await t.mutation(internal.sync.prune, {});
-      expect(await t.query(api.sync.pull, { token, since: Date.parse("2026-10-01T00:00:00Z") })).toEqual({ reset: true });
+      expect(await t.query(api.sync.pull, { token, since: Date.parse("2026-09-30T00:00:00Z") })).toEqual({ reset: true });
+      // The other profile changed nothing, so an old copy of it is still good.
+      expect(await t.query(api.sync.pull, { token: "other", since: 1 })).toMatchObject({ reset: false, changes: [] });
       // A fresh copy starts from the floor, so it can pull from there.
       const fresh = await t.query(api.sync.snapshot, { token, table: "tracked", cursor: null });
       expect(await t.query(api.sync.pull, { token, since: fresh.head! })).toMatchObject({ reset: false, changes: [] });
@@ -107,6 +109,16 @@ describe("the browser's copy", () => {
     expect(s.tables()!.viewing.map((v) => v.id)).toEqual(["a", "d"]);
     s.apply(pull([{ table: "viewing", id: "v-d", doc: viewing("d", "hold") }]));
     expect(s.tables()!.viewing.map((v) => v.id)).toEqual(["a", "d"]);
+  });
+
+  test("signed out, the store keeps nothing more; reopened (React's dev mode), it carries on", () => {
+    const s = store();
+    s.close();
+    (s as unknown as { reset(t: Tables, c: number): void }).reset(empty(), 50);
+    expect(s.cursor).toBe(10);
+    s.open();
+    (s as unknown as { reset(t: Tables, c: number): void }).reset(empty(), 50);
+    expect(s.cursor).toBe(50);
   });
 
   test("the cursor moves on only once enough has piled up and nothing is on its way", () => {

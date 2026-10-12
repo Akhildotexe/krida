@@ -43,8 +43,8 @@ reads the database.
   IndexedDB. The Library, poster statuses, Home's Simkl rows, Continue watching, My list, Settings' counts, the
   starter sheet and the recommender's taste are built from it (`src/lib/rows.ts`). Optimistic changes are patches on
   the copy (`SyncStore.optimistic`) until the server's rows arrive. A title page's own queries (`progress.forTitle`,
-  `simkl.forTitle`, `ratings.details`) stay Convex queries: they read one title. Changes are kept 30 days; a copy
-  older than that fetches everything again.
+  `simkl.forTitle`, `ratings.details`) stay Convex queries: they read one title. Changes are kept 30 days; a copy from
+  before one of its profile's forgotten changes (`syncFloors`) fetches everything again.
 
 ## Where things are
 
@@ -189,8 +189,9 @@ written rows, so:
   its position reads one. A browser starting fresh reads them once, page by page (`sync.snapshot`).
 - `catalogs.rows`, `mine` and `home`, `library.simklRows`, `ownRows`, `progressRows`, `mine`, `overview` and `toRate`,
   `progress.started` and `continueWatching`, `simkl.status`, `feedback.starter` and `summary` remain only for tabs on
-  an older build, with the `catalogCache`, `catalogRows` and `metaCache` rows they read. Remove them once those tabs
-  have reloaded, with the tables nothing uses any more (`titleInfo`, `moreLike`, and `jobs`' recs row).
+  an older build, with the `catalogCache`, `catalogRows` and `metaCache` rows they read; the old actions
+  (`titles.*`, `trailers.imdb`, `recs.moreLikeThis`) forward to `/api` (`convex/legacy.ts`). Remove them once those
+  tabs have reloaded, with the tables nothing uses any more (`titleInfo`, `moreLike`, and `jobs`' recs row).
 - `simkl.syncState` is the connection and its sync without the library.
 - Stats rebuild (about 1 MB read) only while Stats was opened in the last 15 minutes; otherwise a change hides them
   and they rebuild when Stats is next opened, or overnight (`convex/lib/statsCache.ts`, `wrapped.viewedAt`).

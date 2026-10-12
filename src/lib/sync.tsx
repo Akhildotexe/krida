@@ -72,6 +72,9 @@ export class SyncStore {
   private built = new Map<Synced, { key: string; rows: Doc<Synced>[] }>();
   private revision = 0;
   private advancedAt = 0;
+  // Signed out (or another profile): nothing more is kept. A full fetch under way holds settled patches back.
+  private closed = false;
+  private fetching = false;
   cursor = 0;
 
   private key: string;
@@ -129,6 +132,15 @@ export class SyncStore {
 
   /** Every row, page by page, then pulls from where the changes stood when it began. */
   async fetchAll(convex: ConvexReactClient, token: string) {
+    this.fetching = true;
+    try {
+      await this.fetchPages(convex, token);
+    } finally {
+      this.fetching = false;
+    }
+  }
+
+  private async fetchPages(convex: ConvexReactClient, token: string) {
     let head = 0;
     const tables = {} as Tables;
     for (const table of TABLES) {
@@ -147,6 +159,7 @@ export class SyncStore {
   }
 
   private reset(tables: Tables, cursor: number) {
+    if (this.closed) return;
     const byId = <T extends Synced>(rows: Doc<T>[]) => new Map(rows.map((r) => [r._id as string, r]));
     this.base = Object.fromEntries(TABLES.map((t) => [t, byId(tables[t])])) as SyncStore["base"];
     this.pulled = null;
@@ -162,7 +175,7 @@ export class SyncStore {
    */
   private save() {
     clearTimeout(this.saving);
-    if (!this.base) return;
+    if (!this.base || this.closed) return;
     const tables = Object.fromEntries(TABLES.map((t) => {
       const rows = new Map<string, Doc<Synced>>(this.base![t] as Map<string, Doc<Synced>>);
       for (const c of this.pulled?.changes ?? [])
@@ -213,8 +226,10 @@ export class SyncStore {
     const entry: { patch: Patch; settled?: boolean } = { patch };
     this.pending.push(entry);
     this.changed();
-    const drop = () => {
+    const drop = (): void => {
       if (!this.pending.includes(entry)) return;
+      // A full fetch may have read the tables before this change: keep it until that's in.
+      if (this.fetching) return void setTimeout(drop, SETTLE_MS);
       this.pending = this.pending.filter((p) => p !== entry);
       this.changed();
     };
@@ -225,10 +240,21 @@ export class SyncStore {
         return result;
       },
       (error: unknown) => {
-        drop();
+        this.pending = this.pending.filter((p) => p !== entry);
+        this.changed();
         throw error;
       },
     );
+  }
+
+  /** Stops keeping anything: signed out, or switched profile. (React's dev mode closes and reopens it once.) */
+  close() {
+    this.closed = true;
+    clearTimeout(this.saving);
+  }
+
+  open() {
+    this.closed = false;
   }
 }
 
@@ -239,6 +265,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const { token, me } = useAuthed();
   const convex = useConvex();
   const [store] = useState(() => new SyncStore(`${CONVEX_URL}:${me._id}`));
+  useEffect(() => {
+    store.open();
+    return () => store.close();
+  }, [store]);
   const [since, setSince] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
@@ -258,8 +288,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     if (!pull) return;
     // Too far behind (away a long time, or a big import): everything again.
     if (pull.reset) {
-      void store.fetchAll(convex, token).then(() => setSince(store.cursor), () => {});
-      return;
+      let alive = true;
+      let retry: ReturnType<typeof setTimeout>;
+      const again = () => store.fetchAll(convex, token).then(() => alive && setSince(store.cursor), () => {
+        if (alive) retry = setTimeout(again, 5000);
+      });
+      void again();
+      return () => {
+        alive = false;
+        clearTimeout(retry);
+      };
     }
     store.apply(pull);
     if (store.advance()) setSince(store.cursor);

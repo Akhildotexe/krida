@@ -110,7 +110,9 @@ export const useWatchStatus = (id: string): WatchStatus | null | undefined => us
 type Title = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
 
 // Rows made here before the server has them; they stand in until the server's arrive.
-const pendingDoc = <T,>(fields: T) => ({ _id: "pending" as Id<never>, _creationTime: Date.now(), profileId: "" as Id<"profiles">, ...fields });
+let pending = 0;
+const pendingDoc = <T,>(fields: T) =>
+  ({ _id: `pending:${++pending}` as Id<never>, _creationTime: Date.now(), profileId: "" as Id<"profiles">, ...fields });
 
 /**
  * A change to one title's status, My list or score, as a patch on this profile's tables, so every card and the Library

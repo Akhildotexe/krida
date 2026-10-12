@@ -14,17 +14,18 @@ import { requireProfile } from "./lib/auth";
 
 const syncedValidator = v.union(...SYNCED.map((t) => v.literal(t)));
 
-// A mutation that started before the cursor can land after it, so a pull looks back this far as well.
-const OVERLAP_MS = 60_000;
+// A mutation that started before the cursor can land after it (its time is when it started), so a pull looks back
+// this far as well. Mutations take well under a second.
+const OVERLAP_MS = 5000;
 // Further behind than this, a browser fetches everything again instead.
-const MAX_CHANGES = 2000;
+const MAX_CHANGES = 5000;
 const PAGE = 500;
 // Changes older than this are forgotten; a browser whose copy is older fetches everything again.
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** How far back changes are still known: a copy from before this can't catch up by pulling. */
-async function floorOf(ctx: QueryCtx) {
-  return (await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "syncFloor")).first())?.since ?? 0;
+/** This profile's newest forgotten change: a copy from before it can't catch up by pulling. */
+async function floorOf(ctx: QueryCtx, profileId: Id<"profiles">) {
+  return (await ctx.db.query("syncFloors").withIndex("by_profile", (q) => q.eq("profileId", profileId)).first())?.at ?? 0;
 }
 
 /** What changed since `since` (a pull's cursor): each row as it is now, or null where it was deleted. */
@@ -32,7 +33,7 @@ export const pull = query({
   args: { token: v.string(), since: v.number() },
   handler: async (ctx, { token, since }) => {
     const me = await requireProfile(ctx, token);
-    if (since < (await floorOf(ctx))) return { reset: true as const };
+    if (since < (await floorOf(ctx, me._id))) return { reset: true as const };
     const rows = await ctx.db
       .query("changes")
       .withIndex("by_profile_at", (q) => q.eq("profileId", me._id).gt("at", since - OVERLAP_MS))
@@ -70,22 +71,27 @@ export const snapshot = query({
     const latest = cursor === null
       ? (await ctx.db.query("changes").withIndex("by_profile_at", (q) => q.eq("profileId", me._id)).order("desc").first())?.at ?? 0
       : null;
-    const head = latest === null ? null : Math.max(latest, await floorOf(ctx));
+    const head = latest === null ? null : Math.max(latest, await floorOf(ctx, me._id));
     const page = await pageOf(ctx, me._id, table, { cursor, numItems: PAGE });
     return { docs: page.page, cursor: page.isDone ? null : page.continueCursor, head };
   },
 });
 
-/** Forgets changes older than a month, a batch at a time, and notes how far back they still go. */
+/** Forgets changes older than a month, a batch at a time, noting for each profile the newest one forgotten. */
 export const prune = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const floor = Date.now() - KEEP_MS;
-    const old = await ctx.db.query("changes").withIndex("by_at", (q) => q.lt("at", floor)).take(500);
-    for (const row of old) await ctx.db.delete(row._id);
-    if (old.length === 500) return void (await ctx.scheduler.runAfter(0, internal.sync.prune, {}));
-    const job = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "syncFloor")).first();
-    if (job) await ctx.db.patch(job._id, { since: floor });
-    else await ctx.db.insert("jobs", { name: "syncFloor", since: floor });
+    const old = await ctx.db.query("changes").withIndex("by_at", (q) => q.lt("at", Date.now() - KEEP_MS)).take(500);
+    const newest = new Map<Id<"profiles">, number>();
+    for (const row of old) {
+      newest.set(row.profileId, Math.max(row.at, newest.get(row.profileId) ?? 0));
+      await ctx.db.delete(row._id);
+    }
+    for (const [profileId, at] of newest) {
+      const floor = await ctx.db.query("syncFloors").withIndex("by_profile", (q) => q.eq("profileId", profileId)).first();
+      if (floor) await ctx.db.patch(floor._id, { at: Math.max(at, floor.at) });
+      else await ctx.db.insert("syncFloors", { profileId, at });
+    }
+    if (old.length === 500) await ctx.scheduler.runAfter(0, internal.sync.prune, {});
   },
 });

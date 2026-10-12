@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { query, type MutationCtx } from "./_generated/server";
+import { action, query, type MutationCtx } from "./_generated/server";
 import { mutation } from "./functions";
+import { fromApi } from "./legacy";
 import { publicProfile, requireProfile } from "./lib/auth";
 import { recItemValidator, seedValidator, tasteValidator } from "./schema";
 
@@ -155,4 +156,10 @@ export const rows = query({
       coldStart: !personal && !simkl,
     };
   },
+});
+
+// For tabs on the build from before /api (convex/legacy.ts).
+export const moreLikeThis = action({
+  args: { token: v.string(), type: v.union(v.literal("movie"), v.literal("series")), id: v.string() },
+  handler: async (_ctx, { token, type, id }) => await fromApi<unknown>("more-like", { id, type }, token),
 });

@@ -46,9 +46,6 @@ export const save = mutation({
     } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
       // A movie stays on My list and the Simkl watchlist: Simkl has no Watching for movies.
       await changeStatus(ctx, profile, item, "watching");
-    // Starting or finishing something changes what we'd recommend.
-    if (!existing || (finished && !existing.finished)) {
-    }
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     // A movie has no episodes to number, so it goes to Simkl as the entry it's tracked as.
     if (finished && !existing?.finished && !rewatching)

@@ -16,6 +16,7 @@ import type * as feedback from "../feedback.js";
 import type * as functions from "../functions.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
+import type * as legacy from "../legacy.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_episodes from "../lib/episodes.js";
 import type * as lib_libraryViews from "../lib/libraryViews.js";
@@ -43,6 +44,8 @@ import type * as rooms from "../rooms.js";
 import type * as simkl from "../simkl.js";
 import type * as sources from "../sources.js";
 import type * as sync from "../sync.js";
+import type * as titles from "../titles.js";
+import type * as trailers from "../trailers.js";
 import type * as wrapped from "../wrapped.js";
 
 import type {
@@ -60,6 +63,7 @@ declare const fullApi: ApiFromModules<{
   functions: typeof functions;
   http: typeof http;
   invites: typeof invites;
+  legacy: typeof legacy;
   "lib/auth": typeof lib_auth;
   "lib/episodes": typeof lib_episodes;
   "lib/libraryViews": typeof lib_libraryViews;
@@ -87,6 +91,8 @@ declare const fullApi: ApiFromModules<{
   simkl: typeof simkl;
   sources: typeof sources;
   sync: typeof sync;
+  titles: typeof titles;
+  trailers: typeof trailers;
   wrapped: typeof wrapped;
 }>;
 

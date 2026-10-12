@@ -404,6 +404,8 @@ export default defineSchema({
     .index("by_profile_at", ["profileId", "at"])
     .index("by_doc", ["docId"])
     .index("by_at", ["at"]),
+  // The newest change forgotten per profile: a copy from before it can't catch up by pulling.
+  syncFloors: defineTable({ profileId: v.id("profiles"), at: v.number() }).index("by_profile", ["profileId"]),
 
   sessions: defineTable({
     profileId: v.id("profiles"),
