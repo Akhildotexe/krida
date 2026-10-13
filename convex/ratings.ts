@@ -4,7 +4,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { bandOf, scoreOf } from "./lib/ratings";
-import { enqueue } from "./simkl";
+import { enqueue } from "./lib/simklOutbox";
 import { viewingStateValidator } from "./schema";
 import { changeStatus } from "./library";
 import { invalidateStats } from "./lib/statsCache";

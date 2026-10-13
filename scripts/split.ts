@@ -33,7 +33,8 @@ for (const part of parts) {
 }
 
 const text = readFileSync(original, "utf8");
-const sf = ts.createSourceFile(original, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const kindOf = (f: string) => (f.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+const sf = ts.createSourceFile(original, text, ts.ScriptTarget.Latest, true, kindOf(original));
 
 function declaredNames(s: ts.Statement): string[] {
   if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isEnumDeclaration(s)) && s.name) return [s.name.text];
@@ -94,13 +95,21 @@ function statementText(s: ts.Statement) {
 
 // Types are imported with `type` (verbatimModuleSyntax).
 const typeNames = new Set(body.filter((s) => ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)).flatMap(declaredNames));
-const importText = imports.map((i) => text.slice(i.getStart(), i.getEnd())).join("\n");
+// The original imports, with relative paths rebased for a file in another folder.
+const importsFor = (file: string) => imports.map((i) => {
+  const source = text.slice(i.getStart(), i.getEnd());
+  const spec = (i.moduleSpecifier as ts.StringLiteral).text;
+  if (!spec.startsWith(".") || dirname(file) === dir) return source;
+  let moved = relative(dirname(file), resolve(dir, spec)).split(sep).join("/");
+  if (!moved.startsWith(".")) moved = `./${moved}`;
+  return source.replace(`"${spec}"`, `"${moved}"`);
+}).join("\n");
 for (const file of files) {
   const own = body.filter((s) => home.get(s) === file).map(statementText);
   const sibling = [...needs.get(file)!].map(([from, names]) => `import { ${[...names].sort().map((n) => (typeNames.has(n) ? `type ${n}` : n)).join(", ")} } from "${specifierTo(file, from)}";`);
   // The comment at the top of the original file stays there.
   const header = file === original ? text.slice(0, sf.statements[0]?.getStart() ?? 0) : "";
-  writeFileSync(file, `${header}${[importText, ...sibling].filter(Boolean).join("\n")}\n\n${own.join("\n\n").trim()}\n`);
+  writeFileSync(file, `${header}${[importsFor(file), ...sibling].filter(Boolean).join("\n")}\n\n${own.join("\n\n").trim()}\n`);
 }
 
 // Importers elsewhere: a named import of a moved name now comes from its new file.
@@ -116,10 +125,10 @@ function walk(d: string, out: string[] = []): string[] {
 const resolvesTo = (from: string, spec: string) =>
   [spec, `${spec}.ts`, `${spec}.tsx`].map((s) => resolve(dirname(from), s)).some((p) => p === original);
 const touched = new Set<string>(files);
-for (const file of [...walk("src"), ...walk("tests")]) {
+for (const file of [...walk("src"), ...walk("tests"), ...walk("convex")]) {
   if (files.includes(file)) continue;
   const source = readFileSync(file, "utf8");
-  const isf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const isf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kindOf(file));
   let next = source;
   const edits: { start: number; end: number; text: string }[] = [];
   for (const st of isf.statements) {
@@ -148,11 +157,10 @@ for (const file of [...walk("src"), ...walk("tests")]) {
 
 // Drop the imports each file no longer uses, with TypeScript's own organize-imports, keeping their order.
 const config = ts.getParsedCommandLineOfConfigFile(resolve("tsconfig.app.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} })!;
-const versions = new Map<string, number>();
 const service = ts.createLanguageService({
   getCompilationSettings: () => config.options,
   getScriptFileNames: () => [...new Set([...config.fileNames.map((f) => resolve(f)), ...touched])],
-  getScriptVersion: (f) => String(versions.get(resolve(f)) ?? 0),
+  getScriptVersion: () => "0",
   getScriptSnapshot: (f) => (existsSync(f) ? ts.ScriptSnapshot.fromString(readFileSync(f, "utf8")) : undefined),
   getCurrentDirectory: () => repo,
   getDefaultLibFileName: (o) => ts.getDefaultLibFilePath(o),
@@ -167,8 +175,10 @@ const FORMAT: ts.FormatCodeSettings = {
   indentSize: 2, tabSize: 2, convertTabsToSpaces: true, newLineCharacter: "\n", semicolons: ts.SemicolonPreference.Insert,
   insertSpaceAfterCommaDelimiter: true, insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces: true,
 };
-for (const file of process.env.SPLIT_KEEP_IMPORTS ? [] : touched) {
-  const changes = service.organizeImports({ type: "file", fileName: file, mode: ts.OrganizeImportsMode.RemoveUnused }, FORMAT, undefined);
+// One program for every file: removing a file's unused imports can't change what another file uses.
+const edits = new Map((process.env.SPLIT_KEEP_IMPORTS ? [] : [...touched]).map((file) =>
+  [file, service.organizeImports({ type: "file", fileName: file, mode: ts.OrganizeImportsMode.RemoveUnused }, FORMAT, undefined)]));
+for (const [file, changes] of edits) {
   let source = readFileSync(file, "utf8");
   for (const change of changes)
     for (const edit of [...change.textChanges].sort((a, b) => b.span.start - a.span.start))
@@ -177,7 +187,6 @@ for (const file of process.env.SPLIT_KEEP_IMPORTS ? [] : touched) {
   source = source.replace(/^import (type )?\{\n([\s\S]*?)\n\} from/gm, (_m, type: string | undefined, names: string) =>
     `import ${type ?? ""}{\n${names.split(",").map((n) => n.trim()).filter(Boolean).map((n) => `  ${n},`).join("\n")}\n} from`);
   writeFileSync(file, source);
-  versions.set(file, (versions.get(file) ?? 0) + 1);
 }
 spawnSync(process.execPath, [join(repo, "scripts/check-boundaries.ts"), "--fix"], { stdio: "inherit" });
 console.log(`Split ${basename(original)} into ${files.map((f) => relative(repo, f)).join(", ")}; updated ${touched.size - files.length} importers.`);

@@ -50,7 +50,7 @@ reads the database.
 | --- | --- |
 | Profiles, sessions, passwords | `convex/profiles.ts`, `convex/lib/auth.ts`, `src/features/settings/ProfileGate.tsx`, `src/data/session.tsx` |
 | Stream pipeline | `convex/engine.ts`, `convex/sources.ts`, `convex/lib/providers.ts`, `convex/lib/parse.ts`, `convex/http.ts` (HLS playlist proxy) |
-| Rooms and watch parties | `convex/rooms.ts`, `convex/invites.ts`, `convex/messages.ts`, `src/features/player/Watch.tsx`, `src/features/party/*`, `src/features/player/playbackSync.ts` |
+| Rooms and watch parties | `convex/rooms.ts` (registered functions), `convex/lib/rooms.ts` (helpers), `convex/invites.ts`, `convex/messages.ts`, `src/features/player/Watch.tsx`, `src/features/party/*`, `src/features/player/playbackSync.ts` |
 | Episodes in the player (capsule button or More → a side panel in the Party panel's place; E, Shift+N for next) | `EpisodesPanel` / `EpisodesView` in `src/features/party/panels.tsx`, the capsule and `FOLDS` in `src/features/player/Player.tsx`, `panel` in `src/features/player/Watch.tsx` |
 | Party reactions (meme sounds, played on every device in the party) | `src/features/party/soundboard.tsx`, clips in `src/features/party/sounds/` (trimmed, normalized to -16 LUFS) |
 | Public data on Vercel | `api/*.ts` (one file per endpoint), `server/` (`titles.ts` ids, ratings, similar, artwork; `search.ts`; `catalogs.ts`; `moreLike.ts`; `cache.ts`; `http.ts`), `src/data/api.ts` (the browser's client) |
@@ -59,7 +59,7 @@ reads the database.
 | Recommendations | `shared/taste.ts` (seeds, in the browser), `server/recs.ts` and `server/score.ts` (scoring, rows), `src/features/home/recsRefresh.ts` (when to recompute), `convex/recs.ts` (`save`, `others`) |
 | Search and genre browsing | `server/search.ts` (`/api/search`, `/api/search-page`), `src/features/search/Search.tsx` (Browse and results), `src/features/search/components/NavSearch.tsx` (the field in the dock on every page from 768px: suggestions with your Library first, `/` and Ctrl+K; on the Search page it hands over to the page's own field), `src/features/search/components/useSearch.ts` (shared query cache) |
 | Ratings (1-10, whole title / season / episode) | `convex/ratings.ts`, `convex/feedback.ts` (legacy thumbs), `src/features/title/taste.tsx` |
-| Simkl | `convex/simkl.ts`, `convex/lib/simkl.ts`, `src/features/settings/ConnectSimkl.tsx`, Settings → Connections |
+| Simkl | `convex/simkl.ts` (registered functions), `convex/lib/simklApi.ts` (sessions, tokens, budget), `convex/lib/simklPull.ts` (import), `convex/lib/simklOutbox.ts` (the only place that builds requests to Simkl, removals included), `convex/lib/simkl.ts` (parsing), `src/features/settings/ConnectSimkl.tsx`, Settings → Connections |
 | One title, two ids (an anime's IMDb and Kitsu ids) | `convex/lib/titleIds.ts` (the rule, used by the server and the browser), `convex/lib/mergeTitle.ts` |
 | Library: collections (Plan to watch incl. the Simkl watchlist, Watching, Watched, To rate, On hold, Dropped) with one Filter button (type, genre, decade, score) that follows you between them; genres come from `library.genres` (cached `titleFacts`, read only once the filter is reached for) and missing ones are looked up via `library.fillGenres`, Stats, Wrapped | `convex/library.ts` (`simklRows`, `ownRows`, `progressRows`, `fromSimkl`), `convex/lib/libraryViews.ts`, `src/features/library/libraryData.ts`, `convex/wrapped.ts` + `convex/lib/stats.ts`, `src/features/library/Library.tsx`, `src/features/library/components/*` |
 | Title page | `src/features/title/Title.tsx` |

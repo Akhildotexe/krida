@@ -4,7 +4,9 @@
 // - a feature (src/features/<name>/), and the app shell (src/app/, src/main.tsx), import a feature only through its
 //   index.ts, which lists exactly what the rest of the app uses from it;
 // - shared code (src/ui/, src/data/) never imports a feature;
-// - shared/ and convex/lib/ never import React, the web app or Vercel code, so other platforms can reuse them.
+// - shared/ and convex/lib/ never import React, the web app or Vercel code, so other platforms can reuse them;
+// - only the Simkl outbox (convex/lib/simklOutbox.ts) builds a /sync/history/remove request, which deletes a title with
+//   every play: built from partial data elsewhere, it wiped real history three times (080d1e6, 450dbdd, 1cda4f7).
 // --fix rewrites a deep import of another feature to its index.ts, then rebuilds every feature's index.ts from what
 // the rest of the app imports from it.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -119,6 +121,15 @@ for (const feature of existsSync("src/features") ? readdirSync("src/features") :
   } else {
     problems.push(`src/features/${feature}/index.ts doesn't list exactly what the app imports from it. Run \`node scripts/check-boundaries.ts --fix\`.`);
   }
+}
+
+for (const file of [...walk("convex"), ...walk("src"), ...walk("server"), ...walk("shared")]) {
+  if (rel(file) === "convex/lib/simklOutbox.ts") continue;
+  const source = readFileSync(file, "utf8");
+  // Comments may name it; code may not.
+  const code = source.replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, "$1");
+  if (code.includes("/sync/history/remove"))
+    problems.push(`${rel(file)} builds a /sync/history/remove request. Queue the change with enqueue() from convex/lib/simklOutbox.ts, the one place that decides what Simkl may delete.`);
 }
 
 if (rewritten) console.log(`Rewrote ${rewritten} imports to go through a feature's index.ts.`);

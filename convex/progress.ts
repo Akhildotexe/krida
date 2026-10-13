@@ -3,7 +3,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { mediaValidator } from "./schema";
-import { enqueue } from "./simkl";
+import { enqueue } from "./lib/simklOutbox";
 import { changeStatus } from "./library";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { expandEpisodes, withoutEpisodes } from "./lib/simkl";

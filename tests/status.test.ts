@@ -5,7 +5,7 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 import { watchStatusOf, type WatchStatus } from "../convex/lib/watchStatus";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);

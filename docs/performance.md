@@ -14,7 +14,7 @@
 - TorBox re-encodes every file to 8-bit H.264 but keeps HDR as HDR (PQ, BT.2020), and a browser on an SDR screen
   (or an HDR one with HDR off in Windows) squeezes it into SDR dark and dull. So each device sends its screen
   (`dynamic-range`, `src/ui/screen.ts`) with Play, warm-ups, the source list and heartbeats; an SDR screen ranks
-  HDR files below SDR copies (`rank.ts`), a room plays SDR if anyone there is on SDR (`screenFor` in `rooms.ts`),
+  HDR files below SDR copies (`rank.ts`), a room plays SDR if anyone there is on SDR (`screenFor` in `convex/lib/rooms.ts`),
   and prepared streams are kept per screen (`rankedFor`). Test HDR in Chrome with `--force-color-profile=hdr10`.
 - Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
   then about two screens' width, more as they scroll. Posters become springs only when one opens.

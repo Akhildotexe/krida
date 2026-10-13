@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 import { buildStats } from "../convex/lib/stats";
 import type { Doc } from "../convex/_generated/dataModel";
 

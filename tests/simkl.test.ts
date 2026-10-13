@@ -6,7 +6,7 @@ import { historyOf } from "../src/data/rows";
 import { tasteOf } from "../shared/taste";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const movie = { id: "tt0047478", type: "movie" as const, name: "Seven Samurai" };

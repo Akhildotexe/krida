@@ -3,7 +3,8 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
-import { enqueue, isStatusChoice, listChangePending, statusOffWatchlist } from "./simkl";
+import { enqueue, listChangePending, statusOffWatchlist } from "./lib/simklOutbox";
+import { isStatusChoice } from "./simkl";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Infer } from "convex/values";

@@ -1,6 +1,6 @@
 # Simkl sync (both ways)
 
-All of it lives in `convex/simkl.ts`.
+The registered functions live in `convex/simkl.ts`; the helpers in `convex/lib/`: `simklApi.ts` (sessions, token refresh, the daily budget), `simklPull.ts` (import), `simklOutbox.ts` (Krida → Simkl, the only place that builds a request, removals included; `scripts/check-boundaries.ts` enforces it) and `simkl.ts` (parsing).
 
 - **Simkl → Krida.** The first import is the full library, one type at a time, with watched episodes
   (`extended=full&include_all_episodes=yes`). If Simkl says `max_items`, it splits by status.
