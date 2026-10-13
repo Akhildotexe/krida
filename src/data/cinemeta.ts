@@ -101,10 +101,6 @@ export function getMeta(type: MediaType, id: string) {
   });
 }
 
-export function peekMeta(type: MediaType, id: string) {
-  return cache.get(`meta:${type}:${id}`) as Promise<Meta> | undefined;
-}
-
 /** Metahub artwork by IMDb id. Other ids (anime) bring their own artwork, so these are undefined. */
 const metahub = (kind: string, id: string) =>
   id.startsWith("tt") ? `https://images.metahub.space/${kind}/${id}/img` : undefined;

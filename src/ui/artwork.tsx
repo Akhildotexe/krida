@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { CheckIcon } from "@phosphor-icons/react";
 import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
 import { art as artUrls } from "../data/cinemeta";
@@ -171,36 +170,6 @@ export function PosterCard({
         </div>
       )}
     </div>
-  );
-}
-
-export type TitleStatus = "watched" | "watching" | "saved" | "planned" | "dropped" | "hold" | "rewatching";
-
-const STATUS_LABEL: Record<TitleStatus, string> = {
-  watched: "Watched",
-  watching: "Watching",
-  saved: "Plan to watch",
-  planned: "Plan to watch",
-  dropped: "Dropped",
-  hold: "On hold",
-  rewatching: "Rewatching",
-};
-
-/** Where you stand with a title (from Krida or Simkl), on its poster. */
-export function StatusBadge({ status }: { status: TitleStatus }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-caption font-medium text-fg">
-      {status === "watched" && <CheckIcon weight="bold" className="-ml-0.5 text-accent" />}
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
-
-export function TypeBadge({ type }: { type: "movie" | "series" }) {
-  return (
-    <span className="rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-fg-muted">
-      {type === "movie" ? "Movie" : "Show"}
-    </span>
   );
 }
 
