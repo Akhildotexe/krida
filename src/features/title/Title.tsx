@@ -12,31 +12,31 @@ import {
   StarIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { moreLike, titleInfo, type RecItem, type TitleInfo } from "../lib/api";
-import { useAuthed } from "../lib/session";
-import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../lib/cinemeta";
-import { useAnimeFill } from "../lib/animeFill";
-import { episodeLabel, timeLeft } from "../lib/format";
-import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../lib/play";
-import { useParty } from "../features/party/party";
-import { parseRating, publicScores } from "../lib/scores";
-import { useOpenStartParty } from "../features/party/partyEntry";
-import { AfterThisButton, SuggestIcon, usePartyRoom } from "../features/party/partyActions";
-import { ONLINE_MS, useNow } from "../features/party/shared";
-import { playAdd } from "../lib/sound";
-import { Art, PosterCard, TitleArt } from "../components/artwork";
-import { itemMeta, scoreSource } from "../components/scores";
-import type { ArtLookup } from "../lib/artFallback";
-import { Rail } from "../components/rail";
-import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../components/ui";
-import { SourcesSheet } from "../components/sources";
-import { RateButton } from "../components/taste";
-import { CardActions } from "../components/actions";
-import { ListButton, toolbarItem } from "../components/watchStatus";
-import { RatingsStrip } from "../components/ratings";
-import { TrailerDialog } from "../features/trailers/trailer";
-import { trailerIds } from "../features/trailers/trailers";
+import { api } from "../../../convex/_generated/api";
+import { moreLike, titleInfo, type RecItem, type TitleInfo } from "../../lib/api";
+import { useAuthed } from "../../lib/session";
+import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../../lib/cinemeta";
+import { useAnimeFill } from "./animeFill";
+import { episodeLabel, timeLeft } from "../../lib/format";
+import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../play";
+import { useParty } from "../party";
+import { parseRating, publicScores } from "../../lib/scores";
+import { useOpenStartParty } from "../party";
+import { AfterThisButton, SuggestIcon, usePartyRoom } from "../party";
+import { ONLINE_MS, useNow } from "../party";
+import { playAdd } from "../../lib/sound";
+import { Art, PosterCard, TitleArt } from "../../components/artwork";
+import { itemMeta, scoreSource } from "../../components/scores";
+import type { ArtLookup } from "../../lib/artFallback";
+import { Rail } from "../../components/rail";
+import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../../components/ui";
+import { SourcesSheet } from "../play";
+import { RateButton } from "./taste";
+import { CardActions } from "./actions";
+import { ListButton, toolbarItem } from "./watchStatus";
+import { RatingsStrip } from "../../components/ratings";
+import { TrailerDialog } from "../trailers";
+import { trailerIds } from "../trailers";
 
 export function Title() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();

@@ -6,7 +6,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../lib/session";
 import { art } from "../../lib/cinemeta";
 import { episodeLabel } from "../../lib/format";
-import type { Media } from "../../lib/play";
+import type { Media } from "../play";
 import { Sheet } from "../../components/sheet";
 import { Art } from "../../components/artwork";
 import { Avatar, Button, cx } from "../../components/ui";

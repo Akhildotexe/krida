@@ -5,7 +5,7 @@ import { art } from "../../../lib/cinemeta";
 import { factsOf, monthName, sortBy, titleLink, type Sort } from "../filters";
 import { plural } from "../../../lib/format";
 import { Art, PosterCard } from "../../../components/artwork";
-import { CardActions } from "../../../components/actions";
+import { CardActions } from "../../title";
 import { Button, ButtonLink, EmptyState } from "../../../components/ui";
 import { Growing, POSTER_GRID, ScoreBadge, SectionHead, useGrowing } from "./shared";
 

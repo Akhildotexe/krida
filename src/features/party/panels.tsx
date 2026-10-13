@@ -34,7 +34,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../lib/session";
 import { art, episodeTitle, getMeta, nextEpisode, useAsync, type Video } from "../../lib/cinemeta";
 import { episodeLabel, timeLeft } from "../../lib/format";
-import { errorMessage, mediaFor, type Media } from "../../lib/play";
+import { errorMessage, mediaFor, type Media } from "../play";
 import { playAdd, playMessage, playRemove, playSend } from "../../lib/sound";
 import { Art } from "../../components/artwork";
 import { Avatar, Button, cx, IconButton, Spinner } from "../../components/ui";

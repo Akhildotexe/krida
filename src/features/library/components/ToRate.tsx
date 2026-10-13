@@ -15,7 +15,7 @@ import { shortDate, titleLink } from "../filters";
 import { Art } from "../../../components/artwork";
 import { Sheet } from "../../../components/sheet";
 import { Button, EmptyState, Kbd, cx } from "../../../components/ui";
-import { ScaleEnds, ScoreScale } from "../../../components/taste";
+import { ScaleEnds, ScoreScale } from "../../title";
 import { Growing, SectionHead } from "./shared";
 
 type Item = Backlog["items"][number];

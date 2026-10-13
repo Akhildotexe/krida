@@ -12,7 +12,7 @@ import { art, type MediaType } from "../../lib/cinemeta";
 import { warmYouTube } from "./trailerPlayer";
 import { useTitleTrailer } from "./trailerSources";
 import { usePrefetchTitle } from "../../lib/prefetch";
-import { useWarmOnHover, type Media } from "../../lib/play";
+import { useWarmOnHover, type Media } from "../play";
 import { useAmbientTrailers, useMarkPreview, useTrailerSound } from "./ambient";
 
 // Resting this long on a poster opens it (hover-intent guidance is 300-500 ms); once one is open, its

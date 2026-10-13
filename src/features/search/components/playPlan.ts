@@ -1,6 +1,6 @@
-import type { Meta } from "../../lib/cinemeta";
-import { episodeLabel } from "../../lib/format";
-import { playTarget, type ProgressItem } from "../../lib/play";
+import type { Meta } from "../../../lib/cinemeta";
+import { episodeLabel } from "../../../lib/format";
+import { playTarget, type ProgressItem } from "../../play";
 
 export function playPlan(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {
   const { video, row } = playTarget(meta, progress, simklNext);

@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../lib/session";
 import { useParty } from "./party";
 import { getMeta, type MediaType } from "../../lib/cinemeta";
-import { mediaFor, playTarget, useSuggest } from "../../lib/play";
+import { mediaFor, playTarget, useSuggest } from "../play";
 import { cx, IconButton } from "../../components/ui";
 
 /** The party you're in, in full (what's on the table, who's in), or undefined outside one. */

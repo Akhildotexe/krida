@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
 import type { Overview } from "../libraryData";
 import { shortDate, sortBy, titleLink, type Sort } from "../filters";
-import { CardActions } from "../../../components/actions";
+import { CardActions } from "../../title";
 import { ButtonLink, EmptyState } from "../../../components/ui";
 import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 

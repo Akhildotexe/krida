@@ -1,7 +1,7 @@
 ﻿import { describe, expect, test } from "vitest";
-import { playPlan } from "../src/components/search/playPlan";
+import { playPlan } from "../src/features/search/components/playPlan";
 import type { Meta } from "../src/lib/cinemeta";
-import type { ProgressItem } from "../src/lib/play";
+import type { ProgressItem } from "../src/features/play/play";
 
 const meta: Meta = {
   id: "tt123", name: "Example", type: "series",

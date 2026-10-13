@@ -1,7 +1,7 @@
 import { Activity, useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
 import { keptPlace } from "../lib/places";
-import { Home } from "./Home";
+import { Home } from "../features/home/Home";
 import { Library } from "../features/library/Library";
 
 /**

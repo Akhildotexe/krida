@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fillAnime, tmdbIdOf, type AnimeSources } from "../src/lib/animeEpisodes";
+import { fillAnime, tmdbIdOf, type AnimeSources } from "../src/features/title/animeEpisodes";
 import type { Meta } from "../src/lib/cinemeta";
 
 // What Kitsu's addon gives a show it has no IMDb id for: 23 expected episodes, all dated the premiere.

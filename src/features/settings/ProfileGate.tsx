@@ -3,12 +3,12 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { ArrowRightIcon, ArrowLeftIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useSession } from "../lib/session";
-import { Avatar, Button, cx, IconButton, Spinner } from "../components/ui";
-import { Wordmark } from "../components/nav";
-import { isPreviewBuild, onProduction, switchBackend } from "../lib/backend";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useSession } from "../../lib/session";
+import { Avatar, Button, cx, IconButton, Spinner } from "../../components/ui";
+import { Wordmark } from "../../components/nav";
+import { isPreviewBuild, onProduction, switchBackend } from "../../lib/backend";
 
 export function ProfileGate() {
   const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);

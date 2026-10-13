@@ -20,7 +20,7 @@ import { useUpdateProfile } from "../lib/profile";
 import { canGoBack } from "../features/party/shared";
 import { PartyNavButton, usePartyEntry } from "../features/party/partyEntry";
 import { DockTip } from "./dockTip";
-import { NavSearch } from "./search/NavSearch";
+import { NavSearch } from "../features/search/components/NavSearch";
 import { useLiquidLens } from "./lens";
 import { usePrefetchPlace } from "../lib/prefetch";
 import { useAnchorRect } from "../lib/anchor";

@@ -3,7 +3,7 @@ import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../lib/session";
-import { errorMessage } from "../../lib/play";
+import { errorMessage } from "../play";
 import { Sheet } from "../../components/sheet";
 import { Button } from "../../components/ui";
 

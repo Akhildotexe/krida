@@ -1,4 +1,4 @@
-import { parseTags } from "../../../shared/tags";
+import { parseTags } from "../../../../shared/tags";
 
 type Named = { name: string; year?: string };
 

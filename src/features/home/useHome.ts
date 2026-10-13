@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import type { FunctionReturnType } from "convex/server";
-import { api } from "../../convex/_generated/api";
-import type { Doc } from "../../convex/_generated/dataModel";
-import type { PersonalRow } from "../../convex/recs";
-import { useCatalogRows, type RecItem, type ShownRow } from "./api";
-import { useStored, useStoredQuery } from "./stored";
-import { useTables, type Tables } from "./sync";
+import { api } from "../../../convex/_generated/api";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import type { PersonalRow } from "../../../convex/recs";
+import { useCatalogRows, type RecItem, type ShownRow } from "../../lib/api";
+import { useStored, useStoredQuery } from "../../lib/stored";
+import { useTables, type Tables } from "../../lib/sync";
 
 type Personal = FunctionReturnType<typeof api.recs.rows>;
 

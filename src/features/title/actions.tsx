@@ -1,7 +1,7 @@
-import { useRate, useRating } from "../lib/mine";
+import { useRate, useRating } from "../../lib/mine";
 import { RateMenu } from "./taste";
 import { StatusButton, type StatusItem } from "./watchStatus";
-import { CardSuggest } from "../features/party/partyActions";
+import { CardSuggest } from "../party";
 
 export function CardActions({ item, undo }: { item: StatusItem; undo?: boolean }) {
   const rating = useRating(item.id);

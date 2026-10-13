@@ -4,7 +4,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../../convex/_generated/api";
 import { useSession } from "../../lib/session";
-import { errorMessage } from "../../lib/play";
+import { errorMessage } from "../play";
 import { Avatar, Button, ButtonLink, Spinner } from "../../components/ui";
 import { Wordmark } from "../../components/nav";
 

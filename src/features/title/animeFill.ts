@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { animeBackdrop } from "./api";
-import type { Meta } from "./cinemeta";
+import { animeBackdrop } from "../../lib/api";
+import type { Meta } from "../../lib/cinemeta";
 import { animeSources, anilistIdFor, fillAnime, tmdbIdOf, type AnimeSources } from "./animeEpisodes";
 
 type Fill = { sources: AnimeSources; backdrop: string | null } | null;

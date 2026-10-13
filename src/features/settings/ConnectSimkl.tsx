@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAction } from "convex/react";
 import { toast } from "sonner";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { errorMessage } from "../lib/play";
-import { ButtonLink, EmptyState, Spinner } from "../components/ui";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { errorMessage } from "../play";
+import { ButtonLink, EmptyState, Spinner } from "../../components/ui";
 
 /** Where to send people back to after Simkl's consent page: exactly a URL registered on the Simkl app. */
 export const simklRedirectUri = () =>

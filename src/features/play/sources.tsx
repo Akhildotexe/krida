@@ -13,13 +13,13 @@ import {
   SubtitlesIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { currentScreen } from "../lib/screen";
-import { useAuthed } from "../lib/session";
-import { episodeLabel, formatSize, plural } from "../lib/format";
-import { errorMessage, type Media } from "../lib/play";
-import { Sheet } from "./sheet";
-import { Button, cx, EmptyState, Segmented, Spinner } from "./ui";
+import { api } from "../../../convex/_generated/api";
+import { currentScreen } from "../../lib/screen";
+import { useAuthed } from "../../lib/session";
+import { episodeLabel, formatSize, plural } from "../../lib/format";
+import { errorMessage, type Media } from "./play";
+import { Sheet } from "../../components/sheet";
+import { Button, cx, EmptyState, Segmented, Spinner } from "../../components/ui";
 
 type SourceList = FunctionReturnType<typeof api.sources.listRanked>;
 export type SourceOption = SourceList["options"][number];

@@ -3,12 +3,12 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { ArrowClockwiseIcon, BookmarkSimpleIcon, CaretDownIcon, CheckIcon, CheckCircleIcon, PauseCircleIcon, PlayCircleIcon, PlusIcon, XCircleIcon } from "@phosphor-icons/react";
-import { api } from "../../convex/_generated/api";
-import { useAuthed } from "../lib/session";
-import { useSaved, useSetSaved, useSetStatus, useWatchStatus } from "../lib/mine";
-import { statusLabel, WATCH_STATUSES, type WatchStatus } from "../lib/watchStatus";
-import { simklListFor, syncableStatus, type TrackedStatus } from "../../convex/lib/watchStatus";
-import { Button, cx, IconButton } from "./ui";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../lib/session";
+import { useSaved, useSetSaved, useSetStatus, useWatchStatus } from "../../lib/mine";
+import { statusLabel, WATCH_STATUSES, type WatchStatus } from "../../lib/watchStatus";
+import { simklListFor, syncableStatus, type TrackedStatus } from "../../../convex/lib/watchStatus";
+import { Button, cx, IconButton } from "../../components/ui";
 
 export type StatusItem = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
 /**

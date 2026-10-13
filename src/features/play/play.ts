@@ -3,14 +3,14 @@ import { useNavigate } from "react-router";
 import { useMutation } from "convex/react";
 import { toast } from "sonner";
 import { ConvexError } from "convex/values";
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { useAuthed } from "./session";
-import { useParty } from "../features/party/party";
-import type { Meta, Video } from "./cinemeta";
-import { episodeTitle, nextEpisode } from "./cinemeta";
-import { playAdd } from "./sound";
-import { currentScreen } from "./screen";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { useAuthed } from "../../lib/session";
+import { useParty } from "../party";
+import type { Meta, Video } from "../../lib/cinemeta";
+import { episodeTitle, nextEpisode } from "../../lib/cinemeta";
+import { playAdd } from "../../lib/sound";
+import { currentScreen } from "../../lib/screen";
 
 export type Media = {
   type: "movie" | "series";

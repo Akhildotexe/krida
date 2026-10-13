@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { api } from "../../convex/_generated/api";
-import { tasteDigest, tasteOf } from "../../shared/taste";
-import type { BuiltRow } from "../../server/recs";
-import { CONVEX_URL } from "./backend";
-import { historyOf } from "./rows";
-import { useAuthed } from "./session";
-import { useTables } from "./sync";
+import { api } from "../../../convex/_generated/api";
+import { tasteDigest, tasteOf } from "../../../shared/taste";
+import type { BuiltRow } from "../../../server/recs";
+import { CONVEX_URL } from "../../lib/backend";
+import { historyOf } from "../../lib/rows";
+import { useAuthed } from "../../lib/session";
+import { useTables } from "../../lib/sync";
 
 // The catalogs refresh every 6 hours, so picks worked out longer ago than that are worked out again.
 const STALE_MS = 6 * 60 * 60 * 1000;

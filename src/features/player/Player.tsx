@@ -32,7 +32,7 @@ import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen }
 import { useUpdateProfile } from "../../lib/profile";
 import { art } from "../../lib/cinemeta";
 import { episodeLabel, formatTime, languageName } from "../../lib/format";
-import type { Media } from "../../lib/play";
+import type { Media } from "../play";
 import { inside, landing, skippedAt, type Part } from "./skips";
 import { useRoomSync, type Playback } from "./playbackSync";
 import { cuesAt, loadCues, useSubtitleOptions, type Cue } from "./subtitles";

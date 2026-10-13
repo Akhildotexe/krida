@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../shared/tags";
-import { addRecent, clearRecent, useRecentSearches } from "../lib/recentSearches";
-import { useBlurOnLeave } from "../lib/keyboard";
-import { Button, cx, EmptyState, IconButton, Segmented } from "../components/ui";
-import { BrowseAll, RecentLine, TagBar } from "../components/search/Browse";
+import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../../shared/tags";
+import { addRecent, clearRecent, useRecentSearches } from "./recentSearches";
+import { useBlurOnLeave } from "../../lib/keyboard";
+import { Button, cx, EmptyState, IconButton, Segmented } from "../../components/ui";
+import { BrowseAll, RecentLine, TagBar } from "./components/Browse";
 import {
   BestMatch,
   Delayed,
@@ -15,11 +15,11 @@ import {
   TitleRail,
   type Found,
   type Result,
-} from "../components/search/Results";
-import { alsoMatching, pickTopResult } from "../components/search/topResult";
-import { keepLoading } from "../components/search/paging";
-import { paramsFor, useSearch, type SearchState } from "../components/search/useSearch";
-import { useSearchDraft } from "../components/search/draft";
+} from "./components/Results";
+import { alsoMatching, pickTopResult } from "./components/topResult";
+import { keepLoading } from "./components/paging";
+import { paramsFor, useSearch, type SearchState } from "./components/useSearch";
+import { useSearchDraft } from "./components/draft";
 
 type Filter = "all" | "movie" | "series";
 // Messages about the search sit under the field, centred on it rather than on the page.

@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../lib/session";
 import { useParty, type MyParty } from "./party";
-import { errorMessage, useStartParty, type Media } from "../../lib/play";
+import { errorMessage, useStartParty, type Media } from "../play";
 import { useNow } from "./shared";
 import { useUnread } from "./panels";
 import { StartPartySheet } from "./together";
