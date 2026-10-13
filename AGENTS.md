@@ -93,6 +93,7 @@ Most rules fail a check when broken. The rest are judgment, so they're written h
 | Relative imports in `shared/`, `server/`, `api/` name their `.js` file | `tsc` with Node resolution (`tsconfig.api.json`) |
 | A feature imports another only through its `index.ts`; `src/ui` and `src/data` never import a feature; `shared/` and `convex/lib/` never import React or the web app | `scripts/check-boundaries.ts` (`--fix` rewrites imports and rebuilds each `index.ts`) |
 | Only the Simkl outbox (`convex/lib/simklOutbox.ts`) builds a request that removes Simkl history | `scripts/check-boundaries.ts` |
+| Colors come from the tokens in `src/styles.css`; the brand has no hue | `scripts/check-colors.ts` |
 | Tests assert exact values | oxlint jest rules on `tests/` (no `toBeDefined`, `toBeTruthy`, bare `toThrow()`…) |
 | What people see doesn't change unless you meant it to | `npm run regress` |
 | Functions that wipe data refuse production | `convex/lib/deployment.ts` and its tests |
