@@ -29,5 +29,5 @@ capture the end state it names. A proof through one convenient entry point is in
 | Title page, Plan to watch, rating | [title.md](title.md) | `title-*` |
 | Library collections and the filter | [library.md](library.md) | `library*` |
 | Search | [search.md](search.md) | `search-*` |
-| Player and sources | [title.md](title.md) (Play) | `player`, `player-sources`, `player-skipped-intro` |
+| Player and sources | [title.md](title.md) (Play) | `player`, `player-sources`, `player-skipped-intro`, `player-automatic`, `player-up-next`; two-browser sync: `scripts/e2e-party-sync.mjs` |
 | Watch party | [party.md](party.md) | `party-invite`, `party-host`, `party-guest-chat` |

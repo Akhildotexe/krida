@@ -141,6 +141,29 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await player.getByRole("button", { name: /^Pause/ }).click();
     await at_(12);
     await capture(watching, "player-skipped-intro");
+    // The keyboard: A opens Automatic. Turning off "Play next episode" keeps Up next from counting down below.
+    await player.keyboard.press("a");
+    const automatic = player.getByRole("dialog", { name: "Automatic" });
+    await automatic.waitFor();
+    await capture(watching, "player-automatic");
+    await automatic.getByRole("switch").nth(2).click();
+    await player.keyboard.press("Escape");
+    await automatic.waitFor({ state: "hidden" });
+    // Back leaves the film's room (leaving by reloading would keep it, and the next Play would switch it instead).
+    await player.getByRole("button", { name: "Back", exact: true }).click();
+    await player.waitForURL((url) => !url.pathname.startsWith("/watch/"));
+    // A show: its seeded spot (10:00) is past the end of the one-minute test video, so Resume lands at the end, where
+    // Up next offers the next episode. With "Play next episode" off, it waits instead of counting down.
+    // In-app navigation, as a click would: a reload here would cut the connection before Back's leave reaches the
+    // backend, keeping the film's room open.
+    await player.evaluate((path) => {
+      history.pushState(null, "", path);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, `/title/series/${shows[16].id}`);
+    await player.getByRole("button", { name: "Resume S1 E2", exact: true }).click({ timeout: 30_000 });
+    await player.getByRole("heading", { name: shows[16].name }).first().waitFor({ timeout: 60_000 });
+    await player.getByRole("button", { name: "Play now", exact: true }).waitFor({ timeout: 60_000 });
+    await capture(watching, "player-up-next");
     await watching.context.close();
     await desktop.context.close();
 
