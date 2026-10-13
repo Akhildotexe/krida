@@ -9,6 +9,7 @@ import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { expandEpisodes, withoutEpisodes } from "./lib/simkl";
 import { invalidateStats } from "./lib/statsCache";
 import { canonicalId, canonicalTitle } from "./lib/titleIds";
+import { isTitleId } from "../shared/ids";
 
 const FINISHED_RATIO = 0.93;
 
@@ -73,7 +74,7 @@ export const mark = mutation({
     const first = episodes[0];
     if (!first) return null;
     if (episodes.length > 500) throw new ConvexError("Mark at most 500 episodes at a time.");
-    if (!/^tt\d+$|^kitsu:\d+$/.test(first.imdbId) || episodes.some((m) => m.imdbId !== first.imdbId || m.type !== "series" ||
+    if (!isTitleId(first.imdbId) || episodes.some((m) => m.imdbId !== first.imdbId || m.type !== "series" ||
       m.season === undefined || m.episode === undefined))
       throw new ConvexError("Those aren’t episodes of one show.");
     const id = first.imdbId;

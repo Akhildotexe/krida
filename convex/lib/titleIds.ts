@@ -1,5 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { ConvexError } from "convex/values";
+import { isTitleId } from "../../shared/ids";
 
 // The browser imports this file too; runtime imports must stay browser-safe.
 
@@ -60,4 +62,9 @@ export async function canonicalTitle<T extends { id: string; type: "movie" | "se
   return { ...item, id, type: t.type, name: t.name, poster: id.startsWith("tt") ? undefined : t.poster ?? item.poster,
     // Only items that carry a year get one: some go straight into tables without it.
     ...("year" in item ? { year: t.year ?? item.year } : {}) };
+}
+
+/** Refuses an id that isn't an IMDb or Kitsu id, before anything is written under it. */
+export function assertTitleId(id: string) {
+  if (!isTitleId(id)) throw new ConvexError("This title does not have a supported ID yet.");
 }

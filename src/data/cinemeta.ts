@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
+import { CINEMETA, KITSU } from "../../shared/addons";
 
-const BASE = "https://v3-cinemeta.strem.io";
 /** Anime from the AniList rows uses Kitsu ids; this public addon has their details and episodes. */
-const KITSU = "https://anime-kitsu.strem.fun";
 
 export type MediaType = "movie" | "series";
 
@@ -72,7 +71,7 @@ export function searchType(type: MediaType, query: string) {
   const q = query.trim().toLowerCase();
   return cached(`search:${type}:${q}`, async () => {
     const body = await getJson<{ metas?: MetaPreview[] }>(
-      `${BASE}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`,
+      `${CINEMETA}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`,
     );
     return (body.metas ?? []).map((m) => ({ ...m, type }));
   });
@@ -91,7 +90,7 @@ export async function searchAll(query: string) {
 
 export function getMeta(type: MediaType, id: string) {
   return cached(`meta:${type}:${id}`, async () => {
-    const base = id.startsWith("kitsu:") ? KITSU : BASE;
+    const base = id.startsWith("kitsu:") ? KITSU : CINEMETA;
     const body = await getJson<{ meta?: Meta }>(`${base}/meta/${type}/${encodeURIComponent(id)}.json`);
     if (!body.meta) throw new Error("Not found");
     const meta = { ...body.meta, type };

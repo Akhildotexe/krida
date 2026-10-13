@@ -1,3 +1,4 @@
+import { isImdbId } from "./ids.js";
 /**
  * IMDb's own trailer files. They are plain MP4s, so they play in a <video> with nothing drawn over them, where
  * YouTube's embed shows its title and a pause button for the first 3 s. IMDb's site reads them from this
@@ -9,7 +10,6 @@ const HEIGHTS: Record<string, number> = { DEF_SD: 360, DEF_480p: 480, DEF_720p: 
 // Links are signed for about a day; without an Expires to read, assume half that.
 const FALLBACK_TTL = 12 * 60 * 60 * 1000;
 
-export const isImdbId = (id: string) => /^tt\d{1,10}$/.test(id);
 
 /** A title's trailer: its MP4 files, smallest first, and when their links stop working (ms). No files: it has none. */
 export type ImdbTrailer = { id: string; files: { height: number; url: string }[]; expires: number };

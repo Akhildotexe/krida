@@ -13,6 +13,7 @@ import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
 import { STATS_VERSION, statsValidator } from "./lib/statsShape";
 import { STATS_SETTLE_MS, STATS_VIEWING_MS } from "./lib/statsCache";
+import { CINEMETA, KITSU } from "../shared/addons";
 
 /**
  * Library stats and Wrapped. Computed in an action from paginated reads (a long Simkl history is too big
@@ -236,8 +237,8 @@ const minutesOf = (value: unknown) => {
 /** Genres, people, country and runtime for one title, from Cinemeta (or the Kitsu addon for anime). */
 async function fetchFacts(id: string, type: "movie" | "series") {
   const url = id.startsWith("kitsu:")
-    ? `https://anime-kitsu.strem.fun/meta/${type}/${encodeURIComponent(id)}.json`
-    : `https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`;
+    ? `${KITSU}/meta/${type}/${encodeURIComponent(id)}.json`
+    : `${CINEMETA}/meta/${type}/${encodeURIComponent(id)}.json`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;

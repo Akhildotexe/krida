@@ -10,8 +10,7 @@ import {
 } from "./simkl";
 import { mapLimit } from "../../shared/tmdb";
 import { SimklStoppedError, session } from "./simklApi";
-
-const KITSU = "https://anime-kitsu.strem.fun";
+import { KITSU } from "../../shared/addons";
 
 /** Krida opens anime by Kitsu id; Simkl may only know its MyAnimeList id. */
 async function resolveId(e: SimklEntry): Promise<string | undefined> {

@@ -1,3 +1,4 @@
+import { isImdbId, isTitleId } from "../shared/ids.js";
 /*
  * Krida's endpoints on Vercel (/api/*). Most are public data (titles, ratings, search, catalogs, trailers), the same for
  * everyone. Answers are kept by Vercel's CDN, so a repeat costs no function run at all, and they never touch Convex.
@@ -42,8 +43,6 @@ export function endpoint(handle: (params: URLSearchParams, request: Request) => 
   };
 }
 
-const IMDB = /^tt\d{1,10}$/;
-const TITLE = /^(tt\d{1,10}|kitsu:\d{1,8})$/;
 
 export function param(params: URLSearchParams, name: string, max = 200) {
   const value = params.get(name)?.trim();
@@ -63,12 +62,12 @@ export const optionalKind = (params: URLSearchParams, name = "type") => (params.
 
 export function titleId(params: URLSearchParams, name = "id") {
   const id = param(params, name, 20);
-  if (!TITLE.test(id)) throw new BadRequest(`${name} isn't an IMDb or Kitsu id`);
+  if (!isTitleId(id)) throw new BadRequest(`${name} isn't an IMDb or Kitsu id`);
   return id;
 }
 
 export function imdbIds(params: URLSearchParams, name: string, max: number) {
-  const ids = [...new Set((params.get(name) ?? "").split(",").map((x) => x.trim()).filter((x) => IMDB.test(x)))];
+  const ids = [...new Set((params.get(name) ?? "").split(",").map((x) => x.trim()).filter(isImdbId))];
   if (ids.length > max) throw new BadRequest(`At most ${max} ids`);
   return ids.sort();
 }

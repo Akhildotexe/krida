@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
@@ -15,6 +15,7 @@ import { trackedStatusValidator, viewingStateValidator } from "./schema";
 import { simklListFor, syncableStatus, titleStatus, type WatchStatus } from "./lib/watchStatus";
 import { canonicalTitle, titleIds } from "./lib/titleIds";
 import { mergeTitle } from "./lib/mergeTitle";
+import { assertTitleId } from "./lib/titleIds";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
@@ -63,7 +64,7 @@ export const setStatus = mutation({
   returns: v.null(),
   handler: async (ctx, { token, item, state }) => {
     const me = await requireProfile(ctx, token);
-    if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    assertTitleId(item.id);
     await changeStatus(ctx, me, await canonicalTitle(ctx, me._id, item), state);
     return null;
   },
@@ -488,7 +489,7 @@ export const markUnwatched = mutation({
   returns: v.null(),
   handler: async (ctx, { token, item: page }) => {
     const me = await requireProfile(ctx, token);
-    if (!/^tt\d+$|^kitsu:\d+$/.test(page.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    assertTitleId(page.id);
     const item = await canonicalTitle(ctx, me._id, page);
     // Saved under each of the title's ids: plays under its IMDb id stay hidden after Simkl drops the entry that linked them.
     const ids = [...new Set([...await titleIds(ctx, me._id, item.id), page.id])];
