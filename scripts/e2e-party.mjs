@@ -8,7 +8,7 @@ import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 const [baseArg, nameA, nameB, outDir = ".artifacts/party", titlePath = "/title/movie/tt15239678"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [pa, pb] = qaProfiles([nameA, nameB]);
-// Beyond this the player itself seeks to catch up (src/player/sync.ts), so the two are out of sync.
+// Beyond this the player itself seeks to catch up (src/features/player/playbackSync.ts), so the two are out of sync.
 const DRIFT_S = 2.5;
 await mkdir(outDir, { recursive: true });
 const A = await chromium.launch({ channel: "chrome" });

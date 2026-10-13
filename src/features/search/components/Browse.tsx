@@ -2,10 +2,10 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from "react-router";
 import { CaretDownIcon, CheckIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
 import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../../shared/tags";
-import { useCatalogRows } from "../../../lib/api";
-import { art } from "../../../lib/cinemeta";
-import { Art } from "../../../components/artwork";
-import { cx } from "../../../components/ui";
+import { useCatalogRows } from "../../../data/api";
+import { art } from "../../../data/cinemeta";
+import { Art } from "../../../ui/artwork";
+import { cx } from "../../../ui/ui";
 import { ART_FALLBACK, Delayed } from "./Results";
 
 type Edit = (edit: (t: Tags) => Tags) => void;

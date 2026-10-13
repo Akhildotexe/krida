@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "./ui";
-import { publicScores } from "../lib/scores";
+import { publicScores } from "./scoreValues";
 
 export type Scores = { imdb?: number; tomatoes?: number; metacritic?: number; letterboxd?: number; mal?: number };
 /** What a card knows about a title's public reception: MDBList's scores, else the catalog's own rating. */

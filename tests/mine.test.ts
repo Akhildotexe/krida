@@ -2,18 +2,18 @@ import type { OptimisticLocalStore, OptimisticUpdate } from "convex/browser";
 import { getFunctionName, type FunctionReturnType } from "convex/server";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
-import { MineStore, useRate, useSetSaved, useSetStatus } from "../src/lib/mine";
+import { MineStore, useRate, useSetSaved, useSetStatus } from "../src/data/mine";
 import { mineFrom, type MineRow } from "../convex/lib/libraryViews";
-import { ownRowsOf, simklRowsOf } from "../src/lib/rows";
-import type { Patch, Tables } from "../src/lib/sync";
+import { ownRowsOf, simklRowsOf } from "../src/data/rows";
+import type { Patch, Tables } from "../src/data/sync";
 
 type Rows = MineRow[];
 type Details = FunctionReturnType<typeof api.ratings.details>;
 const captured = vi.hoisted(() => ({ update: null as OptimisticUpdate<any> | null, patches: [] as Patch[] }));
 
-vi.mock("../src/lib/session", () => ({ useAuthed: () => ({ token: "me" }) }));
+vi.mock("../src/data/session", () => ({ useAuthed: () => ({ token: "me" }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
-vi.mock("../src/lib/sync", () => ({
+vi.mock("../src/data/sync", () => ({
   useTables: vi.fn(),
   // Changes made here are patches on the synced tables, shown until the server's version arrives.
   useSyncStore: () => ({ optimistic: (patch: Patch, change: Promise<unknown>) => (captured.patches.push(patch), change) }),

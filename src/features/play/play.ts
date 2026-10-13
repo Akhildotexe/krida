@@ -5,12 +5,12 @@ import { toast } from "sonner";
 import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { useAuthed } from "../../lib/session";
+import { useAuthed } from "../../data/session";
 import { useParty } from "../party";
-import type { Meta, Video } from "../../lib/cinemeta";
-import { episodeTitle, nextEpisode } from "../../lib/cinemeta";
-import { playAdd } from "../../lib/sound";
-import { currentScreen } from "../../lib/screen";
+import type { Meta, Video } from "../../data/cinemeta";
+import { episodeTitle, nextEpisode } from "../../data/cinemeta";
+import { playAdd } from "../../ui/sound";
+import { currentScreen } from "../../ui/screen";
 
 export type Media = {
   type: "movie" | "series";

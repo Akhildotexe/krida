@@ -8,14 +8,14 @@ import {
   PlayCircleIcon, PlugsConnectedIcon, SparkleIcon, StarIcon, XCircleIcon, type Icon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { useAuthed } from "../../lib/session";
-import { useStored } from "../../lib/stored";
+import { useAuthed } from "../../data/session";
+import { useStored } from "../../data/stored";
 import { useBacklog, useOverview, type Backlog, type Overview } from "./libraryData";
-import { art } from "../../lib/cinemeta";
+import { art } from "../../data/cinemeta";
 import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "./filters";
-import { plural } from "../../lib/format";
-import { Art } from "../../components/artwork";
-import { Button, ButtonLink, cx, EmptyState } from "../../components/ui";
+import { plural } from "../../ui/format";
+import { Art } from "../../ui/artwork";
+import { Button, ButtonLink, cx, EmptyState } from "../../ui/ui";
 import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "./components/shared";
 import { UpNext } from "./components/UpNext";
 import { PlanToWatch, Watched } from "./components/Watched";

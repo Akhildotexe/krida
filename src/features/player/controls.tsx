@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
-import { formatTime, languageName } from "../../lib/format";
-import { cx, IconButton, Spinner } from "../../components/ui";
+import { formatTime, languageName } from "../../ui/format";
+import { cx, IconButton, Spinner } from "../../ui/ui";
 
 // ---------------------------------------------------------------------------------------------
 // Controls

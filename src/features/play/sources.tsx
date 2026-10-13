@@ -14,12 +14,12 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../lib/screen";
-import { useAuthed } from "../../lib/session";
-import { episodeLabel, formatSize, plural } from "../../lib/format";
+import { currentScreen } from "../../ui/screen";
+import { useAuthed } from "../../data/session";
+import { episodeLabel, formatSize, plural } from "../../ui/format";
 import { errorMessage, type Media } from "./play";
-import { Sheet } from "../../components/sheet";
-import { Button, cx, EmptyState, Segmented, Spinner } from "../../components/ui";
+import { Sheet } from "../../ui/sheet";
+import { Button, cx, EmptyState, Segmented, Spinner } from "../../ui/ui";
 
 type SourceList = FunctionReturnType<typeof api.sources.listRanked>;
 export type SourceOption = SourceList["options"][number];

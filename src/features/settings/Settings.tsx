@@ -4,18 +4,17 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { ArrowDownIcon, ArrowUpIcon, CaretDownIcon, EyeIcon, EyeSlashIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { useAuthed, useSession } from "../../lib/session";
-import { useUpdateProfile } from "../../lib/profile";
-import { LANGUAGE_CHOICES } from "../../lib/format";
+import { useAuthed, useSession } from "../../data/session";
+import { useUpdateProfile } from "../../data/profile";
+import { LANGUAGE_CHOICES } from "../../ui/format";
 import { errorMessage } from "../play";
-import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../../components/ui";
-import { allRowsInOrder } from "../home";
-import { useHome } from "../home";
-import { useSolidSurfaces } from "../../lib/surfaces";
-import { canFullscreen, toggleFullscreen, useFullscreen } from "../../lib/fullscreen";
+import { Avatar, Button, ButtonLink, cx, IconButton, Spinner, Toggle } from "../../ui/ui";
+import { allRowsInOrder, useHome } from "../home";
+import { useSolidSurfaces } from "../../ui/surfaces";
+import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { simklRedirectUri } from "./ConnectSimkl";
 import { scoreOf } from "../../../convex/lib/ratings";
-import { useTables } from "../../lib/sync";
+import { useTables } from "../../data/sync";
 
 const HUES: { hue: number; name: string }[] = [
   { hue: 28, name: "Orange" },

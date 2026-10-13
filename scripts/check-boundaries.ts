@@ -1,7 +1,8 @@
 // node scripts/check-boundaries.ts [--fix]   (part of npm run check:ci)
 //
 // Keeps the vertical slices honest, so a change that looks right from one file is right for the whole app:
-// - a feature (src/features/<name>/) imports another feature only through its index.ts;
+// - a feature (src/features/<name>/), and the app shell (src/app/, src/main.tsx), import a feature only through its
+//   index.ts;
 // - shared code (src/ui/, src/data/) never imports a feature;
 // - shared/ and convex/lib/ never import React, the web app or Vercel code, so other platforms can reuse them.
 // The folders not yet moved into features (src/routes, src/components, src/lib, src/party, src/player) aren't checked.
@@ -41,7 +42,7 @@ const IMPORT = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"']+)\2/g;
 
 const problems: string[] = [];
 let fixed = 0;
-for (const file of [...walk("src/features"), ...walk("src/ui"), ...walk("src/data"), ...walk("shared"), ...walk("convex/lib")]) {
+for (const file of [resolve("src/main.tsx"), ...walk("src/app"), ...walk("src/features"), ...walk("src/ui"), ...walk("src/data"), ...walk("shared"), ...walk("convex/lib")]) {
   const source = readFileSync(file, "utf8");
   const here = rel(file);
   const mine = featureOf(file);
@@ -55,7 +56,7 @@ for (const file of [...walk("src/features"), ...walk("src/ui"), ...walk("src/dat
     const target = resolveImport(file, spec);
     const theirs = target && featureOf(target);
     if (!target || !theirs || theirs === mine) return match;
-    if (!mine) {
+    if (!mine && !here.startsWith("src/app/") && here !== "src/main.tsx") {
       problems.push(`${here} imports ${rel(target)}: shared code (src/ui, src/data) can't depend on a feature. Move what both need into src/ui or src/data.`);
       return match;
     }

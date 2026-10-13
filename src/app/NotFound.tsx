@@ -1,4 +1,4 @@
-import { ButtonLink, EmptyState } from "../components/ui";
+import { ButtonLink, EmptyState } from "../ui/ui";
 
 export function NotFound() {
   return (

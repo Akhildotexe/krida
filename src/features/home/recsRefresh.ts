@@ -4,10 +4,10 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../../convex/_generated/api";
 import { tasteDigest, tasteOf } from "../../../shared/taste";
 import type { BuiltRow } from "../../../server/recs";
-import { CONVEX_URL } from "../../lib/backend";
-import { historyOf } from "../../lib/rows";
-import { useAuthed } from "../../lib/session";
-import { useTables } from "../../lib/sync";
+import { CONVEX_URL } from "../../data/backend";
+import { historyOf } from "../../data/rows";
+import { useAuthed } from "../../data/session";
+import { useTables } from "../../data/sync";
 
 // The catalogs refresh every 6 hours, so picks worked out longer ago than that are worked out again.
 const STALE_MS = 6 * 60 * 60 * 1000;

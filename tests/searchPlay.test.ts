@@ -1,6 +1,6 @@
 ﻿import { describe, expect, test } from "vitest";
 import { playPlan } from "../src/features/search/components/playPlan";
-import type { Meta } from "../src/lib/cinemeta";
+import type { Meta } from "../src/data/cinemeta";
 import type { ProgressItem } from "../src/features/play/play";
 
 const meta: Meta = {

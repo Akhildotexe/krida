@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { parseRating, publicScores } from "../src/lib/scores";
+import { parseRating, publicScores } from "../src/ui/scoreValues";
 import { mdbBatch } from "../shared/mdblist";
 
 describe("publicScores", () => {

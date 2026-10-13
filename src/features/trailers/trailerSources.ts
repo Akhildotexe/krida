@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { trailers } from "../../lib/api";
-import { getMeta, useAsync, type MediaType } from "../../lib/cinemeta";
+import { trailers } from "../../data/api";
+import { getMeta, useAsync, type MediaType } from "../../data/cinemeta";
 import { trailerIds } from "./trailers";
 import type { TrailerSource } from "./trailerPlayer";
 

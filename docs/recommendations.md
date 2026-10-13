@@ -28,7 +28,7 @@ trending, and the AIOStreams catalogs.
 A profile with nothing to go on sees "Make Krida yours" on Home: connect Simkl, or rate a few well-known titles (the
 starter set is TMDB's most-voted per genre, `/api/starter`).
 
-Picks are worked out in the browser's refresher (`src/lib/recsRefresh.ts`): it builds the profile's taste from its
+Picks are worked out in the browser's refresher (`src/features/home/recsRefresh.ts`): it builds the profile's taste from its
 synced tables (`shared/taste.ts`), sends it with the others' tastes (`recs.others`) to `POST /api/recs`, and saves the
 rows and the taste (`recs.save`, which rewrites nothing when they're unchanged). It recomputes when the taste's digest
 changes (a minute after the last change, at least two minutes apart), when another profile's taste changes (for "For

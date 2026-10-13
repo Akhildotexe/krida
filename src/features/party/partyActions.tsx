@@ -5,11 +5,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { CheckIcon, HandPointingIcon, QueueIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { useAuthed } from "../../lib/session";
+import { useAuthed } from "../../data/session";
 import { useParty } from "./party";
-import { getMeta, type MediaType } from "../../lib/cinemeta";
+import { getMeta, type MediaType } from "../../data/cinemeta";
 import { mediaFor, playTarget, useSuggest } from "../play";
-import { cx, IconButton } from "../../components/ui";
+import { cx, IconButton } from "../../ui/ui";
 
 /** The party you're in, in full (what's on the table, who's in), or undefined outside one. */
 export function usePartyRoom() {

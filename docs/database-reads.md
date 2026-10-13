@@ -26,8 +26,8 @@ written rows, so:
   the exact spot).
 - Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
-  title page on hover, and the dock's places their first queries (`src/lib/prefetch.ts`).
+  title page on hover, and the dock's places their first queries (`src/data/prefetch.ts`).
 - Home's queries and catalog rows keep their last result in localStorage (`useStoredQuery`, `useStored`,
-  `src/lib/stored.ts`), per session and per build, and the profile's tables live in IndexedDB; both are cleared on
+  `src/data/stored.ts`), per session and per build, and the profile's tables live in IndexedDB; both are cleared on
   sign-out, so opening Krida shows them at once while the live result loads. Never use either for what decides access.
 - Before adding a query that reads a whole table or a profile's whole library, check what writes to it and how often.

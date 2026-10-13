@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate } from "motion/react";
 import { playTrailer, type TrailerControls, type TrailerSource } from "./trailerPlayer";
-import { cx } from "../../components/ui";
+import { cx } from "../../ui/ui";
 
 // Sound comes in with the picture rather than at full volume. Ease-in, because loudness is heard on a log
 // scale: a straight ramp would sound like it jumps up at the start.

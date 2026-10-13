@@ -1,10 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
-import { art } from "../../../lib/cinemeta";
-import { useBlurOnLeave } from "../../../lib/keyboard";
-import { Art } from "../../../components/artwork";
-import { Button, cx } from "../../../components/ui";
+import { art } from "../../../data/cinemeta";
+import { useBlurOnLeave } from "../../../ui/keyboard";
+import { Art } from "../../../ui/artwork";
+import { Button, cx } from "../../../ui/ui";
 import { activeFilters, ERAS, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../filters";
 
 /** Poster grids across the Library: two on phones, then posters at least as wide as Home's, as many as fit beside the side list. */

@@ -21,10 +21,10 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `convex/functions.ts` | The only place mutations are built from |
 | `api/`, `server/` | Vercel functions for public data (search, ratings, artwork, rows, recommender); `api/` is one file per endpoint |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
-| `src/routes/` | Pages: `Home`, `Title`, `Search`, `Library`, `Watch`, `ProfileGate` |
-| `src/party/`, `src/player/` | The player, the Party panel, sync, soundboard |
-| `src/components/` | Shared UI (`ui.tsx`), nav, library, search, trailers |
-| `src/lib/` | Browser logic: `sync.tsx` (synced copy of a profile's tables), `rows.ts`, `api.ts` |
+| `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
+| `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |
+| `src/ui/` | The design system: `ui.tsx` (Button, IconButton…), artwork, rails, sheets, glass, scores, sounds |
+| `src/data/` | What every feature reads: session, backend URL, `/api` client (`api.ts`), the synced copy of a profile's tables (`sync.tsx`, `mine.ts`, `rows.ts`) |
 | `src/styles.css` | Tokens (oklch), liquid glass, card sizes |
 | `tests/` | vitest with convex-test, `tests/*.test.ts` |
 | `scripts/` | Playwright e2e and screenshot scripts, `doctor.mjs`, `perf.mjs`, `usage.mjs` |

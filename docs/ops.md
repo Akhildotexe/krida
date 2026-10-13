@@ -35,7 +35,7 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
   frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
   profile screen can switch to "My real account", which runs the branch's frontend against production
-  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
+  (`src/data/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
   the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full.

@@ -6,14 +6,14 @@ import { toast } from "sonner";
 import { PopcornIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { useAuthed } from "../../lib/session";
+import { useAuthed } from "../../data/session";
 import { useParty, type MyParty } from "./party";
 import { errorMessage, useStartParty, type Media } from "../play";
-import { useNow } from "./shared";
+import { useNow } from "../../ui/clock";
 import { useUnread } from "./panels";
 import { StartPartySheet } from "./together";
-import { cx } from "../../components/ui";
-import { DockTip } from "../../components/dockTip";
+import { cx } from "../../ui/ui";
+import { DockTip } from "../../ui/dockTip";
 
 type Ctx = {
   openStartParty: (media?: Media, startAt?: number) => void;

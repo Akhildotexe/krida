@@ -1,6 +1,6 @@
 import { scoreOf } from "../../../convex/lib/ratings";
 import type { OwnRows, SimklRow } from "../../../convex/lib/libraryViews";
-import type { RecItem } from "../../lib/api";
+import type { RecItem } from "../../data/api";
 
 export type StarterItem = Pick<RecItem, "id" | "type" | "name" | "poster" | "year"> & { rating: number | null };
 export type StarterBatch = { items: StarterItem[]; fromHistory: number };

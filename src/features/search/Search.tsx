@@ -3,8 +3,8 @@ import { useSearchParams } from "react-router";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../../shared/tags";
 import { addRecent, clearRecent, useRecentSearches } from "./recentSearches";
-import { useBlurOnLeave } from "../../lib/keyboard";
-import { Button, cx, EmptyState, IconButton, Segmented } from "../../components/ui";
+import { useBlurOnLeave } from "../../ui/keyboard";
+import { Button, cx, EmptyState, IconButton, Segmented } from "../../ui/ui";
 import { BrowseAll, RecentLine, TagBar } from "./components/Browse";
 import {
   BestMatch,

@@ -13,7 +13,7 @@
   started in 30 days (`sources.sweep`, `engine.sweep`, batched).
 - TorBox re-encodes every file to 8-bit H.264 but keeps HDR as HDR (PQ, BT.2020), and a browser on an SDR screen
   (or an HDR one with HDR off in Windows) squeezes it into SDR dark and dull. So each device sends its screen
-  (`dynamic-range`, `src/lib/screen.ts`) with Play, warm-ups, the source list and heartbeats; an SDR screen ranks
+  (`dynamic-range`, `src/ui/screen.ts`) with Play, warm-ups, the source list and heartbeats; an SDR screen ranks
   HDR files below SDR copies (`rank.ts`), a room plays SDR if anyone there is on SDR (`screenFor` in `rooms.ts`),
   and prepared streams are kept per screen (`rankedFor`). Test HDR in Chrome with `--force-color-profile=hdr10`.
 - Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
@@ -53,7 +53,7 @@
 
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via
 `/api/artwork` (by IMDb id, then exact title; `server/titles.ts`). Cards show scores through
-`src/components/scores.tsx`, built on `publicScores` in `src/lib/scores.ts` (the title page's formats).
+`src/ui/scores.tsx`, built on `publicScores` in `src/ui/scoreValues.ts` (the title page's formats).
 
 Card sizes come from `--poster-w` and `--wide-w` in `styles.css`. From 1024px a poster follows the screen's height
 (184px on a laptop, up to 288px), so big and ultrawide screens show larger posters and more of them while keeping

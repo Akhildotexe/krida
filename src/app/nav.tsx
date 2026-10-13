@@ -15,33 +15,19 @@ import {
   SignOutIcon,
   UserSwitchIcon,
 } from "@phosphor-icons/react";
-import { useSession } from "../lib/session";
-import { useUpdateProfile } from "../lib/profile";
-import { canGoBack } from "../features/party/shared";
-import { PartyNavButton, usePartyEntry } from "../features/party/partyEntry";
-import { DockTip } from "./dockTip";
-import { NavSearch } from "../features/search/components/NavSearch";
-import { useLiquidLens } from "./lens";
-import { usePrefetchPlace } from "../lib/prefetch";
-import { useAnchorRect } from "../lib/anchor";
-import { onProduction } from "../lib/backend";
-import { canFullscreen, toggleFullscreen, useFullscreen } from "../lib/fullscreen";
-import { Avatar, cx, IconButton, Kbd } from "./ui";
-
-export function Wordmark({ className }: { className?: string }) {
-  return (
-    <span className={cx("inline-flex items-center gap-[0.3em] font-[650] tracking-[-0.035em] text-fg", className)}>
-      {/* Two plays, one a step behind: watching together. Same shapes as public/favicon.svg. */}
-      <svg aria-hidden viewBox="12 17 38 30" className="h-[0.78em] w-auto flex-none">
-        <g fill="currentColor" stroke="currentColor" strokeWidth="5" strokeLinejoin="round">
-          <polygon points="15,20 35,32 15,44" opacity=".32" />
-          <polygon points="27,20 47,32 27,44" />
-        </g>
-      </svg>
-      krida
-    </span>
-  );
-}
+import { useSession } from "../data/session";
+import { useUpdateProfile } from "../data/profile";
+import { PartyNavButton, usePartyEntry } from "../features/party";
+import { DockTip } from "../ui/dockTip";
+import { NavSearch } from "../features/search";
+import { useLiquidLens } from "../ui/lens";
+import { usePrefetchPlace } from "../data/prefetch";
+import { useAnchorRect } from "../ui/anchor";
+import { onProduction } from "../data/backend";
+import { canFullscreen, toggleFullscreen, useFullscreen } from "../ui/fullscreen";
+import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
+import { Wordmark } from "../ui/wordmark";
+import { canGoBack } from "../ui/history";
 
 const links = [
   { to: "/", id: "home", label: "Home", icon: HouseIcon, end: true },

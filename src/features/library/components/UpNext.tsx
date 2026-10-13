@@ -3,7 +3,7 @@ import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, Arro
 import type { Overview } from "../libraryData";
 import { shortDate, sortBy, titleLink, type Sort } from "../filters";
 import { CardActions } from "../../title";
-import { ButtonLink, EmptyState } from "../../../components/ui";
+import { ButtonLink, EmptyState } from "../../../ui/ui";
 import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 
 type Entry = Overview["watching"][number];

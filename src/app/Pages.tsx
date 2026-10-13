@@ -1,8 +1,8 @@
 import { Activity, useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
-import { keptPlace } from "../lib/places";
-import { Home } from "../features/home/Home";
-import { Library } from "../features/library/Library";
+import { keptPlace } from "./places";
+import { Home } from "../features/home";
+import { Library } from "../features/library";
 
 /**
  * The page. Home and Library stay mounted once visited and are only hidden (<Activity>) while you're elsewhere,

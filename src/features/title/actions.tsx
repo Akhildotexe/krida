@@ -1,4 +1,4 @@
-import { useRate, useRating } from "../../lib/mine";
+import { useRate, useRating } from "../../data/mine";
 import { RateMenu } from "./taste";
 import { StatusButton, type StatusItem } from "./watchStatus";
 import { CardSuggest } from "../party";

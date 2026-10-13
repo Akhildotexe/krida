@@ -1,5 +1,5 @@
-import type { Meta } from "../../../lib/cinemeta";
-import { episodeLabel } from "../../../lib/format";
+import type { Meta } from "../../../data/cinemeta";
+import { episodeLabel } from "../../../ui/format";
 import { playTarget, type ProgressItem } from "../../play";
 
 export function playPlan(meta: Meta, progress: ProgressItem[] | undefined, simklNext?: { season: number; episode: number } | null) {

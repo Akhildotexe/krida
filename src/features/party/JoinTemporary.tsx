@@ -3,10 +3,10 @@ import { useNavigate } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../../convex/_generated/api";
-import { useSession } from "../../lib/session";
+import { useSession } from "../../data/session";
 import { errorMessage } from "../play";
-import { Avatar, Button, ButtonLink, Spinner } from "../../components/ui";
-import { Wordmark } from "../../components/nav";
+import { Avatar, Button, ButtonLink, Spinner } from "../../ui/ui";
+import { Wordmark } from "../../ui/wordmark";
 
 /** "Sat 9:41 PM": a guest profile lasts a day, so the weekday and time say when without the seconds. */
 function until(at: number) {

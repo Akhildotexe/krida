@@ -13,30 +13,26 @@ import {
   UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { moreLike, titleInfo, type RecItem, type TitleInfo } from "../../lib/api";
-import { useAuthed } from "../../lib/session";
-import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../../lib/cinemeta";
+import { moreLike, titleInfo, type RecItem, type TitleInfo } from "../../data/api";
+import { useAuthed } from "../../data/session";
+import { art, episodeTitle, getMeta, useAsync, type Meta, type Video } from "../../data/cinemeta";
 import { useAnimeFill } from "./animeFill";
-import { episodeLabel, timeLeft } from "../../lib/format";
-import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem } from "../play";
-import { useParty } from "../party";
-import { parseRating, publicScores } from "../../lib/scores";
-import { useOpenStartParty } from "../party";
-import { AfterThisButton, SuggestIcon, usePartyRoom } from "../party";
-import { ONLINE_MS, useNow } from "../party";
-import { playAdd } from "../../lib/sound";
-import { Art, PosterCard, TitleArt } from "../../components/artwork";
-import { itemMeta, scoreSource } from "../../components/scores";
-import type { ArtLookup } from "../../lib/artFallback";
-import { Rail } from "../../components/rail";
-import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../../components/ui";
-import { SourcesSheet } from "../play";
+import { episodeLabel, timeLeft } from "../../ui/format";
+import { errorMessage, mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, type ProgressItem, SourcesSheet } from "../play";
+import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom, ONLINE_MS } from "../party";
+import { parseRating, publicScores } from "../../ui/scoreValues";
+import { playAdd } from "../../ui/sound";
+import { Art, PosterCard, TitleArt } from "../../ui/artwork";
+import { itemMeta, scoreSource } from "../../ui/scores";
+import type { ArtLookup } from "../../ui/artFallback";
+import { Rail } from "../../ui/rail";
+import { Avatar, Button, buttonClass, cx, EmptyState, IconButton, Segmented } from "../../ui/ui";
 import { RateButton } from "./taste";
 import { CardActions } from "./actions";
 import { ListButton, toolbarItem } from "./watchStatus";
-import { RatingsStrip } from "../../components/ratings";
-import { TrailerDialog } from "../trailers";
-import { trailerIds } from "../trailers";
+import { RatingsStrip } from "../../ui/ratings";
+import { TrailerDialog, trailerIds } from "../trailers";
+import { useNow } from "../../ui/clock";
 
 export function Title() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();

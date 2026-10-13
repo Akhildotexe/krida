@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { artwork } from "./api";
+import { artwork } from "../data/api";
 
 type Found = { poster: string | null; background: string | null };
 /** What TMDB is searched for when it has no link from the IMDb id (many regional titles). */

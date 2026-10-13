@@ -4,8 +4,8 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../lib/screen";
-import { useAuthed } from "../../lib/session";
+import { currentScreen } from "../../ui/screen";
+import { useAuthed } from "../../data/session";
 
 export type MyParty = NonNullable<FunctionReturnType<typeof api.rooms.mine>>;
 

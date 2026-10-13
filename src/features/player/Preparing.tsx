@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { ArrowClockwiseIcon, CheckIcon, FilmStripIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { art } from "../../lib/cinemeta";
-import { episodeLabel } from "../../lib/format";
-import { Art, TitleArt } from "../../components/artwork";
-import { Button, cx, Spinner } from "../../components/ui";
+import { art } from "../../data/cinemeta";
+import { episodeLabel } from "../../ui/format";
+import { Art, TitleArt } from "../../ui/artwork";
+import { Button, cx, Spinner } from "../../ui/ui";
 import type { RoomData } from "../party";
 
 const STEPS = ["Finding sources…", "Adding to TorBox…", "Starting stream…"];

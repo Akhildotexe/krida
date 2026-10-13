@@ -3,9 +3,9 @@ import { Link } from "react-router";
 import { CheckIcon } from "@phosphor-icons/react";
 import { cardScores, ScoreStack, type ScoreSource } from "./scores";
 import { cx } from "./ui";
-import { art as artUrls } from "../lib/cinemeta";
-import { usePrefetchTitle } from "../lib/prefetch";
-import { metahubRef, useArtFallback, type ArtLookup } from "../lib/artFallback";
+import { art as artUrls } from "../data/cinemeta";
+import { usePrefetchTitle } from "../data/prefetch";
+import { metahubRef, useArtFallback, type ArtLookup } from "./artFallback";
 
 /**
  * The surface missing art falls back to: the page's neutral, a step lighter at the top, so a card without a

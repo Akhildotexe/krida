@@ -1,4 +1,4 @@
-import type { Meta } from "../../lib/cinemeta";
+import type { Meta } from "../../data/cinemeta";
 import { isYoutubeId, youtubeId } from "../../../shared/youtube";
 
 export { youtubeId };

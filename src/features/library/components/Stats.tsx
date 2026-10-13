@@ -5,10 +5,10 @@ import { ChartBarIcon, SparkleIcon } from "@phosphor-icons/react";
 import type { api } from "../../../../convex/_generated/api";
 import type { Period, Stats } from "../../../../convex/lib/statsShape";
 import { hoursLabel, shortDate, titleLink } from "../filters";
-import { art } from "../../../lib/cinemeta";
-import { plural } from "../../../lib/format";
-import { Art } from "../../../components/artwork";
-import { Button, ButtonLink, EmptyState, Segmented } from "../../../components/ui";
+import { art } from "../../../data/cinemeta";
+import { plural } from "../../../ui/format";
+import { Art } from "../../../ui/artwork";
+import { Button, ButtonLink, EmptyState, Segmented } from "../../../ui/ui";
 import { HoursByMonth, Legend, ScoreHistogram, ShareBar } from "./charts";
 import { SectionHead } from "./shared";
 

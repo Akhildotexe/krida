@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { SyncStore, type Tables } from "../src/lib/sync";
+import { SyncStore, type Tables } from "../src/data/sync";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const token = "sync-session";

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useModalMark } from "../lib/modal";
+import { useModalMark } from "./modal";
 import { XIcon } from "@phosphor-icons/react";
 import { cx, IconButton } from "./ui";
 

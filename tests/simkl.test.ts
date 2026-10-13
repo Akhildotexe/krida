@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
-import { historyOf } from "../src/lib/rows";
+import { historyOf } from "../src/data/rows";
 import { tasteOf } from "../shared/taste";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";

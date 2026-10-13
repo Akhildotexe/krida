@@ -4,12 +4,12 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { useAuthed } from "../../lib/session";
-import { playInvite } from "../../lib/sound";
-import { episodeLabel } from "../../lib/format";
-import { Avatar, Button, cx } from "../../components/ui";
+import { useAuthed } from "../../data/session";
+import { playInvite } from "../../ui/sound";
+import { episodeLabel } from "../../ui/format";
+import { Avatar, Button, cx } from "../../ui/ui";
 import { PopcornIcon } from "@phosphor-icons/react";
-import { Art } from "../../components/artwork";
+import { Art } from "../../ui/artwork";
 import { useEnterParty } from "./partyEntry";
 
 /**

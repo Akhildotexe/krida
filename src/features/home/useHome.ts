@@ -3,9 +3,9 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import type { PersonalRow } from "../../../convex/recs";
-import { useCatalogRows, type RecItem, type ShownRow } from "../../lib/api";
-import { useStored, useStoredQuery } from "../../lib/stored";
-import { useTables, type Tables } from "../../lib/sync";
+import { useCatalogRows, type RecItem, type ShownRow } from "../../data/api";
+import { useStored, useStoredQuery } from "../../data/stored";
+import { useTables, type Tables } from "../../data/sync";
 
 type Personal = FunctionReturnType<typeof api.recs.rows>;
 

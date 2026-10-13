@@ -4,15 +4,16 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { useAuthed } from "../../lib/session";
+import { useAuthed } from "../../data/session";
 import { useParty } from "./party";
 import { usePartyPanel } from "./partyEntry";
-import { cx } from "../../components/ui";
+import { cx } from "../../ui/ui";
 import { BrowsePanel, useUnread } from "./panels";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
 import { useReactionSounds } from "./soundboard";
-import { ONLINE_MS, useNow, type RoomData } from "./shared";
-import { useMedia } from "../../lib/media";
+import { ONLINE_MS, type RoomData } from "./shared";
+import { useNow } from "../../ui/clock";
+import { useMedia } from "../../ui/media";
 
 /**
  * Your party while you browse. On wide screens it sits beside the page, which makes room for it; on

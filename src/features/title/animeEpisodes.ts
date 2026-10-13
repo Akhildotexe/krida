@@ -1,4 +1,4 @@
-import type { Meta } from "../../lib/cinemeta";
+import type { Meta } from "../../data/cinemeta";
 
 /**
  * Episode details for new anime, the way Hayase gets them. Kitsu's addon knows nothing about a show's episodes

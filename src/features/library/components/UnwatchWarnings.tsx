@@ -3,8 +3,8 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { api } from "../../../../convex/_generated/api";
-import { useAuthed } from "../../../lib/session";
-import { Button, ButtonLink } from "../../../components/ui";
+import { useAuthed } from "../../../data/session";
+import { Button, ButtonLink } from "../../../ui/ui";
 
 export function UnwatchWarnings() {
   const { token } = useAuthed();

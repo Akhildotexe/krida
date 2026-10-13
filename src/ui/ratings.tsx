@@ -1,5 +1,5 @@
 import { PopcornIcon } from "@phosphor-icons/react";
-import type { PublicScore, ScoreSource } from "../lib/scores";
+import type { PublicScore, ScoreSource } from "./scoreValues";
 import { cx } from "./ui";
 
 /** A source's wordmark as a small knocked-out tag, the shape people know from IMDb and TMDB. */

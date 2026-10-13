@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseTags, tagsTitle } from "../../../../shared/tags";
-import { search, searchPage } from "../../../lib/api";
-import { useAuthed } from "../../../lib/session";
-import { searchAll, useAsync } from "../../../lib/cinemeta";
+import { search, searchPage } from "../../../data/api";
+import { useAuthed } from "../../../data/session";
+import { searchAll, useAsync } from "../../../data/cinemeta";
 import type { Found, Result } from "./Results";
 
 const NO_BATCHES: Result[][] = [];
