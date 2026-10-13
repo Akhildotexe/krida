@@ -80,6 +80,11 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 - Extend what exists. Propose a rewrite only in a plan.
 - Edit files with your edit tool, not shell one-liners (Windows quoting breaks them).
 - Sentence case for copy. Buttons say what they do.
+- Answers are short: what happens now, why, and the fix, in at most 8 lines. Show UI as screenshots, before and after.
+- Reproduce the exact case before fixing a bug, and leave a test or a regress step that would have caught it.
+- One change per request. Ideas for later go in the plan, not the diff.
+- Check live state before calling something blocked or down, and never ask me to sign in: the QA app has profiles.
+- A change isn't done until it's deployed and the live site shows it, once I've said to ship.
 
 ## Code rules
 
