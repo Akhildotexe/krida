@@ -9,9 +9,10 @@ import { existsSync, readFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, start, waitFor } from "../lib/proc.ts";
-import { startLocalBackend } from "./backend.ts";
+import { setBackendEnv, startLocalBackend } from "./backend.ts";
 import { compare, failed, PIXEL_TOLERANCE } from "./compare.ts";
 import { Network } from "./network.ts";
+import { startProviders, type Providers } from "./providers.ts";
 import { seed } from "./seed.ts";
 import { walk, type Capture } from "./walk.ts";
 
@@ -51,10 +52,11 @@ function removeBase() {
   git("worktree", "prune");
 }
 
-async function run(side: "base" | "next", tree: string, network: Network): Promise<Capture[]> {
+async function run(side: "base" | "next", tree: string, network: Network, providers: Providers): Promise<Capture[]> {
   console.log(`\n${side === "base" ? `Base ${baseSha.slice(0, 8)}` : "This working tree"}: starting a local backend`);
   const backend = await startLocalBackend(tree, join(out, side, "backend"));
   try {
+    setBackendEnv(tree, join(out, side, "backend"), providers.env);
     const profiles = await seed(backend.url, backend.adminKey);
     const port = await freePort();
     const vite = start(process.execPath, [join(repo, "scripts/regress/vite-server.ts")], {
@@ -76,21 +78,24 @@ async function run(side: "base" | "next", tree: string, network: Network): Promi
 }
 
 const network = new Network(join(out, "network"), offline);
+// AIOStreams, TorBox and IntroDB stand-ins, so the walk can play a title.
+const providers = await startProviders(join(out, "media"));
 try {
   if (walkOnly) {
-    const captures = await run("next", repo, network);
+    const captures = await run("next", repo, network, providers);
     console.log(`Walked ${captures.map((c) => c.step).join(", ")}. Shots: ${join(out, "next", "shots")}`);
   } else await compareWithBase();
 } finally {
   network.save();
   removeBase();
+  await providers.stop();
 }
 
 async function compareWithBase() {
   checkoutBase();
-  const base = await run("base", baseTree, network);
+  const base = await run("base", baseTree, network, providers);
   network.save();
-  const next = await run("next", repo, network);
+  const next = await run("next", repo, network, providers);
   network.save();
   const results = await compare(base, next, join(out, "base", "shots"), join(out, "next", "shots"), out);
   for (const r of results)

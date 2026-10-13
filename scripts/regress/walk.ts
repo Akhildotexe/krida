@@ -42,8 +42,8 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   const captures: Capture[] = [];
   const opened: Opened[] = [];
-  const open = async (viewport: { width: number; height: number }) => {
-    const o = await openContext(browser.newContext.bind(browser), viewport, network);
+  const open = async (viewport: { width: number; height: number }, clock = true) => {
+    const o = await openContext(browser.newContext.bind(browser), viewport, network, clock);
     opened.push(o);
     return o;
   };
@@ -101,6 +101,47 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await page.getByRole("button", { name: `Your rating: 8 out of 10. Change your rating for ${fresh.name}` }).waitFor();
     await capture(desktop, "title-rated");
     await at("library-after-save", "/library", heading("Plan to watch"));
+
+    // Playback, from the stand-in providers (providers.ts): a one-minute test video with an intro from 0:02 to 0:12.
+    // Paused, the controls stay up, so each capture is at a fixed point. Positions are set on the element directly:
+    // the walk checks what the player shows at a time, not how the slider is dragged.
+    const watching = await open({ width: 1440, height: 900 }, false);
+    await signIn(watching.page, base, profiles[0]);
+    const player = watching.page;
+    // Seeking the way a person does, by clicking the Seek bar: the player is a room, and a seek that skips the room
+    // gets pulled back to the room's position.
+    const at_ = async (seconds: number) => {
+      const bar = (await player.getByRole("slider", { name: "Seek" }).boundingBox())!;
+      const duration = await player.evaluate(() => document.querySelector("video")!.duration);
+      const seeked = player.evaluate(() => new Promise<void>((resolve, reject) => {
+        document.querySelector("video")!.addEventListener("seeked", () => resolve(), { once: true });
+        setTimeout(() => reject(new Error("The player didn't seek after a click on the Seek bar")), 15_000);
+      }));
+      await player.mouse.click(bar.x + (bar.width * seconds) / duration, bar.y + bar.height / 2);
+      await seeked;
+      await player.mouse.move(720, 300);
+    };
+    await player.goto(`${base}/title/movie/${fresh.id}`, { waitUntil: "domcontentloaded" });
+    await titlePage(player);
+    await player.getByRole("button", { name: "Play", exact: true }).first().click();
+    await player.waitForURL(/\/watch\//);
+    await player.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 3, null, { timeout: 60_000 });
+    await player.getByRole("button", { name: /^Pause/ }).click();
+    await at_(30);
+    await capture(watching, "player");
+    await player.getByRole("button", { name: "Change source" }).click();
+    const sources = player.getByRole("dialog", { name: "Choose a source" });
+    await sources.waitFor();
+    await capture(watching, "player-sources");
+    await sources.getByRole("button", { name: "Close" }).click();
+    await sources.waitFor({ state: "hidden" });
+    await at_(1);
+    await player.getByRole("button", { name: /^Play \(/ }).click();
+    await player.getByText("Skipped intro").waitFor({ timeout: 15_000 });
+    await player.getByRole("button", { name: /^Pause/ }).click();
+    await at_(12);
+    await capture(watching, "player-skipped-intro");
+    await watching.context.close();
     await desktop.context.close();
 
     const phone = await open({ width: 390, height: 844 });
@@ -156,12 +197,13 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
 type Opened = { context: BrowserContext; page: Page; errors: string[] };
 let contexts = 0;
 
-export async function openContext(newContext: (options: object) => Promise<BrowserContext>, viewport: { width: number; height: number }, network: Network): Promise<Opened> {
+export async function openContext(newContext: (options: object) => Promise<BrowserContext>, viewport: { width: number; height: number }, network: Network, clock = true): Promise<Opened> {
   const context = await newContext({ viewport, locale: "en-US", timezoneId: "America/New_York", reducedMotion: "reduce", serviceWorkers: "block" });
   await context.addInitScript(freeze(0x2f6b9a1d + contexts++));
   await network.attach(context);
   // Time runs normally from when the store was recorded, so relative times in recorded data never drift.
-  await context.clock.install({ time: network.recordedAt });
+  // The video player's timers can't run on a fake clock, so the player is walked in a browser without one.
+  if (clock) await context.clock.install({ time: network.recordedAt });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

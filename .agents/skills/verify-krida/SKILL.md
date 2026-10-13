@@ -36,8 +36,10 @@ npm run qa -- down      # stops both processes by PID and deletes the backend's 
 - Only one QA app or regress run at a time: both use the local backend's ports 3210 and 3211.
 - `/api` (catalog rows, search, title ratings) needs `TMDB_API_KEY` and `MDBLIST_API_KEY` in `.env.local`. Doctor warns
   when they're missing; then those parts load empty in the QA app. `npm run regress` doesn't need them.
-- Playing a stream, Simkl and anything else that needs provider keys can't run on the local backend. For those, use
-  the dev backend with a disposable `*-QA-*` profile (AGENTS.md, "Proving a change works") and remove it after.
+- Play works: stand-ins for AIOStreams, TorBox and IntroDB (`scripts/regress/providers.ts`) give every title three
+  sources and a one-minute test video with an intro from 0:02 to 0:12. Real files, real sources lists, subtitles,
+  Simkl and anything else that needs the owner's keys can't run locally: use the dev backend with a disposable
+  `*-QA-*` profile (AGENTS.md, "Proving a change works") and remove it after.
 
 ## Drive
 
@@ -88,7 +90,8 @@ npm run regress -- --base main     # or any commit with the same package-lock.js
 
 - It checks out the base under `.artifacts/regress/base-tree`, runs each side on its own fresh local backend with the
   same seed, and walks the steps in `scripts/regress/walk.ts`: profile gate, sign-in, Home, three title pages, Search,
-  every Library collection, the filter, Settings, saving and rating a title, and Home on a phone.
+  every Library collection, the filter, Settings, saving and rating a title, the player (paused at 0:30, the sources
+  sheet, the intro skipping itself), Home on a phone, and a party in two browsers.
 - Outside data (`/api`, artwork, Cinemeta) comes from `.artifacts/regress/network/`. A response it hasn't seen is
   fetched once: `/api` GETs from the live site's public endpoints, other GETs from where they point. `--offline`
   refuses anything new. Trailers and every POST are refused the same way on both sides.

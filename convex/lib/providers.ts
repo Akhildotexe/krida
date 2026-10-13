@@ -3,7 +3,10 @@ import { parseDuration } from "./parse";
 // Convex provides process.env in every runtime; declared here so the web app's typecheck agrees.
 declare const process: { env: Record<string, string | undefined> };
 
-const TORBOX = "https://api.torbox.app/v1/api";
+// The real services unless a local backend points elsewhere: `npm run regress` runs a stand-in for both, so playback
+// can be walked without the owner's keys. Production and dev never set these.
+const torboxApi = () => process.env.TORBOX_API_URL ?? "https://api.torbox.app/v1/api";
+const introDbApi = () => process.env.INTRODB_API_URL ?? "https://api.introdb.app";
 
 export function env(name: string) {
   const value = process.env[name];
@@ -69,7 +72,7 @@ export async function fetchSources(type: string, videoId: string): Promise<RawSo
 // ---------- TorBox ----------
 
 async function torbox(path: string) {
-  const res = await fetch(`${TORBOX}${path}`, { headers: { authorization: `Bearer ${torboxKey()}` } });
+  const res = await fetch(`${torboxApi()}${path}`, { headers: { authorization: `Bearer ${torboxKey()}` } });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.success) {
     const detail = body?.detail || body?.error || `HTTP ${res.status}`;
@@ -170,7 +173,7 @@ export async function fetchSegments(imdbId: string, season?: number, episode?: n
       ? `imdb_id=${encodeURIComponent(imdbId)}&season=${season}&episode=${episode}`
       : `imdb_id=${encodeURIComponent(imdbId)}&is_movie=true`;
   try {
-    const res = await fetch(`https://api.introdb.app/segments?${params}`);
+    const res = await fetch(`${introDbApi()}/segments?${params}`);
     if (!res.ok) return {};
     const body = await res.json();
     return {

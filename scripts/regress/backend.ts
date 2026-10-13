@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
@@ -43,6 +44,17 @@ export async function startLocalBackend(tree: string, workDir: string, log?: str
   } catch (error) {
     backend.stop();
     throw error;
+  }
+}
+
+/** Sets environment variables on a backend started by startLocalBackend (the stand-in providers' URLs and keys). */
+export function setBackendEnv(tree: string, workDir: string, vars: Record<string, string>) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CONVEX_")));
+  for (const [name, value] of Object.entries(vars)) {
+    const r = spawnSync(process.execPath, [join(tree, "node_modules/convex/bin/main.js"), "env", "set", name, value], {
+      cwd: workDir, env: { ...env, CONVEX_AGENT_MODE: "anonymous" }, encoding: "utf8", timeout: 60_000,
+    });
+    if (r.status !== 0) throw new Error(`Couldn't set ${name} on the local backend: ${r.stderr || r.stdout}`);
   }
 }
 

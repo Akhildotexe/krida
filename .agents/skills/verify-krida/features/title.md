@@ -33,8 +33,8 @@ Preconditions: QA app up, signed in as `Regress-QA-one`.
 
 ## Gotchas
 
-- Play needs TorBox and AIOStreams keys, which the local backend doesn't have; it ends in an error there. Verify Play
-  on the dev backend with a `*-QA-*` profile.
+- Play on the QA app plays the stand-ins' test video, not the title. To check real sources and files, use the dev
+  backend with a `*-QA-*` profile.
 - Scores, certification and More like this come from signed `/api` endpoints; on the local backend they load only
   from Vercel's cache or regress's store.
 - Season and episode scores stay in Krida; only whole-title scores go to Simkl.

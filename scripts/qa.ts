@@ -3,6 +3,7 @@
 // up: a Krida you can drive, on this machine, with this checkout's code. A throwaway local Convex backend runs this
 // tree's functions, two QA profiles get a seeded library (scripts/regress/seed.ts), and Vite serves the app with hot
 // reload. Writes .qa/session.json (URL, profiles, PIDs), which browser scripts read. Never touches dev or production.
+// Play works too: stand-ins for AIOStreams, TorBox and IntroDB serve a one-minute test video.
 // Catalog data comes from /api, which needs TMDB_API_KEY and MDBLIST_API_KEY in .env.local; without them, pages that
 // show catalog rows load empty (npm run regress answers those from its store instead).
 // down: stops what `up` started, by PID, and deletes the backend's data. Logs stay in .qa/.
@@ -11,7 +12,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRunning, start, stopTree, waitFor, freePort } from "./lib/proc.ts";
 import { qaSession, SESSION_FILE, type QaSession } from "./lib/qa.ts";
-import { removeWorkDir, startLocalBackend } from "./regress/backend.ts";
+import { removeWorkDir, setBackendEnv, startLocalBackend } from "./regress/backend.ts";
+import { providerEnv } from "./regress/providers.ts";
 import { seed } from "./regress/seed.ts";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
@@ -28,7 +30,15 @@ if (command === "up") {
   console.log("Starting a local Convex backend with this checkout's functions…");
   const backend = await startLocalBackend(repo, join(dir, "backend"), join(dir, "backend.log"));
   let vitePid: number | undefined;
+  let providersPid: number | undefined;
   try {
+    // Stand-ins for AIOStreams, TorBox and IntroDB, so Play works with a one-minute test video.
+    const providers = start(process.execPath, [join(repo, "scripts/regress/providers-server.ts"), join(repo, ".artifacts/regress/media")], {
+      cwd: repo, env: process.env, log: join(dir, "providers.log"),
+    });
+    providersPid = providers.child.pid;
+    await waitFor("the stand-in providers", () => providers.output().includes("providers http"), 120_000, providers);
+    setBackendEnv(repo, join(dir, "backend"), providerEnv(/providers (\S+)/.exec(providers.output())![1]));
     const profiles = await seed(backend.url, backend.adminKey);
     const port = Number(process.env.PORT) || await freePort();
     const vite = start(process.execPath, [join(repo, "scripts/regress/vite-server.ts")], {
@@ -38,13 +48,14 @@ if (command === "up") {
     });
     vitePid = vite.child.pid;
     await waitFor("the dev server", () => vite.output().includes("ready http"), 60_000, vite);
-    const session: QaSession = { url: `http://127.0.0.1:${port}`, convexUrl: backend.url, siteUrl: backend.siteUrl, profiles, pids: { backend: backend.pid, vite: vitePid }, tree: repo };
+    const session: QaSession = { url: `http://127.0.0.1:${port}`, convexUrl: backend.url, siteUrl: backend.siteUrl, profiles, pids: { backend: backend.pid, vite: vitePid, providers: providersPid }, tree: repo };
     writeFileSync(SESSION_FILE, `${JSON.stringify(session, null, 2)}\n`);
     console.log(`\nKrida is up at ${session.url}`);
     for (const p of profiles) console.log(`  profile ${p.name}, password ${p.password}`);
     console.log(`Backend ${backend.url} (local, throwaway). Logs in .qa/. Stop with: npm run qa -- down`);
   } catch (error) {
     stopTree(vitePid);
+    stopTree(providersPid);
     backend.stop();
     throw error;
   }
@@ -54,6 +65,7 @@ if (command === "up") {
   } else {
     const s = qaSession();
     stopTree(s.pids.vite);
+    stopTree(s.pids.providers);
     stopTree(s.pids.backend);
     rmSync(SESSION_FILE);
     console.log(`Stopped the QA app at ${s.url}.`);

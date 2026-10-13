@@ -29,4 +29,5 @@ capture the end state it names. A proof through one convenient entry point is in
 | Title page, Plan to watch, rating | [title.md](title.md) | `title-*` |
 | Library collections and the filter | [library.md](library.md) | `library*` |
 | Search | [search.md](search.md) | `search-*` |
-| Watch party | [party.md](party.md) | none yet |
+| Player and sources | [title.md](title.md) (Play) | `player`, `player-sources`, `player-skipped-intro` |
+| Watch party | [party.md](party.md) | `party-invite`, `party-host`, `party-guest-chat` |

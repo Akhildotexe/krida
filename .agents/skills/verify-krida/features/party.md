@@ -29,6 +29,6 @@ Preconditions: QA app up. Two browser contexts: A signed in as `Regress-QA-one`,
 
 ## Gotchas
 
-- The countdown starts the player, which needs stream keys: on the local backend it ends in an error. Verify playback
+- The countdown starts the player with the stand-ins' test video. Synced playback between two real files is checked
   on the dev backend (`scripts/e2e-party-flow.mjs`, `e2e-party-panel.mjs` with `*-QA-*` profiles).
 - `scripts/e2e-party*.mjs` launch two browsers; close both contexts at the end or the party stays open until the sweep.
