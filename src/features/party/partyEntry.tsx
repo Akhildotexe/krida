@@ -10,7 +10,7 @@ import { useAuthed } from "../../data/session";
 import { useParty, type MyParty } from "./party";
 import { errorMessage, useStartParty, type Media } from "../play";
 import { useNow } from "../../ui/clock";
-import { useUnread } from "./panels";
+import { useUnread } from "./chat";
 import { StartPartySheet } from "./together";
 import { cx } from "../../ui/ui";
 import { DockTip } from "../../ui/dockTip";
