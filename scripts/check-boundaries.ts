@@ -2,11 +2,11 @@
 //
 // Keeps the vertical slices honest, so a change that looks right from one file is right for the whole app:
 // - a feature (src/features/<name>/), and the app shell (src/app/, src/main.tsx), import a feature only through its
-//   index.ts;
+//   index.ts, which lists exactly what the rest of the app uses from it;
 // - shared code (src/ui/, src/data/) never imports a feature;
 // - shared/ and convex/lib/ never import React, the web app or Vercel code, so other platforms can reuse them.
-// The folders not yet moved into features (src/routes, src/components, src/lib, src/party, src/player) aren't checked.
-// --fix rewrites a deep import of another feature to its index.ts and adds the export there.
+// --fix rewrites a deep import of another feature to its index.ts, then rebuilds every feature's index.ts from what
+// the rest of the app imports from it.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,15 +34,17 @@ function resolveImport(from: string, spec: string): string | undefined {
 
 const rel = (p: string) => relative(repo, p).split(sep).join("/");
 const relSpec = (from: string, to: string) => {
-  const r = relative(dirname(from), to).split(sep).join("/");
+  const r = relative(dirname(from), to).split(sep).join("/").replace(/\.tsx?$/, "").replace(/\/index$/, "");
   return r.startsWith(".") ? r : `./${r}`;
 };
 const featureOf = (p: string) => /^src\/features\/([^/]+)\//.exec(rel(p))?.[1];
+const isIndex = (p: string) => /^src\/features\/[^/]+\/index\.ts$/.test(rel(p));
 const IMPORT = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"']+)\2/g;
+const checked = () => [resolve("src/main.tsx"), ...walk("src/app"), ...walk("src/features"), ...walk("src/ui"), ...walk("src/data"), ...walk("shared"), ...walk("convex/lib")];
 
 const problems: string[] = [];
-let fixed = 0;
-for (const file of [resolve("src/main.tsx"), ...walk("src/app"), ...walk("src/features"), ...walk("src/ui"), ...walk("src/data"), ...walk("shared"), ...walk("convex/lib")]) {
+let rewritten = 0;
+for (const file of checked()) {
   const source = readFileSync(file, "utf8");
   const here = rel(file);
   const mine = featureOf(file);
@@ -60,23 +62,66 @@ for (const file of [resolve("src/main.tsx"), ...walk("src/app"), ...walk("src/fe
       problems.push(`${here} imports ${rel(target)}: shared code (src/ui, src/data) can't depend on a feature. Move what both need into src/ui or src/data.`);
       return match;
     }
-    if (/^src\/features\/[^/]+\/index\.tsx?$/.test(rel(target))) return match;
+    if (isIndex(target)) return match;
     if (!fix) {
-      problems.push(`${here} imports ${rel(target)}: import features/${theirs} through its index.ts (export what you need there), not a file inside it. \`node scripts/check-boundaries.ts --fix\` does both.`);
+      problems.push(`${here} imports ${rel(target)}: import features/${theirs} through its index.ts, not a file inside it. \`node scripts/check-boundaries.ts --fix\` rewrites the import and the index.`);
       return match;
     }
-    const folder = resolve(repo, "src/features", theirs);
-    const index = join(folder, "index.ts");
-    const line = `export * from "${relSpec(index, target).replace(/\.tsx?$/, "")}";`;
-    const current = existsSync(index) ? readFileSync(index, "utf8") : "";
-    if (!current.split("\n").includes(line)) writeFileSync(index, `${current}${line}\n`);
-    fixed++;
-    return `${lead}${quote}${relSpec(file, folder)}${quote}`;
+    rewritten++;
+    return `${lead}${quote}${relSpec(file, resolve(repo, "src/features", theirs, "index.ts"))}${quote}`;
   });
   if (next !== source) writeFileSync(file, next);
 }
 
-if (fixed) console.log(`Rewrote ${fixed} imports to go through a feature's index.ts.`);
+// Every feature's index.ts: exactly the names the rest of the app imports from it, each from the file declaring it.
+const NAMED = /import\s+(type\s+)?\{([^}]*)\}\s+from\s+["']([^"']+)["']/g;
+// A lazy route: import("../features/x").then((m) => ({ default: m.Page })).
+const LAZY = /import\(\s*["']([^"']+)["']\s*\)\.then\(\(?(\w+)\)?\s*=>\s*\(\{\s*default:\s*\2\.(\w+)/g;
+const DECLARED = /^export\s+(?:default\s+)?(?:async\s+)?(function|const|let|class|type|interface|enum)\s+(\w+)/gm;
+for (const feature of existsSync("src/features") ? readdirSync("src/features") : []) {
+  const folder = resolve("src/features", feature);
+  if (!statSync(folder).isDirectory()) continue;
+  const index = join(folder, "index.ts");
+  const declared = new Map<string, { file: string; type: boolean }>();
+  for (const file of walk(folder)) {
+    if (file === index) continue;
+    for (const [, kind, name] of readFileSync(file, "utf8").matchAll(DECLARED)) declared.set(name, { file, type: kind === "type" || kind === "interface" });
+  }
+  const used = new Set<string>();
+  for (const file of checked().concat(walk("tests"))) {
+    if (featureOf(file) === feature) continue;
+    for (const [, , names, spec] of readFileSync(file, "utf8").matchAll(NAMED)) {
+      if (!spec.startsWith(".") || resolveImport(file, spec) !== index) continue;
+      for (const n of names.split(",")) {
+        const name = n.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0];
+        if (name) used.add(name);
+      }
+    }
+    for (const [, spec, , name] of readFileSync(file, "utf8").matchAll(LAZY))
+      if (spec.startsWith(".") && resolveImport(file, spec) === index) used.add(name);
+  }
+  const byFile = new Map<string, string[]>();
+  for (const name of [...used].sort()) {
+    const d = declared.get(name);
+    if (!d) {
+      problems.push(`src/features/${feature}/index.ts: something imports ${name}, which no file in features/${feature} exports.`);
+      continue;
+    }
+    if (!byFile.has(d.file)) byFile.set(d.file, []);
+    byFile.get(d.file)!.push(d.type ? `type ${name}` : name);
+  }
+  const lines = [...byFile].sort(([a], [b]) => a.localeCompare(b)).map(([file, names]) => `export { ${names.join(", ")} } from "${relSpec(index, file)}";`);
+  const want = lines.length ? `// What the rest of the app uses from features/${feature}. Rebuilt by \`node scripts/check-boundaries.ts --fix\`.\n${lines.join("\n")}\n` : "";
+  const have = existsSync(index) ? readFileSync(index, "utf8") : "";
+  if (want === have) continue;
+  if (fix) {
+    if (want) writeFileSync(index, want);
+  } else {
+    problems.push(`src/features/${feature}/index.ts doesn't list exactly what the app imports from it. Run \`node scripts/check-boundaries.ts --fix\`.`);
+  }
+}
+
+if (rewritten) console.log(`Rewrote ${rewritten} imports to go through a feature's index.ts.`);
 if (problems.length) {
   for (const p of problems) console.log(`FAIL ${p}`);
   console.log(`\n${problems.length} boundary problems.`);

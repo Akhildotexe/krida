@@ -3,10 +3,11 @@
 // Moves top-level declarations out of a big file into new files beside it, without changing what any of them do:
 // - each new file gets the original file's imports plus imports of the declarations it uses from the other parts;
 // - a declaration another part now uses is exported (it was module-private before);
-// - files that imported a moved name import it from its new home, and `export * from "<file>"` lines gain the new
-//   files too;
+// - files that imported a moved name import it from its new home, and feature index files are rebuilt
+//   (check-boundaries --fix);
 // - unused imports are removed with TypeScript's own organize-imports (remove-unused mode, so order is kept).
 // The comment above a declaration moves with it. Run `npm run typecheck`, `npm run lint` and `npm run regress` after.
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,10 +123,6 @@ for (const file of [...walk("src"), ...walk("tests")]) {
   let next = source;
   const edits: { start: number; end: number; text: string }[] = [];
   for (const st of isf.statements) {
-    if (ts.isExportDeclaration(st) && !st.exportClause && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier) && resolvesTo(file, st.moduleSpecifier.text)) {
-      const extra = [...new Set(targets.values())].map((t) => `\nexport * from "${specifierTo(file, t)}";`).join("");
-      edits.push({ start: st.getEnd(), end: st.getEnd(), text: extra });
-    }
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || !resolvesTo(file, st.moduleSpecifier.text)) continue;
     const named = st.importClause?.namedBindings;
     if (!named || !ts.isNamedImports(named) || st.importClause?.name) continue;
@@ -182,4 +179,5 @@ for (const file of process.env.SPLIT_KEEP_IMPORTS ? [] : touched) {
   writeFileSync(file, source);
   versions.set(file, (versions.get(file) ?? 0) + 1);
 }
+spawnSync(process.execPath, [join(repo, "scripts/check-boundaries.ts"), "--fix"], { stdio: "inherit" });
 console.log(`Split ${basename(original)} into ${files.map((f) => relative(repo, f)).join(", ")}; updated ${touched.size - files.length} importers.`);

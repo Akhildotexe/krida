@@ -83,12 +83,27 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 
 ## Code rules
 
+Most rules fail a check when broken. The rest are judgment, so they're written here.
+
+| Rule | What enforces it |
+| --- | --- |
+| Every mutation comes from `convex/functions.ts`; queries use the cached `useQuery` | oxlint `no-restricted-imports` |
+| Every public Convex function has validators; none is removed or changes its arguments (the live frontend calls them) | `tests/apiSnapshot.test.ts` (update with `UPDATE_API_SNAPSHOT=1` only on purpose) |
+| No cron calls Simkl | `tests/apiSnapshot.test.ts` |
+| Relative imports in `shared/`, `server/`, `api/` name their `.js` file | `tsc` with Node resolution (`tsconfig.api.json`) |
+| A feature imports another only through its `index.ts`; `src/ui` and `src/data` never import a feature; `shared/` and `convex/lib/` never import React or the web app | `scripts/check-boundaries.ts` (`--fix` rewrites imports and rebuilds each `index.ts`) |
+| Tests assert exact values | oxlint jest rules on `tests/` (no `toBeDefined`, `toBeTruthy`, bare `toThrow()`…) |
+| What people see doesn't change unless you meant it to | `npm run regress` |
+| Functions that wipe data refuse production | `convex/lib/deployment.ts` and its tests |
+| Scripts drive only a local app, as QA profiles | `scripts/lib/qa.ts` (`baseUrl`, `assertQaProfile`) |
+| Lint warnings don't grow | `--max-warnings` in `npm run lint`; lower the cap when you remove some |
+
+Judgment, not checked:
 - Secrets stay on the server (Convex env or Vercel env). Only `VITE_` variables reach the browser.
-- Every mutation comes from `convex/functions.ts`, never `_generated/server` (lint enforces it).
-- Convex validators on every argument.
-- Keep backend changes compatible with the frontend that's live: add optional fields, keep old function signatures.
+- Keep backend changes compatible with the live frontend: add optional fields, keep old signatures.
 - Never poll Simkl on a timer. Before adding a query that reads a whole table, read `docs/database-reads.md`.
-- Relative imports in `shared/` and `server/` name their `.js` file (Vercel's Node runtime needs it).
+- New code goes in the feature it belongs to. Logic in `.ts`, components in `.tsx`. Move files with
+  `node scripts/move.ts` and split big ones with `node scripts/split.ts`; both rewrite imports.
 - UI work: use the `critly` skill (installed globally), reuse tokens and components, check empty, loading, error and
   long-content states.
 - Match the surrounding code. Comments say why. No dead code.
