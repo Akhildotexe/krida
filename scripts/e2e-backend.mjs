@@ -1,21 +1,27 @@
-// End-to-end backend check: sign in, list sources, prepare a stream, fetch the proxied playlist.
+// The stream pipeline without a browser: a wrong password is refused, sources list without leaking URLs, a room
+// prepares a stream, and its proxied playlist loads (and refuses a bad token). Needs a *-QA-* profile on the dev
+// backend (real TorBox streams); refuses production.
+// Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-backend.mjs <movie|series> <videoId> [profile]
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
-import fs from "node:fs";
-const env = Object.fromEntries(fs.readFileSync(".env.local","utf8").split("\n").filter(l=>l.includes("=")&&!l.startsWith("#")).map(l=>{const i=l.indexOf("=");return [l.slice(0,i).trim(), l.slice(i+1).split("#")[0].trim()]}));
-const url = process.env.CONVEX_URL || env.VITE_CONVEX_URL, site = process.env.CONVEX_SITE || env.VITE_CONVEX_SITE_URL;
+import { checks, convexSignIn, convexUrls, qaProfiles } from "./lib/qa.ts";
+
+const [type, videoId, name] = process.argv.slice(2);
+if (!type || !videoId) throw new Error("Usage: node scripts/e2e-backend.mjs <movie|series> <videoId> [profile]");
+const { url, siteUrl: site } = convexUrls();
+if (!site) throw new Error("Set CONVEX_SITE with CONVEX_URL: the playlist is served from the backend's site URL.");
 const c = new ConvexHttpClient(url); const api = anyApi;
-const [name, password, type, videoId] = process.argv.slice(2);
-const profiles = await c.query(api.profiles.list, {});
-const p = profiles.find(x=>x.name===name);
+const [profile] = qaProfiles([name]);
+const { check, finish } = checks();
+const p = (await c.query(api.profiles.list, {})).find((x) => x.name === profile.name);
+if (!p) throw new Error(`No profile named ${profile.name} on ${url}`);
 const bad = await c.mutation(api.profiles.signIn, { profileId: p._id, password: "wrong" });
-console.log("wrong password ->", bad);
-const { token } = await c.mutation(api.profiles.signIn, { profileId: p._id, password });
-console.log("signed in", !!token);
+check("a wrong password is refused", !bad.ok && !bad.token, JSON.stringify(bad));
+const { token } = await convexSignIn(c, profile);
 let t = Date.now();
 const sources = await c.action(api.sources.list, { token, type, videoId });
 console.log("sources", sources.length, "in", Date.now()-t, "ms; first:", JSON.stringify(sources[0]));
-console.log("leaks url?", JSON.stringify(sources).includes("playback") || JSON.stringify(sources).includes("stremio/"));
+check("sources don't leak stream URLs", !JSON.stringify(sources).includes("playback") && !JSON.stringify(sources).includes("stremio/"));
 t = Date.now();
 const imdbId = videoId.split(":")[0];
 const roomId = await c.mutation(api.rooms.create, { token, media: { type, imdbId, videoId, name: "test" } });
@@ -27,13 +33,20 @@ while (true) {
   await new Promise(r=>setTimeout(r,500));
 }
 console.log("room", room.status, room.error ?? "", JSON.stringify(room.source), "audios", room.stream?.audios?.map(a=>a.language).join(","), "duration", room.stream?.duration);
-if (room.status !== "ready") process.exit(1);
-const a = Math.max(0, room.stream.audios.findIndex(x=>x.language==="eng"));
-const pl = `${site}/hls/playlist.m3u8?s=${room.stream._id}&a=${a}&t=${token}`;
-const res = await fetch(pl); const text = await res.text();
-console.log("playlist", res.status, res.headers.get("content-type"), text.split("\n").filter(l=>l&&!l.startsWith("#")).length, "segments; key leaked:", (process.env.TORBOX_API_KEY ? text.includes(process.env.TORBOX_API_KEY) : "set TORBOX_API_KEY to check"));
-console.log("first seg:", text.split("\n").find(l=>l&&!l.startsWith("#")).replace(/stream\/[^/]+/,"stream/<pt>"));
-const noauth = await fetch(`${site}/hls/playlist.m3u8?s=${room.stream._id}&a=0&t=nope`); console.log("no-auth playlist ->", noauth.status);
+check("the room prepares a stream", room.status === "ready", room.error ?? "");
+if (room.status === "ready") {
+  const a = Math.max(0, room.stream.audios.findIndex(x=>x.language==="eng"));
+  const pl = `${site}/hls/playlist.m3u8?s=${room.stream._id}&a=${a}&t=${token}`;
+  const res = await fetch(pl); const text = await res.text();
+  const segments = text.split("\n").filter(l=>l&&!l.startsWith("#"));
+  check("the proxied playlist loads", res.ok && segments.length > 0, `${res.status} ${res.headers.get("content-type")}, ${segments.length} segments`);
+  if (process.env.TORBOX_API_KEY) check("the playlist doesn't leak the TorBox key", !text.includes(process.env.TORBOX_API_KEY));
+  else console.log("set TORBOX_API_KEY to check the playlist doesn't leak it");
+  console.log("first seg:", segments[0]?.replace(/stream\/[^/]+/,"stream/<pt>"));
+  const noauth = await fetch(`${site}/hls/playlist.m3u8?s=${room.stream._id}&a=0&t=nope`);
+  check("a bad token can't load the playlist", noauth.status === 401, String(noauth.status));
+}
 
 await c.mutation(api.rooms.leave, { token, roomId });
 await c.mutation(api.profiles.signOut, { token });
+finish();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { filtersLabel, genreIndex, matchesFilters, NO_FILTERS } from "../src/lib/library";
+import { filtersLabel, genreIndex, matchesFilters, NO_FILTERS } from "../src/features/library/filters";
 
 const dune = { id: "tt15239678", type: "movie" as const, year: "2024", rating: 9 };
 const aot = { id: "kitsu:7442", type: "series" as const, year: "2013" };

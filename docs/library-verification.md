@@ -2,7 +2,7 @@
 
 Verified on October 7, 2026 after merging main through `0b0137e`.
 
-The Library uses four tabs: Up next, Plan to watch, Watched and Stats. To rate is a view inside Watched (`?tab=rate` still opens it). Redesign notes and direction mockups: `docs/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
+This note is from October 7; the Library has since become collections (Plan to watch, Watching, Watched, To rate, On hold, Dropped) with Stats beside them. Redesign notes and direction mockups: `docs/mockups/library-redesign.html`. Wrapped uses the selected scroll format with an all-time retrospective and a downloadable PNG. Stats supports all time and calendar years. Artwork, fonts, spacing, surfaces and controls reuse Krida's design system. Critly concepts applied: Visual Hierarchy, Design Tokens, Empty States, Interaction States, Overlays and Novelty Budget.
 
 ## Checks
 
@@ -27,7 +27,7 @@ Browser artifacts are local and ignored under `.artifacts/library-qa/`: desktop/
 
 ## Repeating browser checks
 
-Run the frontend against an isolated local Convex backend. Seed a disposable profile whose name begins `Library-QA` or `Library QA`, with at least one unrated finished movie and other sample history. Set `KRIDA_QA_TOKEN` to that local session and `KRIDA_QA_CONVEX_URL` to the local backend, then run:
+Run the frontend against an isolated local Convex backend. Seed a disposable profile whose name contains `-QA-` (like `Library-QA-1`), with at least one unrated finished movie and other sample history. Set `KRIDA_QA_TOKEN` to that local session and `KRIDA_QA_CONVEX_URL` to the local backend, then run:
 
 ```sh
 node scripts/e2e-library.mjs http://127.0.0.1:5187

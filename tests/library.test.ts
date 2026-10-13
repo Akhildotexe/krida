@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 import { buildStats } from "../convex/lib/stats";
 import type { Doc } from "../convex/_generated/dataModel";
 
@@ -229,6 +229,7 @@ describe("scores and statuses", () => {
   test("scoring a show you don't track doesn't put it in Watching", async () => {
     const { t } = await fixture();
     await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, rating: 8 });
+    expect((await t.query(api.ratings.details, { token, id: movie.id })).rating).toBe(8);
     expect(await t.run(async (ctx) => await ctx.db.query("viewing").collect())).toEqual([]);
     const overview = await t.query(api.library.overview, { token, separateStatuses: true });
     expect(overview.watching).toEqual([]);
@@ -259,7 +260,7 @@ describe("stats", () => {
     await t.mutation(internal.wrapped.save, { profileId, stats, revision: 0 });
     expect((await t.query(api.wrapped.get, { token, now })).stats).toBeUndefined();
     await t.mutation(internal.wrapped.save, { profileId, stats, revision: 1 });
-    expect((await t.query(api.wrapped.get, { token, now })).stats).toBeDefined();
+    expect((await t.query(api.wrapped.get, { token, now })).stats).toEqual(stats);
   });
 
   test("local episodes supplement imported history without presenting a whole show as finished", async () => {
@@ -287,11 +288,14 @@ describe("stats", () => {
     expect(got.stats!.periods[0]).toMatchObject({ key: "all", minutes: 207, movies: 1 });
     expect(got.stats!.coverage).toMatchObject({ titles: 1, factsFor: 1 });
     await t.mutation(api.wrapped.refreshSoon, { token });
-    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0].jobId)).toBeFalsy();
+    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0].jobId)).toBeNull();
     // A new time zone changes the clock, so it recomputes.
     await t.mutation(api.wrapped.refreshSoon, { token, timeZone: "America/Chicago" });
     expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0])).toMatchObject({ timeZone: "America/Chicago" });
-    expect(await t.run(async (ctx) => (await ctx.db.query("wrapped").collect())[0].jobId)).toBeDefined();
+    expect(await t.run(async (ctx) => {
+      const { jobId } = (await ctx.db.query("wrapped").collect())[0];
+      return jobId && (await ctx.db.system.get(jobId))?.name;
+    })).toBe("wrapped:compute");
     expect((await t.query(api.wrapped.get, { token, now: now + 7 * 3_600_000 })).stale).toBe(true);
   });
 });

@@ -47,3 +47,9 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   lens), and the page's glass stops blurring under an open sheet. Over playing video: at most three panes.
 - The selected item in bars and segmented controls is a lens that slides on a spring (`useLiquidLens`). Things that
   change shape use `--ease-spring`; hover and tab text stay instant.
+- Earn its place. Show each fact once per screen (no year on the card and again beside it) and give each surface one
+  main action. A source icon on every episode, or a pill for every filter, is noise.
+- Reuse before you style. The same element looks the same everywhere: one source icon, one row style, one title font
+  in the player, chat and party alike. Find the existing component before drawing a new one.
+- A redesign is visibly different. When asked to redesign, show two directions as mockups or screenshots, not a
+  restyle of what's there. Nuvio and Hayase are the bar.

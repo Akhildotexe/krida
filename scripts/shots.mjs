@@ -1,16 +1,26 @@
-// Drives the running app and saves screenshots for design review.
+// Screenshots for design review: the profile gate and its wrong-password error, Home, search, a movie with its sources
+// and Watch together sheets, a show and its episodes, the Library and Settings. Needs a *-QA-* profile on the dev
+// backend (sources come from AIOStreams there).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/shots.mjs [base] [profile] [outDir] [width] [height]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
-const [base, name, password, outDir, width = "1280", height = "800"] = process.argv.slice(2);
+import { baseUrl, checks, qaProfiles } from "./lib/qa.ts";
+
+const [baseArg, name, outDir = ".artifacts/shots", width = "1280", height = "800"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 const page = await (await browser.newContext({ viewport: { width: +width, height: +height }, deviceScaleFactor: 1 })).newPage();
-const errors = [];
-page.on("pageerror", (e) => errors.push(String(e)));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+const { finish } = checks(page);
+const consoleErrors = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 const shot = async (label) => { await page.waitForTimeout(900); await page.screenshot({ path: `${outDir}/${width}-${label}.png` }); console.log("shot", label); };
+// Signs in by hand, not with signIn(): the wrong password on the way is one of the shots.
 await page.goto(base); await page.waitForSelector("text=Who’s watching?"); await shot("gate");
-await page.getByRole("button", { name }).click(); await page.waitForSelector("#password");
+await page.getByRole("button", { name: profile.name, exact: true }).click(); await page.waitForSelector("#password");
 await page.fill("#password", "nope"); await page.keyboard.press("Enter"); await page.waitForSelector("text=Wrong password"); await shot("gate-error");
-await page.fill("#password", password); await page.keyboard.press("Enter");
+await page.fill("#password", profile.password); await page.keyboard.press("Enter");
 await page.waitForSelector("text=What are we watching tonight", { timeout: 15000 }).catch(() => {}); await shot("home");
 await page.goto(base + "/search?q=dune"); await page.waitForSelector("text=Dune: Part Two"); await shot("search");
 await page.goto(base + "/title/movie/tt15239678"); await page.waitForSelector("text=Watch together"); await shot("title-movie");
@@ -23,5 +33,6 @@ await page.goto(base + "/title/series/tt0903747"); await page.waitForSelector("t
 await page.mouse.wheel(0, 700); await shot("title-series-episodes");
 await page.goto(base + "/library"); await page.waitForTimeout(500); await shot("library");
 await page.goto(base + "/settings"); await page.waitForTimeout(500); await shot("settings");
-console.log("errors:", JSON.stringify(errors.slice(0, 10), null, 1));
+console.log("console errors:", JSON.stringify(consoleErrors.slice(0, 10), null, 1));
 await browser.close();
+finish();

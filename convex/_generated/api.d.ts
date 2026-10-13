@@ -18,6 +18,7 @@ import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as legacy from "../legacy.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_deployment from "../lib/deployment.js";
 import type * as lib_episodes from "../lib/episodes.js";
 import type * as lib_libraryViews from "../lib/libraryViews.js";
 import type * as lib_mergeTitle from "../lib/mergeTitle.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   invites: typeof invites;
   legacy: typeof legacy;
   "lib/auth": typeof lib_auth;
+  "lib/deployment": typeof lib_deployment;
   "lib/episodes": typeof lib_episodes;
   "lib/libraryViews": typeof lib_libraryViews;
   "lib/mergeTitle": typeof lib_mergeTitle;

@@ -1,18 +1,21 @@
-// Run against an isolated local backend and a disposable Library-QA profile with history.
-// KRIDA_QA_TOKEN=<local session> KRIDA_QA_CONVEX_URL=http://127.0.0.1:3220 node scripts/e2e-library.mjs http://127.0.0.1:5187
+// The Library: To rate (scoring in place, Undo, Didn't watch it, the phone sheet), collections on phones, search, sort,
+// filters following you, genres, Stats and Wrapped, each read back from Convex. Needs a local backend (the QA app, or
+// KRIDA_QA_CONVEX_URL and KRIDA_QA_TOKEN) and a *-QA-* profile there with at least one unrated finished movie.
+// Usage: node scripts/e2e-library.mjs [base] [profile]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { ConvexHttpClient } from "convex/browser";
+import { assertLocal, assertQaProfile, baseUrl, convexSignIn, convexUrls, qaProfiles } from "./lib/qa.ts";
 
-const base = process.argv[2];
-const backend = process.env.KRIDA_QA_CONVEX_URL;
-const token = process.env.KRIDA_QA_TOKEN;
-for (const url of [base, backend]) assert.ok(url && ["localhost", "127.0.0.1"].includes(new URL(url).hostname), "Local URLs only");
-assert.ok(token, "Set KRIDA_QA_TOKEN for a disposable profile");
+const base = baseUrl(process.argv[2]);
+const backend = process.env.KRIDA_QA_CONVEX_URL ?? convexUrls().url;
+// It writes scores and history straight to the backend, so only a throwaway one on this machine.
+assertLocal(backend);
 const client = new ConvexHttpClient(backend);
+const token = process.env.KRIDA_QA_TOKEN ?? (await convexSignIn(client, qaProfiles([process.argv[3]])[0])).token;
 const me = await client.query("profiles:me", { token });
-assert.match(me?.name ?? "", /^Library[ -]QA/);
+assertQaProfile(me?.name ?? "");
 const backlog = await client.query("library:toRate", { token });
 const item = backlog.items.find((i) => i.type === "movie");
 assert.ok(item, "Seed at least one unrated finished movie");

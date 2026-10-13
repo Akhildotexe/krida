@@ -1,9 +1,10 @@
-import { ConvexError, v } from "convex/values";
+import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
-import { enqueue, isStatusChoice, listChangePending, statusOffWatchlist } from "./simkl";
+import { enqueue, listChangePending, statusOffWatchlist } from "./lib/simklOutbox";
+import { isStatusChoice } from "./simkl";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Infer } from "convex/values";
@@ -14,6 +15,7 @@ import { trackedStatusValidator, viewingStateValidator } from "./schema";
 import { simklListFor, syncableStatus, titleStatus, type WatchStatus } from "./lib/watchStatus";
 import { canonicalTitle, titleIds } from "./lib/titleIds";
 import { mergeTitle } from "./lib/mergeTitle";
+import { assertTitleId } from "./lib/titleIds";
 
 const statusItemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()), year: v.optional(v.string()) });
@@ -27,14 +29,14 @@ async function writeViewing(ctx: MutationCtx, profileId: Id<"profiles">, item: S
   else await ctx.db.insert("viewing", doc);
 }
 
-/** The one write path for a watch status: the menu, My list, the rating editor and playback all come here. */
+/** The one write path for a watch status: the menu, Plan to watch, the rating editor and playback all come here. */
 export async function changeStatus(ctx: MutationCtx, me: Doc<"profiles">, item: StatusItem, state: WatchStatus, addedAt?: number) {
   await invalidateStats(ctx, me._id);
   await writeViewing(ctx, me._id, item, state);
-  // When Simkl has no list for this status, My list stays as it is and follows Simkl's nearest list.
+  // When Simkl has no list for this status, Plan to watch stays as it is and follows Simkl's nearest list.
   const syncable = syncableStatus(item.type, item.id, state);
   if (syncable) {
-    // Copies saved under the title's other id before they were merged leave My list with it.
+    // Copies saved under the title's other id before they were merged leave Plan to watch with it.
     const listed = (await Promise.all((await titleIds(ctx, me._id, item.id)).map((id) =>
       ctx.db.query("library").withIndex("by_profile_imdb", (q) => q.eq("profileId", me._id).eq("imdbId", id)).take(100)))).flat();
     if (state === "plantowatch") {
@@ -62,7 +64,7 @@ export const setStatus = mutation({
   returns: v.null(),
   handler: async (ctx, { token, item, state }) => {
     const me = await requireProfile(ctx, token);
-    if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    assertTitleId(item.id);
     await changeStatus(ctx, me, await canonicalTitle(ctx, me._id, item), state);
     return null;
   },
@@ -81,7 +83,7 @@ export const statusFor = query({
 
 /**
  * What every poster needs about this profile, in one subscription without episode lists: the inputs
- * to its status (playback comes from progress.started), whether it's in My list, and its score.
+ * to its status (playback comes from progress.started), whether it's in Plan to watch, and its score.
  */
 export const mine = query({
   args: { token: v.string() },
@@ -160,7 +162,7 @@ export const has = query({
   },
 });
 
-/** Every id in My list, so each poster can show whether it's saved. */
+/** Every id in Plan to watch, so each poster can show whether it's saved. */
 export const savedIds = query({
   args: { token: v.string(), paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(v.string()),
@@ -186,7 +188,7 @@ export const toggle = mutation({
     }),
     // Explicit target state, so a double click can't flip it back.
     saved: v.boolean(),
-    // Undo puts a title back where it was in My list.
+    // Undo puts a title back where it was in Plan to watch.
     addedAt: v.optional(v.number()),
   },
   returns: v.union(v.number(), v.null()),
@@ -202,7 +204,7 @@ export const toggle = mutation({
     if (saved && rows.length === 0) {
       const previous = await statusOffWatchlist(ctx, profile._id, title);
       const { status } = await titleStatus(ctx, profile._id, title.id);
-      // My list can also bookmark something already watched, without planning it again on Simkl.
+      // Plan to watch can also bookmark something already watched, without planning it again on Simkl.
       // Watching a movie is local-only, so the Simkl destination alone cannot identify an active watch.
       if (previous === "completed" || previous === "watching" || status === "watching" || status === "rewatching")
         await ctx.db.insert("library", { profileId: profile._id, ...item, addedAt: addedAt ?? Date.now() });
@@ -238,7 +240,7 @@ export const toggle = mutation({
   },
 });
 
-/** The Simkl watchlist, kept in My list: new planned titles come in, ones that moved on (watched, dropped) leave. */
+/** The Simkl watchlist, kept in Plan to watch: new planned titles come in, ones that moved on (watched, dropped) leave. */
 export const fromSimkl = internalMutation({
   args: {
     profileId: v.id("profiles"),
@@ -349,7 +351,7 @@ async function simklOf(ctx: QueryCtx, profileId: Id<"profiles">) {
   return await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", profileId).eq("source", "simkl")).collect();
 }
 
-/** A profile's own statuses, My list (newest first), scores and corrections. */
+/** A profile's own statuses, Plan to watch (newest first), scores and corrections. */
 async function ownOf(ctx: QueryCtx, profileId: Id<"profiles">) {
   const [viewing, list, feedback, unwatched] = await Promise.all([
     ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", profileId)).collect(),
@@ -487,7 +489,7 @@ export const markUnwatched = mutation({
   returns: v.null(),
   handler: async (ctx, { token, item: page }) => {
     const me = await requireProfile(ctx, token);
-    if (!/^tt\d+$|^kitsu:\d+$/.test(page.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    assertTitleId(page.id);
     const item = await canonicalTitle(ctx, me._id, page);
     // Saved under each of the title's ids: plays under its IMDb id stay hidden after Simkl drops the entry that linked them.
     const ids = [...new Set([...await titleIds(ctx, me._id, item.id), page.id])];

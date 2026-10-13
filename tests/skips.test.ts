@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { landing, skippedAt, type Part } from "../src/player/skips";
+import { landing, skippedAt, type Part } from "../src/features/player/skips";
 
 // IntroDB's times for Attack on Titan season 1 (tt2560140).
 const aot = (recap: [number, number], intro: [number, number]): Part<"recap" | "intro">[] => [

@@ -3,12 +3,13 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { mediaValidator } from "./schema";
-import { enqueue } from "./simkl";
+import { enqueue } from "./lib/simklOutbox";
 import { changeStatus } from "./library";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { expandEpisodes, withoutEpisodes } from "./lib/simkl";
 import { invalidateStats } from "./lib/statsCache";
 import { canonicalId, canonicalTitle } from "./lib/titleIds";
+import { isTitleId } from "../shared/ids";
 
 const FINISHED_RATIO = 0.93;
 
@@ -45,7 +46,7 @@ export const save = mutation({
       if (rewatching) await ctx.db.patch(viewing._id, { state: "completed", at: Date.now(), syncedAt: undefined });
       else await changeStatus(ctx, profile, item, "completed");
     } else if (!finished && viewing && ["plantowatch", "hold", "dropped"].includes(viewing.state))
-      // A movie stays on My list and the Simkl watchlist: Simkl has no Watching for movies.
+      // A movie stays in Plan to watch and the Simkl watchlist: Simkl has no Watching for movies.
       await changeStatus(ctx, profile, item, "watching");
     // Finished here: it goes to Simkl's history with the next batch, if this profile connected it.
     // A movie has no episodes to number, so it goes to Simkl as the entry it's tracked as.
@@ -73,7 +74,7 @@ export const mark = mutation({
     const first = episodes[0];
     if (!first) return null;
     if (episodes.length > 500) throw new ConvexError("Mark at most 500 episodes at a time.");
-    if (!/^tt\d+$|^kitsu:\d+$/.test(first.imdbId) || episodes.some((m) => m.imdbId !== first.imdbId || m.type !== "series" ||
+    if (!isTitleId(first.imdbId) || episodes.some((m) => m.imdbId !== first.imdbId || m.type !== "series" ||
       m.season === undefined || m.episode === undefined))
       throw new ConvexError("Those aren’t episodes of one show.");
     const id = first.imdbId;

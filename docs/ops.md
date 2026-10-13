@@ -2,8 +2,9 @@
 
 **Stop. Everything on this page touches production, or sets it up. Do not run any of it without the owner's explicit
 go for that command, in this conversation.** That includes `--prod` commands, deploys, password changes and exports.
-Some of these functions (`admin:resetActivity`, `profiles:remove`, `profiles:resetPassword`) wipe or change real data on
-whatever deployment they run against. Worktrees and tests use the dev backend (`bold-stingray-467`), never these.
+Some of these functions (`admin:resetActivity`, `profiles:remove`, `profiles:resetPassword`) wipe or change real data.
+On production they refuse to run without `"confirmProd": true` (`convex/lib/deployment.ts`). Worktrees and tests use
+the dev backend (`bold-stingray-467`), never these.
 
 ## Commands
 
@@ -12,7 +13,7 @@ npx convex deploy -y                 # backend to prod
 git push origin main                 # frontend to prod (Vercel)
 node scripts/usage.mjs --prod        # which functions read the most, and the month so far
 npx convex run --prod profiles:add '{"name":"…","hue":145,"password":"…"}'
-npx convex run --prod profiles:resetPassword '{"name":"…","password":"…"}'
+npx convex run --prod profiles:resetPassword '{"name":"…","password":"…","confirmProd":true}'
 npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
 npx convex run --prod simkl:queue '{"profileId":"…","op":"plan","item":{…}}'   # queue a change as if made in Krida
 npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens
@@ -34,8 +35,18 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
 - **Deployments:** Vercel's build command runs `scripts/vercel-build.mjs`. Merges into `main` deploy Convex and the
   frontend together. PR branches use isolated Convex previews with separate profiles and data. On a preview, the
   profile screen can switch to "My real account", which runs the branch's frontend against production
-  (`src/lib/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
+  (`src/data/backend.ts`); writes are real, so use it only for branches without backend changes. Never give a preview
   build the production deploy key. Previews count toward the Convex team's 40 deployments (shared with its other
   projects) and live 5 days; closing a PR deletes its preview (`.github/workflows/convex-preview-cleanup.yml`, needs
-  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full. T3 copies the main checkout's `.env.local` into new worktrees without overwriting
-  an existing file.
+  the `CONVEX_TEAM_TOKEN` repo secret). A preview failing with `DeploymentQuotaReached` means that limit is full.
+  Branches named `rebuild/*` build no preview (`ignoreCommand` in `vercel.json`): cloud agents check those with
+  `npm run regress` on a local backend instead. T3 usually copies the main checkout's `.env.local` into new
+  worktrees; when it didn't, `npm run doctor -- --fix` copies it (only if it points at dev).
+
+## One-off repairs
+
+Older versions wrote a watch-status override alongside each rating. To review them, run
+`npx convex run --prod library:dropRatingOnlyViewing '{"dryRun":true}'`. It scans in pages and logs matching rows,
+skipping accepted writes, pending status changes, rewatches and completed movies. Equal rating and status timestamps
+mark candidates, not proof of intent, so read the dry run before running it with `{"dryRun":false}`. Nothing runs it
+automatically.

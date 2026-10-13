@@ -66,6 +66,7 @@ describe("marking episodes from the episode list", () => {
   test("marking and unmarking before the send tells Simkl nothing", async () => {
     const { t, outbox } = await fixture();
     await t.mutation(api.progress.mark, { token, episodes: [ep(1, 4)], watched: true });
+    expect((await outbox()).map((r) => r.op)).toEqual(["watched"]);
     await t.mutation(api.progress.mark, { token, episodes: [ep(1, 4)], watched: false });
     expect(await outbox()).toEqual([]);
   });

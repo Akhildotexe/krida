@@ -2,11 +2,11 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
-import { historyOf } from "../src/lib/rows";
+import { historyOf } from "../src/data/rows";
 import { tasteOf } from "../shared/taste";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const movie = { id: "tt0047478", type: "movie" as const, name: "Seven Samurai" };
@@ -203,8 +203,8 @@ describe("watch-status menu and library", () => {
     await t.mutation(api.library.setStatus, { token, item: show, state: "hold" });
     expect(await rows()).toEqual([]);
     expect(await t.query(api.library.statusFor, { token, id: movie.id })).toMatchObject({ state: "hold", sync: "off" });
-    await expect(t.mutation(api.library.setStatus, { token: "bad-session", item: show, state: "completed" })).rejects.toThrow();
-    await expect(t.mutation(api.library.setStatus, { token, item: { ...show, id: "not-an-id" }, state: "completed" })).rejects.toThrow();
+    await expect(t.mutation(api.library.setStatus, { token: "bad-session", item: show, state: "completed" })).rejects.toThrow("Sign in to continue");
+    await expect(t.mutation(api.library.setStatus, { token, item: { ...show, id: "not-an-id" }, state: "completed" })).rejects.toThrow("This title does not have a supported ID yet.");
   });
 });
 
@@ -253,7 +253,7 @@ describe("ratings", () => {
     expect(ratings.has("tt0000004")).toBe(false);
     await expect(t.query(api.feedback.mine, {
       token: "invalid", source: "krida", paginationOpts: { cursor: null, numItems: 10 },
-    })).rejects.toThrow();
+    })).rejects.toThrow("Sign in to continue");
   });
 
   test("paged imported ratings omit neutral and unrated titles without losing the cursor", async () => {
@@ -315,14 +315,16 @@ describe("ratings", () => {
     const { t, tracked, rows } = await fixture();
     await tracked();
     await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    expect((await rows()).map((r) => r.item.rating)).toEqual([7]);
     await t.mutation(api.feedback.set, { token, item: movie, value: null });
-    expect((await rows()).some((r) => (r.item.rating ?? 0) > 0)).toBe(false);
+    expect((await rows()).map((r) => r.item.rating ?? 0)).toEqual([0]);
   });
 
   test("an exact Simkl rating in the selected band is kept", async () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
     await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
     expect(await rows()).toEqual([]);
   });
 
@@ -380,7 +382,7 @@ describe("ratings", () => {
 
   test("ratings require a valid profile session", async () => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow();
+    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow("Sign in to continue");
     expect(await rows()).toEqual([]);
   });
 
@@ -427,18 +429,20 @@ describe("ratings", () => {
 });
 
 describe("exact and scoped ratings", () => {
+  const deathNote = { id: "kitsu:1376", name: "Death Note", type: "series" };
   test.each([
-    ["whole anime score and Done", { rating: 10, state: "completed" }],
-    ["season score", { rating: 5, season: 1 }],
-    ["episode score", { rating: 8, season: 1, episode: 3 }],
-    ["Watching status", { state: "watching" }],
-  ] as const)("a poster-bearing %s saves with Simkl connected", async (_label, change) => {
+    ["whole anime score and Done", { rating: 10, state: "completed" }, [["rate", { ...deathNote, rating: 10 }], ["watched", { ...deathNote, status: "completed" }]]],
+    // Season and episode scores stay in Krida (partRatings); scoring one marks it watched on Simkl.
+    ["season score", { rating: 5, season: 1 }, [["watched", { ...deathNote, season: 1 }]]],
+    ["episode score", { rating: 8, season: 1, episode: 3 }, [["watched", { ...deathNote, season: 1, episode: 3 }]]],
+    ["Watching status", { state: "watching" }, [["status", { ...deathNote, status: "watching" }]]],
+  ] as const)("a poster-bearing %s saves with Simkl connected", async (_label, change, queued) => {
     const { t, tracked, rows } = await fixture();
     const item = { id: "kitsu:1376", type: "series" as const, name: "Death Note", poster: "https://example.com/death-note.webp" };
     if ("state" in change && change.state === "watching") await tracked({ ...item, watched: "1:1-37" });
     await t.mutation(api.ratings.save, { token, item, ...change });
     const pending = await rows();
-    expect(pending.length).toBeGreaterThan(0);
+    expect(pending.map((r) => [r.op, r.item])).toEqual(queued);
     for (const row of pending) {
       expect(row.item).toMatchObject({ id: item.id, type: item.type, name: item.name });
       expect(row.item).not.toHaveProperty("poster");
@@ -513,7 +517,7 @@ describe("exact and scoped ratings", () => {
 
   test.each([0, 11, 7.5, -1])("invalid score %i leaves no changes", async (rating) => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.ratings.save, { token, item: movie, rating })).rejects.toThrow();
+    await expect(t.mutation(api.ratings.save, { token, item: movie, rating })).rejects.toThrow("Choose a whole-number rating from 1 to 10.");
     expect(await rows()).toEqual([]);
     expect(await t.run(async (ctx) => await ctx.db.query("feedback").collect())).toEqual([]);
   });
@@ -625,9 +629,9 @@ describe("exact and scoped ratings", () => {
 
   test("scoped ratings require a real profile session", async () => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 8 })).rejects.toThrow();
+    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 8 })).rejects.toThrow("Sign in to continue");
     expect(await rows()).toEqual([]);
-    await expect(t.query(api.ratings.details, { token: "invalid", id: movie.id })).rejects.toThrow();
+    await expect(t.query(api.ratings.details, { token: "invalid", id: movie.id })).rejects.toThrow("Sign in to continue");
   });
 });
 
@@ -806,8 +810,8 @@ describe("outbox", () => {
     expect(job?.state.kind).toBe("canceled");
     await t.mutation(api.simkl.setWriteBack, { token, writeBack: true });
     const after = await t.run(async (ctx) => await ctx.db.get(connectionId));
-    expect(after?.flushJobId).toBeDefined();
     expect(after?.flushJobId).not.toBe(before?.flushJobId);
+    expect(await t.run(async (ctx) => (await ctx.db.system.get(after!.flushJobId!))?.state.kind)).toBe("pending");
   });
 
   test("reconnecting clears old-account writes and fences old import callbacks", async () => {

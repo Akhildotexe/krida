@@ -7,7 +7,7 @@ import { internalMutation, SYNCED, type Synced } from "./functions";
 import { requireProfile } from "./lib/auth";
 
 /*
- * Each browser keeps a copy of its profile's own tables (Simkl history, statuses, My list, scores, plays) and fetches
+ * Each browser keeps a copy of its profile's own tables (Simkl history, statuses, Plan to watch, scores, plays) and fetches
  * only what changed since it last looked, so a rating reads one row instead of the whole library, and a play saving
  * its position reads one row instead of every recent play. Every write to these tables notes the change (functions.ts).
  */

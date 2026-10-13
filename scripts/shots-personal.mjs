@@ -1,28 +1,27 @@
-// Personalisation end to end: a brand-new profile sees "Make Krida yours", rates a few titles, and
-// gets its own picks; rating from a title page; search by genre, anime, and genre queries; then
-// signing out and into another profile.
-// Usage: node scripts/shots-personal.mjs <base> <newProfile> <newPassword> <otherProfile> <otherPassword> <screenshotDir>
+// Personalisation end to end: a brand-new profile sees "Make Krida yours", rates a few titles and gets its own picks;
+// rating from a title page; search by genre, anime and genre queries; then signing out and into another profile.
+// Needs a brand-new *-QA-* profile (npx convex run profiles:add, or on the QA app's backend) and a second QA profile.
+// Usage: KRIDA_QA_PASSWORD=… node scripts/shots-personal.mjs [base] <newProfile> [otherProfile] [outDir]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, newName, newPw, otherName, otherPw, outDir] = process.argv.slice(2);
+const [baseArg, newArg, otherArg, outDir = ".artifacts/shots-personal"] = process.argv.slice(2);
+// A seeded profile already has picks, so the new one is never a default.
+if (!newArg) throw new Error("Pass a brand-new QA profile: node scripts/shots-personal.mjs [base] <newProfile> [otherProfile] [outDir]");
+const base = baseUrl(baseArg);
+const [fresh, other] = qaProfiles([newArg, otherArg]);
+await mkdir(outDir, { recursive: true });
 const br = await chromium.launch({ channel: "chrome" });
 const page = await (await br.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-const errors = [];
-page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
+const { check, finish } = checks(page);
 const shot = async (name) => {
   await page.waitForTimeout(900);
   await page.screenshot({ path: `${outDir}/p-${name}.png` });
   console.log("shot", name);
 };
-const signIn = async (name, pw) => {
-  await page.getByRole("button", { name }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
-};
 
-await page.goto(base);
-await signIn(newName, newPw);
+await signIn(page, base, fresh);
 await page.getByText("Make Krida yours").waitFor({ timeout: 30000 });
 await shot("home-cold");
 
@@ -45,8 +44,9 @@ const t = Date.now();
 await page.getByText("Top picks for you").waitFor({ timeout: 120000 });
 console.log(`personal picks after ${Math.round((Date.now() - t) / 1000)}s`);
 const picks = page.locator("section", { has: page.getByRole("heading", { name: "Top picks for you" }) });
-console.log("picks:", (await picks.locator("a p.font-medium").allTextContents()).slice(0, 8).join(" | "));
-console.log("card gone:", (await page.getByText("Make Krida yours").count()) === 0);
+const picked = (await picks.locator("a p.font-medium").allTextContents()).slice(0, 8);
+check("Top picks for you lists titles", picked.length > 0, picked.join(" | "));
+check("the Make Krida yours card is gone", (await page.getByText("Make Krida yours").count()) === 0);
 await page.getByText("Top picks for you").scrollIntoViewIfNeeded();
 await shot("home-personal");
 
@@ -76,10 +76,11 @@ for (const [q, name] of [
 
 // Switch profiles.
 await page.goto(`${base}/settings`);
-await page.getByRole("button", { name: `Sign out of ${newName}` }).click();
-await signIn(otherName, otherPw);
+await page.getByRole("button", { name: `Sign out of ${fresh.name}` }).click();
+await signIn(page, base, other);
 await page.goto(`${base}/settings`);
-console.log("signed in as:", await page.locator("main h1").textContent());
+const signedIn = await page.locator("main h1").textContent();
+check("signing out and in switches the profile", signedIn === other.name, `Settings shows ${signedIn}`);
 
-console.log("errors:", JSON.stringify(errors));
 await br.close();
+finish();

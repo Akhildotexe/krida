@@ -5,7 +5,7 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { enqueue } from "../convex/simkl";
+import { enqueue } from "../convex/lib/simklOutbox";
 import { watchStatusOf, type WatchStatus } from "../convex/lib/watchStatus";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -63,7 +63,7 @@ describe("leaving My list never deletes plays on Simkl", () => {
     const flush = t.action(internal.simkl.flush, { profileId });
     await vi.runAllTimersAsync();
     await flush;
-    expect(paths.length).toBeGreaterThan(0);
+    expect(paths).toEqual(sent ? ["/sync/add-to-list"] : ["/sync/history", "/sync/add-to-list"]);
     expect(paths).not.toContain("/sync/history/remove");
   });
 
@@ -229,6 +229,7 @@ describe("one write path for status", () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ status: "completed" });
     await t.mutation(api.library.setStatus, { token, item: movie, state: "watching" });
+    expect(await t.run(async (ctx) => (await ctx.db.query("viewing").collect()).map((r) => [r.id, r.state]))).toEqual([[movie.id, "watching"]]);
     expect(await rows()).toEqual([]);
   });
 
@@ -252,7 +253,7 @@ describe("reading status", () => {
   });
 
   test("every reader agrees with the shared status rule", async () => {
-    const { t, profileId, tracked } = await fixture();
+    const { t, tracked } = await fixture();
     const cases: { id: string; setup: () => Promise<unknown>; status: WatchStatus | null }[] = [
       // Planned on Simkl, but taken off My list in Krida.
       { id: "tt0000001", setup: () => tracked({ id: "tt0000001", externalId: 1, status: "plantowatch" }), status: null },

@@ -1,9 +1,12 @@
-// Run against dev with a test profile. KRIDA_QA_PASSWORD stays out of the source.
-// node scripts/e2e-search-tags.mjs <base> [profile] [screenshotDir]
+// Search by tags: parsing queries like "telugu comedy", typing and chips staying in step, Back restoring them, phone
+// chips and the movie filter, ambiguous title, person and no-results pages, and loading, error and retry.
+// Needs the QA app (npm run qa -- up) or a *-QA-* profile on the dev backend.
+// Usage: node scripts/e2e-search-tags.mjs [base] [profile] [outDir]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
-import { parseTags, formatTags } from "../convex/lib/tags.ts";
+import { parseTags, formatTags } from "../shared/tags.ts";
+import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
 assert.deepEqual(parseTags("telugu comedy"), { genres: ["Comedy"], language: "te" });
 assert.deepEqual(parseTags("90s horror movies"), { genres: ["Horror"], years: { from: 1990, to: 1999 }, type: "movie" });
@@ -14,8 +17,9 @@ for (const q of ["best korean thrillers", "90s horror movies", "sci-fi shows"]) 
   assert.deepEqual(parseTags(formatTags(parseTags(q))), parseTags(q));
 }
 
-const [base = "http://localhost:5188", profile = "QA", out = ".agents/shots/search-verified"] = process.argv.slice(2);
-assert.ok(process.env.KRIDA_QA_PASSWORD, "Set KRIDA_QA_PASSWORD for the test profile");
+const [baseArg, name, out = ".artifacts/search-verified"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 const errors = [];
@@ -23,11 +27,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(30000);
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(base);
-  await page.getByRole("button", { name: profile, exact: true }).click();
-  await page.fill("#password", process.env.KRIDA_QA_PASSWORD);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  await signIn(page, base, profile);
   const input = page.getByRole("textbox", { name: "Search titles, people, genres and languages" });
   const grid = page.locator("main ul li a");
   const ready = () => grid.first().waitFor({ timeout: 30000 });

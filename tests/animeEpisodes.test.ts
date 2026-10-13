@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { fillAnime, tmdbIdOf, type AnimeSources } from "../src/lib/animeEpisodes";
-import type { Meta } from "../src/lib/cinemeta";
+import { fillAnime, tmdbIdOf, type AnimeSources } from "../src/features/title/animeEpisodes";
+import type { Meta } from "../src/data/cinemeta";
 
 // What Kitsu's addon gives a show it has no IMDb id for: 23 expected episodes, all dated the premiere.
 const kitsuMeta = (count = 23, released = "2026-10-05T00:00:00.000Z"): Meta => ({

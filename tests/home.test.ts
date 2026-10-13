@@ -8,10 +8,10 @@ import { togetherReason, type Seed } from "../server/recs";
 import { cultureOf } from "../server/score";
 import type { CatalogItem } from "../server/meta";
 import type { ShownRow } from "../server/catalogs";
-import { updatedLabel } from "../src/lib/homeRows";
-import { homeRows } from "../src/lib/useHome";
+import { updatedLabel } from "../src/features/home/homeRows";
+import { homeRows } from "../src/features/home/useHome";
 
-vi.mock("../src/lib/sync", () => ({ useTables: vi.fn() }));
+vi.mock("../src/data/sync", () => ({ useTables: vi.fn() }));
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const token = "home-session";

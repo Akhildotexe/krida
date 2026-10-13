@@ -369,4 +369,3 @@ export function parseCursor(text: string | null): SearchCursor {
   return { movie: page(parts[0]), tv: page(parts[1]), multi: page(parts[2]) };
 }
 
-export const formatCursor = (c: SearchCursor) => [c.movie, c.tv, c.multi].map((x) => x ?? "-").join(",");

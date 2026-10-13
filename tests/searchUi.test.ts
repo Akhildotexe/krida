@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { alsoMatching, normalizeTitle, pickTopResult } from "../src/components/search/topResult";
-import { EMPTY_BATCHES, keepLoading } from "../src/components/search/paging";
+import { alsoMatching, normalizeTitle, pickTopResult } from "../src/features/search/components/topResult";
+import { EMPTY_BATCHES, keepLoading } from "../src/features/search/components/paging";
 
 type Item = { name: string; year?: string; type: "movie" | "series" };
 const r = (name: string, year?: string, type: Item["type"] = "movie"): Item => ({ name, year, type });

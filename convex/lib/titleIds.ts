@@ -1,11 +1,13 @@
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { ConvexError } from "convex/values";
+import { isTitleId } from "../../shared/ids";
 
 // The browser imports this file too; runtime imports must stay browser-safe.
 
 /*
  * One title can have two ids: an anime opens by its IMDb id from Home, Search and TMDB, and by its Kitsu id from
- * the Kitsu addon and Simkl's import. A profile's choices about a title (My list, status, whole-title score,
+ * the Kitsu addon and Simkl's import. A profile's choices about a title (Plan to watch, status, whole-title score,
  * "I didn't watch this") live under the id Simkl tracks it by; the other id is an alias of it. Plays, episode
  * marks and season or episode scores stay under the id they were made with, since episodes are numbered
  * differently (Kitsu entries are one season, numbered flat).
@@ -60,4 +62,9 @@ export async function canonicalTitle<T extends { id: string; type: "movie" | "se
   return { ...item, id, type: t.type, name: t.name, poster: id.startsWith("tt") ? undefined : t.poster ?? item.poster,
     // Only items that carry a year get one: some go straight into tables without it.
     ...("year" in item ? { year: t.year ?? item.year } : {}) };
+}
+
+/** Refuses an id that isn't an IMDb or Kitsu id, before anything is written under it. */
+export function assertTitleId(id: string) {
+  if (!isTitleId(id)) throw new ConvexError("This title does not have a supported ID yet.");
 }

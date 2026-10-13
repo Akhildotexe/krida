@@ -1,16 +1,16 @@
-// A watch party picked from the app with the Party panel: start, invite, suggest from a title page
-// and from a poster, both in, the countdown, everyone into the player, and back to picking.
-// Uses two disposable dev profiles (desktop and phone). Never run against production profiles.
-// Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-party-panel.mjs http://localhost:5173 Party-QA-A Party-QA-B
+// A watch party picked from the app with the Party panel, desktop and phone: start, invite, suggest from a title page
+// and from a poster, chat, both in, the countdown, everyone into the player, stepping out, and back to picking.
+// Needs two QA profiles: the QA app (npm run qa -- up) or two *-QA-* profiles on the dev backend.
+// Usage: node scripts/e2e-party-panel.mjs [base] [profileA] [profileB]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base = (process.env.KRIDA_URL ?? `http://localhost:${process.env.PORT ?? 5173}`), nameA = "Party-QA-A", nameB = "Party-QA-B"] = process.argv.slice(2);
-const password = process.env.KRIDA_QA_PASSWORD;
-const qa = /^(Party|Nav)-QA-/;
-if (!/^https?:\/\/(localhost|127\.0\.0\.1):/.test(base) || !qa.test(nameA) || !qa.test(nameB) || !password)
-  throw new Error("Use a local dev URL, two Party-QA-* or Nav-QA-* profiles and KRIDA_QA_PASSWORD.");
+const [baseArg, argA, argB] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [pa, pb] = qaProfiles([argA, argB]);
+const nameB = pb.name;
 const out = ".artifacts/party-panel";
 await mkdir(out, { recursive: true });
 
@@ -36,17 +36,9 @@ const passed = (name) => {
   checks++;
   console.log("PASS", name);
 };
-const signIn = async (page, name) => {
-  await page.goto(base);
-  await page.getByRole("button", { name, exact: true }).click();
-  await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
-};
-
 try {
-  await signIn(a, nameA);
-  await signIn(b, nameB);
+  await signIn(a, base, pa);
+  await signIn(b, base, pb);
 
   // Start an empty party from the header pill, inviting only B.
   await a.getByRole("button", { name: /^Watch (together|with)/ }).click();

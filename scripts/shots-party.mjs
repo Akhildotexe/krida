@@ -1,26 +1,28 @@
-// Screenshots of the party: lobby, then the player with the Party panel and its Episodes view, at
-// desktop and phone widths.
-// Usage: node scripts/shots-party.mjs <base> <password> <screenshotDir>
+// Screenshots of a party at desktop and phone widths: the player with the Party panel and its Episodes view, then the
+// lobby after Back to picking. Needs a *-QA-* profile on the dev backend (real TorBox streams).
+// Usage: KRIDA_QA_PASSWORD=… node scripts/shots-party.mjs [base] [profile] [outDir]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, pw, outDir] = process.argv.slice(2);
+const [baseArg, name, outDir = ".artifacts/shots-party"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const br = await chromium.launch({ channel: "chrome" });
+const { finish, watch } = checks();
 for (const [width, height] of [
   [1280, 800],
   [390, 844],
 ]) {
   const page = await (await br.newContext({ viewport: { width, height } })).newPage();
-  page.on("pageerror", (e) => console.log("PAGEERROR", String(e).slice(0, 300)));
+  watch(page, String(width));
   const shot = async (name) => {
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${outDir}/party-${name}-${width}.png` });
     console.log("shot", name, width);
   };
-  await page.goto(base);
-  await page.getByRole("button", { name: "Kausthubh" }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  await signIn(page, base, profile);
 
   // An empty party from the title page's Watch together icon lands in the lobby once we go back to picking.
   await page.goto(base + "/title/series/tt0903747");
@@ -51,3 +53,4 @@ for (const [width, height] of [
   await page.context().close();
 }
 await br.close();
+finish();

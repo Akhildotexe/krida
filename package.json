@@ -7,11 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:vercel": "node scripts/vercel-build.mjs",
-    "lint": "oxlint",
+    "lint": "oxlint src convex server api shared tests --max-warnings 62",
+    "typecheck": "tsc -b && tsc -p convex/tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
-    "check": "npm ci && npm run build && npx --no-install tsc -p convex/tsconfig.json --noEmit && npx --no-install tsc -p tsconfig.test.json --noEmit && npx --no-install oxlint src convex server api shared --max-warnings 54 && npm test && node scripts/vercel-build.test.mjs && node scripts/delete-convex-preview.test.mjs && node scripts/check-merge-integration.mjs",
-    "doctor": "node scripts/doctor.mjs"
+    "check": "npm ci && npm run check:ci",
+    "check:ci": "npm run build && npm run typecheck && npm run lint && npm test && node scripts/vercel-build.test.mjs && node scripts/delete-convex-preview.test.mjs && node scripts/check-merge-integration.mjs && node scripts/check-boundaries.ts && node scripts/check-colors.ts",
+    "doctor": "node scripts/doctor.mjs",
+    "regress": "node scripts/regress/run.ts",
+    "qa": "node scripts/qa.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",

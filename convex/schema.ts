@@ -425,7 +425,7 @@ export default defineSchema({
     poster: v.optional(v.string()),
     year: v.optional(v.string()),
     addedAt: v.number(),
-    // On the profile's Simkl watchlist and kept in step with it: it leaves My list when it leaves there.
+    // On the profile's Simkl watchlist and kept in step with it: it leaves Plan to watch when it leaves there.
     source: v.optional(v.literal("simkl")),
   })
     .index("by_profile", ["profileId", "addedAt"])

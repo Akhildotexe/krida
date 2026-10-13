@@ -1,4 +1,5 @@
 import { cached, DAY } from "./cache.js";
+import { CINEMETA, KITSU } from "../shared/addons.js";
 
 /** A title as catalogs and the recommender see it: display fields plus the features used to compare titles. */
 export type CatalogItem = {
@@ -43,8 +44,7 @@ export type RecItem = {
   trailer?: string;
 };
 
-export const CINEMETA ="https://v3-cinemeta.strem.io";
-export const KITSU = "https://anime-kitsu.strem.fun";
+export { CINEMETA, KITSU };
 
 const list = (value: unknown, max: number): string[] =>
   Array.isArray(value) ? value.filter((x): x is string => typeof x === "string").slice(0, max) : [];

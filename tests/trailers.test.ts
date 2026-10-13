@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { trailerIds, youtubeId } from "../src/lib/trailers";
+import { trailerIds, youtubeId } from "../src/features/trailers/trailers";
 
 describe("youtubeId", () => {
   test("reads the id from every YouTube link shape", () => {

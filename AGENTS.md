@@ -21,10 +21,10 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `convex/functions.ts` | The only place mutations are built from |
 | `api/`, `server/` | Vercel functions for public data (search, ratings, artwork, rows, recommender); `api/` is one file per endpoint |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
-| `src/routes/` | Pages: `Home`, `Title`, `Search`, `Library`, `Watch`, `ProfileGate` |
-| `src/party/`, `src/player/` | The player, the Party panel, sync, soundboard |
-| `src/components/` | Shared UI (`ui.tsx`), nav, library, search, trailers |
-| `src/lib/` | Browser logic: `sync.tsx` (synced copy of a profile's tables), `rows.ts`, `api.ts` |
+| `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
+| `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |
+| `src/ui/` | The design system: `ui.tsx` (Button, IconButton…), artwork, rails, sheets, glass, scores, sounds |
+| `src/data/` | What every feature reads: session, backend URL, `/api` client (`api.ts`), the synced copy of a profile's tables (`sync.tsx`, `mine.ts`, `rows.ts`) |
 | `src/styles.css` | Tokens (oklch), liquid glass, card sizes |
 | `tests/` | vitest with convex-test, `tests/*.test.ts` |
 | `scripts/` | Playwright e2e and screenshot scripts, `doctor.mjs`, `perf.mjs`, `usage.mjs` |
@@ -46,21 +46,30 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 
 - Install: `npm install`
 - Backend on dev: `npx convex dev` (writes `.env.local`); push once with `npx convex dev --once --typecheck enable`
-- Doctor: `npm run doctor` (deps, `.env.local` points at dev, port free). Run it first when anything looks off.
-- Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken). Scripts read `KRIDA_URL`.
+  Every worktree shares dev, so a push replaces the functions another branch pushed. Push only for backend changes.
+- Doctor: `npm run doctor` (deps match the lockfile, `.env.local` points at dev, `/api` keys, port, Chrome, how far
+  behind `origin/main`). Run it first in a new worktree and whenever anything looks off; `-- --fix` copies a missing
+  `.env.local` from the main checkout.
+- Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken).
+- QA app: `npm run qa -- up` runs this checkout on a throwaway local Convex backend with two seeded QA profiles and
+  prints the URL; `npm run qa -- down` stops it. Scripts in `scripts/` find it through `.qa/session.json`.
+- Regression gate: `npm run regress` walks every screen on `HEAD` and on your working tree and fails if anything a
+  person sees differs. Report: `.artifacts/regress/report.html`. `-- --base <ref>` compares with another commit.
 - Test one file: `npx vitest run tests/simkl.test.ts`. All tests: `npm test`.
-- Typecheck and lint: `npx tsc -b && npx oxlint src convex server api shared`
-- Full check: `npm run check`. It runs the same steps as CI (`npm ci`, build, typecheck, oxlint capped at 54 warnings,
+- Typecheck and lint: `npm run typecheck` (all four tsconfigs) and `npm run lint` (oxlint with a warning cap).
+- Full check: `npm run check`. It runs the same steps as CI (`npm ci`, then `check:ci`: build, typecheck, lint,
   tests). It reinstalls dependencies and is slow. Run it before you merge.
 - Git Bash: set `MSYS_NO_PATHCONV=1` when passing `/title/...` paths. `npx convex logs` never exits; give it a timeout.
 
 ## Proving a change works
 
 - Done means you saw it work, not that it compiles. Run the feature the way a user would and look at the result.
-- Make a disposable QA profile on dev (`npx convex run profiles:add`, name like `Ratings-QA-x`), run the matching
-  script from `scripts/` against your dev server, then remove the profile. `docs/e2e-scripts.md` lists the scripts.
-  `scripts/e2e-light.mjs` is the general check. Home is `e2e-home-rows`, ratings `e2e-ratings`, the player
-  `e2e-episodes`, parties `e2e-party*`.
+  The `verify-krida` skill (`.agents/skills/verify-krida/`) is the recipe: QA app, driving each feature, evidence.
+- A refactor or move must leave `npm run regress` green. A visible change shows up there as CHANGED; check that the
+  report shows only what you meant to change.
+- Playback, Simkl and anything else needing provider keys can't run on the local backend: make a disposable QA
+  profile on dev (`npx convex run profiles:add`, name like `Ratings-QA-x`), run the matching script from `scripts/`,
+  then remove the profile. `docs/e2e-scripts.md` lists the scripts.
 - For UI changes, take a screenshot of the result. For speed changes, compare with a `main` build using `scripts/perf.mjs`.
 - Tests assert exact results. Never edit or delete a test to make it pass; if the test is wrong, say so and why.
 - A skipped check is not a pass. Report what you ran, what you saw and what you did not check.
@@ -71,15 +80,37 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
 - Extend what exists. Propose a rewrite only in a plan.
 - Edit files with your edit tool, not shell one-liners (Windows quoting breaks them).
 - Sentence case for copy. Buttons say what they do.
+- Answers are short: what happens now, why, and the fix, in at most 8 lines. Show UI as screenshots, before and after.
+- Reproduce the exact case before fixing a bug, and leave a test or a regress step that would have caught it.
+- One change per request. Ideas for later go in the plan, not the diff.
+- Check live state before calling something blocked or down, and never ask me to sign in: the QA app has profiles.
+- A change isn't done until it's deployed and the live site shows it, once I've said to ship.
 
 ## Code rules
 
+Most rules fail a check when broken. The rest are judgment, so they're written here.
+
+| Rule | What enforces it |
+| --- | --- |
+| Every mutation comes from `convex/functions.ts`; queries use the cached `useQuery` | oxlint `no-restricted-imports` |
+| Every public Convex function has validators; none is removed or changes its arguments (the live frontend calls them) | `tests/apiSnapshot.test.ts` (update with `UPDATE_API_SNAPSHOT=1` only on purpose) |
+| No cron calls Simkl | `tests/apiSnapshot.test.ts` |
+| Relative imports in `shared/`, `server/`, `api/` name their `.js` file | `tsc` with Node resolution (`tsconfig.api.json`) |
+| A feature imports another only through its `index.ts`; `src/ui` and `src/data` never import a feature; `shared/` and `convex/lib/` never import React or the web app | `scripts/check-boundaries.ts` (`--fix` rewrites imports and rebuilds each `index.ts`) |
+| Only the Simkl outbox (`convex/lib/simklOutbox.ts`) builds a request that removes Simkl history | `scripts/check-boundaries.ts` |
+| Colors come from the tokens in `src/styles.css`; the brand has no hue | `scripts/check-colors.ts` |
+| Tests assert exact values | oxlint jest rules on `tests/` (no `toBeDefined`, `toBeTruthy`, bare `toThrow()`…) |
+| What people see doesn't change unless you meant it to | `npm run regress` |
+| Functions that wipe data refuse production | `convex/lib/deployment.ts` and its tests |
+| Scripts drive only a local app, as QA profiles | `scripts/lib/qa.ts` (`baseUrl`, `assertQaProfile`) |
+| Lint warnings don't grow | `--max-warnings` in `npm run lint`; lower the cap when you remove some |
+
+Judgment, not checked:
 - Secrets stay on the server (Convex env or Vercel env). Only `VITE_` variables reach the browser.
-- Every mutation comes from `convex/functions.ts`, never `_generated/server` (lint enforces it).
-- Convex validators on every argument.
-- Keep backend changes compatible with the frontend that's live: add optional fields, keep old function signatures.
+- Keep backend changes compatible with the live frontend: add optional fields, keep old signatures.
 - Never poll Simkl on a timer. Before adding a query that reads a whole table, read `docs/database-reads.md`.
-- Relative imports in `shared/` and `server/` name their `.js` file (Vercel's Node runtime needs it).
+- New code goes in the feature it belongs to. Logic in `.ts`, components in `.tsx`. Move files with
+  `node scripts/move.ts` and split big ones with `node scripts/split.ts`; both rewrite imports.
 - UI work: use the `critly` skill (installed globally), reuse tokens and components, check empty, loading, error and
   long-content states.
 - Match the surrounding code. Comments say why. No dead code.

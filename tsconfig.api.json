@@ -6,9 +6,9 @@
     "types": [],
     "skipLibCheck": true,
 
-    /* Bundler mode: relative imports name their .js file, which Vercel's Node runtime needs. */
-    "module": "esnext",
-    "moduleResolution": "bundler",
+    /* Node resolution: a relative import without its .js file fails here, as it would in Vercel's Node runtime. */
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,

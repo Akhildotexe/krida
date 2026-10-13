@@ -4,6 +4,7 @@ import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
+import { isPreview } from "./preview";
 import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
 import { mapLimit } from "../shared/tmdb";
@@ -12,6 +13,7 @@ import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
 import { STATS_VERSION, statsValidator } from "./lib/statsShape";
 import { STATS_SETTLE_MS, STATS_VIEWING_MS } from "./lib/statsCache";
+import { CINEMETA, KITSU } from "../shared/addons";
 
 /**
  * Library stats and Wrapped. Computed in an action from paginated reads (a long Simkl history is too big
@@ -82,6 +84,7 @@ export const computeAll = internalAction({
   args: {},
   returns: v.null(),
   handler: async (ctx) => {
+    if (isPreview()) return null;
     const profiles: { _id: Id<"profiles"> }[] = await ctx.runQuery(internal.wrapped.profiles, {});
     for (const [i, p] of profiles.entries()) await ctx.scheduler.runAfter(i * 60_000, internal.wrapped.compute, { profileId: p._id });
     return null;
@@ -122,7 +125,7 @@ export const progressPage = internalQuery({
   },
 });
 
-/** Everything small about a profile: scores, statuses, My list, "didn't watch", time together. */
+/** Everything small about a profile: scores, statuses, Plan to watch, "didn't watch", time together. */
 export const rest = internalQuery({
   args: { profileId: v.id("profiles") },
   handler: async (ctx, { profileId }) => {
@@ -234,8 +237,8 @@ const minutesOf = (value: unknown) => {
 /** Genres, people, country and runtime for one title, from Cinemeta (or the Kitsu addon for anime). */
 async function fetchFacts(id: string, type: "movie" | "series") {
   const url = id.startsWith("kitsu:")
-    ? `https://anime-kitsu.strem.fun/meta/${type}/${encodeURIComponent(id)}.json`
-    : `https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`;
+    ? `${KITSU}/meta/${type}/${encodeURIComponent(id)}.json`
+    : `${CINEMETA}/meta/${type}/${encodeURIComponent(id)}.json`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;
@@ -298,7 +301,7 @@ type Rest = {
   unwatched: [string, number][];
 };
 
-/** One list of titles from Simkl, Krida's own playback, statuses, scores and My list. Krida's own watching wins. */
+/** One list of titles from Simkl, Krida's own playback, statuses, scores and Plan to watch. Krida's own watching wins. */
 export function assemble(tracked: TrackedRow[], progress: ProgressRow[], rest: Rest): StatTitle[] {
   // A title saved or played under both of its ids is one title, under the id Simkl tracks it by (lib/titleIds).
   const canonical = canonicalWith(aliasesOf(tracked));

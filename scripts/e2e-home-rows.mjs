@@ -1,18 +1,15 @@
-// Home's rows fill in as they come within reach: nothing moves while they do, every card can still be reached
-// (arrows, scrolling, Tab), Back returns to the same spot, and Play is prepared only when the pointer rests on
-// it. Also checks that a title page asks for its sources once. Uses a disposable dev profile with a long Plan to watch.
-// Usage: node scripts/e2e-home-rows.mjs <base> <profile> <password>
+// Home's rows fill in as they come within reach: nothing moves while they do, every card can still be reached (arrows,
+// scrolling, Tab), Back returns to the same spot, Play is prepared only when the pointer rests on it, and a title page
+// asks for its sources once. Needs the QA app (npm run qa -- up; Regress-QA-one has 31 titles in Plan to watch) or a
+// *-QA-* profile on dev with at least 14.
+// Usage: node scripts/e2e-home-rows.mjs [base] [profile]
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, profile, pw] = process.argv.slice(2);
-if (!base || !profile || !pw) throw new Error("Usage: e2e-home-rows.mjs <base> <profile> <password>");
+const base = baseUrl(process.argv[2]);
+const [profile] = qaProfiles([process.argv[3]]);
 const br = await chromium.launch({ channel: "chrome" });
-const errors = [];
-let failed = false;
-const check = (ok, label) => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${label}`);
-  if (!ok) failed = true;
-};
+const { check, finish, watch } = checks();
 
 // Counts Convex calls by name and adds up layout shifts, from the moment the page loads.
 function instrument() {
@@ -37,11 +34,8 @@ async function open(width, height) {
   const context = await br.newContext({ viewport: { width, height } });
   await context.addInitScript(instrument);
   const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
-  await page.goto(base);
-  await page.getByRole("button", { name: profile }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
+  watch(page, `${width}px`);
+  await signIn(page, base, profile);
   await page.locator("main section[aria-labelledby] [data-rail] a[href^='/title/']").first().waitFor({ timeout: 60000 });
   await page.waitForTimeout(1500);
   return page;
@@ -64,12 +58,12 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   await page.waitForTimeout(500);
   const after = await heights(page);
   const changed = before.map((h, i) => [i, h, after[i]]).filter(([, h, a]) => Math.abs(h - a) > 1);
-  check(changed.length === 0, `${at} no row changes height as it fills in ${changed.length ? JSON.stringify(changed) : ""}`);
+  check(`${at} no row changes height as it fills in`, changed.length === 0, changed.length ? JSON.stringify(changed) : "");
   const cls = await page.evaluate(() => window.__cls);
-  check(cls < 0.01, `${at} scrolling Home shifts nothing (CLS ${cls.toFixed(4)})`);
+  check(`${at} scrolling Home shifts nothing`, cls < 0.01, `CLS ${cls.toFixed(4)}`);
   const allCards = await cards(page);
-  check(allCards > initialCards * 2, `${at} rows fill in as they come near (${initialCards} cards at first, ${allCards} after scrolling)`);
-  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), `${at} nothing overflows sideways`);
+  check(`${at} rows fill in as they come near`, allCards > initialCards * 2, `${initialCards} cards at first, ${allCards} after scrolling`);
+  check(`${at} nothing overflows sideways`, !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
   await page.close();
 }
 
@@ -89,7 +83,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   }
   const end = await scroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 4);
   const rendered = await scroller.locator(":scope > div").count();
-  check(end && presses > 1, `the forward arrow pages to the end of Plan to watch (${presses} presses, ${rendered} cards)`);
+  check("the forward arrow pages to the end of Plan to watch", end && presses > 1, `${presses} presses, ${rendered} cards`);
 
   // Tab walks card by card, past the first batch.
   await scroller.evaluate((el) => (el.scrollLeft = 0));
@@ -101,9 +95,9 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     if (href && !hrefs.includes(href)) hrefs.push(href);
     await page.keyboard.press("Tab");
   }
-  check(hrefs.length >= 14, `Tab reaches cards past the first batch (${hrefs.length} cards in a row)`);
+  check("Tab reaches cards past the first batch", hrefs.length >= 14, `${hrefs.length} cards in a row`);
 
-  check((await calls(page, "sources:warm")).length === 0, "Home doesn't fetch sources for every title");
+  check("Home doesn't fetch sources for every title", (await calls(page, "sources:warm")).length === 0);
 
   // Back returns to the same spot, deep in the page.
   await page.evaluate(() => scrollTo(0, 0));
@@ -116,8 +110,8 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   await page.goBack();
   await page.waitForTimeout(1500);
   const back = await page.evaluate(() => scrollY);
-  check(Math.abs(back - y) < 3, `Back returns to the same spot (${y} → ${back})`);
-  check((await deep.locator("[data-rail] > div").count()) > 1, "the row there is filled in");
+  check("Back returns to the same spot", Math.abs(back - y) < 3, `${y} → ${back}`);
+  check("the row there is filled in", (await deep.locator("[data-rail] > div").count()) > 1);
 
   // Play is prepared after resting on it, once; a pass over it prepares nothing.
   const play = page.locator("section[aria-label='Featured'] button").filter({ hasText: /^(Play|Resume|Play next episode)$/ }).first();
@@ -126,14 +120,14 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   await page.waitForTimeout(100);
   await page.mouse.move(5, 5);
   await page.waitForTimeout(600);
-  check((await calls(page, "rooms:warm")).length === 0, "brushing past Play prepares nothing");
+  check("brushing past Play prepares nothing", (await calls(page, "rooms:warm")).length === 0);
   await play.hover();
   await page.waitForTimeout(1200);
   await page.mouse.move(5, 5);
   await play.hover();
   await page.waitForTimeout(1200);
   const warmed = await calls(page, "rooms:warm");
-  check(warmed.length === 1 && !!warmed[0].media?.videoId, `resting on Play prepares it once (${warmed.map((w) => w.media?.videoId).join(", ")})`);
+  check("resting on Play prepares it once", warmed.length === 1 && !!warmed[0].media?.videoId, warmed.map((w) => w.media?.videoId).join(", "));
   await page.close();
 }
 
@@ -148,11 +142,10 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
   const asked = await calls(page, "sources:warm");
   const label = (await playButton.textContent())?.trim() ?? "";
   const episode = /S(\d+) E(\d+)/.exec(label);
-  check(asked.length === 1, `a title page fetches its sources once (${asked.map((a) => a.videoId).join(", ")})`);
-  check(!!episode && asked[0]?.videoId.endsWith(`:${episode[1]}:${episode[2]}`), `...for the episode Play shows (${label})`);
+  check("a title page fetches its sources once", asked.length === 1, asked.map((a) => a.videoId).join(", "));
+  check("...for the episode Play shows", !!episode && asked[0]?.videoId.endsWith(`:${episode[1]}:${episode[2]}`), label);
   await page.close();
 }
 
-check(errors.length === 0, `no page errors ${errors.join(" | ")}`);
 await br.close();
-process.exit(failed ? 1 : 0);
+finish();

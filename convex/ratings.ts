@@ -4,12 +4,13 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { bandOf, scoreOf } from "./lib/ratings";
-import { enqueue } from "./simkl";
+import { enqueue } from "./lib/simklOutbox";
 import { viewingStateValidator } from "./schema";
 import { changeStatus } from "./library";
 import { invalidateStats } from "./lib/statsCache";
 import { titleStatus } from "./lib/watchStatus";
 import { canonicalTitle } from "./lib/titleIds";
+import { assertTitleId } from "./lib/titleIds";
 
 const itemValidator = v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
   name: v.string(), poster: v.optional(v.string()) });
@@ -26,7 +27,7 @@ export const save = mutation({
       (episode !== undefined && (!Number.isInteger(episode) || episode < 1 || episode > 10000 || season === undefined)) ||
       (item.type === "movie" && season !== undefined))
       throw new ConvexError("That season, episode or watch status is not valid for this title.");
-    if (!/^tt\d+$|^kitsu:\d+$/.test(item.id)) throw new ConvexError("This title does not have a supported ID yet.");
+    assertTitleId(item.id);
     const now = Date.now();
     await invalidateStats(ctx, me._id);
     // Season and episode scores stay with this page's numbering; everything about the whole title goes under its canonical id.

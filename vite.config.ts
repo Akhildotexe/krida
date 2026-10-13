@@ -25,7 +25,7 @@ function vercelFunctions(): Plugin {
         if (!name || !existsSync(`api/${name}.ts`)) return next();
         try {
           const { default: handler } = await server.ssrLoadModule(`/api/${name}.ts`);
-          const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
+          const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])));
           const body = req.method === "POST" ? await readBody(req) : undefined;
           const response: Response = await handler.fetch(new Request(url, { method: req.method, headers, body }));
           res.statusCode = response.status;

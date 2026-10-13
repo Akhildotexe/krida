@@ -1,35 +1,64 @@
 # End-to-end scripts
 
-End-to-end checks (Chrome via playwright-core) take the base URL and profile passwords as arguments, or read `KRIDA_URL` (default `http://localhost:$PORT`, else 5173). Run them against dev, with a disposable QA profile, never production.
+The scripts in `scripts/` drive Chrome through playwright-core, or call Convex directly. They share
+`scripts/lib/qa.ts`, which refuses a URL that isn't on this machine, a profile whose name has no `-QA-` part (use
+names like `Regress-QA-one` or `Ratings-QA-x`) and, for scripts that call Convex, any backend but a local one or dev. A failed check or an uncaught page error ends the run
+with exit code 1. Each script's header says what it checks, what it needs and how to run it; this page collects them.
 
-- `scripts/e2e-light.mjs`: Home from `/api/rows`, the synced copy in IndexedDB, search, a title page's ratings and More
-  like this, a rating showing at once and surviving a reload, the Library and Settings, and that none of the old
-  whole-library queries are asked for. A `QA` or `*-QA-*` dev profile and `KRIDA_QA_PASSWORD`; local URLs only.
-- `scripts/shots-personal.mjs`: new profile, ratings, personal picks, genre and anime search, switching profiles.
-- `scripts/e2e-ratings.mjs`: exact scores, reported title, independent parts, stable Settings cards, Watched and
-  mobile persistence. Requires a disposable `Ratings-QA-*` dev profile and `KRIDA_QA_PASSWORD`; local URLs only.
-- `scripts/shots-integrations.mjs`: search, title ratings, Simkl connect.
-- `scripts/e2e-trailer.mjs`: the Trailer button, YouTube actually playing in the embed, closing and focus, phone
-  layout. Takes a disposable dev profile's name and password.
-- `scripts/e2e-home-trailers.mjs`: the banner's muted trailer, a poster widening in place into its trailer once the
-  pointer rests on its artwork (spring, neighbours making room, the row scrolling for a poster at its end and back),
-  brushing past, resting on or clicking its buttons (opens nothing), phones. Records a
-  video. Takes a disposable dev profile's name and password.
-- `scripts/e2e-home-rows.mjs`: Home's rows filling in without moving anything (desktop and phone), every card
-  reachable (arrows, Tab), Back returning to the same spot, Play prepared only after resting on it, and a title
-  page fetching its sources once. Takes a disposable dev profile with a long Plan to watch.
-- `scripts/e2e-episodes.mjs`: Episodes in the player: the panel (current episode in view, focus in and back, E),
-  Play now, Shift+N, and the controls fitting from 360px up with Episodes folded into More. Real TorBox plays on
-  a disposable dev profile.
-- `scripts/e2e-skip-chain.mjs`: Attack on Titan S1 E9 on a real stream: the recap and the intro it overlaps skip in
-  one seek, Up next counts down 5 s over the credits, Watch credits holds it until the end, then it moves on to E10.
-  Takes a disposable profile; on a PR, run the frontend locally against the PR's Convex preview (its URL is in the
-  Vercel build log), not dev, which other branches share.
-- `scripts/e2e-party*.mjs`: two browsers in a synced party.
-- `scripts/shots-nav-party.mjs`: the nav (390 to 1920, over artwork and scrolled) and the Party panel against a
-  seeded party with a long, event-heavy chat. Two disposable `Nav-QA-*` or `Party-QA-*` dev profiles.
+## Where they point
+
+- App: the first argument, else `KRIDA_URL`, else the QA app in `.qa/session.json`, else `http://localhost:$PORT`
+  (5173).
+- Profiles: names from the arguments, else the QA app's (`Regress-QA-one`, `Regress-QA-two`). Passwords come from the
+  QA app, else `KRIDA_QA_PASSWORD`.
+- Convex, for scripts that call it: `CONVEX_URL` (and `CONVEX_SITE`), else the QA app's backend, else dev from
+  `.env.local`. Only a local backend or dev.
+- Screenshots go to `.artifacts/<name>` unless you pass a folder.
+
+## What they need
+
+- **QA app**: `npm run qa -- up` starts a throwaway local backend with two seeded profiles and a dev server. Catalog
+  rows need `TMDB_API_KEY` and `MDBLIST_API_KEY` in `.env.local`. It has no TorBox, AIOStreams or Simkl keys, so
+  nothing plays there. These scripts also run on dev with `*-QA-*` profiles, except `e2e-library`.
+- **Dev**: a dev server on the dev backend and disposable `*-QA-*` profiles (`npx convex run profiles:add`), with
+  `KRIDA_QA_PASSWORD`. Anything that plays a stream needs this. Remove the profiles afterwards.
+- **Two browsers**: Chrome and Edge, one profile in each.
+
+| Script | Checks | Needs | Arguments |
+| --- | --- | --- | --- |
+| `e2e-light` | The general check: Home from `/api/rows`, the synced copy in IndexedDB, search, a title's ratings and More like this, a rating surviving a reload, Library, Settings, no old whole-library queries | QA app | `[base] [profile]` |
+| `e2e-home-rows` | Rows fill in without moving anything (desktop and phone), every card reachable, Back returns to the same spot, Play prepared only after resting on it, a title fetching its sources once | QA app (`Regress-QA-one` has 31 titles in Plan to watch), or a dev profile with 14 or more | `[base] [profile]` |
+| `e2e-home-trailers` | Banner trailer, a poster widening in place into its trailer, the row making room and scrolling back, brushing past opening nothing, phones getting neither; records a video | QA app | `[base] [profile] [outDir]` |
+| `e2e-card-actions` | Save and rate from a poster, the Plan to watch badge, Undo, keyboard focus, touch screens never showing the buttons; cleans up after itself | QA app | `[base] [profile] [outDir]` |
+| `e2e-ratings` | Exact scores, episode and season scores kept apart, stable Settings cards, rating an untracked movie adding it to Watched, the phone sheet | QA app | `[base] [profile]` |
+| `e2e-search-tags` | Tag parsing, typing and chips in step, Back, phone chips and the movie filter, ambiguous title, person and no-results pages, loading, error and retry | QA app | `[base] [profile] [outDir]` |
+| `e2e-trailer` | The Trailer button, YouTube playing in the embed, Escape and Close returning focus, the phone layout | QA app | `[base] [profile] [outDir]` |
+| `e2e-library` | To rate (scores, Undo, Didn't watch it, the phone sheet), collections on phones, search, sort, filters, genres, Stats and Wrapped, read back from Convex | A local backend (the QA app, or `KRIDA_QA_CONVEX_URL` and `KRIDA_QA_TOKEN`) and a profile there with an unrated finished movie | `[base] [profile]` |
+| `e2e-party-panel` | A party picked with the Party panel on desktop and phone: invite, suggest from a title and a poster, chat, countdown, the player, stepping out, back to picking | QA app (two profiles) | `[base] [profileA] [profileB]` |
+| `e2e-party-sync` | Two people playing one title together: they start in step, a pause and a seek reach the other with a note naming who, and playing again resumes both in step (the stand-in providers' test video) | QA app (two profiles) | `[base]` |
+| `shots-nav-party` | Screenshots of the nav (390 to 1920, over artwork and scrolled) and the Party panel against a party seeded with a long chat | QA app (two profiles) | `[base] [profileA] [profileB] [outDir] [nav\|party\|all]` |
+| `audit-settings` | Critly audit of Settings and Library: screenshots, the design-value inventory (`inventory.js`), focus order, no sideways overflow | QA app | `[base] [profile] [outDir] [tag]` |
+| `print-home` | Prints a profile's rows from the old `catalogs.home` query (no browser) | QA app | `[profile]` |
+| `e2e-backend` | The stream pipeline without a browser: wrong password refused, sources not leaking URLs, a room preparing, the proxied playlist loading and refusing a bad token | Dev | `<movie\|series> <videoId> [profile]` |
+| `e2e-episodes` | Episodes in the player: the panel, focus, E, Play now, Shift+N, the controls fitting from 360px up | Dev | `[base] [profile] [outDir]` |
+| `e2e-series` | Breaking Bad S1 E1 playing through an audio and a source switch, Next episode playing S1 E2 | Dev, a profile that hasn't started the show | `[base] [profile] [outDir]` |
+| `e2e-skips` | Skip intro and the credits countdown on Breaking Bad S1 E2, Skip credits on Interstellar | Dev | `[base] [profile] [outDir]` |
+| `e2e-skip-chain` | Attack on Titan S1 E9: recap and intro skipped in one seek, Up next over the credits, Watch credits, moving on to E10 | Dev, or on a PR the frontend run locally against the PR's Convex preview | `[base] [profile] [outDir]` |
+| `e2e-party` | A party from a title: the invite, sync after pause, seek and play, chat, subtitles | Dev, two browsers | `[base] [profileA] [profileB] [outDir] [titlePath]` |
+| `e2e-party-flow` | A whole party: lobby, invite, queue, switching mid-movie, skip intro, browsing away, auto-advance, back to picking, in sync throughout | Dev, two browsers | `[base] [profileA] [profileB] [outDir]` |
+| `shots` | Screenshots for design review: the gate and a wrong password, Home, search, a movie with its sources, a show, Library, Settings | Dev | `[base] [profile] [outDir] [width] [height]` |
+| `shots-home` | Screenshots of Home, More like this, an anime title, Home rows in Settings; an anime episode streaming at 1000px and up | Dev, a profile with picks | `[base] [profile] [outDir] [width] [height]` |
+| `shots-integrations` | Screenshots of search, title ratings and the Simkl connection; the Simkl connect flow up to Simkl's consent page | Dev, a profile with picks | `[base] [profile] [outDir] [width] [height]` |
+| `shots-party` | Screenshots of the player with the Party panel and Episodes, then the lobby, at desktop and phone widths | Dev | `[base] [profile] [outDir]` |
+| `shots-personal` | A brand-new profile rating its way to picks, rating from a title, genre and anime search, switching profiles | A brand-new QA profile plus a second one, on the QA app or dev | `[base] <newProfile> [otherProfile] [outDir]` |
+| `perf` | Cold loads and interactions timed in Chrome against a production build served on 127.0.0.1 | `npx vite build`, `KRIDA_QA_TOKEN` of a `Perf-QA` dev profile | `[--runs 3] [--play] [--only cold\|interact\|play]` |
+| `usage` | Which Convex functions read and write the most, from recent logs (no browser) | Dev; `--prod` only with the owner's go (`docs/ops.md`) | `[--prod] [--history 2000]` |
+
+Run them as `node scripts/<name>.mjs …`, for example `node scripts/e2e-light.mjs` with the QA app up, or
+`KRIDA_QA_PASSWORD=… node scripts/e2e-episodes.mjs http://localhost:5174 Episodes-QA-1` on dev.
 
 Gotchas:
 
 - From Git Bash, set `MSYS_NO_PATHCONV=1` when passing `/title/...` paths.
 - `npx convex logs` never exits; give it a timeout.
+- The party scripts leave a party open if they stop halfway; the next run of `e2e-party-flow` leaves it first.

@@ -1,27 +1,22 @@
-// Trailer on the title page: the button, YouTube actually playing (not refusing the embed), Escape and
-// the close button returning focus, and the phone layout. Uses a disposable dev profile.
-// Usage: node scripts/e2e-trailer.mjs <base> <profile> <password> <screenshotDir>
+// Trailer on the title page: the button, YouTube actually playing (not refusing the embed), Escape and the close
+// button returning focus, and the phone layout. Needs the QA app (npm run qa -- up) or a *-QA-* profile on dev.
+// Usage: node scripts/e2e-trailer.mjs [base] [profile] [outDir]
+import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
-const [base, profile, pw, outDir] = process.argv.slice(2);
-if (!base || !profile || !pw || !outDir) throw new Error("Usage: e2e-trailer.mjs <base> <profile> <password> <screenshotDir>");
+const [baseArg, name, outDir = ".artifacts/trailer"] = process.argv.slice(2);
+const base = baseUrl(baseArg);
+const [profile] = qaProfiles([name]);
+await mkdir(outDir, { recursive: true });
 const DUNE = "/title/movie/tt15239678";
 const br = await chromium.launch({ channel: "chrome" });
-const errors = [];
-let failed = false;
-const check = (ok, label) => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${label}`);
-  if (!ok) failed = true;
-};
+const { check, finish, watch } = checks();
 
 async function open(width, height) {
   const page = await (await br.newContext({ viewport: { width, height } })).newPage();
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
-  await page.goto(base);
-  await page.getByRole("button", { name: profile }).click();
-  await page.fill("#password", pw);
-  await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Krida home" }).waitFor();
+  watch(page, `${width}px`);
+  await signIn(page, base, profile);
   await page.goto(base + DUNE);
   await page.getByRole("button", { name: "Trailer", exact: true }).waitFor({ timeout: 30000 });
   return page;
@@ -47,8 +42,8 @@ async function played(page) {
   await dialog.waitFor();
   const frame = dialog.locator("iframe");
   await frame.waitFor({ state: "attached" });
-  check((await frame.getAttribute("referrerpolicy")) === "strict-origin-when-cross-origin", "embed sends a referrer");
-  check(/^https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}\?/.test((await frame.getAttribute("src")) ?? ""), "embed is youtube-nocookie with an id");
+  check("embed sends a referrer", (await frame.getAttribute("referrerpolicy")) === "strict-origin-when-cross-origin");
+  check("embed is youtube-nocookie with an id", /^https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}\?/.test((await frame.getAttribute("src")) ?? ""));
   let state = { time: -1, error: null };
   for (let i = 0; i < 20 && state.time <= 1; i++) {
     await page.waitForTimeout(1000);
@@ -56,18 +51,17 @@ async function played(page) {
     // Headless Chrome can block sound; start it the way a person would.
     if (i === 6 && state.time <= 0) await frame.click();
   }
-  console.log("youtube:", JSON.stringify(state));
-  check(state.time > 1 && !state.error, "trailer plays");
-  check((await dialog.getByText("This trailer won’t play here").count()) === 0, "no error shown");
+  check("trailer plays", state.time > 1 && !state.error, JSON.stringify(state));
+  check("no error shown", (await dialog.getByText("This trailer won’t play here").count()) === 0);
   await page.screenshot({ path: `${outDir}/desktop-trailer.png` });
   await dialog.getByRole("button", { name: "Close trailer" }).focus();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  check(await trailer.evaluate((el) => el === document.activeElement), "Escape closes and focus returns to Trailer");
+  check("Escape closes and focus returns to Trailer", await trailer.evaluate((el) => el === document.activeElement));
   await trailer.click();
   await dialog.getByRole("button", { name: "Close trailer" }).click();
   await dialog.waitFor({ state: "detached" });
-  check(await trailer.evaluate((el) => el === document.activeElement), "Close button closes and focus returns");
+  check("Close button closes and focus returns", await trailer.evaluate((el) => el === document.activeElement));
   await page.close();
 }
 
@@ -77,8 +71,8 @@ async function played(page) {
   const play = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
   const trailer = page.getByRole("button", { name: "Trailer", exact: true });
   const [p, t] = [await play.boundingBox(), await trailer.boundingBox()];
-  check(!!p && !!t && Math.abs(p.y - t.y) < 2 && p.x < t.x, "phone: Play and Trailer share the first row");
-  check(!!t && t.x + t.width <= 390 - 16 + 1, "phone: row fits the screen");
+  check("phone: Play and Trailer share the first row", !!p && !!t && Math.abs(p.y - t.y) < 2 && p.x < t.x);
+  check("phone: row fits the screen", !!t && t.x + t.width <= 390 - 16 + 1);
   await trailer.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${outDir}/phone-title.png` });
   await trailer.click();
@@ -89,5 +83,4 @@ async function played(page) {
 }
 
 await br.close();
-if (errors.length) console.log("page errors:", errors);
-if (failed || errors.length) process.exit(1);
+finish();

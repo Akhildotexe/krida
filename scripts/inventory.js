@@ -2,7 +2,8 @@
 // browser tool's evaluate) on each screen you audit. It walks every visible
 // element and counts the distinct values the page actually uses, so system
 // drift (13px next to 14px, five greys, three radii) shows up as numbers.
-// Read-only: it changes nothing on the page.
+// Read-only: it changes nothing on the page, and needs no profile or backend of its own.
+// Usage: page.evaluate(readFileSync("scripts/inventory.js", "utf8")), as scripts/audit-settings.mjs does.
 (() => {
   const count = (map, key) => {
     if (key == null || key === "") return;
