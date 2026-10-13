@@ -41,4 +41,4 @@ cd C:/Users/kaust/.t3/worktrees/krida/<name> && npm run setup
 
 - Stop only what you started: `node scripts/dev.mjs stop` for this checkout's dev, and anything else by the PID you captured.
 - Remove a worktree only when its work is merged or I say so, and never one another live thread uses (`t3_thread_list`, compare `worktreePath`).
-- To remove one: stop its dev first (the backend holds its database open), then `git -C <main checkout> worktree remove <path>`. Its backend and data go with it.
+- To remove one, run `node scripts/dev.mjs remove` inside it. It stops dev, removes the `.claude/skills` link (which plain `git worktree remove` leaves behind as a stray folder), and removes the worktree with its backend data. Git still refuses one with uncommitted work. The branch stays; delete it with `git -C <main checkout> branch -d <branch>`.

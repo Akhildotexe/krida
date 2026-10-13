@@ -79,9 +79,8 @@ If it's clean and on `main`, run `git -C $M pull --ff-only`, then `npm run setup
 
 ## 6. Clean up
 
-- Stop this worktree's dev: `node scripts/dev.mjs stop`.
 - If the branch was ever pushed: `git push origin --delete <branch>`.
-- Remove the worktree only when no other live thread uses it (`t3_thread_list`). Run it last, from the main checkout: `git -C $M worktree remove <path>`, then `git -C $M branch -d <branch>`.
+- If no other live thread uses this worktree (`t3_thread_list`), remove it as the last command: `node scripts/dev.mjs remove`, then `git -C $M branch -d <branch>`. Otherwise just `node scripts/dev.mjs stop`.
 - List other worktrees whose branch is already in `origin/main` (`git -C $M worktree list`, `git -C $M branch --merged origin/main`) and name them in the report. Don't remove them.
 
 ## 7. Report

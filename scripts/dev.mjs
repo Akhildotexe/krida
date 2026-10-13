@@ -2,12 +2,13 @@
 //                                 hot-reload there and nowhere else.
 // npm run dev -- --shared         the app against the shared dev deployment from .env.local. Pushes nothing.
 // node scripts/dev.mjs stop       stops what `npm run dev` started here, by the PIDs it recorded.
+// node scripts/dev.mjs remove     stops dev, then removes this worktree with its backend (git refuses unsaved work).
 // node scripts/dev.mjs convex …   the Convex CLI against this checkout's backend (run, data, env, logs).
 // PORT=… still overrides the port.
 import { spawn, spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { convexArgs, devFile, root, runningDev, setup, SHARED_DEV } from "./setup.mjs";
+import { existsSync, lstatSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { convexArgs, devFile, mainCheckout, root, runningDev, setup, SHARED_DEV } from "./setup.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
 const stopTree = (pid) => {
@@ -16,13 +17,40 @@ const stopTree = (pid) => {
   else try { process.kill(-pid, "SIGTERM"); } catch { /* already gone */ }
 };
 
-if (command === "stop") {
+function stop() {
   const dev = runningDev();
   if (!dev) console.log("Dev isn't running in this checkout.");
   else {
     stopTree(dev.pid);
     rmSync(devFile, { force: true });
     console.log(`Stopped dev at ${dev.url} (PID ${dev.pid}).`);
+  }
+  return Boolean(dev);
+}
+
+if (command === "stop") {
+  stop();
+} else if (command === "remove") {
+  // git worktree remove leaves the .claude/skills junction (and so the folder) behind, so it goes first.
+  const main = mainCheckout();
+  if (!main || resolve(main) === resolve(root)) throw new Error("This is the main checkout; only worktrees can be removed.");
+  // The backend lets go of its database a moment after it dies.
+  if (stop()) await new Promise((r) => setTimeout(r, 2000));
+  const link = join(root, ".claude/skills");
+  if (existsSync(link) && lstatSync(link).isSymbolicLink()) unlinkSync(link);
+  process.chdir(main);
+  // Without --force, git refuses a worktree with changes or untracked files.
+  const removed = spawnSync("git", ["worktree", "remove", root], { stdio: "inherit" });
+  if (removed.status !== 0) {
+    process.exitCode = 1;
+    console.log("Not removed. Rerun npm run setup in it to restore the .claude/skills link.");
+  } else {
+    for (let i = 0; i < 20 && existsSync(root); i++) {
+      try { rmSync(root, { recursive: true, force: true }); } catch { await new Promise((r) => setTimeout(r, 250)); }
+    }
+    console.log(existsSync(root)
+      ? `Git removed the worktree, but ${root} is still there: something (a shell's working directory?) holds it open. Delete it once that ends.`
+      : `Removed ${root}. Its branch is still there: git -C ${main} branch -d <branch>.`);
   }
 } else if (command === "convex") {
   await setup();
