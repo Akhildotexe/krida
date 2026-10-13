@@ -1,0 +1,115 @@
+// Settings → Profile: the name and the password.
+import { useEffect, useState } from "react";
+import { useMutation } from "convex/react";
+import { toast } from "sonner";
+import { api } from "../../../convex/_generated/api";
+import { useAuthed } from "../../data/session";
+import { errorMessage } from "../play";
+import { Button } from "../../ui/ui";
+import { Field, inputClass } from "./settingsParts";
+
+export function NameField() {
+  const { token, me } = useAuthed();
+  const update = useMutation(api.profiles.update);
+  const [name, setName] = useState(me.name);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dirty = name.trim() !== me.name;
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!dirty) return;
+        setSaving(true);
+        try {
+          await update({ token, name });
+          setError(null);
+        } catch (err) {
+          setError(errorMessage(err, "Couldn't save the name"));
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <Field label="Name" htmlFor="name" error={error ?? undefined}>
+        <div className="flex gap-2">
+          <input
+            id="name"
+            value={name}
+            maxLength={24}
+            autoComplete="nickname"
+            onChange={(e) => setName(e.target.value)}
+            className={inputClass}
+          />
+          {dirty && (
+            <Button type="submit" variant="primary" className="h-11" loading={saving}>
+              Save
+            </Button>
+          )}
+        </div>
+      </Field>
+    </form>
+  );
+}
+
+export function PasswordForm() {
+  const { token } = useAuthed();
+  const change = useMutation(api.profiles.changePassword);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [errors, setErrors] = useState<{ current?: string; next?: string }>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setErrors({});
+  }, [current, next]);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!current) return setErrors({ current: "Enter your current password" });
+        if (next.length < 6) return setErrors({ next: "Use at least 6 characters" });
+        setSaving(true);
+        try {
+          const result = await change({ token, current, next });
+          if (result.ok) {
+            setCurrent("");
+            setNext("");
+            toast("Password changed. Other devices were signed out.");
+          } else setErrors({ [result.field]: result.message });
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <input type="text" autoComplete="username" className="hidden" readOnly value="" aria-hidden tabIndex={-1} />
+      <Field label="Current password" htmlFor="current" error={errors.current ?? null}>
+        <input
+          id="current"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          className={inputClass}
+        />
+      </Field>
+      <Field label="New password" htmlFor="next" error={errors.next ?? null}>
+        <input
+          id="next"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          className={inputClass}
+        />
+      </Field>
+      <div>
+        <Button type="submit" loading={saving}>
+          Change password
+        </Button>
+      </div>
+    </form>
+  );
+}
