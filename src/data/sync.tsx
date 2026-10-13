@@ -5,7 +5,7 @@ import { useConvex, useQuery, type ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import type { Synced } from "../../convex/functions";
+import { SYNCED, type Synced } from "../../convex/lib/synced";
 import { CONVEX_URL } from "./backend";
 import { useAuthed } from "./session";
 
@@ -20,7 +20,6 @@ import { useAuthed } from "./session";
  */
 
 export type Tables = { [T in Synced]: Doc<T>[] };
-const TABLES: Synced[] = ["tracked", "viewing", "library", "feedback", "partRatings", "unwatched", "progress"];
 type Pull = Extract<FunctionReturnType<typeof api.sync.pull>, { reset: false }>;
 /** A change made here, before the server has it: returns only the tables it changed. */
 export type Patch = (tables: Tables) => Partial<Tables>;
@@ -104,7 +103,7 @@ export class SyncStore {
       byId.set(c.id, c.doc as Doc<Synced> | null);
     }
     const tables = {} as Tables;
-    for (const table of TABLES) {
+    for (const table of SYNCED) {
       const changes = pulled.get(table);
       const key = `${this.revision}:${JSON.stringify([...(changes ?? [])])}`;
       let built = this.built.get(table);
@@ -145,12 +144,12 @@ export class SyncStore {
   private async fetchPages(convex: ConvexReactClient, token: string) {
     let head = 0;
     const tables = {} as Tables;
-    for (const table of TABLES) {
+    for (const table of SYNCED) {
       const docs: Doc<Synced>[] = [];
       let cursor: string | null = null;
       do {
         const page: FunctionReturnType<typeof api.sync.snapshot> = await convex.query(api.sync.snapshot, { token, table, cursor });
-        if (page.head !== null && table === TABLES[0]) head = page.head;
+        if (page.head !== null && table === SYNCED[0]) head = page.head;
         docs.push(...(page.docs as Doc<Synced>[]));
         cursor = page.cursor;
       } while (cursor);
@@ -163,7 +162,7 @@ export class SyncStore {
   private reset(tables: Tables, cursor: number) {
     if (this.closed) return;
     const byId = <T extends Synced>(rows: Doc<T>[]) => new Map(rows.map((r) => [r._id as string, r]));
-    this.base = Object.fromEntries(TABLES.map((t) => [t, byId(tables[t])])) as SyncStore["base"];
+    this.base = Object.fromEntries(SYNCED.map((t) => [t, byId(tables[t])])) as SyncStore["base"];
     this.pulled = null;
     this.revision++;
     this.cursor = cursor;
@@ -178,7 +177,7 @@ export class SyncStore {
   private save() {
     clearTimeout(this.saving);
     if (!this.base || this.closed) return;
-    const tables = Object.fromEntries(TABLES.map((t) => {
+    const tables = Object.fromEntries(SYNCED.map((t) => {
       const rows = new Map<string, Doc<Synced>>(this.base![t] as Map<string, Doc<Synced>>);
       for (const c of this.pulled?.changes ?? [])
         if (c.table === t) {

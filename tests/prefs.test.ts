@@ -36,3 +36,9 @@ test("subtitles turn off with null, and older tabs still replace the whole objec
   await t.mutation(api.profiles.update, { token, prefs: { audioLang: "jpn", sounds: false } });
   expect((await t.query(api.profiles.me, { token }))?.prefs).toEqual({ audioLang: "jpn", sounds: false });
 });
+
+test("every setting a profile stores can be changed, and nothing else", async () => {
+  const { prefsValidator } = await import("../convex/schema");
+  const { prefsPatchValidator } = await import("../convex/lib/prefs");
+  expect(Object.keys(prefsPatchValidator.fields).sort()).toEqual(Object.keys(prefsValidator.fields).sort());
+});

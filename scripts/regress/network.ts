@@ -31,8 +31,7 @@ export class Network {
     const file = join(dir, "index.json");
     this.index = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
     const meta = join(dir, "meta.json");
-    if (!existsSync(meta)) writeFileSync(meta, `${JSON.stringify({ recordedAt: Date.now() })}
-`);
+    if (!existsSync(meta)) writeFileSync(meta, `${JSON.stringify({ recordedAt: Date.now() })}\n`);
     this.recordedAt = (JSON.parse(readFileSync(meta, "utf8")) as { recordedAt: number }).recordedAt;
   }
 

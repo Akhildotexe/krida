@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
 import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
 import { forgetSynced } from "./sync";
@@ -10,27 +10,8 @@ import { forgetSynced } from "./sync";
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
 export const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
 
-export type Me = {
-  _id: Id<"profiles">;
-  name: string;
-  hue: number;
-  temporary?: boolean;
-  prefs: {
-    audioLang: string;
-    subLang?: string;
-    sounds: boolean;
-    hiddenRows?: string[];
-    rowOrder?: string[];
-    // Automatic playback. Unset means on.
-    skipIntro?: boolean;
-    skipRecap?: boolean;
-    autoNext?: boolean;
-    // Muted trailers on Home. Unset means on.
-    trailers?: boolean;
-    // Private mode: the others don't see what this profile watches.
-    private?: boolean;
-  };
-};
+/** The signed-in profile as the server sends it (profiles.me), prefs included: one shape, written in convex/schema.ts. */
+export type Me = NonNullable<FunctionReturnType<typeof api.profiles.me>>;
 
 type Session = {
   token: string | null;
@@ -63,7 +44,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [token, setToken, signOutMutation]);
 
   const value = useMemo<Session>(
-    () => ({ token, me: token ? (me as Me | null | undefined) : null, setToken, signOut }),
+    () => ({ token, me: token ? me : null, setToken, signOut }),
     [token, me, setToken, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

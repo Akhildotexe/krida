@@ -3,15 +3,14 @@ import { Triggers } from "convex-helpers/server/triggers";
 import type { DataModel } from "./_generated/dataModel";
 // oxlint-disable-next-line no-restricted-imports
 import { internalMutation as rawInternalMutation, mutation as rawMutation } from "./_generated/server";
+import { SYNCED, type Synced } from "./lib/synced";
 
 /*
  * Every mutation is defined with these, never with _generated/server's: a write to one of a profile's own tables also
  * notes the change, so browsers keep their copy of those tables in step by fetching only what changed (sync.ts).
  */
 
-/** A profile's own tables, which each of its browsers keeps a copy of. */
-export const SYNCED = ["tracked", "viewing", "library", "feedback", "partRatings", "unwatched", "progress"] as const;
-export type Synced = (typeof SYNCED)[number];
+export { SYNCED, type Synced };
 
 const triggers = new Triggers<DataModel>();
 for (const table of SYNCED)
