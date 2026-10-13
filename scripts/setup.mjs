@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -59,11 +59,15 @@ function convex(args) {
   return { ok: out.status === 0, output: `${out.stdout ?? ""}${out.stderr ?? ""}`.trim() };
 }
 
-const portFree = (port) => new Promise((done) => {
-  const server = createServer();
-  server.once("error", () => done(false));
-  server.listen({ port, exclusive: true }, () => server.close(() => done(true)));
+// Windows lets a new listener share a port with one on another address (Vite on ::1, Convex on 0.0.0.0), so a test
+// listen alone misses them. A port is free when nothing answers on either loopback address.
+const answers = (port, host) => new Promise((done) => {
+  const socket = connect({ port, host, timeout: 500 });
+  socket.once("connect", () => { socket.destroy(); done(true); });
+  socket.once("timeout", () => { socket.destroy(); done(false); });
+  socket.once("error", () => done(false));
 });
+const portFree = async (port) => !(await answers(port, "127.0.0.1")) && !(await answers(port, "::1"));
 
 /** Ports other worktrees of this repo already claimed, running or not. */
 function claimedPorts() {

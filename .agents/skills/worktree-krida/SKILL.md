@@ -12,7 +12,6 @@ Each checkout runs alone: its own `node_modules`, its own dev port, and its own 
 - `npm run setup` copies `.env.local` from the main checkout (dev values only), runs `npm ci` when needed, picks ports, creates the backend, links `.claude/skills` to `.agents/skills`, then runs the doctor. Rerun it any time; with nothing missing it takes about 15 seconds, most of it the doctor.
 - `npm run doctor` checks the same things without changing anything. Each FAIL line names its fix.
 - Healthy looks like every line PASS or INFO, ending with `Ready. npm run dev serves http://localhost:<port> on its own backend http://127.0.0.1:<port>.`
-- `Dev port … is unavailable` while this checkout's own dev is running is expected; the `INFO Dev` line says so.
 
 What setup keeps in `.krida.local/` (ignored by git): `worktree.json` (ports, QA password), `backend/` (the local deployment and its data), `dev.json` (what `npm run dev` started, while it runs).
 
