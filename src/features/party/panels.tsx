@@ -8,7 +8,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { getMeta, nextEpisode, useAsync } from "../../data/cinemeta";
 import { mediaFor, type Media } from "../play";
 import { Avatar, cx, IconButton } from "../../ui/ui";
-import { type Member, type RoomData } from "./shared";
+import type { Member, RoomData } from "./shared";
 import { presenceLine, type Presence } from "./presence";
 import { ChatBody, useUnread } from "./chat";
 import { CopyLinkButton, PartyMenu } from "./partyMenu";

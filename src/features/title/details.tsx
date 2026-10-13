@@ -1,6 +1,6 @@
 // A title page's details: facts (runtime, genres), credits and the description.
 import { useLayoutEffect, useRef, useState } from "react";
-import { type Meta } from "../../data/cinemeta";
+import type { Meta } from "../../data/cinemeta";
 import { cx } from "../../ui/ui";
 
 /** "166 min" as "2 h 46 min", the way the rest of Krida writes durations. */

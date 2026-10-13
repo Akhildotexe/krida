@@ -5,8 +5,8 @@ import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { art, getMeta, nextEpisode, type MediaType } from "../../data/cinemeta";
 import { mediaFor, playTarget, usePlay, type Media } from "../play";
-import { type HomeData } from "./useHome";
-import { type ProgressRow, type RowItem } from "./Home";
+import type { HomeData } from "./useHome";
+import type { ProgressRow, RowItem } from "./Home";
 
 // ---------------------------------------------------------------------------------------------
 // Hero

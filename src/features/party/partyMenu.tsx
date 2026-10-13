@@ -15,7 +15,7 @@ import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { playAdd } from "../../ui/sound";
 import { cx, IconButton } from "../../ui/ui";
-import { type RoomData } from "./shared";
+import type { RoomData } from "./shared";
 import { HEADER_ICON } from "./panels";
 import { useChatOverlayPref } from "./chat";
 

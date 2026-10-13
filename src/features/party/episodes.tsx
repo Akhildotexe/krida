@@ -17,7 +17,7 @@ import { errorMessage, mediaFor } from "../play";
 import { playAdd } from "../../ui/sound";
 import { Art } from "../../ui/artwork";
 import { Button, cx, IconButton, Spinner } from "../../ui/ui";
-import { type Member, type RoomData } from "./shared";
+import type { Member, RoomData } from "./shared";
 import { HEADER_ICON, SidePanel } from "./panels";
 
 /** The show's episodes beside the picture, from the player's Episodes button, in a party or on your own. */

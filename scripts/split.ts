@@ -186,6 +186,12 @@ for (const [file, changes] of edits) {
   // A multi-line import keeps one name per line after names are removed from it.
   source = source.replace(/^import (type )?\{\n([\s\S]*?)\n\} from/gm, (_m, type: string | undefined, names: string) =>
     `import ${type ?? ""}{\n${names.split(",").map((n) => n.trim()).filter(Boolean).map((n) => `  ${n},`).join("\n")}\n} from`);
+  // An import of types only is `import type`: `import { type A }` still leaves an empty runtime import, which can
+  // make a cycle between the split files.
+  source = source.replace(/^import \{([^}]*)\} from ("[^"]+");$/gm, (whole, names: string, spec: string) => {
+    const list = names.split(",").map((n) => n.trim()).filter(Boolean);
+    return list.length && list.every((n) => n.startsWith("type ")) ? `import type { ${list.map((n) => n.slice(5)).join(", ")} } from ${spec};` : whole;
+  });
   writeFileSync(file, source);
 }
 spawnSync(process.execPath, [join(repo, "scripts/check-boundaries.ts"), "--fix"], { stdio: "inherit" });

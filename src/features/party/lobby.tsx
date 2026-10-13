@@ -1,5 +1,5 @@
 // The lobby in the party panel: what's on, what's suggested and voted on, and what's next.
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
@@ -16,7 +16,7 @@ import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { art } from "../../data/cinemeta";
 import { episodeLabel, timeLeft } from "../../ui/format";
-import { type Media } from "../play";
+import type { Media } from "../play";
 import { playAdd, playRemove } from "../../ui/sound";
 import { Art } from "../../ui/artwork";
 import { Button, cx, IconButton } from "../../ui/ui";

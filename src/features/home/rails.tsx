@@ -18,7 +18,7 @@ import { CardActions } from "../title";
 import { POSTER_WIDTH, Rail } from "../../ui/rail";
 import { Avatar, cx, IconButton } from "../../ui/ui";
 import { useNow } from "../../ui/clock";
-import { type HomeRow, type Person, type ProgressRow, type RowItem, type Seed } from "./Home";
+import type { HomeRow, Person, ProgressRow, RowItem, Seed } from "./Home";
 import { resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
 
 /**

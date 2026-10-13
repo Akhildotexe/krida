@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { cx } from "../../ui/ui";
-import { type RoomData } from "./shared";
+import type { RoomData } from "./shared";
 
 /** Reactions float up over the picture for a moment, then leave. `className` places and sizes the column. */
 export function ReactionLayer({ room, className }: { room: RoomData; className: string }) {

@@ -11,7 +11,7 @@ import { useTitleTrailer, useAmbientTrailers, usePreviewOpen, useTrailerSound, A
 import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
-import { type ProgressRow, type RowItem } from "./Home";
+import type { ProgressRow, RowItem } from "./Home";
 import { type Slide, resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
 
 const SLIDE_SECONDS = 9;

@@ -1,7 +1,7 @@
 // A title's ratings, certification and trailer from /api/title, cached for the visit.
 import { useEffect, useState } from "react";
 import { titleInfo, type TitleInfo } from "../../data/api";
-import { type Meta } from "../../data/cinemeta";
+import type { Meta } from "../../data/cinemeta";
 
 const infoCache = new Map<string, TitleInfo>();
 

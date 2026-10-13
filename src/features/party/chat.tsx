@@ -26,7 +26,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { playMessage, playSend } from "../../ui/sound";
 import { Avatar, cx, IconButton } from "../../ui/ui";
-import { type RoomData } from "./shared";
+import type { RoomData } from "./shared";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
 import { ReactionPicker } from "./soundboard";
 
