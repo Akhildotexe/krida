@@ -42,6 +42,14 @@ Deeper docs, read the one that matches your task:
 
 Feature notes and deep explanations go in `docs/` or code comments, not in this file.
 
+## Worktrees and shipping
+
+- Every task in a new worktree starts with `worktree-krida` (`.agents/skills/worktree-krida/`): `npm run setup`, then
+  `npm run doctor` whenever something looks off.
+- `npm run dev` runs this checkout on its own port and its own local Convex backend, with QA profiles. Use it
+  instead of `npx convex dev`, which pushes to the shared dev.
+- Ship only with `ship-krida` (`.agents/skills/ship-krida/`), when I say so.
+
 ## Commands
 
 - Install: `npm install`
@@ -119,7 +127,7 @@ Judgment, not checked:
 
 - No writes to production, no exports of production data, no password resets.
 - No `--prod` command, deploy command or secret change without my explicit go. They live in `docs/ops.md`.
-- Each worktree uses the dev backend, never prod. `npm run doctor` checks `.env.local`.
+- Each worktree uses its own local backend or the shared dev one, never prod. `npm run doctor` checks both.
 - Never remove a worktree you didn't create, and don't touch other threads' worktrees.
 - Stop only dev servers you started, by the PID you captured.
 - No secrets in code, logs, screenshots or commits.

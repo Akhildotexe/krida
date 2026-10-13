@@ -15,7 +15,9 @@ const checked = new Map<string, number>();
  */
 export async function requireSession(backend: unknown, token: unknown) {
   if (typeof backend !== "string" || typeof token !== "string" || token.length > 200) throw new Unauthorized("Sign in to ask for this");
-  const trusted = process.env.VERCEL_ENV === "production" ? backend === PRODUCTION : /^https:\/\/[a-z0-9-]+\.convex\.cloud$/.test(backend);
+  const trusted = process.env.VERCEL_ENV === "production" ? backend === PRODUCTION : /^https:\/\/[a-z0-9-]+\.convex\.cloud$/.test(backend)
+    // Outside Vercel (npm run dev), a worktree's own local backend (scripts/setup.mjs).
+    || (!process.env.VERCEL_ENV && /^http:\/\/127\.0\.0\.1:\d+$/.test(backend));
   if (!trusted) throw new Unauthorized("Unknown backend");
   const me = await new ConvexHttpClient(backend).query(anyApi.profiles.me, { token });
   if (!me) throw new Unauthorized("Sign in again");

@@ -8,6 +8,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# A link to .agents/skills that npm run setup makes
+.claude/skills
 dist
 dist-ssr
 *.local

@@ -58,7 +58,7 @@ if (!env) {
   }
 }
 
-const port = Number(process.env.PORT) || 5173;
+const port = Number(process.env.PORT) || (await import("./setup.mjs")).readState()?.port || 5173;
 try {
   await new Promise((resolve, reject) => {
     const server = createServer();
@@ -111,3 +111,5 @@ if (fetched.status !== 0) {
 }
 
 process.exitCode = failed ? 1 : 0;
+// This checkout's own port, backend, dev server and skills link (scripts/setup.mjs).
+await (await import("./setup.mjs")).worktreeDoctor();

@@ -1,0 +1,45 @@
+---
+name: worktree-krida
+description: "Make a Krida checkout run on its own port and its own Convex backend. Use at the start of every task in a new worktree, whenever install, .env.local, the port or the backend look wrong, and before giving a helper agent its own checkout."
+---
+
+# Krida worktrees
+
+Each checkout runs alone: its own `node_modules`, its own dev port, and its own local Convex backend seeded with two QA profiles. Nothing here pushes functions to the shared dev deployment `bold-stingray-467`, so worktrees stop overwriting each other.
+
+## Setup and doctor
+
+- `npm run setup` copies `.env.local` from the main checkout (dev values only), runs `npm ci` when needed, picks ports, creates the backend, links `.claude/skills` to `.agents/skills`, then runs the doctor. Rerun it any time; with nothing missing it takes about 15 seconds, most of it the doctor.
+- `npm run doctor` checks the same things without changing anything. Each FAIL line names its fix.
+- Healthy looks like every line PASS or INFO, ending with `Ready. npm run dev serves http://localhost:<port> on its own backend http://127.0.0.1:<port>.`
+- `Dev port … is unavailable` while this checkout's own dev is running is expected; the `INFO Dev` line says so.
+
+What setup keeps in `.krida.local/` (ignored by git): `worktree.json` (ports, QA password), `backend/` (the local deployment and its data), `dev.json` (what `npm run dev` started, while it runs).
+
+## Running it
+
+- `npm run dev` starts Vite and `convex dev` against this checkout's backend. Backend edits push there on save, and `convex/_generated` updates as usual.
+- Sign in as `Worktree-QA-one` or `Worktree-QA-two`. The password is in `.krida.local/worktree.json`. The e2e scripts take them: `KRIDA_QA_PASSWORD=<password> node scripts/e2e-light.mjs http://localhost:<port> Worktree-QA-one`.
+- The backend from the CLI: `node scripts/dev.mjs convex run profiles:list`, `… convex data <table>`, `… convex env set NAME value`.
+- Stop: `node scripts/dev.mjs stop`.
+- The local backend has none of the provider keys (TorBox, AIOStreams, Simkl), so playback and Simkl sync fail there. For those, `npm run dev -- --shared` runs the app against `bold-stingray-467` from `.env.local` and pushes nothing. Plain `npx convex dev` pushes this branch's functions to the shared dev and replaces what other branches pushed. Run it only when I ask.
+
+## Helper agents
+
+One worktree and one backend per helper; never two agents in one checkout. Put it next to T3's worktrees:
+
+```sh
+git -C C:/Users/kaust/OneDrive/Documents/dev/krida fetch origin
+git -C C:/Users/kaust/OneDrive/Documents/dev/krida worktree add C:/Users/kaust/.t3/worktrees/krida/<name> -b <branch> origin/main
+cd C:/Users/kaust/.t3/worktrees/krida/<name> && npm run setup
+```
+
+## The main checkout
+
+`C:\Users\kaust\OneDrive\Documents\dev\krida` stays on `main` and is never edited. `ship-krida` pulls it after a ship.
+
+## Cleanup
+
+- Stop only what you started: `node scripts/dev.mjs stop` for this checkout's dev, and anything else by the PID you captured.
+- Remove a worktree only when its work is merged or I say so, and never one another live thread uses (`t3_thread_list`, compare `worktreePath`).
+- To remove one: stop its dev first (the backend holds its database open), then `git -C <main checkout> worktree remove <path>`. Its backend and data go with it.

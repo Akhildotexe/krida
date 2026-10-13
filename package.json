@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
+    "setup": "node scripts/setup.mjs",
     "build": "tsc -b && vite build",
     "build:vercel": "node scripts/vercel-build.mjs",
     "lint": "oxlint src convex server api shared tests --max-warnings 62",
