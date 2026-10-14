@@ -15,8 +15,19 @@ function key() {
   return k;
 }
 
+/** A network failure reaching TorBox (fetch rejects, or a body breaks off) is TorBox's: an UpstreamError. */
+async function reach<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof TypeError) throw new UpstreamError(`Couldn't reach TorBox: ${error.message}`);
+    throw error;
+  }
+}
+
 async function torbox(path: string) {
-  const res = await fetch(`${api()}${path}`, { headers: { authorization: `Bearer ${key()}` } });
+  const headers = { authorization: `Bearer ${key()}` };
+  const res = await reach(() => fetch(`${api()}${path}`, { headers }));
   if (res.status === 429) {
     await res.body?.cancel();
     throw new SlowDown(Number(res.headers.get("retry-after")) || 10);
@@ -73,8 +84,9 @@ export async function fileReader(size: number): Promise<Read | null> {
     for (let attempt = 1; ; attempt++) {
       const url = await link(size);
       if (!url) throw new UpstreamError("The file left the account");
-      const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` }, signal: AbortSignal.timeout(READ_MS) });
-      if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
+      const signal = AbortSignal.timeout(READ_MS);
+      const res = await reach(() => fetch(url, { headers: { range: `bytes=${from}-${end}` }, signal }));
+      if (res.status === 206) return new Uint8Array(await reach(() => res.arrayBuffer()));
       // Too many reads: the link is fine, so it's neither refreshed nor tried again. The browser waits and slows down.
       if (res.status === 429) {
         await res.body?.cancel();

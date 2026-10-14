@@ -87,6 +87,12 @@ describe("the frames Worker", () => {
     });
     const refused = await ask({ size, cluster, relative, track: 1, ...ticket });
     expect([refused.status, refused.headers.get("x-frames-error")]).toEqual([502, "file"]);
+    // TorBox's CDN not answering at all is TorBox's too.
+    torbox.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const unreachable = await ask({ size, cluster, relative, track: 1, ...ticket });
+    expect([unreachable.status, unreachable.headers.get("x-frames-error")]).toEqual([502, "file"]);
     // A Worker deployed without FRAMES_SECRET.
     const broken = await worker.fetch(new Request(`https://frames.test/frame?${new URLSearchParams({ size: String(size), cluster: String(cluster), relative: String(relative), track: "1", expires: String(ticket.expires), ticket: ticket.ticket })}`), {} as typeof env);
     expect([broken.status, broken.headers.get("x-frames-error")]).toEqual([500, null]);
