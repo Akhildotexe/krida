@@ -44,8 +44,11 @@ if (command === "up") {
     const port = Number(process.env.PORT) || await freePort();
     const vite = start(process.execPath, [join(repo, "scripts/regress/vite-server.ts")], {
       cwd: repo,
-      // /api/frame reads the stand-in TorBox too.
-      env: { ...process.env, ...standIns, PORT: String(port), KRIDA_HMR: "1", VITE_CONVEX_URL: backend.url, VITE_CONVEX_SITE_URL: backend.siteUrl, VITE_KRIDA_PREVIEW: "" },
+      // /api/frame reads the stand-in TorBox too, and so does the frames Worker, which Vite runs under /frames-worker.
+      env: {
+        ...process.env, ...standIns, PORT: String(port), KRIDA_HMR: "1", VITE_CONVEX_URL: backend.url, VITE_CONVEX_SITE_URL: backend.siteUrl, VITE_KRIDA_PREVIEW: "",
+        FRAMES_URL: `http://127.0.0.1:${port}/frames-worker`, FRAMES_SECRET: "qa",
+      },
       log: join(dir, "vite.log"),
     });
     vitePid = vite.child.pid;

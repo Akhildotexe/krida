@@ -1,0 +1,10 @@
+// The frames Worker (index.ts). Deploy and secrets: docs/ops.md.
+{
+  "name": "krida-frames",
+  "main": "index.ts",
+  "compatibility_date": "2026-10-14",
+  // process.env holds the Worker's secrets, which server/torbox.ts reads.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}

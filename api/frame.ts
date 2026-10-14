@@ -1,19 +1,14 @@
-import { BadRequest, endpoint } from "../server/http.js";
+import { endpoint, keyframePlace } from "../server/http.js";
 import { readKeyframe } from "../server/mkv.js";
 import { requireSessionHeaders } from "../server/session.js";
 import { fileReader } from "../server/torbox.js";
 
-const whole = (s: string | null, min = 0) => (s !== null && /^-?\d+$/.test(s) && Number.isSafeInteger(Number(s)) && Number(s) >= min ? Number(s) : null);
-
 // GET /api/frame?size=<bytes>&cluster=<offset>&relative=<offset or -1>&track=<n>: one keyframe of a film, as the
 // compressed frame the browser decodes (a few hundred KB of a file that can be 30 GB). The places come from
-// /api/frames. A frame never changes, so the CDN keeps it and a second viewer costs TorBox nothing.
+// /api/frames. A frame never changes, so the CDN keeps it and a second viewer costs TorBox nothing. The frames Worker
+// (workers/frames) answers the same on Cloudflare; this is where the player falls back to without it.
 export default endpoint(async (params, request) => {
-  const size = whole(params.get("size"), 1);
-  const cluster = whole(params.get("cluster"));
-  const relative = whole(params.get("relative"), -1);
-  const track = whole(params.get("track"), 1);
-  if (size === null || cluster === null || relative === null || track === null || cluster >= size) throw new BadRequest("Malformed keyframe");
+  const { size, cluster, relative, track } = keyframePlace(params);
   await requireSessionHeaders(request);
   const read = await fileReader(size);
   const frame = read ? await readKeyframe(read, cluster, relative, track) : null;

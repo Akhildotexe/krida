@@ -22,12 +22,14 @@ function vercelFunctions(): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         const name = /^\/api\/([a-z-]+)$/.exec(url.pathname)?.[1];
-        if (!name || !existsSync(`api/${name}.ts`)) return next();
+        // The frames Worker (workers/frames) answers under /frames-worker when FRAMES_SECRET is set (the QA app sets it).
+        const worker = url.pathname.startsWith("/frames-worker/") && process.env.FRAMES_SECRET;
+        if (!worker && (!name || !existsSync(`api/${name}.ts`))) return next();
         try {
-          const { default: handler } = await server.ssrLoadModule(`/api/${name}.ts`);
+          const { default: handler } = await server.ssrLoadModule(worker ? "/workers/frames/index.ts" : `/api/${name}.ts`);
           const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])));
           const body = req.method === "POST" ? await readBody(req) : undefined;
-          const response: Response = await handler.fetch(new Request(url, { method: req.method, headers, body }));
+          const response: Response = await handler.fetch(new Request(url, { method: req.method, headers, body }), process.env);
           res.statusCode = response.status;
           response.headers.forEach((value, key) => res.setHeader(key, value));
           res.end(Buffer.from(await response.arrayBuffer()));

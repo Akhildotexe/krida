@@ -1,30 +1,37 @@
 // The picture above the timeline while you point at it or drag it. Pictures are keyframes, decoded in the browser
 // (keyframes.ts), from one of two places:
-// - The film's own file, when it's an MKV with an index of its keyframes: Krida's server reads a keyframe's few hundred
-//   KB out of the file (api/frame.ts) in about half a second, several at once. TorBox's links carry the account key,
-//   so the server reads them, not the browser.
+// - The film's own file, when it's an MKV with an index of its keyframes: a keyframe's few hundred KB read out of the
+//   file in about half a second, several at once. TorBox's links carry the account key, so a server reads them: the
+//   frames Worker on Cloudflare (workers/frames) when there's a ticket for it, else Krida's server (api/frame.ts).
 // - Otherwise TorBox's HLS: the first frame of a segment. TorBox makes a segment the first time anyone asks for it
 //   (1.5 to 2.5 s) and only one at a time, so this is the slow way.
-// From Play, a storyboard of pictures spread over the title fills in, the hovered spot first; frames the main video
-// shows are kept too. File pictures are kept on this device (previewCache.ts), so a title watched before has them at
-// once. Pointing at the bar shows the nearest picture at once, then the exact one.
+// From Play, a storyboard of pictures spread over the title fills in: one every 10 s through the Worker, which costs
+// nothing per byte, and one every 90 s through Vercel, whose free plan pauses the site past 10 GB a month. While you
+// point at the bar it fills in nearest the pointer first. Frames the main video shows are kept too. Pictures from the
+// file are kept on this device (previewCache.ts), so a title watched before has them at once. Pointing at the bar
+// shows the nearest picture at once, then the exact one.
 import { useEffect, useMemo } from "react";
-import { keyframe, keyframeIndex } from "../../data/api";
+import { frameTicket, keyframe, keyframeIndex } from "../../data/api";
 import { codecFromRecord, DecodeError, decodeKeyframe, fetchKeyframe } from "./keyframes";
-import { keepPicture, keptPictures } from "./previewCache";
+import { keepPicture, keptPictures, toJpeg } from "./previewCache";
 
 /** Stored width: the card is 176px, so this stays sharp up to a 1.8x screen. */
 const WIDTH = 320;
-/** One storyboard picture per this many seconds, up to `STORYBOARD`: about 8 MB for an episode, 30 MB for a film. */
-const SPACING = 90;
-const STORYBOARD = 120;
-/** Pictures from pointing and playing, the least recently seen let go first: about 18 MB. */
+/** Seconds between storyboard pictures, and at most how many: 1,200 at 10 s is 3 h 20 min, about 12 MB of JPEGs. */
+const DENSE = { spacing: 10, most: 1200 };
+const SPARSE = { spacing: 90, most: 120 };
+/** Frames from the main video as it plays, the least recently seen let go first: about 18 MB. */
 const KEEP = 80;
+/** Storyboard pictures are kept as JPEGs; this many stay decoded for drawing. */
+const DECODED = 24;
 /** A pointer passing over the bar on its way to a button asks for nothing. */
 const REST_MS = 100;
+/** How far either side of the pointer to look for a kept picture, in keyframes. */
+const REACH = 400;
 
 export type PreviewState = { shown: boolean; stale: boolean };
-type Frame = { bitmap: ImageBitmap; t: number };
+/** A picture: a JPEG (storyboard and pointer) or a decoded frame (from the main video). */
+type Frame = { t: number; blob?: Blob; bitmap?: ImageBitmap };
 
 /** Where pictures come from: their places in time, and how to get one. */
 type Source = {
@@ -32,6 +39,8 @@ type Source = {
   starts: number[];
   /** Pictures asked for at once: TorBox's HLS makes one segment at a time; a file's own bytes come several at once. */
   lanes: number;
+  /** The storyboard's density. It can thin out, when the Worker stops answering. */
+  density: { spacing: number; most: number };
   /** The file's size, when its pictures are kept on this device under it. */
   file?: number;
   picture: (index: number, signal: AbortSignal) => Promise<ImageBitmap | null>;
@@ -46,20 +55,28 @@ export class FramePreview {
   private loadingSource: Promise<void> | null = null;
   private board = new Map<number, Frame>();
   private recent = new Map<number, Frame>();
-  /** Storyboard places still to fetch, in an order that covers the bar evenly early; null until it starts. */
-  private boardQueue: number[] | null = null;
+  private decoded = new Map<Frame, ImageBitmap>();
+  /** Storyboard places still to fetch, ranked so any first part covers the bar evenly; null until it starts. */
+  private boardQueue: { index: number; rank: number }[] | null = null;
   private boardLoads = new Set<AbortController>();
+  /** Storyboard places that failed once and went back in the queue. */
+  private retried = new Set<number>();
+  /** Storyboard requests running now. */
+  private lanes = 0;
   /** Places being fetched right now, by the storyboard or the pointer, so neither asks for one twice. */
   private loading = new Set<number>();
   /** Pictures that failed to decode in a row. After a few, this browser can't: only the main video's frames show. */
   private failures = 0;
   private main: HTMLVideoElement | null = null;
-  /** The time under the pointer, or null when nobody is looking. */
+  /** The time under the pointer, or null when nobody is looking, and when the pointer came onto the bar. */
   private target: number | null = null;
-  private pointed: { index: number; abort: AbortController } | null = null;
-  private rest: { index: number; timer: number } | null = null;
+  private hoverSince = 0;
+  private pointed: AbortController | null = null;
+  private restTimer = 0;
   private canvas: HTMLCanvasElement | null = null;
   private drawn: Frame | null = null;
+  /** The picture waiting to be decoded for the card. */
+  private wanted: Frame | null = null;
   private state: PreviewState = { shown: false, stale: false };
   private listener: ((state: PreviewState) => void) | null = null;
 
@@ -79,27 +96,26 @@ export class FramePreview {
     if (canvas && this.target !== null) this.show(this.target);
   }
 
-  /** Show the picture at `t`: the nearest one kept at once, the exact one once the pointer rests there. */
+  /** Show the picture at `t`: the nearest one kept at once, the exact one as soon as it comes. */
   show(t: number) {
+    if (this.target === null) this.hoverSince = performance.now();
     this.target = t;
     if (!this.source) {
       void this.start();
       return;
     }
-    const index = this.index(t);
-    const near = this.nearest(index);
+    const near = this.nearest(this.index(t));
     if (near) this.draw(near);
-    this.setState({ shown: this.drawn !== null, stale: this.drawn !== null && !near });
-    if (this.find(index) || !this.decodes() || this.loading.has(index) || this.rest?.index === index) return;
-    if (this.rest) window.clearTimeout(this.rest.timer);
-    this.rest = { index, timer: window.setTimeout(() => this.fetchPointed(index), REST_MS) };
+    this.refresh();
+    this.fillLanes();
+    this.pump();
   }
 
-  /** Nobody is looking: stop asking for the pointed-at picture. The storyboard carries on. */
+  /** Nobody is looking. What's on its way still comes and is kept; the storyboard slows to one at a time. */
   hide() {
     this.target = null;
-    if (this.rest) window.clearTimeout(this.rest.timer);
-    this.rest = null;
+    window.clearTimeout(this.restTimer);
+    this.restTimer = 0;
   }
 
   /** Finds the pictures as the player opens, starts the storyboard at Play, and keeps the main video's frames. */
@@ -107,10 +123,11 @@ export class FramePreview {
     this.main = main;
     void this.loadSource();
     const playing = () => void this.start();
+    const paused = () => this.fillLanes();
     const keep = () => {
       if (!this.source || main.paused || main.seeking || main.readyState < 2 || !main.videoWidth) return;
       const index = this.index(main.currentTime);
-      if (this.find(index)) return;
+      if (this.has(index)) return;
       const t = main.currentTime;
       const generation = this.generation;
       void createImageBitmap(main, { resizeWidth: WIDTH, resizeHeight: Math.round((WIDTH * main.videoHeight) / main.videoWidth) })
@@ -118,9 +135,11 @@ export class FramePreview {
         .catch(() => {});
     };
     main.addEventListener("playing", playing, { once: true });
+    main.addEventListener("pause", paused);
     main.addEventListener("timeupdate", keep);
     return () => {
       main.removeEventListener("playing", playing);
+      main.removeEventListener("pause", paused);
       main.removeEventListener("timeupdate", keep);
       this.main = null;
     };
@@ -130,30 +149,36 @@ export class FramePreview {
   destroy() {
     this.generation++;
     this.hide();
-    this.pointed?.abort.abort();
+    this.pointed?.abort();
     this.pointed = null;
     for (const load of this.boardLoads) load.abort();
     this.boardLoads.clear();
     this.boardQueue = null;
+    this.retried.clear();
+    this.lanes = 0;
     this.loading.clear();
     this.source = null;
     this.loadingSource = null;
-    for (const frame of [...this.board.values(), ...this.recent.values()]) frame.bitmap.close();
+    for (const frame of this.recent.values()) frame.bitmap?.close();
+    for (const bitmap of this.decoded.values()) bitmap.close();
     this.board.clear();
     this.recent.clear();
+    this.decoded.clear();
+    this.drawn = null;
+    this.wanted = null;
   }
 
   private async start() {
     await this.loadSource();
     if (this.source && !this.boardQueue) {
-      const last = this.source.starts.at(-1) ?? 0;
-      this.boardQueue = storyboardOrder(this.source.starts.length, Math.min(STORYBOARD, Math.max(8, Math.ceil(last / SPACING))));
-      for (let i = 0; i < this.source.lanes; i++) void this.nextBoard();
+      const { starts } = this.source;
+      this.boardQueue = storyboardOrder(starts.length, boardSize(starts.at(-1) ?? 0, this.source.density)).map((index, rank) => ({ index, rank }));
+      this.fillLanes();
     }
     if (this.target !== null) this.show(this.target);
   }
 
-  /** The file's own keyframes when the server can read them, else TorBox's HLS; with what this device kept. */
+  /** The file's own keyframes when a server can read them, else TorBox's HLS; with what this device kept. */
   private loadSource() {
     const generation = this.generation;
     this.loadingSource ??= (async () => {
@@ -162,9 +187,8 @@ export class FramePreview {
       this.source = source;
       if (!source.file) return;
       for (const [index, blob] of await keptPictures(source.file).catch(() => new Map<number, Blob>())) {
-        const bitmap = await createImageBitmap(blob).catch(() => null);
-        if (!bitmap || generation !== this.generation) return bitmap?.close();
-        if (index < source.starts.length) this.board.set(index, { bitmap, t: source.starts[index] });
+        if (generation !== this.generation) return;
+        if (index < source.starts.length) this.board.set(index, { t: source.starts[index], blob });
       }
     })().catch(() => {
       // Try again on the next look.
@@ -173,49 +197,115 @@ export class FramePreview {
     return this.loadingSource;
   }
 
-  private async fetchPointed(index: number) {
-    this.rest = null;
-    this.pointed?.abort.abort();
-    const pointed = { index, abort: new AbortController() };
-    this.pointed = pointed;
-    const generation = this.generation;
-    const bitmap = await this.picture(index, pointed.abort.signal);
-    if (this.pointed === pointed) this.pointed = null;
-    if (bitmap && generation === this.generation) this.keep(this.recent, index, { bitmap, t: this.source!.starts[index] });
-    else bitmap?.close();
-  }
-
-  /** One storyboard picture per lane at a time, waiting while the main video buffers so it gets the network. */
-  private async nextBoard(): Promise<void> {
-    const generation = this.generation;
-    if (!this.boardQueue?.length || !this.decodes()) return;
-    const main = this.main;
-    if (main && !main.paused && main.readyState < 3) {
-      window.setTimeout(() => {
-        if (generation === this.generation) void this.nextBoard();
-      }, 2000);
+  /** Asks for the exact picture under the pointer, one at a time, once the pointer has been on the bar a moment. */
+  private pump() {
+    if (this.target === null || !this.source || !this.decodes() || this.pointed) return;
+    const wait = this.hoverSince + REST_MS - performance.now();
+    if (wait > 0) {
+      this.restTimer ||= window.setTimeout(() => {
+        this.restTimer = 0;
+        this.pump();
+      }, wait);
       return;
     }
-    const index = this.boardQueue.shift()!;
-    if (this.find(index) || this.loading.has(index)) return this.nextBoard();
-    const load = new AbortController();
-    this.boardLoads.add(load);
-    const bitmap = await this.picture(index, load.signal);
-    if (generation !== this.generation) return void bitmap?.close();
-    this.boardLoads.delete(load);
-    if (bitmap) this.keep(this.board, index, { bitmap, t: this.source!.starts[index] });
-    return this.nextBoard();
+    const index = this.index(this.target);
+    if (this.has(index) || this.loading.has(index)) return;
+    void this.fetchPointed(index);
   }
 
-  /** A picture, kept on this device when it's from the file, or null when it couldn't be had. */
-  private async picture(index: number, signal: AbortSignal) {
+  private async fetchPointed(index: number) {
+    const pointed = new AbortController();
+    this.pointed = pointed;
+    const generation = this.generation;
+    // Moving on doesn't cancel it: it comes in a moment and is kept, and the next one starts when it's done.
+    const frame = await this.picture(index, pointed.signal);
+    if (generation !== this.generation) return;
+    this.pointed = null;
+    if (frame) this.keep(this.board, index, frame);
+    this.pump();
+  }
+
+  /** While the film plays and nobody points at the bar, one at a time, so pictures never take the film's bandwidth. */
+  private wantedLanes() {
+    const main = this.main;
+    return main && !main.paused && this.target === null ? 1 : this.source!.lanes;
+  }
+
+  private fillLanes() {
+    if (!this.source || !this.boardQueue?.length) return;
+    // Counted first: a lane with nothing to take ends at once, and a loop on `this.lanes` would start it forever.
+    for (let n = this.wantedLanes() - this.lanes; n > 0; n--) {
+      this.lanes++;
+      void this.lane();
+    }
+  }
+
+  /** One storyboard picture after another, waiting while the main video buffers so it gets the network. */
+  private async lane() {
+    const generation = this.generation;
+    try {
+      while (generation === this.generation && this.decodes() && this.lanes <= this.wantedLanes()) {
+        const main = this.main;
+        if (main && !main.paused && main.readyState < 3) {
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          continue;
+        }
+        const place = this.takeBoard();
+        if (!place) return;
+        const load = new AbortController();
+        this.boardLoads.add(load);
+        const frame = await this.picture(place.index, load.signal);
+        if (generation !== this.generation) return;
+        this.boardLoads.delete(load);
+        if (frame) this.keep(this.board, place.index, frame);
+        // A place that failed (a dropped connection, the Worker going down) gets one more go, at the back.
+        else if (!this.retried.has(place.index)) {
+          this.retried.add(place.index);
+          this.boardQueue!.push(place);
+        }
+      }
+    } finally {
+      if (generation === this.generation) this.lanes--;
+    }
+  }
+
+  /** The next storyboard place: the one nearest the pointer, or the next in order when nobody points. */
+  private takeBoard() {
+    const queue = this.boardQueue!;
+    const { starts, density } = this.source!;
+    const limit = boardSize(starts.at(-1) ?? 0, density);
+    let best = -1;
+    let distance = Infinity;
+    for (let j = 0; j < queue.length; j++) {
+      const { index, rank } = queue[j];
+      if (rank >= limit || this.has(index) || this.loading.has(index)) continue;
+      if (this.target === null) {
+        best = j;
+        break;
+      }
+      const d = Math.abs(starts[index] - this.target);
+      if (d < distance) {
+        best = j;
+        distance = d;
+      }
+    }
+    return best === -1 ? null : queue.splice(best, 1)[0];
+  }
+
+  /** A picture as a JPEG, kept on this device when it's from the file, or null when it couldn't be had. */
+  private async picture(index: number, signal: AbortSignal): Promise<Frame | null> {
     const source = this.source!;
+    const generation = this.generation;
     this.loading.add(index);
     try {
       const bitmap = await source.picture(index, signal);
       this.failures = 0;
-      if (bitmap && source.file) void keepPicture(source.file, index, bitmap).catch(() => {});
-      return bitmap;
+      if (!bitmap) return null;
+      const frame: Frame = { t: source.starts[index], blob: await toJpeg(bitmap) };
+      // Decoded already, so it can show at once.
+      this.remember(frame, bitmap, generation);
+      if (source.file) void keepPicture(source.file, index, frame.blob!).catch(() => {});
+      return frame;
     } catch (error) {
       // A download that stopped or failed isn't the decoder's fault.
       if (error instanceof DecodeError) this.failures++;
@@ -230,17 +320,42 @@ export class FramePreview {
   }
 
   private keep(into: Map<number, Frame>, index: number, frame: Frame) {
-    into.get(index)?.bitmap.close();
+    const old = into.get(index);
+    if (old) this.forget(old);
     into.delete(index);
     into.set(index, frame);
     if (into === this.recent && into.size > KEEP) {
-      const [oldest, old] = into.entries().next().value!;
-      old.bitmap.close();
+      const [oldest, gone] = into.entries().next().value!;
+      this.forget(gone);
       into.delete(oldest);
     }
     if (this.target === null) return;
     // It shows if it's nearer the pointer than what's up.
     if (!this.drawn || Math.abs(frame.t - this.target) < Math.abs(this.drawn.t - this.target)) this.show(this.target);
+  }
+
+  private forget(frame: Frame) {
+    frame.bitmap?.close();
+    this.decoded.get(frame)?.close();
+    this.decoded.delete(frame);
+  }
+
+  /** Keeps a decoded picture for drawing; the least recently drawn let go first. */
+  private remember(frame: Frame, bitmap: ImageBitmap, generation: number) {
+    if (generation !== this.generation) return bitmap.close();
+    this.decoded.get(frame)?.close();
+    this.decoded.delete(frame);
+    this.decoded.set(frame, bitmap);
+    if (this.decoded.size > DECODED) {
+      const [oldest, gone] = this.decoded.entries().next().value!;
+      // The card may be showing it: the canvas keeps its own copy of the pixels.
+      gone.close();
+      this.decoded.delete(oldest);
+    }
+  }
+
+  private has(index: number) {
+    return this.recent.has(index) || this.board.has(index);
   }
 
   private find(index: number) {
@@ -254,10 +369,9 @@ export class FramePreview {
     return this.board.get(index);
   }
 
-  /** The kept picture nearest `index`, up to the storyboard's spacing away. */
+  /** The kept picture nearest `index`. */
   private nearest(index: number) {
-    const reach = Math.ceil(this.source!.starts.length / 64);
-    for (let d = 0; d <= reach; d++) {
+    for (let d = 0; d <= REACH; d++) {
       const frame = this.find(index - d) ?? this.find(index + d);
       if (frame) return frame;
     }
@@ -277,15 +391,41 @@ export class FramePreview {
   }
 
   private draw(frame: Frame) {
+    if (frame === this.drawn) return;
+    const bitmap = frame.bitmap ?? this.decoded.get(frame);
+    if (!bitmap) {
+      this.wanted = frame;
+      const generation = this.generation;
+      void createImageBitmap(frame.blob!)
+        .then((b) => {
+          this.remember(frame, b, generation);
+          if (generation === this.generation && this.wanted === frame) this.draw(frame);
+        })
+        .catch(() => {});
+      return;
+    }
+    this.wanted = null;
+    if (!frame.bitmap) {
+      // Drawn again, so it's the last to go.
+      this.decoded.delete(frame);
+      this.decoded.set(frame, bitmap);
+    }
     const canvas = this.canvas;
-    if (!canvas || frame === this.drawn) return;
-    const { bitmap } = frame;
+    if (!canvas) return;
     if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
     }
     canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
     this.drawn = frame;
+    this.refresh();
+  }
+
+  /** Showing a picture, and whether it's from further off than the storyboard's spacing (then it's dimmed). */
+  private refresh() {
+    const drawn = this.drawn;
+    const far = drawn !== null && this.target !== null && Math.abs(drawn.t - this.target) > this.source!.density.spacing;
+    this.setState({ shown: drawn !== null, stale: far });
   }
 
   private setState(state: PreviewState) {
@@ -295,19 +435,46 @@ export class FramePreview {
   }
 }
 
-/** The file's own keyframes, read by Krida's server, or null when it has no index or this browser can't decode them. */
+/** How many storyboard pictures a title of `seconds` gets. */
+const boardSize = (seconds: number, { spacing, most }: Source["density"]) => Math.min(most, Math.max(8, Math.ceil(seconds / spacing)));
+
+/** A connection that asks for less data (a phone's data saver): the sparse storyboard. */
+const savesData = () => (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true;
+
+/**
+ * The file's own keyframes, read by the frames Worker or Krida's server, or null when it has no index or this browser
+ * can't decode them. After 3 failures in a row from the Worker, it reads through Krida's server, at the sparse density.
+ */
 async function fileSource(size: number): Promise<Source | null> {
-  const index = await keyframeIndex(size);
+  const [index, ticket] = await Promise.all([keyframeIndex(size), frameTicket(size).catch(() => null)]);
   if (!index || typeof VideoDecoder === "undefined") return null;
   const description = Uint8Array.from(atob(index.private), (c) => c.charCodeAt(0));
   const codec = codecFromRecord(index.codec, description);
   if (!codec || !(await VideoDecoder.isConfigSupported({ codec, description })).supported) return null;
-  return {
+  let worker = ticket ?? undefined;
+  let failures = 0;
+  const source: Source = {
     starts: index.points.map(([ms]) => ms / 1000),
     lanes: 4,
+    density: worker && !savesData() ? DENSE : SPARSE,
     file: size,
-    picture: async (i, signal) => decodeKeyframe({ codec, description, data: await keyframe(size, index.points[i], index.track, signal) }, WIDTH),
+    picture: async (i, signal) => {
+      const through = worker;
+      let data: Uint8Array;
+      try {
+        data = await keyframe(size, index.points[i], index.track, signal, through);
+        if (through) failures = 0;
+      } catch (error) {
+        if (through && !signal.aborted && ++failures >= 3) {
+          worker = undefined;
+          source.density = SPARSE;
+        }
+        throw error;
+      }
+      return decodeKeyframe({ codec, description, data }, WIDTH);
+    },
   };
+  return source;
 }
 
 /** The first frame of each of TorBox's HLS segments. */
@@ -318,6 +485,7 @@ async function hlsSource(src: string): Promise<Source> {
   return {
     starts: segments.map((s) => s.start),
     lanes: 1,
+    density: SPARSE,
     picture: async (i, signal) => {
       const frame = await fetchKeyframe(segments[i].url, signal);
       return frame ? decodeKeyframe(frame, WIDTH) : null;
@@ -343,7 +511,8 @@ export function parsePlaylist(text: string, base: string): { start: number; url:
 
 /**
  * Up to `count` places spread over `total`, ordered so each step halves the gaps: the middle, then the quarters,
- * then the eighths. However far the storyboard has got, it covers the whole bar.
+ * then the eighths. However far the storyboard has got, it covers the whole bar, so the first 120 of a dense
+ * storyboard are a sparse one.
  */
 export function storyboardOrder(total: number, count: number) {
   const picks: number[] = [];

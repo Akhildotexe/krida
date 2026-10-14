@@ -8,7 +8,7 @@
     "setup": "node scripts/setup.mjs",
     "build": "tsc -b && vite build",
     "build:vercel": "node scripts/vercel-build.mjs",
-    "lint": "oxlint src convex server api shared tests --max-warnings 62",
+    "lint": "oxlint src convex server api shared workers tests --max-warnings 62",
     "typecheck": "tsc -b && tsc -p convex/tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "preview": "vite preview",
     "test": "vitest run",

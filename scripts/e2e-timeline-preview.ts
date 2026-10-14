@@ -1,5 +1,5 @@
-// The picture above the timeline, read from the film's own file: the storyboard fills in from Play with each keyframe
-// asked for once, the picture at a time is the keyframe there (compared with the video's own frame), a spot already
+// The picture above the timeline, read from the film's own file: the storyboard fills in from Play through the frames
+// Worker (the QA app runs it under /frames-worker) with each keyframe asked for once, the picture at a time is the keyframe there (compared with the video's own frame), a spot already
 // seen asks for nothing, the browser never sees TorBox's file link, a card never shows blank, the card stays on a
 // phone's screen, and after a reload the pictures come from this device without asking the server. Uses the QA app's
 // one-minute test video (its stand-in TorBox serves the same picture as an MKV file).
@@ -15,10 +15,14 @@ const browser = await chromium.launch({ channel: "chrome" });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const { check, finish } = checks(page);
 const frames: string[] = [];
+const viaWorker: boolean[] = [];
 const seen: string[] = [];
 page.on("request", (r) => {
   seen.push(r.url());
-  if (r.url().includes("/api/frame?")) frames.push(new URL(r.url()).searchParams.get("cluster")!);
+  if (/\/(api|frames-worker)\/frame\?/.test(r.url())) {
+    frames.push(new URL(r.url()).searchParams.get("cluster")!);
+    viaWorker.push(r.url().includes("/frames-worker/frame?"));
+  }
 });
 await signIn(page, s.url, s.profiles[0]);
 const play = async () => {
@@ -46,6 +50,7 @@ const y = bar.y + bar.height / 2;
 const until = Date.now() + 15_000;
 while (new Set(frames).size < 8 && Date.now() < until) await page.waitForTimeout(200);
 check("the storyboard fills in from Play", new Set(frames).size >= 8, `${new Set(frames).size} keyframes`);
+check("pictures come through the frames Worker", viaWorker.length > 0 && viaWorker.every(Boolean), `${viaWorker.filter(Boolean).length} of ${viaWorker.length}`);
 
 const card = () => page.locator("canvas[aria-hidden]:not(.hidden)");
 const pixels = () => page.evaluate(() => {
@@ -149,5 +154,21 @@ await card().waitFor();
 const box = (await card().boundingBox())!;
 await page.screenshot({ path: `${out}/phone-start.png` });
 check("the card stays inside a phone's screen", box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
+
+// With the Worker down, pictures come from Krida's server instead (a fresh browser, so nothing is kept yet).
+const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const fallback = await fresh.newPage();
+await fallback.route("**/frames-worker/**", (route) => route.abort());
+const served: string[] = [];
+fallback.on("request", (r) => {
+  if (r.url().includes("/api/frame?")) served.push(new URL(r.url()).searchParams.get("cluster")!);
+});
+await signIn(fallback, s.url, s.profiles[0]);
+await fallback.goto(`${s.url}/title/movie/tt0816692`, { waitUntil: "domcontentloaded" });
+await fallback.getByRole("button", { name: "Play", exact: true }).first().click();
+await fallback.waitForURL(/\/watch\//);
+const fallbackUntil = Date.now() + 20_000;
+while (new Set(served).size < 8 && Date.now() < fallbackUntil) await fallback.waitForTimeout(200);
+check("with the Worker down, the storyboard comes from Krida's server", new Set(served).size >= 8, `${new Set(served).size} keyframes`);
 await browser.close();
 finish();

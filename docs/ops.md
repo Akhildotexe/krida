@@ -28,7 +28,23 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
 `MDBLIST_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`; for local dev put the same in
 `.env.local` (only `VITE_` variables reach the browser). `TORBOX_API_KEY` is in Vercel's Production env only, for
 `/api/frame` (the timeline's pictures, read from the film's own file): a preview trusts any Convex deployment's
-sessions (`server/session.ts`), so previews must not hold it, and fall back to TorBox's HLS for pictures.
+sessions (`server/session.ts`), so previews must not hold it, and fall back to TorBox's HLS for pictures. Vercel's
+Production env also holds `FRAMES_URL` and `FRAMES_SECRET` for the frames Worker (below); without them the player
+reads pictures through `/api/frame` at one every 90 s.
+
+## The frames Worker
+
+`workers/frames` (`krida-frames` on the owner's Cloudflare account, free plan) reads the timeline's keyframes out of
+TorBox, so a picture every 10 s costs Vercel nothing. Cloudflare doesn't bill bandwidth, and the free plan can't
+charge: past 100,000 requests a day it fails and the player falls back to `/api/frame`. Its secrets are
+`TORBOX_API_KEY` and `FRAMES_SECRET`, which must match Vercel's; `/api/frame-ticket` signs a day's ticket per file
+with it (`server/frameTicket.ts`) and the Worker checks it, so it never calls Convex.
+
+```sh
+cd workers/frames && npx -y wrangler@4 deploy                  # after changing it, or server/mkv.ts or server/torbox.ts
+npx -y wrangler@4 secret put FRAMES_SECRET    # from stdin; then the same value in Vercel Production, and redeploy
+npx -y wrangler@4 secret put TORBOX_API_KEY
+```
 
 ## Deploying
 

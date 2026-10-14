@@ -125,6 +125,12 @@ describe("storyboardOrder", () => {
     expect(new Set(order).size).toBe(100);
   });
 
+  test("the first places of a dense storyboard are a sparse one, spread over the whole bar", () => {
+    // A 166-minute film: 3,845 keyframes, 1,000 pictures at 10 s. The first 63 split the bar into 64 even parts.
+    const first = storyboardOrder(3845, 1000).slice(0, 63).sort((a, b) => a - b);
+    expect(first).toEqual(Array.from({ length: 63 }, (_, i) => Math.floor(((i + 1) / 64) * 3845)));
+  });
+
   test("covers a short title whole", () => {
     expect([...storyboardOrder(5, 100)].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
   });

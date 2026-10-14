@@ -20,6 +20,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `convex/` | Backend: profiles, rooms, stream pipeline (`engine.ts`, `sources.ts`, `http.ts`), Simkl (`simkl.ts`), Library, ratings, `sync.ts` |
 | `convex/functions.ts` | The only place mutations are built from |
 | `api/`, `server/` | Vercel functions for public data (search, ratings, artwork, rows, recommender); `api/` is one file per endpoint |
+| `workers/frames/` | The Cloudflare Worker that serves the timeline's keyframes (`docs/ops.md`) |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
 | `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
 | `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |

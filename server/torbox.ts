@@ -1,6 +1,6 @@
 /*
- * TorBox from Vercel, for reading a film's own file (server/mkv.ts). TorBox's file links carry the account key, so they
- * stay here: the browser gets keyframes, never a link.
+ * TorBox from Vercel and the frames Worker (workers/frames), for reading a film's own file (server/mkv.ts). TorBox's
+ * file links carry the account key, so they stay here: the browser gets keyframes, never a link.
  */
 import type { Read } from "./mkv.js";
 
@@ -41,27 +41,33 @@ async function findFile(size: number) {
   return null;
 }
 
+/** The file's download link, asked for again once it's an hour old. Null when the account doesn't have the file. */
+async function link(size: number) {
+  const known = links.get(size);
+  if (known && known.until > Date.now()) return known.url;
+  const file = await findFile(size);
+  if (!file) return null;
+  const url = String(await torbox(`/torrents/requestdl?token=${key()}&torrent_id=${file.torrentId}&file_id=${file.fileId}&zip_link=false&redirect=false`));
+  links.set(size, { url, until: Date.now() + LINK_MS });
+  return url;
+}
+
 /** Reads `from` to `to` (exclusive) of the file that is `size` bytes, or null when the account doesn't have it. */
 export async function fileReader(size: number): Promise<Read | null> {
-  let link = links.get(size);
-  if (!link || link.until < Date.now()) {
-    const file = await findFile(size);
-    if (!file) return null;
-    const url = String(await torbox(`/torrents/requestdl?token=${key()}&torrent_id=${file.torrentId}&file_id=${file.fileId}&zip_link=false&redirect=false`));
-    link = { url, until: Date.now() + LINK_MS };
-    links.set(size, link);
-  }
-  const url = link.url;
+  if (!(await link(size))) return null;
   return async (from, to) => {
     const end = Math.min(to, size) - 1;
     if (end < from) return new Uint8Array(0);
-    const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` } });
-    // Anything but the range asked for (a 200 would be the whole film) is stopped and refused.
-    if (res.status !== 206) {
+    // TorBox sometimes refuses a read once (a 400 on a link it just gave out); a fresh link a moment later works.
+    for (let attempt = 1; ; attempt++) {
+      const url = await link(size);
+      if (!url) throw new Error("The file left the account");
+      const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` } });
+      if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
+      // Anything but the range asked for (a 200 would be the whole film) is stopped and refused.
       await res.body?.cancel();
       links.delete(size);
-      throw new Error(`The file answered ${res.status}`);
+      if (attempt === 2) throw new Error(`The file answered ${res.status}`);
     }
-    return new Uint8Array(await res.arrayBuffer());
   };
 }

@@ -1,0 +1,40 @@
+/*
+ * The frames Worker: /api/frame on Cloudflare. It reads one keyframe of a film out of TorBox (server/mkv.ts,
+ * server/torbox.ts) for the timeline's preview. Cloudflare doesn't charge for bandwidth and Vercel's free plan pauses
+ * the site past 10 GB a month, so a picture every 10 s comes from here; /api/frame stays as the fallback.
+ *
+ * GET /frame?size&cluster&relative&track&expires&ticket. The ticket comes from /api/frame-ticket, which checks the
+ * session; the Worker checks only the ticket (server/frameTicket.ts), so it never calls Convex.
+ * Secrets: TORBOX_API_KEY (read by server/torbox.ts through process.env) and FRAMES_SECRET. Deploy: docs/ops.md.
+ */
+import { checkTicket } from "../../server/frameTicket.js";
+import { BadRequest, keyframePlace } from "../../server/http.js";
+import { readKeyframe } from "../../server/mkv.js";
+import { fileReader } from "../../server/torbox.js";
+
+export type Env = { FRAMES_SECRET: string };
+
+// Any page may ask: the ticket is what lets it in, and the answer is the same bytes for everyone with one.
+const CORS = { "Access-Control-Allow-Origin": "*" };
+const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { ...CORS, "Cache-Control": "no-store" } });
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method !== "GET") return fail(405, "Method not allowed");
+    if (!url.pathname.endsWith("/frame")) return fail(404, "Not found");
+    try {
+      const { size, cluster, relative, track } = keyframePlace(url.searchParams);
+      const ok = await checkTicket(env.FRAMES_SECRET, size, Number(url.searchParams.get("expires")), url.searchParams.get("ticket") ?? "");
+      if (!ok) return fail(401, "Ask /api/frame-ticket for a ticket");
+      const read = await fileReader(size);
+      const frame = read ? await readKeyframe(read, cluster, relative, track) : null;
+      if (!frame) return fail(404, "No keyframe there");
+      return new Response(frame.buffer as ArrayBuffer, { headers: { ...CORS, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=86400" } });
+    } catch (error) {
+      if (error instanceof BadRequest) return fail(400, error.message);
+      console.error(JSON.stringify({ message: "frame failed", path: url.pathname, error: String(error) }));
+      return fail(502, "Couldn't read the file. Try again in a moment.");
+    }
+  },
+};

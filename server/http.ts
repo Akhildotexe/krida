@@ -71,3 +71,15 @@ export function imdbIds(params: URLSearchParams, name: string, max: number) {
   if (ids.length > max) throw new BadRequest(`At most ${max} ids`);
   return ids.sort();
 }
+
+const whole = (s: string | null, min = 0) => (s !== null && /^-?\d+$/.test(s) && Number.isSafeInteger(Number(s)) && Number(s) >= min ? Number(s) : null);
+
+/** Where one keyframe of a film is (from its index, server/mkv.ts), for /api/frame and the frames Worker. */
+export function keyframePlace(params: URLSearchParams) {
+  const size = whole(params.get("size"), 1);
+  const cluster = whole(params.get("cluster"));
+  const relative = whole(params.get("relative"), -1);
+  const track = whole(params.get("track"), 1);
+  if (size === null || cluster === null || relative === null || track === null || cluster >= size) throw new BadRequest("Malformed keyframe");
+  return { size, cluster, relative, track };
+}

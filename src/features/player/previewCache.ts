@@ -1,8 +1,9 @@
 // The timeline's pictures, kept on this device per file as small JPEGs (about 10 KB each), so a film watched before
-// has them from its first second and asks Krida's server for nothing. The 30 files used last are kept.
+// has them from its first second and asks for nothing. A film at one picture every 10 s is about 12 MB, an episode
+// about 3 MB; the 20 files used last are kept.
 
 const DB = "krida-previews";
-const KEEP_FILES = 30;
+const KEEP_FILES = 20;
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -40,19 +41,23 @@ export async function keptPictures(file: number): Promise<Map<number, Blob>> {
   return kept;
 }
 
-/** Keeps one picture of a file. */
-export async function keepPicture(file: number, index: number, bitmap: ImageBitmap) {
-  const db = await open();
-  if (!db) return;
+/** A picture as a small JPEG, the way it's kept here and in memory. */
+export async function toJpeg(bitmap: ImageBitmap) {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
-  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.75 });
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.75 });
+}
+
+/** Keeps one picture of a file. */
+export async function keepPicture(file: number, index: number, blob: Blob) {
+  const db = await open();
+  if (!db) return;
   const tx = db.transaction(["frames", "files"], "readwrite");
   tx.objectStore("frames").put(blob, [file, index]);
   tx.objectStore("files").put(Date.now(), file);
 }
 
-/** Lets go of the files used longest ago, past the newest 30. */
+/** Lets go of the files used longest ago, past the newest 20. */
 async function prune(db: IDBDatabase) {
   const tx = db.transaction(["frames", "files"], "readwrite");
   const files = tx.objectStore("files");

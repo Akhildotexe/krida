@@ -1,0 +1,49 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { fileReader } from "../server/torbox";
+
+const API = "https://torbox.test/v1/api";
+
+/** An account with one file of `size` bytes. Each read of it answers the next status in `answers`, then 206. */
+function account(size: number, answers: number[]) {
+  const links: string[] = [];
+  const reads: string[] = [];
+  vi.stubEnv("TORBOX_API_KEY", "key");
+  vi.stubEnv("TORBOX_API_URL", API);
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const url = String(input);
+    if (url.startsWith(`${API}/torrents/mylist`)) return Response.json({ success: true, data: [{ id: 7, files: [{ id: 3, size }] }] });
+    if (url.startsWith(`${API}/torrents/requestdl`)) {
+      links.push(`https://cdn.test/file/${links.length + 1}`);
+      return Response.json({ success: true, data: links.at(-1) });
+    }
+    reads.push(url);
+    const status = answers.shift() ?? 206;
+    return status === 206 ? new Response(Uint8Array.from([1, 2, 3]), { status }) : new Response("no", { status });
+  }));
+  return { links, reads };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+test("a refused read is tried once more with a fresh link", async () => {
+  const { links, reads } = account(5_000_000_001, [400]);
+  const read = (await fileReader(5_000_000_001))!;
+  expect([...(await read(0, 3))]).toEqual([1, 2, 3]);
+  expect(reads).toEqual(["https://cdn.test/file/1", "https://cdn.test/file/2"]);
+  expect(links).toEqual(["https://cdn.test/file/1", "https://cdn.test/file/2"]);
+});
+
+test("two refusals in a row fail the read", async () => {
+  const { reads } = account(5_000_000_002, [400, 403]);
+  const read = (await fileReader(5_000_000_002))!;
+  await expect(read(0, 3)).rejects.toThrow("The file answered 403");
+  expect(reads).toEqual(["https://cdn.test/file/1", "https://cdn.test/file/2"]);
+});
+
+test("a file the account doesn't have has no reader", async () => {
+  account(5_000_000_003, []);
+  expect(await fileReader(5_000_000_004)).toBe(null);
+});

@@ -20,5 +20,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["api", "server", "shared"]
+  "include": ["api", "server", "shared", "workers"]
 }

@@ -42,12 +42,20 @@ async function get<T>(path: string, params: Params = {}, { signed = false } = {}
 /** Where a film's keyframes are, read from its own file's index, or null when it has none (server/mkv.ts). */
 export const keyframeIndex = (size: number) => get<KeyframeIndex | null>("frames", { size }, { signed: true });
 
-/** One keyframe of a film, compressed, at a place from its index. */
-export async function keyframe(size: number, [, cluster, relative]: KeyframeIndex["points"][number], track: number, signal: AbortSignal) {
-  const url = new URL("/api/frame", location.origin);
-  for (const [k, v] of Object.entries({ size, cluster, relative, track })) url.searchParams.set(k, String(v));
-  const res = await fetch(url, { headers: sessionHeaders(), signal });
-  if (!res.ok) throw new ApiError(`Krida's server answered ${res.status}`);
+/** Where the frames Worker is and a day's ticket to read this film there, or null where it isn't set up. */
+export const frameTicket = (size: number) => get<FramesWorker | null>("frame-ticket", { size }, { signed: true });
+export type FramesWorker = { url: string; expires: number; ticket: string };
+
+/**
+ * One keyframe of a film, compressed, at a place from its index: from the frames Worker when there's a ticket, else
+ * from /api/frame.
+ */
+export async function keyframe(size: number, [, cluster, relative]: KeyframeIndex["points"][number], track: number, signal: AbortSignal, worker?: FramesWorker) {
+  const url = new URL(worker ? `${worker.url}/frame` : "/api/frame", location.origin);
+  const params = { size, cluster, relative, track, ...(worker && { expires: worker.expires, ticket: worker.ticket }) };
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+  const res = await fetch(url, { headers: worker ? {} : sessionHeaders(), signal });
+  if (!res.ok) throw new ApiError(`${worker ? "The frames Worker" : "Krida's server"} answered ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
