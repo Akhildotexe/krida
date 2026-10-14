@@ -129,11 +129,20 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await player.getByRole("button", { name: /^Pause/ }).click();
     await at_(30);
     await capture(watching, "player");
-    // Pointing at the timeline shows the time there and, once it loads, the picture at that time.
+    // Pointing at the timeline shows the time there and, once it loads, the picture at that time. A nearby
+    // picture can show first, so the capture waits for the card to stop changing.
     const seekBar = (await player.getByRole("slider", { name: "Seek" }).boundingBox())!;
     await player.mouse.move(seekBar.x + seekBar.width * 0.75, seekBar.y + seekBar.height / 2);
     await player.getByText("0:45", { exact: true }).waitFor();
     await player.locator("canvas[aria-hidden]:not(.hidden)").waitFor({ timeout: 5_000 }).catch(() => {});
+    await player.waitForFunction(() => {
+      const c = document.querySelector<HTMLCanvasElement>("canvas[aria-hidden]:not(.hidden)");
+      const w = window as unknown as { cardSeen?: string; cardSame?: number };
+      const now = c?.toDataURL() ?? "";
+      w.cardSame = now === w.cardSeen ? (w.cardSame ?? 0) + 1 : 0;
+      w.cardSeen = now;
+      return w.cardSame >= 3;
+    }, null, { polling: 200, timeout: 10_000 });
     await capture(watching, "player-timeline-preview");
     await player.mouse.move(720, 300);
     await player.getByRole("button", { name: "Change source" }).click();
