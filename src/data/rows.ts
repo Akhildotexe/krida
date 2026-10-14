@@ -1,10 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { feedbackRowOf, listRowOf, progressRowOf, simklRowOf, viewingRowOf, type OwnRows } from "../../convex/lib/libraryViews";
 import { scoreOf } from "../../convex/lib/ratings";
 import { hiddenBy } from "../../convex/lib/unwatched";
 import type { History } from "../../shared/taste";
-import { useTables, type Tables } from "./sync";
+import { useSyncStore, useTables, type Tables } from "./sync";
 
 /*
  * What the Library's old queries answered, built from this profile's synced tables with the same rules: the Simkl
@@ -97,14 +97,32 @@ export function useMyList() {
   return useMemo(() => (library ? [...library].sort((a, b) => b.addedAt - a.addedAt) : undefined), [library]);
 }
 
-/** How far into a movie you are (its latest play), for its card's progress bar. */
+/**
+ * How far into a movie you are (its latest play), for its card's progress bar. A card redraws only when its own
+ * bar changes, and every card reads one index of latest plays, built once per change to the progress table.
+ */
 export function useMovieProgress(id: string, type: "movie" | "series") {
-  const progress = useTables()?.progress;
-  return useMemo(() => {
-    if (type !== "movie" || !progress) return undefined;
-    const latest = progress.filter((p) => p.media.imdbId === id).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    return latest && !latest.finished ? latest.position / Math.max(1, latest.duration) : undefined;
-  }, [progress, id, type]);
+  const store = useSyncStore();
+  return useSyncExternalStore(store.subscribe, () => {
+    const progress = type === "movie" ? store.tables()?.progress : undefined;
+    return progress && movieShares(progress).get(id);
+  });
+}
+
+const latestShares = new WeakMap<Tables["progress"], Map<string, number | undefined>>();
+/** Each movie's share watched in its latest play (undefined once finished), by IMDb id. */
+export function movieShares(progress: Tables["progress"]) {
+  let shares = latestShares.get(progress);
+  if (!shares) {
+    const latest = new Map<string, Tables["progress"][number]>();
+    for (const p of progress) {
+      const seen = latest.get(p.media.imdbId);
+      if (!seen || p.updatedAt > seen.updatedAt) latest.set(p.media.imdbId, p);
+    }
+    shares = new Map([...latest].map(([id, p]) => [id, p.finished ? undefined : p.position / Math.max(1, p.duration)]));
+    latestShares.set(progress, shares);
+  }
+  return shares;
 }
 
 /** What the recommender learns from (shared/taste.ts), with "I didn't watch this" taken out. */

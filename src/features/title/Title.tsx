@@ -128,8 +128,9 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   // While the party is picking, this page puts things on its table.
   const room = usePartyRoom();
   const suggest = useSuggest();
-  const now = useNow();
   const picking = party?.status === "idle";
+  // Only who's still here while picking needs the time; outside that, ticking would redraw the page every 5 s.
+  const now = useNow(picking ? 5000 : null);
   const suggestedIds = new Set(room?.suggestions.map((s) => s.media.videoId));
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
