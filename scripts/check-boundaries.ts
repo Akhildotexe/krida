@@ -6,7 +6,9 @@
 // - shared code (src/ui/, src/data/) never imports a feature;
 // - shared/ and convex/lib/ never import React, the web app or Vercel code, so other platforms can reuse them;
 // - only the Simkl outbox (convex/lib/simklOutbox.ts) builds a /sync/history/remove request, which deletes a title with
-//   every play: built from partial data elsewhere, it wiped real history three times (080d1e6, 450dbdd, 1cda4f7).
+//   every play: built from partial data elsewhere, it wiped real history three times (080d1e6, 450dbdd, 1cda4f7);
+// - a page loaded after start-up (a feature's page.ts) is imported nowhere else;
+// - icons use only the weights the build keeps (regular, bold, fill).
 // --fix rewrites a deep import of another feature to its index.ts, then rebuilds every feature's index.ts from what
 // the rest of the app imports from it.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -130,6 +132,30 @@ for (const file of [...walk("convex"), ...walk("src"), ...walk("server"), ...wal
   const code = source.replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm, "$1");
   if (code.includes("/sync/history/remove"))
     problems.push(`${rel(file)} builds a /sync/history/remove request. Queue the change with enqueue() from convex/lib/simklOutbox.ts, the one place that decides what Simkl may delete.`);
+}
+
+// A page loaded after start-up (a feature's page.ts) is only imported there: one static import puts it back in the first load.
+const STATIC = /(?:\bfrom\s*|\bimport\s+)["']([^"']+)["']/g;
+const lazyPages = new Map<string, string>();
+for (const page of walk("src/features").filter((p) => p.endsWith(`${sep}page.ts`)))
+  for (const [, spec] of readFileSync(page, "utf8").matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)) {
+    const target = resolveImport(page, spec);
+    if (target) lazyPages.set(target, rel(page));
+  }
+for (const file of [resolve("src/main.tsx"), ...walk("src")])
+  for (const [, spec] of readFileSync(file, "utf8").matchAll(STATIC)) {
+    const target = spec.startsWith(".") ? resolveImport(file, spec) : undefined;
+    if (target && lazyPages.has(target))
+      problems.push(`${rel(file)} imports ${rel(target)}, which loads after start-up through ${lazyPages.get(target)}. Import what it needs from another file instead.`);
+  }
+
+// The build keeps only these icon weights (iconWeights in vite.config.ts); any other draws an empty icon.
+for (const file of walk("src")) {
+  const source = readFileSync(file, "utf8");
+  if (!source.includes("@phosphor-icons/react")) continue;
+  const weight = /["'](thin|light|duotone)["']/.exec(source)?.[1];
+  if (weight)
+    problems.push(`${rel(file)} uses the "${weight}" icon weight, which the build drops. Use regular, bold or fill, or add it to ICON_WEIGHTS in vite.config.ts.`);
 }
 
 if (rewritten) console.log(`Rewrote ${rewritten} imports to go through a feature's index.ts.`);

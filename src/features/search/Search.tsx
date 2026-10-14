@@ -25,7 +25,7 @@ type Filter = "all" | "movie" | "series";
 // Messages about the search sit under the field, centred on it rather than on the page.
 const UNDER_FIELD = "max-w-3xl";
 
-export function Search() {
+export function SearchPage() {
   const [params, setParams] = useSearchParams();
   // Genre links from before tags (?genre=Comedy) read as the same tag.
   const urlQuery = params.get("q") ?? params.get("genre")?.toLowerCase() ?? "";

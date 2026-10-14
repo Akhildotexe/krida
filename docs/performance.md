@@ -45,6 +45,14 @@
   build their options only once their trigger is reached for (`watchStatus.tsx`); Home had 600 hidden buttons.
 - Switching pages has no fade: one over the whole page composites every glass surface on it per frame and
   dropped frames on each switch. The dock never changes shape on scroll or navigation; the lens is the motion.
+- The first load is Home and the shell. Title, Search, Library and Settings are their own chunks (`lazyPage` in
+  `src/ui/lazyPage.ts`, one `page.ts` per feature) that download once the browser is idle after start-up, so
+  opening one is still instant. A feature's `index.ts` re-exports its page from `page.ts`, never from the page's
+  file: a static import of the page file anywhere puts it back in the first load. The player stays out until Play.
+- Icons keep only the weights Krida draws (regular, bold, fill; `iconWeights` in `vite.config.ts`). Phosphor ships
+  six per icon, which was 167 KB of the first load. `scripts/check-boundaries.ts` fails on any other weight.
+- Hashed files under `/assets/` are cached for a year (`vercel.json`); only `index.html` is checked on each visit.
+  Before, every visit re-checked the whole bundle with Vercel before it could run.
 - `scripts/perf.mjs` times cold loads and interactions in Chrome against a production build (dev backend, a
   disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
   or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.

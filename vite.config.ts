@@ -39,7 +39,32 @@ function vercelFunctions(): Plugin {
   };
 }
 
+/** The icon weights Krida draws. `scripts/check-boundaries.ts` fails on any other. */
+const ICON_WEIGHTS = ["regular", "bold", "fill"];
+
+/**
+ * Every Phosphor icon carries all six of its weights, and the 128 icons Krida uses came to 167 KB of the first
+ * load. Only the weights drawn are kept. If Phosphor's files change shape, the build stops instead of quietly
+ * keeping all six.
+ */
+function iconWeights(): Plugin {
+  return {
+    name: "krida-icon-weights",
+    transform(code, id) {
+      if (!/@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][^\\/]+\.es\.js$/.test(id)) return;
+      const open = code.indexOf("new Map([");
+      const close = code.lastIndexOf("\n]);");
+      const entries = code.slice(open + "new Map([".length, close).split(/,(?=\n {2}\[\n {4}")/);
+      const names = entries.map((entry) => /^\n {2}\[\n {4}"(\w+)",/.exec(entry)?.[1]);
+      if (open < 0 || close < 0 || names.length !== 6 || ICON_WEIGHTS.some((w) => !names.includes(w)))
+        throw new Error(`krida-icon-weights: unexpected Phosphor icon file ${id}`);
+      const kept = entries.filter((_, i) => ICON_WEIGHTS.includes(names[i]!));
+      return { code: code.slice(0, open + "new Map([".length) + kept.join(",") + code.slice(close), map: null };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), vercelFunctions()],
+  plugins: [react(), tailwindcss(), vercelFunctions(), iconWeights()],
   server: { port: Number(process.env.PORT) || 5173, strictPort: true },
 });

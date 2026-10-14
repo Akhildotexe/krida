@@ -25,6 +25,7 @@ import { BottomEdge, BottomNav, NavDock, TopNav } from "./app/nav";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { useMedia } from "./ui/media";
 import { Spinner } from "./ui/ui";
+import { reloadOntoNewBuild } from "./ui/lazyPage";
 import { CONVEX_URL } from "./data/backend";
 import { warmPlace } from "./data/prefetch";
 import { keptPlace } from "./app/places";
@@ -32,20 +33,6 @@ import { Pages } from "./app/Pages";
 
 // The player (and hls.js) loads only when someone starts watching.
 const Watch = lazy(() => import("./features/player").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
-
-/**
- * A tab opened before a deploy still asks for the old build's chunks, which are gone, so the import
- * fails and the page goes blank. Reload onto the new build instead, at most once a minute so a real
- * outage can't loop.
- */
-function reloadOntoNewBuild(error: unknown): Promise<never> {
-  const key = "krida:reloaded-for-build";
-  if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 60_000) throw error;
-  sessionStorage.setItem(key, String(Date.now()));
-  location.reload();
-  // Keep showing the loading screen until the reload takes over.
-  return new Promise(() => {});
-}
 
 const convex = new ConvexReactClient(CONVEX_URL);
 unlockAudioOnFirstGesture();

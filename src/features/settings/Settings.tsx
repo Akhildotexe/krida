@@ -30,7 +30,7 @@ const AUTO_SETTINGS = [
   { key: "autoNext", label: "Play next episode", hint: "Starts the next one 10 seconds into the credits." },
 ] as const;
 
-export function Settings() {
+export function SettingsPage() {
   const { token, me } = useAuthed();
   const { signOut } = useSession();
   const update = useUpdateProfile();

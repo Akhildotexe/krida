@@ -66,7 +66,7 @@ function useWide() {
   }, () => wide().matches);
 }
 
-export function Library() {
+export function LibraryPage() {
   const { token, me } = useAuthed();
   // Opening the Library shows what it last held while the live list loads.
   const data = useStored("library:overview", { token, separateStatuses: true }, useOverview());

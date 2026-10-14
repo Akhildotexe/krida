@@ -69,6 +69,7 @@ reads the database.
 | Muted trailers on Home (behind the banner; a poster you rest on widens into its own) | `src/features/trailers/ambientTrailer.tsx`, `src/features/trailers/expandingPoster.tsx`, `src/features/trailers/trailerPlayer.ts` (IMDb files, shared YouTube players), `src/features/trailers/trailerSources.ts`, `server/trailers.ts` + `shared/imdb.ts`, `src/features/trailers/warmRow.ts`, `src/features/trailers/ambient.ts`, Settings → Play trailers on Home |
 | Nav (glass dock of icons with tooltips on wide screens, labelled tab bar on phones, back + wordmark on top) | `src/app/nav.tsx`, `src/ui/dockTip.tsx`, `src/features/search/components/NavSearch.tsx` (search inside the dock), `src/ui/lens.tsx` (the sliding lens) |
 | Pages kept between visits (Home and Library stay mounted, hidden with `<Activity>`) | `src/app/Pages.tsx`, `src/app/places.ts` |
+| Pages loaded after start-up (Title, Search, Library, Settings) | `src/ui/lazyPage.ts`, `src/features/<name>/page.ts` |
 | Shared UI | `src/ui/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
 | Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/ui/refraction.ts`; Settings → Solid surfaces in `src/ui/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/ui/sound.ts`. The accent is white, not a hue. (Pricing a glass change: `docs/performance.md`.) |
 

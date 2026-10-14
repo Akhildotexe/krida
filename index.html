@@ -10,6 +10,9 @@
     <title>Krida</title>
     <!-- Trailers on Home: YouTube's player API, and Cinemeta for titles whose row doesn't carry a trailer. The
          players themselves can't use these connections (a cross-site frame gets its own); a warm player does that. -->
+    <!-- Most artwork comes from metahub, the rest mostly from TMDB: their connections are ready before the first row arrives. -->
+    <link rel="preconnect" href="https://images.metahub.space" />
+    <link rel="preconnect" href="https://image.tmdb.org" />
     <link rel="preconnect" href="https://www.youtube.com" />
     <link rel="preconnect" href="https://v3-cinemeta.strem.io" crossorigin />
   </head>

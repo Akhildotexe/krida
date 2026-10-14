@@ -29,7 +29,7 @@ import { Episodes } from "./titleEpisodes";
 import { MoreLikeThis } from "./moreLikeThis";
 import { lookupOf } from "./lookup";
 
-export function Title() {
+export function TitlePage() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
   const valid = (type === "movie" || type === "series") && !!id;
   const meta = useAsync(valid ? `meta:${type}:${id}` : null, () => getMeta(type!, id!));

@@ -1,4 +1,4 @@
-import { Activity, useState, type ReactNode } from "react";
+import { Activity, Suspense, useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
 import { keptPlace } from "./places";
 import { Home } from "../features/home";
@@ -18,12 +18,21 @@ export function Pages() {
   const [visited, setVisited] = useState<string[]>([]);
   if (kept && !visited.includes(kept)) setVisited([...visited, kept]);
   const keep = (id: string, page: ReactNode) =>
-    visited.includes(id) && <Activity mode={kept === id ? "visible" : "hidden"}>{page}</Activity>;
+    visited.includes(id) && (
+      <Activity mode={kept === id ? "visible" : "hidden"}>
+        <Suspense>{page}</Suspense>
+      </Activity>
+    );
+  // Pages other than Home load their code after start-up (lazyPage); one opened first draws once it arrives.
   return (
     <>
       {keep("home", <Home />)}
       {keep("library", <Library />)}
-      {!kept && <Outlet />}
+      {!kept && (
+        <Suspense>
+          <Outlet />
+        </Suspense>
+      )}
     </>
   );
 }

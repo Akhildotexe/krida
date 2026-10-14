@@ -2,4 +2,4 @@
 export { SearchDraftProvider } from "./components/draft";
 export { NavSearch } from "./components/NavSearch";
 export { useSearchShortcut } from "./components/shortcut";
-export { Search } from "./Search";
+export { Search } from "./page";
