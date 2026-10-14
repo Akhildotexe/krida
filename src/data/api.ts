@@ -70,7 +70,9 @@ export async function keyframe(size: number, [, cluster, relative]: KeyframeInde
   // An error's body isn't needed: let the connection go now, not when the timeout fires.
   if (!res.ok) await res.body?.cancel();
   if (res.status === 429) throw new SlowDown(Number(res.headers.get("retry-after")) || 10);
-  if (res.status === 404 || res.status === 502 || res.status === 504) throw new FileError(`TorBox couldn't give that keyframe (${res.status})`);
+  // The Worker marks what's about the file; anything else from it is the Worker failing.
+  const aboutFile = !worker || res.headers.get("x-frames-error") === "file";
+  if (aboutFile && (res.status === 404 || res.status === 502 || res.status === 504)) throw new FileError(`TorBox couldn't give that keyframe (${res.status})`);
   if (!res.ok) throw new ApiError(`${worker ? "The frames Worker" : "Krida's server"} answered ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }

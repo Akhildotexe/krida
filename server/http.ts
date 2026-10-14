@@ -6,6 +6,9 @@ import { isImdbId, isTitleId } from "../shared/ids.js";
 
 export class BadRequest extends Error {}
 export class Unauthorized extends Error {}
+/** The service behind an endpoint failed or refused (not this code): a 502 that says so. */
+export class UpstreamError extends Error {}
+
 /** The service behind an endpoint asked to slow down (a 429). Answered as a 429 with its wait, never retried here. */
 export class SlowDown extends Error {
   readonly seconds: number;

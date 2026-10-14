@@ -58,3 +58,19 @@ test("a 429 asks the caller to slow down, without a new link or another read", a
   expect(reads).toEqual(["https://cdn.test/file/1"]);
   expect(links).toEqual(["https://cdn.test/file/1"]);
 });
+
+test("TorBox's API asking to slow down, when finding the file or its link, is a slow-down too", async () => {
+  for (const [size, limited] of [[5_000_000_006, "mylist"], [5_000_000_007, "requestdl"]] as const) {
+    vi.stubEnv("TORBOX_API_KEY", "key");
+    vi.stubEnv("TORBOX_API_URL", API);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes(`/torrents/${limited}`)) return new Response("slow down", { status: 429, headers: { "Retry-After": "60" } });
+      if (url.includes("/torrents/mylist")) return Response.json({ success: true, data: [{ id: 7, files: [{ id: 3, size }] }] });
+      return Response.json({ success: true, data: "https://cdn.test/file/1" });
+    }));
+    const error = await fileReader(size).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SlowDown);
+    expect((error as SlowDown).seconds).toBe(60);
+  }
+});

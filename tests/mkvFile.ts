@@ -1,7 +1,7 @@
 // A small Matroska file for tests: built byte by byte, so it needs no ffmpeg (tests/mkv.test.ts, tests/framesWorker.test.ts).
 
 /** An EBML element: its id's bytes, an 8-byte size, then the data. */
-function el(id: number, data: number[] | Uint8Array): number[] {
+export function el(id: number, data: number[] | Uint8Array): number[] {
   const idBytes: number[] = [];
   for (let v = id; v > 0; v = Math.floor(v / 256)) idBytes.unshift(v % 256);
   const size = [0x01, 0, 0, 0, 0, 0, 0, 0];
@@ -11,7 +11,7 @@ function el(id: number, data: number[] | Uint8Array): number[] {
 const uint = (id: number, v: number, bytes = 4) => el(id, Array.from({ length: bytes }, (_, i) => Math.floor(v / 256 ** (bytes - 1 - i)) % 256));
 const text = (id: number, s: string) => el(id, [...new TextEncoder().encode(s)]);
 /** A SimpleBlock on track 1: track number, a 16-bit time, flags, then the frame. */
-const block = (key: boolean, frame: number[]) => el(0xa3, [0x81, 0, 0, key ? 0x80 : 0, ...frame]);
+export const block = (key: boolean, frame: number[]) => el(0xa3, [0x81, 0, 0, key ? 0x80 : 0, ...frame]);
 
 export const avcC = [1, 0x64, 0x00, 0x28, 0xff, 0xe1, 0, 4, 0x67, 0x64, 0x00, 0x28, 1, 0, 2, 0x68, 0xee];
 export const keyA = Array.from({ length: 700 }, (_, i) => i % 251);

@@ -2,7 +2,7 @@
  * TorBox from Vercel and the frames Worker (workers/frames), for reading a film's own file (server/mkv.ts). TorBox's
  * file links carry the account key, so they stay here: the browser gets keyframes, never a link.
  */
-import { SlowDown } from "./http.js";
+import { SlowDown, UpstreamError } from "./http.js";
 import type { Read } from "./mkv.js";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -17,8 +17,12 @@ function key() {
 
 async function torbox(path: string) {
   const res = await fetch(`${api()}${path}`, { headers: { authorization: `Bearer ${key()}` } });
+  if (res.status === 429) {
+    await res.body?.cancel();
+    throw new SlowDown(Number(res.headers.get("retry-after")) || 10);
+  }
   const body = (await res.json().catch(() => null)) as { success?: boolean; data?: unknown } | null;
-  if (!res.ok || !body?.success) throw new Error(`TorBox answered ${res.status}`);
+  if (!res.ok || !body?.success) throw new UpstreamError(`TorBox answered ${res.status}`);
   return body.data;
 }
 
@@ -68,7 +72,7 @@ export async function fileReader(size: number): Promise<Read | null> {
     // TorBox sometimes refuses a read once (a 400 on a link it just gave out); a fresh link a moment later works.
     for (let attempt = 1; ; attempt++) {
       const url = await link(size);
-      if (!url) throw new Error("The file left the account");
+      if (!url) throw new UpstreamError("The file left the account");
       const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` }, signal: AbortSignal.timeout(READ_MS) });
       if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
       // Too many reads: the link is fine, so it's neither refreshed nor tried again. The browser waits and slows down.
@@ -79,7 +83,7 @@ export async function fileReader(size: number): Promise<Read | null> {
       // Anything but the range asked for (a 200 would be the whole film) is stopped and refused.
       await res.body?.cancel();
       links.delete(size);
-      if (attempt === 2) throw new Error(`The file answered ${res.status}`);
+      if (attempt === 2) throw new UpstreamError(`The file answered ${res.status}`);
     }
   };
 }

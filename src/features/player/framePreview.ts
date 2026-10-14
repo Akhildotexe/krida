@@ -108,7 +108,10 @@ export class FramePreview {
 
   /** Show the picture at `t`: the nearest one kept at once, the exact one as soon as it comes. */
   show(t: number) {
-    if (this.target === null) this.hoverSince = performance.now();
+    if (this.target === null) {
+      this.hoverSince = performance.now();
+      this.pointerFailed.clear();
+    }
     this.target = t;
     if (!this.source) {
       void this.start();
@@ -219,10 +222,11 @@ export class FramePreview {
    */
   private pump() {
     const source = this.source;
-    if (this.target === null || !source || !this.decodes() || this.pointed || this.quiet()) return;
+    if (this.target === null || !source || !this.decodes() || this.pointed) return;
     const cheap = source.density === DENSE;
     if (!cheap && this.sparsePointers >= SPARSE.most) return;
-    const wait = (cheap ? this.hoverSince : this.pointedAt.since) + REST_MS - performance.now();
+    // After TorBox's slow-down it tries again by itself, so a pointer resting there gets its picture.
+    const wait = Math.max(this.quietUntil, (cheap ? this.hoverSince : this.pointedAt.since) + REST_MS) - performance.now();
     if (wait > 0) {
       this.restTimer ||= window.setTimeout(() => {
         this.restTimer = 0;
@@ -246,8 +250,9 @@ export class FramePreview {
     this.pointed = null;
     if (frame) this.keep(this.board, index, frame);
     // A failed one isn't asked for again while the pointer stays, or a pointer resting on it would ask forever. One
-    // TorBox wouldn't give yet is asked for on the next look after the wait.
-    else if (!this.quiet()) this.pointerFailed.add(index);
+    // TorBox wouldn't give yet is asked for again after the wait, and one that failed after the pointer left, on its
+    // next visit.
+    else if (!this.quiet() && this.target !== null) this.pointerFailed.add(index);
     this.pump();
   }
 

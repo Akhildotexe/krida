@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { readIndex, readKeyframe, type Read } from "../server/mkv";
 import { codecFromRecord } from "../src/features/player/keyframes";
-import { avcC, file, keyA, keyB } from "./mkvFile";
+import { avcC, block, el, file, keyA, keyB } from "./mkvFile";
 
 const reader = (bytes: Uint8Array) => {
   const reads: [number, number][] = [];
@@ -57,6 +57,15 @@ describe("readKeyframe", () => {
     // A made-up place 10 GB into the cluster: two small reads, no keyframe.
     expect(await readKeyframe(read, cluster, 10_000_000_000, 1)).toBe(null);
     expect(reads.map(([from, to]) => to - from)).toEqual([12, 512 * 1024, 512 * 1024]);
+  });
+
+  test("reads a keyframe more than 1 MB into its cluster from where it is", async () => {
+    // A cluster with 1.2 MB of padding (a Void element), then the keyframe; the cue says where the keyframe is.
+    const padding = el(0xec, new Uint8Array(1_200_000));
+    const bytes = Uint8Array.from(el(0x1f43b675, [...padding, ...block(true, keyA)]));
+    const { read, reads } = reader(bytes);
+    expect([...(await readKeyframe(read, 0, padding.length, 1))!]).toEqual(keyA);
+    expect(reads.map(([from, to]) => [from, to - from])).toEqual([[0, 12], [12 + padding.length, 512 * 1024]]);
   });
 
   test("refuses a place that isn't a cluster", async () => {

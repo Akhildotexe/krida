@@ -60,7 +60,7 @@ describe("the frames Worker", () => {
     const res = await ask({ size, cluster, relative, track: 1, ...(await signTicket("secret", size)) });
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("30");
-    expect(res.headers.get("access-control-expose-headers")).toBe("Retry-After");
+    expect(res.headers.get("access-control-expose-headers")).toBe("Retry-After, X-Frames-Error");
   });
 
   test("a stretch of the file TorBox is too slow to serve is a 504, not a failing Worker", async () => {
@@ -74,6 +74,22 @@ describe("the frames Worker", () => {
     const res = await ask({ size, cluster, relative, track: 1, ...(await signTicket("secret", size)) });
     expect(res.status).toBe(504);
     expect(await res.json()).toEqual({ error: "TorBox took too long. Try again in a moment." });
+  });
+
+  test("TorBox refusing the file is marked as about the file; the Worker's own failure isn't", async () => {
+    const [, cluster, relative] = await place();
+    const ticket = await signTicket("secret", size);
+    torbox.mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.startsWith(`${API}/torrents/mylist`)) return Response.json({ success: true, data: [{ id: 1, files: [{ id: 1, size }] }] });
+      if (url.startsWith(`${API}/torrents/requestdl`)) return Response.json({ success: true, data: "https://cdn.test/file" });
+      return new Response("no", { status: 400 });
+    });
+    const refused = await ask({ size, cluster, relative, track: 1, ...ticket });
+    expect([refused.status, refused.headers.get("x-frames-error")]).toEqual([502, "file"]);
+    // A Worker deployed without FRAMES_SECRET.
+    const broken = await worker.fetch(new Request(`https://frames.test/frame?${new URLSearchParams({ size: String(size), cluster: String(cluster), relative: String(relative), track: "1", expires: String(ticket.expires), ticket: ticket.ticket })}`), {} as typeof env);
+    expect([broken.status, broken.headers.get("x-frames-error")]).toEqual([500, null]);
   });
 
   test("a malformed place is a bad request, and only GET /frame is answered", async () => {
