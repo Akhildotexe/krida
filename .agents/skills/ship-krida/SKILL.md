@@ -26,7 +26,7 @@ git log --oneline origin/main..HEAD       # what's going out
 git diff --stat origin/main..HEAD -- convex
 ```
 
-- Every changed feature was driven in the app and has evidence in this thread (screenshots, script output). Use `verify-krida` once it exists; until then follow "Proving a change works" in AGENTS.md.
+- Every changed feature was driven in the app and has evidence in this thread (screenshots, script output). Use `verify-krida`, and run `npm run regress` when the change should look the same.
 - If `convex/` changed, the change must work with the live frontend (optional fields, old signatures kept; `docs/ops.md`). Real people may be watching during the deploy.
 - Write the rollback down before going on:
   - `PREV=$(git rev-parse origin/main)`, the commit production runs now.

@@ -7,7 +7,7 @@
 // deployment's code pointer and data), dev.json (what `npm run dev` started, while it runs).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -187,6 +187,10 @@ export async function setup() {
 
   // 5. Claude Code reads .claude/skills, Codex reads .agents/skills: one folder, linked.
   const link = join(root, ".claude/skills");
+  // Checkouts from before the link have a real folder of pointer stubs; replace it.
+  if (existsSync(link) && !lstatSync(link).isSymbolicLink() && readdirSync(link).every((name) => existsSync(join(root, ".agents/skills", name)))) {
+    rmSync(link, { recursive: true });
+  }
   if (existsSync(join(root, ".agents/skills")) && !existsSync(link)) {
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(join(root, ".agents/skills"), link, "junction");
