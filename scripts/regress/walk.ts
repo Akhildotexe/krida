@@ -129,6 +129,13 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await player.getByRole("button", { name: /^Pause/ }).click();
     await at_(30);
     await capture(watching, "player");
+    // Pointing at the timeline shows the time there and, once it loads, the picture at that time.
+    const seekBar = (await player.getByRole("slider", { name: "Seek" }).boundingBox())!;
+    await player.mouse.move(seekBar.x + seekBar.width * 0.75, seekBar.y + seekBar.height / 2);
+    await player.getByText("0:45", { exact: true }).waitFor();
+    await player.locator("canvas[aria-hidden]:not(.hidden)").waitFor({ timeout: 5_000 }).catch(() => {});
+    await capture(watching, "player-timeline-preview");
+    await player.mouse.move(720, 300);
     await player.getByRole("button", { name: "Change source" }).click();
     const sources = player.getByRole("dialog", { name: "Choose a source" });
     await sources.waitFor();

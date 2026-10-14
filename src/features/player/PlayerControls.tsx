@@ -23,6 +23,7 @@ import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party
 import { AUTO_ROWS, type AutoKey } from "./automatic";
 import { CAP, CAPSULE, capOpen, fade, FOLDS } from "./chrome";
 import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
+import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
 import type { useSubtitles } from "./useSubtitles";
 
@@ -36,6 +37,7 @@ export function PlayerControls(props: {
   paused: boolean;
   duration: number;
   marks: { start: number; end: number }[];
+  preview: FramePreview | null;
   volume: number;
   muted: boolean;
   fullscreen: boolean;
@@ -58,7 +60,7 @@ export function PlayerControls(props: {
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, panelOpen, paused, duration, marks, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, setVolume, toggleFullscreen, playNext, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, setVolume, toggleFullscreen, playNext, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
@@ -125,6 +127,7 @@ export function PlayerControls(props: {
         video={video}
         duration={duration}
         marks={marks}
+        preview={preview}
         onSeek={seekTo}
         className={cx("pointer-events-auto [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}
       />

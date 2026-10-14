@@ -10,6 +10,7 @@ import type { Media } from "../play";
 import { ReactionLayer, SITE, type Member, type RoomData, type UpNext } from "../party";
 import { AUTO_SKIPS, joinNames, MIN_AUTO_SKIP, useAutomatic, type SkipPart } from "./automatic";
 import { fade } from "./chrome";
+import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
 import { useFloatingChat, useRoomNotes } from "./notes";
@@ -80,6 +81,8 @@ export function Player({
   }, [stream.audios, me.prefs.audioLang]);
   const [audio, setAudio] = useState(preferredAudio);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
+  // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
+  const preview = useFramePreview(`${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, video);
 
   const fullscreen = useFullscreen();
   const [blocked, setBlocked] = useState(false);
@@ -419,6 +422,7 @@ export function Player({
         paused={paused}
         duration={duration}
         marks={marks}
+        preview={preview}
         volume={volume}
         muted={muted}
         fullscreen={fullscreen}

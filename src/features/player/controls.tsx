@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { formatTime, languageName } from "../../ui/format";
 import { cx, IconButton, Spinner } from "../../ui/ui";
+import type { FramePreview, PreviewState } from "./framePreview";
 
 // ---------------------------------------------------------------------------------------------
 // Controls
@@ -15,12 +16,14 @@ export function Timeline({
   video,
   duration,
   marks,
+  preview,
   onSeek,
   className,
 }: {
   video: HTMLVideoElement | null;
   duration: number;
   marks: { start: number; end: number }[];
+  preview?: FramePreview | null;
   onSeek: (t: number) => void;
   className?: string;
 }) {
@@ -47,7 +50,7 @@ export function Timeline({
     <div className={cx("flex items-center gap-3", className)}>
       <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>
       <div className="min-w-0 flex-1">
-        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} onSeek={onSeek} />
+        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} />
       </div>
       <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
     </div>
@@ -59,6 +62,7 @@ export function Seekbar({
   duration,
   buffered,
   marks = [],
+  preview,
   onSeek,
 }: {
   time: number;
@@ -66,19 +70,39 @@ export function Seekbar({
   buffered: number;
   /** Skippable parts (intro, recap, credits), drawn lighter on the track. */
   marks?: { start: number; end: number }[];
+  /** Frames of the video to show above the pointer. */
+  preview?: FramePreview | null;
   onSeek: (t: number) => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
-  // Where the pointer is: the time under it, and how far along the bar, for the tooltip's transform.
+  // Where the pointer is: the time under it, and where the tooltip's middle goes along the bar. The tooltip is
+  // wider than the bar on a phone, so it's kept inside the window rather than the bar.
   const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
+  const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
   const shown = drag ?? time;
   const pct = (t: number) => (duration > 0 ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0);
   const at = (clientX: number) => {
     const r = bar.current!.getBoundingClientRect();
     const x = Math.min(r.width, Math.max(0, clientX - r.left));
-    return { t: (x / r.width) * duration, x };
+    const half = preview ? PREVIEW_WIDTH / 2 + 8 : 0;
+    return { t: (x / r.width) * duration, x: Math.min(window.innerWidth - half - r.left, Math.max(half - r.left, x)) };
   };
+  const point = (p: { t: number; x: number }) => {
+    setHover(p);
+    preview?.show(p.t);
+  };
+  const away = () => {
+    setHover(null);
+    preview?.hide();
+  };
+  const canvas = useCallback(
+    (c: HTMLCanvasElement | null) => {
+      preview?.attach(c, setFrame);
+      return () => preview?.attach(null, null);
+    },
+    [preview],
+  );
   return (
     <div
       ref={bar}
@@ -97,19 +121,27 @@ export function Seekbar({
       onPointerDown={(e) => {
         if (!duration) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag(at(e.clientX).t);
+        const p = at(e.clientX);
+        setDrag(p.t);
+        // A finger has no hover: the picture shows while it holds the bar.
+        point(p);
       }}
       onPointerMove={(e) => {
         if (!duration) return;
         const p = at(e.clientX);
-        setHover(p);
+        point(p);
         if (drag !== null) setDrag(p.t);
       }}
       onPointerUp={(e) => {
         if (drag !== null) onSeek(at(e.clientX).t);
         setDrag(null);
+        if (e.pointerType !== "mouse") away();
       }}
-      onPointerLeave={() => setHover(null)}
+      onPointerCancel={() => {
+        setDrag(null);
+        away();
+      }}
+      onPointerLeave={away}
       // A finger gets 44px to land on; the line it moves stays thin.
       className="group/seek relative flex h-6 cursor-pointer touch-none items-center pointer-coarse:h-11"
     >
@@ -129,18 +161,37 @@ export function Seekbar({
         className="absolute size-3.5 -translate-x-1/2 scale-0 rounded-full bg-fg shadow-raised transition-[scale] duration-100 ease-out group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
         style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1.3 : undefined }}
       />
-      {/* A dark scrim, not glass: it moves with every pointer move, and glass would re-blur the video each time. */}
+      {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
+          re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until
+          the right one loads. Before the first frame there's only the time. */}
       {hover !== null && (
         <div
-          className="pointer-events-none absolute bottom-full left-0 mb-2 rounded-full bg-black/75 px-2.5 py-1 text-caption text-fg tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]"
+          className="pointer-events-none absolute bottom-full left-0 mb-2 flex flex-col items-center gap-1.5"
           style={{ transform: `translateX(${hover.x}px) translateX(-50%)` }}
         >
-          {formatTime(hover.t)}
+          {preview && (
+            <canvas
+              ref={canvas}
+              aria-hidden
+              style={{ width: PREVIEW_WIDTH }}
+              className={cx(
+                "aspect-video rounded-card bg-black object-contain shadow-raised outline-1 -outline-offset-1 outline-white/10",
+                !frame.shown && "hidden",
+                frame.stale && "opacity-50",
+              )}
+            />
+          )}
+          <div className="rounded-full bg-black/75 px-2.5 py-1 text-caption text-fg tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
+            {formatTime(hover.t)}
+          </div>
         </div>
       )}
     </div>
   );
 }
+
+/** The preview's width in CSS px; its height follows the video. */
+const PREVIEW_WIDTH = 176;
 
 export function Volume({
   volume,
