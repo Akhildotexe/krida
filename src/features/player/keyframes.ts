@@ -6,7 +6,12 @@ const PACKET = 188;
 const H264 = 0x1b;
 const HEVC = 0x24;
 
-export type Keyframe = { codec: string; data: Uint8Array };
+export type Keyframe = {
+  codec: string;
+  data: Uint8Array;
+  /** The configuration record (hvcC or avcC) for frames whose NAL units are length-prefixed; none for Annex B. */
+  description?: Uint8Array;
+};
 
 /**
  * Reads TS packets as they arrive and returns the first video frame once it's complete (the next one starts), or
@@ -105,19 +110,34 @@ export function codecString(streamType: number, annexB: Uint8Array): string | nu
       return `avc1.${hex(nal[1])}${hex(nal[2])}${hex(nal[3])}`;
     }
     if (streamType === HEVC && ((nal[0] >> 1) & 0x3f) === 33) {
+      // profile_tier_level comes right after the SPS's first byte.
       const sps = unescape(nal.subarray(2));
-      if (sps.length < 13) return null;
-      // profile_tier_level comes right after the first byte (ISO/IEC 14496-15, annex E, for the string).
-      const space = ["", "A", "B", "C"][sps[1] >> 6];
-      const tier = sps[1] & 0x20 ? "H" : "L";
-      const profile = sps[1] & 0x1f;
-      const compat = reverseBits(((sps[2] << 24) | (sps[3] << 16) | (sps[4] << 8) | sps[5]) >>> 0);
-      const constraints = [...sps.subarray(6, 12)];
-      while (constraints.length && constraints.at(-1) === 0) constraints.pop();
-      return [`hev1.${space}${profile}`, compat.toString(16), `${tier}${sps[12]}`, ...constraints.map((b) => b.toString(16))].join(".");
+      return sps.length < 13 ? null : hevcString("hev1", sps.subarray(1, 13));
     }
   }
   return null;
+}
+
+/** The codec string WebCodecs wants, from a Matroska CodecID and its configuration record (hvcC or avcC). */
+export function codecFromRecord(codecId: string, record: Uint8Array): string | null {
+  if (codecId === "V_MPEG4/ISO/AVC" && record.length >= 4) return `avc1.${hex(record[1])}${hex(record[2])}${hex(record[3])}`;
+  // hvcC keeps the same 12 bytes of profile, tier and level from its second byte.
+  if (codecId === "V_MPEGH/ISO/HEVC" && record.length >= 23) return hevcString("hvc1", record.subarray(1, 13));
+  return null;
+}
+
+/**
+ * An HEVC codec string from the 12 bytes of profile_tier_level: profile space, tier and profile, 4 of compatibility
+ * flags, 6 of constraints, then the level (ISO/IEC 14496-15, annex E).
+ */
+function hevcString(kind: string, ptl: Uint8Array) {
+  const space = ["", "A", "B", "C"][ptl[0] >> 6];
+  const tier = ptl[0] & 0x20 ? "H" : "L";
+  const profile = ptl[0] & 0x1f;
+  const compat = reverseBits(((ptl[1] << 24) | (ptl[2] << 16) | (ptl[3] << 8) | ptl[4]) >>> 0);
+  const constraints = [...ptl.subarray(5, 11)];
+  while (constraints.length && constraints.at(-1) === 0) constraints.pop();
+  return [`${kind}.${space}${profile}`, compat.toString(16), `${tier}${ptl[11]}`, ...constraints.map((b) => b.toString(16))].join(".");
 }
 
 function* nalUnits(data: Uint8Array) {
@@ -178,6 +198,9 @@ export async function fetchKeyframe(url: string, signal: AbortSignal): Promise<K
   return null;
 }
 
+/** This browser couldn't decode a keyframe (as opposed to not getting one). */
+export class DecodeError extends Error {}
+
 /** Decodes one keyframe into a small picture. */
 export async function decodeKeyframe(frame: Keyframe, width: number): Promise<ImageBitmap> {
   let picture: VideoFrame | null = null;
@@ -190,15 +213,17 @@ export async function decodeKeyframe(frame: Keyframe, width: number): Promise<Im
     error: (e) => (failure = e),
   });
   try {
-    // No description: the data stays Annex B, with its parameter sets in band.
-    decoder.configure({ codec: frame.codec, optimizeForLatency: true });
+    // Without a description the data is Annex B, with its parameter sets in band.
+    decoder.configure({ codec: frame.codec, description: frame.description, optimizeForLatency: true });
     decoder.decode(new EncodedVideoChunk({ type: "key", timestamp: 0, data: frame.data }));
     await decoder.flush();
+  } catch (error) {
+    throw new DecodeError(String(error));
   } finally {
     if (decoder.state !== "closed") decoder.close();
   }
   const out = picture as VideoFrame | null;
-  if (!out) throw failure ?? new Error("The keyframe didn't decode");
+  if (!out) throw new DecodeError(String(failure ?? "The keyframe didn't decode"));
   try {
     const height = Math.round((width * out.displayHeight) / out.displayWidth);
     return await createImageBitmap(out, { resizeWidth: width, resizeHeight: height, resizeQuality: "medium" });

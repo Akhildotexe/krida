@@ -4,6 +4,7 @@ import { CONVEX_URL } from "./backend";
 import { SESSION_KEY } from "./session";
 import type { ShownRow } from "../../server/catalogs";
 import type { RecItem } from "../../server/meta";
+import type { KeyframeIndex } from "../../server/mkv";
 import type { SearchCursor, SearchOut, SearchPage } from "../../server/search";
 import type { Art, Facts } from "../../server/titles";
 
@@ -38,8 +39,20 @@ async function get<T>(path: string, params: Params = {}, { signed = false } = {}
   return body as T;
 }
 
+/** Where a film's keyframes are, read from its own file's index, or null when it has none (server/mkv.ts). */
+export const keyframeIndex = (size: number) => get<KeyframeIndex | null>("frames", { size }, { signed: true });
+
+/** One keyframe of a film, compressed, at a place from its index. */
+export async function keyframe(size: number, [, cluster, relative]: KeyframeIndex["points"][number], track: number, signal: AbortSignal) {
+  const url = new URL("/api/frame", location.origin);
+  for (const [k, v] of Object.entries({ size, cluster, relative, track })) url.searchParams.set(k, String(v));
+  const res = await fetch(url, { headers: sessionHeaders(), signal });
+  if (!res.ok) throw new ApiError(`Krida's server answered ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 type Kind = "movie" | "series";
-export type { RecItem, SearchCursor, SearchOut, SearchPage, ShownRow };
+export type { KeyframeIndex, RecItem, SearchCursor, SearchOut, SearchPage, ShownRow };
 export type TitleInfo = { ratings: Facts["ratings"]; certification: string | null; trailer: string | null } | null;
 
 export const search = (q: string) => get<SearchOut>("search", { q });

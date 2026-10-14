@@ -82,7 +82,7 @@ export function Player({
   const [audio, setAudio] = useState(preferredAudio);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
   // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
-  const preview = useFramePreview(`${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, video);
+  const preview = useFramePreview(`${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, stream.size, video);
 
   const fullscreen = useFullscreen();
   const [blocked, setBlocked] = useState(false);

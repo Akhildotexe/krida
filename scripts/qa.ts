@@ -38,12 +38,14 @@ if (command === "up") {
     });
     providersPid = providers.child.pid;
     await waitFor("the stand-in providers", () => providers.output().includes("providers http"), 120_000, providers);
-    setBackendEnv(repo, join(dir, "backend"), providerEnv(/providers (\S+)/.exec(providers.output())![1]));
+    const standIns = providerEnv(/providers (\S+)/.exec(providers.output())![1]);
+    setBackendEnv(repo, join(dir, "backend"), standIns);
     const profiles = await seed(backend.url, backend.adminKey);
     const port = Number(process.env.PORT) || await freePort();
     const vite = start(process.execPath, [join(repo, "scripts/regress/vite-server.ts")], {
       cwd: repo,
-      env: { ...process.env, PORT: String(port), KRIDA_HMR: "1", VITE_CONVEX_URL: backend.url, VITE_CONVEX_SITE_URL: backend.siteUrl, VITE_KRIDA_PREVIEW: "" },
+      // /api/frame reads the stand-in TorBox too.
+      env: { ...process.env, ...standIns, PORT: String(port), KRIDA_HMR: "1", VITE_CONVEX_URL: backend.url, VITE_CONVEX_SITE_URL: backend.siteUrl, VITE_KRIDA_PREVIEW: "" },
       log: join(dir, "vite.log"),
     });
     vitePid = vite.child.pid;

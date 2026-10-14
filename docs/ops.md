@@ -26,7 +26,9 @@ in Convex env or tables, or Vercel's env, and never reach the browser or the rep
 `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`, `TMDB_API_KEY`, `MDBLIST_API_KEY`, `SIMKL_CLIENT_ID`,
 `SIMKL_CLIENT_SECRET` (set on both dev and prod). Vercel env (Production and Preview): `TMDB_API_KEY`,
 `MDBLIST_API_KEY`, `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`, `AIOSTREAMS_PASSWORD`; for local dev put the same in
-`.env.local` (only `VITE_` variables reach the browser).
+`.env.local` (only `VITE_` variables reach the browser). `TORBOX_API_KEY` is in Vercel's Production env only, for
+`/api/frame` (the timeline's pictures, read from the film's own file): a preview trusts any Convex deployment's
+sessions (`server/session.ts`), so previews must not hold it, and fall back to TorBox's HLS for pictures.
 
 ## Deploying
 
