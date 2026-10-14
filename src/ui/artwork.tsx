@@ -200,7 +200,7 @@ export function TitleArt({
           size === "hero" && "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em]",
           size === "page" && "text-hero",
           size === "card" && "line-clamp-2 text-display",
-          size === "player" && "line-clamp-1 text-title md:text-display",
+          size === "player" && "line-clamp-1 text-display md:text-hero",
         )}
       >
         {name}
@@ -217,7 +217,7 @@ export function TitleArt({
           size === "hero" && "max-h-[120px] max-w-[80%] md:max-h-[150px]",
           size === "page" && "max-h-[100px] max-w-[80%] md:max-h-[140px]",
           size === "card" && "max-h-12 max-w-[60%] md:max-h-16",
-          size === "player" && "max-h-10 max-w-[min(60vw,360px)] md:max-h-14",
+          size === "player" && "max-h-14 max-w-[min(70vw,480px)] md:max-h-20",
         )}
       />
     </Heading>
