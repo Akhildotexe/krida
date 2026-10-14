@@ -18,7 +18,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.startsWith(`${API}/torrents/mylist`)) return Response.json({ success: true, data: [{ id: 1, files: [{ id: 1, size }] }] });
     if (url.startsWith(`${API}/torrents/requestdl`)) return Response.json({ success: true, data: "https://cdn.test/file" });
-    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec((init?.headers as Record<string, string>).range)!;
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get("range") ?? "")!;
     return new Response(bytes.slice(Number(from), Number(to) + 1), { status: 206 });
   });
   vi.stubGlobal("fetch", torbox);
@@ -47,6 +47,33 @@ describe("the frames Worker", () => {
     expect((await ask({ size, cluster, relative, track: 1, ...(await signTicket("secret", size + 1)) })).status).toBe(401);
     expect((await ask({ size, cluster, relative, track: 1 })).status).toBe(401);
     expect(torbox).toHaveBeenCalledTimes(0);
+  });
+
+  test("TorBox asking to slow down reaches the page as a 429 it can read the wait from", async () => {
+    const [, cluster, relative] = await place();
+    torbox.mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.startsWith(`${API}/torrents/mylist`)) return Response.json({ success: true, data: [{ id: 1, files: [{ id: 1, size }] }] });
+      if (url.startsWith(`${API}/torrents/requestdl`)) return Response.json({ success: true, data: "https://cdn.test/file" });
+      return new Response("slow down", { status: 429, headers: { "Retry-After": "30" } });
+    });
+    const res = await ask({ size, cluster, relative, track: 1, ...(await signTicket("secret", size)) });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("30");
+    expect(res.headers.get("access-control-expose-headers")).toBe("Retry-After");
+  });
+
+  test("a stretch of the file TorBox is too slow to serve is a 504, not a failing Worker", async () => {
+    const [, cluster, relative] = await place();
+    torbox.mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.startsWith(`${API}/torrents/mylist`)) return Response.json({ success: true, data: [{ id: 1, files: [{ id: 1, size }] }] });
+      if (url.startsWith(`${API}/torrents/requestdl`)) return Response.json({ success: true, data: "https://cdn.test/file" });
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    });
+    const res = await ask({ size, cluster, relative, track: 1, ...(await signTicket("secret", size)) });
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({ error: "TorBox took too long. Try again in a moment." });
   });
 
   test("a malformed place is a bad request, and only GET /frame is answered", async () => {

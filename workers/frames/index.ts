@@ -8,14 +8,14 @@
  * Secrets: TORBOX_API_KEY (read by server/torbox.ts through process.env) and FRAMES_SECRET. Deploy: docs/ops.md.
  */
 import { checkTicket } from "../../server/frameTicket.js";
-import { BadRequest, keyframePlace } from "../../server/http.js";
+import { BadRequest, keyframePlace, SlowDown, slowDown } from "../../server/http.js";
 import { readKeyframe } from "../../server/mkv.js";
 import { fileReader } from "../../server/torbox.js";
 
 export type Env = { FRAMES_SECRET: string };
 
 // Any page may ask: the ticket is what lets it in, and the answer is the same bytes for everyone with one.
-const CORS = { "Access-Control-Allow-Origin": "*" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Retry-After" };
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers: { ...CORS, "Cache-Control": "no-store" } });
 
 export default {
@@ -33,6 +33,9 @@ export default {
       return new Response(frame.buffer as ArrayBuffer, { headers: { ...CORS, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=86400" } });
     } catch (error) {
       if (error instanceof BadRequest) return fail(400, error.message);
+      if (error instanceof SlowDown) return slowDown(error, CORS);
+      // TorBox took too long for this stretch of the file: the Worker is fine, the page tries another keyframe.
+      if (error instanceof DOMException && error.name === "TimeoutError") return fail(504, "TorBox took too long. Try again in a moment.");
       console.error(JSON.stringify({ message: "frame failed", path: url.pathname, error: String(error) }));
       return fail(502, "Couldn't read the file. Try again in a moment.");
     }

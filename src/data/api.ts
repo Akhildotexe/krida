@@ -17,6 +17,17 @@ import type { Art, Facts } from "../../server/titles";
 type Params = Record<string, string | number | undefined>;
 
 export class ApiError extends Error {}
+/** The server answered, but the file couldn't give this keyframe (none there, or TorBox failed or took too long). */
+export class FileError extends ApiError {}
+
+/** A server asked to slow down (TorBox's 429), for this many seconds. */
+export class SlowDown extends ApiError {
+  readonly seconds: number;
+  constructor(seconds: number) {
+    super("Asked to slow down");
+    this.seconds = seconds;
+  }
+}
 
 /** Endpoints that spend a limited allowance ask who's asking (server/session.ts). Answers are the same for everyone. */
 function sessionHeaders(): Record<string, string> {
@@ -54,7 +65,12 @@ export async function keyframe(size: number, [, cluster, relative]: KeyframeInde
   const url = new URL(worker ? `${worker.url}/frame` : "/api/frame", location.origin);
   const params = { size, cluster, relative, track, ...(worker && { expires: worker.expires, ticket: worker.ticket }) };
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  const res = await fetch(url, { headers: worker ? {} : sessionHeaders(), signal });
+  // A keyframe that hasn't come in 20 s isn't coming: let the storyboard move on.
+  const res = await fetch(url, { headers: worker ? {} : sessionHeaders(), signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
+  // An error's body isn't needed: let the connection go now, not when the timeout fires.
+  if (!res.ok) await res.body?.cancel();
+  if (res.status === 429) throw new SlowDown(Number(res.headers.get("retry-after")) || 10);
+  if (res.status === 404 || res.status === 502 || res.status === 504) throw new FileError(`TorBox couldn't give that keyframe (${res.status})`);
   if (!res.ok) throw new ApiError(`${worker ? "The frames Worker" : "Krida's server"} answered ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }

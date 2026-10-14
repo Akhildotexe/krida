@@ -11,7 +11,7 @@
 // file are kept on this device (previewCache.ts), so a title watched before has them at once. Pointing at the bar
 // shows the nearest picture at once, then the exact one.
 import { useEffect, useMemo } from "react";
-import { frameTicket, keyframe, keyframeIndex } from "../../data/api";
+import { FileError, frameTicket, keyframe, keyframeIndex, SlowDown } from "../../data/api";
 import { codecFromRecord, DecodeError, decodeKeyframe, fetchKeyframe } from "./keyframes";
 import { keepPicture, keptPictures, toJpeg } from "./previewCache";
 
@@ -28,6 +28,8 @@ const DECODED = 24;
 const REST_MS = 100;
 /** How far either side of the pointer to look for a kept picture, in keyframes. */
 const REACH = 400;
+/** At least this long without asking, after TorBox says to slow down. */
+const SLOW_DOWN_MS = 10_000;
 
 export type PreviewState = { shown: boolean; stale: boolean };
 /** A picture: a JPEG (storyboard and pointer) or a decoded frame (from the main video). */
@@ -67,11 +69,19 @@ export class FramePreview {
   private loading = new Set<number>();
   /** Pictures that failed to decode in a row. After a few, this browser can't: only the main video's frames show. */
   private failures = 0;
+  /** TorBox said to slow down: nothing is asked for until then. */
+  private quietUntil = 0;
   private main: HTMLVideoElement | null = null;
   /** The time under the pointer, or null when nobody is looking, and when the pointer came onto the bar. */
   private target: number | null = null;
   private hoverSince = 0;
+  /** The keyframe under the pointer and when it got there. */
+  private pointedAt = { index: -1, since: 0 };
   private pointed: AbortController | null = null;
+  /** Pointer pictures that failed while the pointer is on the bar: not asked for again until it comes back. */
+  private pointerFailed = new Set<number>();
+  /** Pointer pictures asked for at the sparse density, which Vercel or TorBox's HLS pays for. */
+  private sparsePointers = 0;
   private restTimer = 0;
   private canvas: HTMLCanvasElement | null = null;
   private drawn: Frame | null = null;
@@ -104,7 +114,9 @@ export class FramePreview {
       void this.start();
       return;
     }
-    const near = this.nearest(this.index(t));
+    const index = this.index(t);
+    if (index !== this.pointedAt.index) this.pointedAt = { index, since: performance.now() };
+    const near = this.nearest(index);
     if (near) this.draw(near);
     this.refresh();
     this.fillLanes();
@@ -114,6 +126,8 @@ export class FramePreview {
   /** Nobody is looking. What's on its way still comes and is kept; the storyboard slows to one at a time. */
   hide() {
     this.target = null;
+    this.pointedAt = { index: -1, since: 0 };
+    this.pointerFailed.clear();
     window.clearTimeout(this.restTimer);
     this.restTimer = 0;
   }
@@ -157,9 +171,10 @@ export class FramePreview {
     this.retried.clear();
     this.lanes = 0;
     this.loading.clear();
+    this.sparsePointers = 0;
     this.source = null;
     this.loadingSource = null;
-    for (const frame of this.recent.values()) frame.bitmap?.close();
+    for (const frame of [...this.board.values(), ...this.recent.values()]) frame.bitmap?.close();
     for (const bitmap of this.decoded.values()) bitmap.close();
     this.board.clear();
     this.recent.clear();
@@ -197,10 +212,17 @@ export class FramePreview {
     return this.loadingSource;
   }
 
-  /** Asks for the exact picture under the pointer, one at a time, once the pointer has been on the bar a moment. */
+  /**
+   * Asks for the exact picture under the pointer, one at a time. Through the Worker it follows the pointer once it has
+   * been on the bar a moment. At the sparse density each one costs Vercel's bandwidth (or a slow HLS segment), so only
+   * where the pointer rests, as before the Worker, and at most as many as the storyboard.
+   */
   private pump() {
-    if (this.target === null || !this.source || !this.decodes() || this.pointed) return;
-    const wait = this.hoverSince + REST_MS - performance.now();
+    const source = this.source;
+    if (this.target === null || !source || !this.decodes() || this.pointed || this.quiet()) return;
+    const cheap = source.density === DENSE;
+    if (!cheap && this.sparsePointers >= SPARSE.most) return;
+    const wait = (cheap ? this.hoverSince : this.pointedAt.since) + REST_MS - performance.now();
     if (wait > 0) {
       this.restTimer ||= window.setTimeout(() => {
         this.restTimer = 0;
@@ -209,7 +231,8 @@ export class FramePreview {
       return;
     }
     const index = this.index(this.target);
-    if (this.has(index) || this.loading.has(index)) return;
+    if (this.has(index) || this.loading.has(index) || this.pointerFailed.has(index)) return;
+    if (!cheap) this.sparsePointers++;
     void this.fetchPointed(index);
   }
 
@@ -222,6 +245,9 @@ export class FramePreview {
     if (generation !== this.generation) return;
     this.pointed = null;
     if (frame) this.keep(this.board, index, frame);
+    // A failed one isn't asked for again while the pointer stays, or a pointer resting on it would ask forever. One
+    // TorBox wouldn't give yet is asked for on the next look after the wait.
+    else if (!this.quiet()) this.pointerFailed.add(index);
     this.pump();
   }
 
@@ -246,8 +272,9 @@ export class FramePreview {
     try {
       while (generation === this.generation && this.decodes() && this.lanes <= this.wantedLanes()) {
         const main = this.main;
-        if (main && !main.paused && main.readyState < 3) {
-          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        const quiet = this.quietUntil - performance.now();
+        if (quiet > 0 || (main && !main.paused && main.readyState < 3)) {
+          await new Promise((resolve) => window.setTimeout(resolve, Math.max(quiet, 2000)));
           continue;
         }
         const place = this.takeBoard();
@@ -258,7 +285,9 @@ export class FramePreview {
         if (generation !== this.generation) return;
         this.boardLoads.delete(load);
         if (frame) this.keep(this.board, place.index, frame);
-        // A place that failed (a dropped connection, the Worker going down) gets one more go, at the back.
+        // A place TorBox wouldn't give yet goes back for after the wait. One that failed (a dropped connection, the
+        // Worker going down) gets one more go, at the back.
+        else if (this.quiet()) this.boardQueue!.push(place);
         else if (!this.retried.has(place.index)) {
           this.retried.add(place.index);
           this.boardQueue!.push(place);
@@ -301,22 +330,36 @@ export class FramePreview {
       const bitmap = await source.picture(index, signal);
       this.failures = 0;
       if (!bitmap) return null;
-      const frame: Frame = { t: source.starts[index], blob: await toJpeg(bitmap) };
+      const t = source.starts[index];
+      const blob = await toJpeg(bitmap).catch(() => null);
+      if (generation !== this.generation) {
+        bitmap.close();
+        return null;
+      }
+      // A browser that can't make the JPEG keeps the decoded picture: more memory, but it still shows.
+      if (!blob) return { t, bitmap };
+      const frame: Frame = { t, blob };
       // Decoded already, so it can show at once.
       this.remember(frame, bitmap, generation);
-      if (source.file) void keepPicture(source.file, index, frame.blob!).catch(() => {});
+      if (source.file) void keepPicture(source.file, index, blob).catch(() => {});
       return frame;
     } catch (error) {
       // A download that stopped or failed isn't the decoder's fault.
       if (error instanceof DecodeError) this.failures++;
+      if (error instanceof SlowDown && generation === this.generation)
+        this.quietUntil = Math.max(this.quietUntil, performance.now() + Math.max(error.seconds * 1000, SLOW_DOWN_MS));
       return null;
     } finally {
-      this.loading.delete(index);
+      if (generation === this.generation) this.loading.delete(index);
     }
   }
 
   private decodes() {
     return this.failures < 3;
+  }
+
+  private quiet() {
+    return this.quietUntil > performance.now();
   }
 
   private keep(into: Map<number, Frame>, index: number, frame: Frame) {
@@ -391,7 +434,11 @@ export class FramePreview {
   }
 
   private draw(frame: Frame) {
-    if (frame === this.drawn) return;
+    if (frame === this.drawn) {
+      // Back on what's up: a picture still decoding for an earlier spot mustn't replace it.
+      this.wanted = null;
+      return;
+    }
     const bitmap = frame.bitmap ?? this.decoded.get(frame);
     if (!bitmap) {
       this.wanted = frame;
@@ -465,7 +512,9 @@ async function fileSource(size: number): Promise<Source | null> {
         data = await keyframe(size, index.points[i], index.track, signal, through);
         if (through) failures = 0;
       } catch (error) {
-        if (through && !signal.aborted && ++failures >= 3) {
+        // TorBox failing or asking to slow down isn't the Worker failing: only no answer, or a refusal, is.
+        const workerFailed = !(error instanceof SlowDown || error instanceof FileError);
+        if (through && !signal.aborted && workerFailed && ++failures >= 3) {
           worker = undefined;
           source.density = SPARSE;
         }

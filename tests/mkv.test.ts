@@ -49,6 +49,16 @@ describe("readKeyframe", () => {
     expect([...(await readKeyframe(read, cluster, relative, 1))!]).toEqual(keyB);
   });
 
+  test("reads only the cluster's header and the block, however far into the cluster it is", async () => {
+    const bytes = file();
+    const index = (await readIndex(reader(bytes).read))!;
+    const [, cluster] = index.points[0];
+    const { read, reads } = reader(bytes);
+    // A made-up place 10 GB into the cluster: two small reads, no keyframe.
+    expect(await readKeyframe(read, cluster, 10_000_000_000, 1)).toBe(null);
+    expect(reads.map(([from, to]) => to - from)).toEqual([12, 512 * 1024, 512 * 1024]);
+  });
+
   test("refuses a place that isn't a cluster", async () => {
     expect(await readKeyframe(reader(file()).read, 0, -1, 1)).toBe(null);
   });

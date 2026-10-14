@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { SlowDown } from "../server/http";
 import { fileReader } from "../server/torbox";
 
 const API = "https://torbox.test/v1/api";
@@ -46,4 +47,14 @@ test("two refusals in a row fail the read", async () => {
 test("a file the account doesn't have has no reader", async () => {
   account(5_000_000_003, []);
   expect(await fileReader(5_000_000_004)).toBe(null);
+});
+
+test("a 429 asks the caller to slow down, without a new link or another read", async () => {
+  const { links, reads } = account(5_000_000_005, [429]);
+  const read = (await fileReader(5_000_000_005))!;
+  const error = await read(0, 3).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(SlowDown);
+  expect((error as SlowDown).seconds).toBe(10);
+  expect(reads).toEqual(["https://cdn.test/file/1"]);
+  expect(links).toEqual(["https://cdn.test/file/1"]);
 });

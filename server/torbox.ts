@@ -2,6 +2,7 @@
  * TorBox from Vercel and the frames Worker (workers/frames), for reading a film's own file (server/mkv.ts). TorBox's
  * file links carry the account key, so they stay here: the browser gets keyframes, never a link.
  */
+import { SlowDown } from "./http.js";
 import type { Read } from "./mkv.js";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -52,6 +53,12 @@ async function link(size: number) {
   return url;
 }
 
+/**
+ * A read that hangs this long is given up on, so it can't hold up the pictures behind it. Reads take 0.2 to 2 s; a
+ * stretch of a file TorBox hasn't served lately can take far longer, and a later try usually works.
+ */
+const READ_MS = 10_000;
+
 /** Reads `from` to `to` (exclusive) of the file that is `size` bytes, or null when the account doesn't have it. */
 export async function fileReader(size: number): Promise<Read | null> {
   if (!(await link(size))) return null;
@@ -62,8 +69,13 @@ export async function fileReader(size: number): Promise<Read | null> {
     for (let attempt = 1; ; attempt++) {
       const url = await link(size);
       if (!url) throw new Error("The file left the account");
-      const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` } });
+      const res = await fetch(url, { headers: { range: `bytes=${from}-${end}` }, signal: AbortSignal.timeout(READ_MS) });
       if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
+      // Too many reads: the link is fine, so it's neither refreshed nor tried again. The browser waits and slows down.
+      if (res.status === 429) {
+        await res.body?.cancel();
+        throw new SlowDown(Number(res.headers.get("retry-after")) || 10);
+      }
       // Anything but the range asked for (a 200 would be the whole film) is stopped and refused.
       await res.body?.cancel();
       links.delete(size);

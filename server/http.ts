@@ -6,6 +6,14 @@ import { isImdbId, isTitleId } from "../shared/ids.js";
 
 export class BadRequest extends Error {}
 export class Unauthorized extends Error {}
+/** The service behind an endpoint asked to slow down (a 429). Answered as a 429 with its wait, never retried here. */
+export class SlowDown extends Error {
+  readonly seconds: number;
+  constructor(seconds: number) {
+    super("Asked to slow down");
+    this.seconds = seconds;
+  }
+}
 
 type Caching = {
   /** Seconds Vercel's CDN keeps the answer, and how long after that it may still serve it while refreshing. */
@@ -26,6 +34,10 @@ export function json(body: unknown, { cdn, stale = cdn, browser = 0 }: Caching):
 
 const fail = (status: number, message: string) => Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 
+/** A 429 that says how long to wait. */
+export const slowDown = (error: SlowDown, headers: Record<string, string> = {}) =>
+  Response.json({ error: "TorBox asked to slow down" }, { status: 429, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": String(error.seconds) } });
+
 /** An endpoint: its query string (and request) in, an answer out (`json` for a cached one). Failures are never cached. */
 export function endpoint(handle: (params: URLSearchParams, request: Request) => Promise<Response>) {
   return {
@@ -36,6 +48,7 @@ export function endpoint(handle: (params: URLSearchParams, request: Request) => 
       } catch (error) {
         if (error instanceof BadRequest) return fail(400, error.message);
         if (error instanceof Unauthorized) return fail(401, error.message);
+        if (error instanceof SlowDown) return slowDown(error);
         console.error(new URL(request.url).pathname, error);
         return fail(502, "Couldn't reach the service behind this. Try again in a moment.");
       }

@@ -182,19 +182,29 @@ export async function readIndex(read: Read): Promise<KeyframeIndex | null> {
  */
 export async function readKeyframe(read: Read, cluster: number, relative: number, track: number): Promise<Uint8Array | null> {
   const PIECE = 512 * 1024;
-  // Offsets below count from the cluster. A cue's relative position counts from the cluster's data, after its
-  // header (at most 12 bytes).
-  let buf = await read(cluster, cluster + Math.max(relative, 0) + 12 + PIECE);
+  // A cue's relative position counts from the cluster's data, after its header (at most 12 bytes). A keyframe is
+  // usually near its cluster's start, so one read covers the header and the block. Further in, the header and the
+  // block are read apart, so a position far into the cluster (or a made-up one) costs no more than a near one.
+  // Offsets below count from `start`; without a relative position, the walk starts at the cluster's data.
+  const near = relative <= 1024 * 1024;
+  let start = cluster;
+  let buf = await read(cluster, near ? cluster + Math.max(relative, 0) + 12 + PIECE : cluster + 12);
   const head = element(buf, 0);
   if (!head || head.id !== ID.Cluster) return null;
   let pos = head.dataStart + Math.max(relative, 0);
-  while (pos - head.dataStart < 8 * 1024 * 1024) {
-    if (pos + 12 > buf.length) buf = concat(buf, await read(cluster + buf.length, cluster + pos + PIECE));
+  if (!near) {
+    start = cluster + pos;
+    buf = await read(start, start + PIECE);
+    pos = 0;
+  }
+  const from = pos;
+  while (pos - from < 8 * 1024 * 1024) {
+    if (pos + 12 > buf.length) buf = concat(buf, await read(start + buf.length, start + pos + PIECE));
     const e = element(buf, pos);
     if (!e || e.end === Infinity) return null;
     if (e.id === ID.SimpleBlock || e.id === ID.BlockGroup) {
       if (e.end - pos > 16 * 1024 * 1024) return null;
-      if (e.end > buf.length) buf = concat(buf, await read(cluster + buf.length, cluster + e.end));
+      if (e.end > buf.length) buf = concat(buf, await read(start + buf.length, start + e.end));
       const block = e.id === ID.SimpleBlock ? e : [...children(buf, e.dataStart, e.end)].find((c) => c.id === ID.Block);
       const number = block && vint(buf, block.dataStart, false);
       if (block && number && number.value === track) {

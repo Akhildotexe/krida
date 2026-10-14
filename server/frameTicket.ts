@@ -5,6 +5,8 @@
  */
 
 const DAY_MS = 24 * 60 * 60_000;
+/** Vercel signs and Cloudflare checks, each by its own clock: a fresh ticket may look a little more than a day off. */
+const SKEW_MS = 5 * 60_000;
 
 const key = (secret: string) =>
   crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
@@ -21,7 +23,7 @@ export async function signTicket(secret: string, size: number, now = Date.now())
 
 /** Whether `ticket` was signed with `secret` for this file and hasn't run out. Compared in constant time. */
 export async function checkTicket(secret: string, size: number, expires: number, ticket: string, now = Date.now()) {
-  if (!Number.isSafeInteger(expires) || expires < now || expires > now + DAY_MS || !/^[0-9a-f]{64}$/.test(ticket)) return false;
+  if (!Number.isSafeInteger(expires) || expires < now || expires > now + DAY_MS + SKEW_MS || !/^[0-9a-f]{64}$/.test(ticket)) return false;
   const signature = Uint8Array.from(ticket.match(/../g)!, (h) => parseInt(h, 16));
   return crypto.subtle.verify("HMAC", await key(secret), signature, message(size, expires));
 }
