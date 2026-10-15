@@ -37,7 +37,7 @@ reads pictures through `/api/frame` at one every 90 s.
 `workers/frames` (`krida-frames` on the owner's Cloudflare account, free plan) reads the timeline's keyframes out of
 TorBox, so a picture every 10 s costs Vercel nothing. Cloudflare doesn't bill bandwidth, and the free plan can't
 charge: past 100,000 requests a day it fails and the player falls back to `/api/frame`. Its secrets are
-`TORBOX_API_KEY` and `FRAMES_SECRET`, which must match Vercel's; `/api/frame-ticket` signs a day's ticket per file
+`TORBOX_API_KEY` and `FRAMES_SECRET`, which must match Vercel's; `/api/frames?ticket` signs a day's ticket per file
 with it (`server/frameTicket.ts`) and the Worker checks it, so it never calls Convex.
 
 ```sh

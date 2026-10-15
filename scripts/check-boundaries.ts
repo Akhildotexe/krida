@@ -158,6 +158,11 @@ for (const file of walk("src")) {
     problems.push(`${rel(file)} uses the "${weight}" icon weight, which the build drops. Use regular, bold or fill, or add it to ICON_WEIGHTS in vite.config.ts.`);
 }
 
+// Vercel's Hobby plan deploys at most 12 functions, one per file in api/; a 13th builds and then fails to deploy.
+const functions = readdirSync(resolve("api")).filter((f) => /\.(ts|js)$/.test(f));
+if (functions.length > 12)
+  problems.push(`api/ has ${functions.length} endpoints; Vercel's free plan deploys at most 12. Add the new one to an existing endpoint, as /api/frames?ticket is.`);
+
 if (rewritten) console.log(`Rewrote ${rewritten} imports to go through a feature's index.ts.`);
 if (problems.length) {
   for (const p of problems) console.log(`FAIL ${p}`);

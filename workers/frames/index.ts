@@ -3,7 +3,7 @@
  * server/torbox.ts) for the timeline's preview. Cloudflare doesn't charge for bandwidth and Vercel's free plan pauses
  * the site past 10 GB a month, so a picture every 10 s comes from here; /api/frame stays as the fallback.
  *
- * GET /frame?size&cluster&relative&track&expires&ticket. The ticket comes from /api/frame-ticket, which checks the
+ * GET /frame?size&cluster&relative&track&expires&ticket. The ticket comes from /api/frames?ticket, which checks the
  * session; the Worker checks only the ticket (server/frameTicket.ts), so it never calls Convex.
  * Secrets: TORBOX_API_KEY (read by server/torbox.ts through process.env) and FRAMES_SECRET. Deploy: docs/ops.md.
  */
@@ -27,7 +27,7 @@ export default {
     try {
       const { size, cluster, relative, track } = keyframePlace(url.searchParams);
       const ok = await checkTicket(env.FRAMES_SECRET, size, Number(url.searchParams.get("expires")), url.searchParams.get("ticket") ?? "");
-      if (!ok) return fail(401, "Ask /api/frame-ticket for a ticket");
+      if (!ok) return fail(401, "Ask /api/frames?ticket for a ticket");
       const read = await fileReader(size);
       const frame = read ? await readKeyframe(read, cluster, relative, track) : null;
       if (!frame) return fail(404, "No keyframe there", "file");

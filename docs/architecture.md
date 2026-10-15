@@ -29,7 +29,7 @@ reads the database.
 
 - **Cloudflare Worker (`workers/frames`):** the timeline's keyframes, read out of TorBox with the same code as
   `/api/frame` (`server/mkv.ts`, `server/torbox.ts`), on a free plan that doesn't bill bandwidth. A ticket from
-  `/api/frame-ticket` lets a browser in for a day per file. Deploy and secrets: `docs/ops.md`.
+  `/api/frames?ticket` lets a browser in for a day per file. Deploy and secrets: `docs/ops.md`.
 - **Vercel functions (`api/*.ts`, code in `server/`):** search, title ratings, artwork, IMDb trailers, More like this,
   Home's catalog rows (`/api/rows`), the starter titles, and the recommender (`POST /api/recs`). Answers are cached by
   Vercel's CDN (`Vercel-CDN-Cache-Control`, per deployment) and what they ask TMDB, MDBList, Cinemeta and AIOStreams

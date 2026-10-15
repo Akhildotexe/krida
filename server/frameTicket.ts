@@ -1,5 +1,5 @@
 /*
- * Tickets for the frames Worker (workers/frames): /api/frame-ticket gives a signed-in browser one per file, and the
+ * Tickets for the frames Worker (workers/frames): /api/frames?ticket gives a signed-in browser one per file, and the
  * Worker checks it without asking Convex. Both hold FRAMES_SECRET. A ticket names one file and lasts a day, so a leaked
  * one reads keyframes of that file only, until it runs out.
  */

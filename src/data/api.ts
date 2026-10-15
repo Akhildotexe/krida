@@ -54,7 +54,7 @@ async function get<T>(path: string, params: Params = {}, { signed = false } = {}
 export const keyframeIndex = (size: number) => get<KeyframeIndex | null>("frames", { size }, { signed: true });
 
 /** Where the frames Worker is and a day's ticket to read this film there, or null where it isn't set up. */
-export const frameTicket = (size: number) => get<FramesWorker | null>("frame-ticket", { size }, { signed: true });
+export const frameTicket = (size: number) => get<FramesWorker | null>("frames", { size, ticket: 1 }, { signed: true });
 export type FramesWorker = { url: string; expires: number; ticket: string };
 
 /**
