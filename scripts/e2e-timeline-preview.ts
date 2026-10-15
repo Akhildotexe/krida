@@ -5,13 +5,13 @@
 // one-minute test video (its stand-in TorBox serves the same picture as an MKV file).
 // Usage: npm run qa -- up, then node scripts/e2e-timeline-preview.ts [outDir]
 import { mkdirSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { checks, qaSession, signIn } from "./lib/qa.ts";
 
 const out = process.argv[2] ?? ".artifacts/timeline-preview";
 mkdirSync(out, { recursive: true });
 const s = qaSession();
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const { check, finish } = checks(page);
 const frames: string[] = [];

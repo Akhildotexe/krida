@@ -4,7 +4,7 @@
 // Usage: node scripts/e2e-library.mjs [base] [profile]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { ConvexHttpClient } from "convex/browser";
 import { assertLocal, assertQaProfile, baseUrl, convexSignIn, convexUrls, qaProfiles } from "./lib/qa.ts";
 
@@ -21,7 +21,7 @@ const item = backlog.items.find((i) => i.type === "movie");
 assert.ok(item, "Seed at least one unrated finished movie");
 const out = ".artifacts/library-qa";
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await launchBrowser({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 await context.addInitScript((value) => localStorage.setItem("krida.session", value), token);
 const page = await context.newPage();

@@ -10,9 +10,12 @@ Krida is a personal project: work lands straight on `main`, with no PR. Pushing 
 Push only `main`. Every other branch pushed to GitHub gets a Vercel preview, and each preview claims a Convex deployment out of the team's 40.
 
 **Rules**
-- Production needs my go in this conversation. "Ship it" is the go.
-- Stop at the first failure and tell me. Never force-push, skip a check or raise the oxlint warning cap to get through.
+- Production needs my go in this conversation. "Ship" is that go for every step below, including cleanup: don't stop to ask between steps.
+- When a step fails because of this change (a deploy limit, a failing check), fix it, rerun the checks and carry on. Stop and tell me only when the cause is outside the change or the fix needs my decision.
+- Never end the turn while a build or deploy you started is still queued or running: watch it to the end.
+- Never force-push, skip a check or raise the oxlint warning cap to get through.
 - A rehearsal ("dry run") walks every step but prints the push, the deploy watch and the branch deletes instead of running them.
+- In a cloud session (AGENTS.md, "Cloud sessions") the steps are the same, in bash, except where a step says "Cloud".
 
 ## 1. Ready
 
@@ -53,7 +56,16 @@ gh api repos/kausthubh-coder/krida/commits/$SHA/status -q '.statuses[] | .contex
 gh run list --commit $SHA                 # Checks on main runs too; report it
 ```
 
-On failure, give me the `target_url`. If the build failed after `convex deploy`, production runs the new backend under the old frontend until it's fixed or rolled back.
+On failure, read the `target_url`'s build log. If the failure comes from this change, fix it, rerun step 1 and push again; otherwise give me the `target_url`. If the build failed after `convex deploy`, production runs the new backend under the old frontend until it's fixed or rolled back.
+
+Cloud: GitHub's statuses, checks and Actions answer 403 there, so watch what production serves instead. Each build writes the commit it built to `/version.json`:
+
+```sh
+SHA=$(git rev-parse HEAD); end=$((SECONDS+900))
+until c=$(curl -s https://krida-tv.vercel.app/version.json | grep -o '[0-9a-f]\{40\}'); [ "$c" = "$SHA" ] || [ $SECONDS -ge $end ]; do sleep 20; done; echo "live: ${c:-none}"
+```
+
+Live means the deploy finished. After 15 minutes without it, the build failed or is stuck: say so, and list reading the Vercel build log as a step for my machine.
 
 ## 4. Check production
 
@@ -77,11 +89,14 @@ git -C $M status --porcelain; git -C $M branch --show-current
 
 If it's clean and on `main`, run `git -C $M pull --ff-only`, then `npm run setup` in `$M`. If it's dirty or on another branch, leave it alone and tell me.
 
+Cloud: the main checkout is on my machine. Skip this step and list it in the report.
+
 ## 6. Clean up
 
 - If the branch was ever pushed: `git push origin --delete <branch>`.
 - If no other live thread uses this worktree (`t3_thread_list`), remove it as the last command: `node scripts/dev.mjs remove`, then `git -C $M branch -d <branch>`. Otherwise just `node scripts/dev.mjs stop`.
 - List other worktrees whose branch is already in `origin/main` (`git -C $M worktree list`, `git -C $M branch --merged origin/main`) and name them in the report. Don't remove them.
+- Cloud: the session expects its own branch on GitHub. Push it only now, at the shipped commit (`git push -u origin HEAD:<session branch>`), and keep it: the VM goes away with the session, so there's no worktree to remove. Stop what you started (`npm run qa -- down`, `node scripts/dev.mjs stop`).
 
 ## 7. Report
 

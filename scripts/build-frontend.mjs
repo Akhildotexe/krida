@@ -21,3 +21,5 @@ for (const [file, args] of [
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 writeFileSync(".convex-build-url.local", url.origin);
+// Which commit the site serves, for ship-krida's deploy watch where GitHub's commit statuses can't be read (cloud).
+writeFileSync("dist/version.json", `${JSON.stringify({ commit: process.env.VERCEL_GIT_COMMIT_SHA ?? "" })}\n`);

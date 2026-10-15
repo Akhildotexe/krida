@@ -4,7 +4,7 @@
 // Usage: node scripts/audit-settings.mjs [base] [profile] [outDir] [tag]
 import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/audit-settings", tag = "before"] = process.argv.slice(2);
@@ -12,7 +12,7 @@ const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
 const inventory = readFileSync(new URL("./inventory.js", import.meta.url), "utf8");
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const { check, finish, watch } = checks();
 
 for (const width of [1280, 390]) {

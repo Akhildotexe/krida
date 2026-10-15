@@ -3,7 +3,7 @@
 // Needs two *-QA-* profiles on the dev backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-party-flow.mjs [base] [profileA] [profileB] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, nameA, nameB, outDir = ".artifacts/party-flow"] = process.argv.slice(2);
@@ -12,8 +12,8 @@ const [pa, pb] = qaProfiles([nameA, nameB]);
 // Beyond this the player itself seeks to catch up (src/features/player/playbackSync.ts), so the two are out of sync.
 const DRIFT_S = 2.5;
 await mkdir(outDir, { recursive: true });
-const A = await chromium.launch({ channel: "chrome" });
-const B = await chromium.launch({ channel: "msedge" });
+const A = await launchBrowser();
+const B = await launchBrowser({}, "msedge");
 const mk = async (br, label) => {
   const page = await (await br.newContext({ viewport: { width: 1280, height: 760 } })).newPage();
   page.on("console", (m) => m.type() === "error" && console.log(label, "console:", m.text().slice(0, 200)));

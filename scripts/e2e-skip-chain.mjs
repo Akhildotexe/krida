@@ -4,14 +4,14 @@
 // the frontend locally against the PR's Convex preview instead of dev, which other branches share.
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-skip-chain.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/skip-chain"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome", args: ["--autoplay-policy=no-user-gesture-required"] });
+const br = await launchBrowser({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await (await br.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const { check, finish } = checks(page);
 const state = () =>

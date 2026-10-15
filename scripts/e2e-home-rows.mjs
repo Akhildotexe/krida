@@ -3,12 +3,12 @@
 // asks for its sources once. Needs the QA app (npm run qa -- up; Regress-QA-one has 31 titles in Plan to watch) or a
 // *-QA-* profile on dev with at least 14.
 // Usage: node scripts/e2e-home-rows.mjs [base] [profile]
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const base = baseUrl(process.argv[2]);
 const [profile] = qaProfiles([process.argv[3]]);
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const { check, finish, watch } = checks();
 
 // Counts Convex calls by name and adds up layout shifts, from the moment the page loads.

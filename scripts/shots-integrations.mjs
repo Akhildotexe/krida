@@ -3,14 +3,14 @@
 // in there. Needs a *-QA-* profile with picks on the dev backend (SIMKL_CLIENT_ID is a Convex env variable there).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/shots-integrations.mjs [base] [profile] [outDir] [width] [height]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/shots-integrations", width = "1280", height = "800"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: +width, height: +height } })).newPage();
 const { finish } = checks(page);
 const consoleErrors = [];

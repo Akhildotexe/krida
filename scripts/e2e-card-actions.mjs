@@ -3,7 +3,7 @@
 // and rating on success. Needs the QA app (npm run qa -- up) or a *-QA-* profile on dev.
 // Usage: node scripts/e2e-card-actions.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/card-actions"] = process.argv.slice(2);
@@ -12,7 +12,7 @@ const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
 const QUERY = "dune part two";
 const TITLE = "Dune: Part Two";
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const { check, finish, watch } = checks();
 try {
 async function open(options) {

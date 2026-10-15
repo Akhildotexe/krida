@@ -7,7 +7,7 @@ import http from "node:http";
 import zlib from "node:zlib";
 import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { ConvexHttpClient } from "convex/browser";
 
 const token = process.env.KRIDA_QA_TOKEN;
@@ -157,7 +157,7 @@ async function until(page, check, timeout = 30_000) {
 }
 
 // --- Browser ------------------------------------------------------------------------------------------
-const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
+const browser = await launchBrowser({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
 const results = []; // { scenario, metric, ms, run }
 const calls = {}; // scenario -> Convex call log of the last run
 const bytes = {}; // scenario -> transferred bytes by kind

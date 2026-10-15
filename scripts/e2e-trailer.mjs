@@ -2,7 +2,7 @@
 // button returning focus, and the phone layout. Needs the QA app (npm run qa -- up) or a *-QA-* profile on dev.
 // Usage: node scripts/e2e-trailer.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/trailer"] = process.argv.slice(2);
@@ -10,7 +10,7 @@ const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
 const DUNE = "/title/movie/tt15239678";
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const { check, finish, watch } = checks();
 
 async function open(width, height) {

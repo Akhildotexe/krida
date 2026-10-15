@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
+import { launchBrowser } from "../lib/browser.ts";
 import type { Network } from "./network.ts";
 import type { Profile } from "./seed.ts";
 
@@ -39,7 +40,7 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
   rmSync(out, { recursive: true, force: true });
   contexts = 0;
   mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser({ headless: true });
   const captures: Capture[] = [];
   const opened: Opened[] = [];
   const open = async (viewport: { width: number; height: number }, clock = true) => {

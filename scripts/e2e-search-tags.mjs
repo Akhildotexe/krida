@@ -4,7 +4,7 @@
 // Usage: node scripts/e2e-search-tags.mjs [base] [profile] [outDir]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { parseTags, formatTags } from "../shared/tags.ts";
 import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
@@ -21,7 +21,7 @@ const [baseArg, name, out = ".artifacts/search-verified"] = process.argv.slice(2
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launchBrowser();
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

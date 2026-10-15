@@ -3,14 +3,14 @@
 // streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-series.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/series"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const { check, finish } = checks(page);
 const t0 = Date.now(); const secs = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";

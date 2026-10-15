@@ -3,14 +3,14 @@
 // backend (sources come from AIOStreams there).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/shots.mjs [base] [profile] [outDir] [width] [height]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/shots", width = "1280", height = "800"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launchBrowser();
 const page = await (await browser.newContext({ viewport: { width: +width, height: +height }, deviceScaleFactor: 1 })).newPage();
 const { finish } = checks(page);
 const consoleErrors = [];

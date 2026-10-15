@@ -19,7 +19,7 @@ It is a Netflix-style app on top of Stremio-style sources:
 
 Vite 8 + React 19 + TypeScript + Tailwind v4 (tokens in `src/styles.css`, oklch), react-router 8, motion,
 sonner, Phosphor icons (`*Icon` names), hls.js. Backend is Convex (queries, mutations, actions, HTTP actions, crons)
-and Vercel functions (`api/`). Playwright scripts in `scripts/` drive real Chrome for end-to-end checks and screenshots.
+and Vercel functions (`api/`). Playwright scripts in `scripts/` drive real Chrome (Playwright's Chromium on a cloud VM, `scripts/lib/browser.ts`) for end-to-end checks and screenshots.
 
 ## What runs where
 

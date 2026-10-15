@@ -4,14 +4,14 @@
 // Usage: node scripts/e2e-ratings.mjs [base] [profile]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
 const base = baseUrl(process.argv[2]);
 const [profile] = qaProfiles([process.argv[3]]);
 const out = ".artifacts/ratings-check";
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await launchBrowser({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));

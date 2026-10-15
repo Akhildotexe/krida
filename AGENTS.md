@@ -51,14 +51,39 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
   instead of `npx convex dev`, which pushes to the shared dev.
 - Ship only with `ship-krida` (`.agents/skills/ship-krida/`), when I say so.
 
+## Cloud sessions
+
+A cloud VM (Claude Code on the web, Codex Cloud) is Linux with a bare clone of this repo. The SessionStart hook in
+`.claude/settings.json` runs `node scripts/cloud.mjs` (Codex: set the environment's setup script to
+`CLOUD=1 node scripts/cloud.mjs`). It loads my global skills and rules, then `npm run setup`: with no main checkout to
+copy from, setup writes an `.env.local` naming the dev URLs and no keys, installs, and creates this checkout's own
+local Convex backend with the QA profiles. It does nothing outside the cloud. Its last line says ready or what failed;
+rerun it if you're unsure.
+
+- Works here: setup and the doctor, `npm run check`, `npm run qa -- up`, the e2e scripts that need only the local
+  backend, headless (`scripts/lib/browser.ts` launches Chrome where it's installed, else the VM's Playwright
+  Chromium), and shipping with `ship-krida`.
+- `npm run regress` stops at the anime title page: Kitsu's addon (`anime-kitsu.strem.fun`) answers 403 to the VM, so
+  a fresh network store can't record it. Run the gate on my machine.
+- GitHub's status, checks and Actions APIs answer 403 here, through `gh api` and the GitHub tools alike, so
+  `ship-krida` watches the deploy through `https://krida-tv.vercel.app/version.json` instead.
+- Env vars the cloud environment needs for the rest (names only; Vite reads them before `.env.local`): `TMDB_API_KEY`
+  and `MDBLIST_API_KEY` (catalog rows, Search, title pages through `/api`), `AIOSTREAMS_URL`, `AIOSTREAMS_UUID`,
+  `AIOSTREAMS_PASSWORD` (anime and catalog rows), `TORBOX_API_KEY` (`/api/frames` in dev), and for scripts that use
+  the shared dev, a dev `CONVEX_DEPLOY_KEY` and `KRIDA_QA_PASSWORD`. Without them the doctor warns and those parts load
+  empty; nothing else breaks.
+- Only on my machine: T3 tools, `npm run regress`, the main checkout (`ship-krida` steps 5 and 6), the two-browser
+  party scripts in Chrome and Edge (here both are the same Chromium), Vercel's dashboard and Instant Rollback, and
+  anything signed in on production.
+
 ## Commands
 
 - Install: `npm install`
 - Backend on dev: `npx convex dev` (writes `.env.local`); push once with `npx convex dev --once --typecheck enable`
   Every worktree shares dev, so a push replaces the functions another branch pushed. Push only for backend changes.
-- Doctor: `npm run doctor` (deps match the lockfile, `.env.local` points at dev, `/api` keys, port, Chrome, how far
-  behind `origin/main`). Run it first in a new worktree and whenever anything looks off; `-- --fix` copies a missing
-  `.env.local` from the main checkout.
+- Doctor: `npm run doctor` (deps match the lockfile, `.env.local` points at dev, `/api` keys, port, a browser, how
+  far behind `origin/main`). Run it first in a new worktree and whenever anything looks off; `-- --fix` copies a
+  missing `.env.local` from the main checkout.
 - Dev: `PORT=5174 npm run dev` (port from `PORT`, default 5173, fails if taken).
 - QA app: `npm run qa -- up` runs this checkout on a throwaway local Convex backend with two seeded QA profiles and
   prints the URL; `npm run qa -- down` stops it. Scripts in `scripts/` find it through `.qa/session.json`.

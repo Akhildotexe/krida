@@ -2,14 +2,14 @@
 // lobby after Back to picking. Needs a *-QA-* profile on the dev backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/shots-party.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/shots-party"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const { finish, watch } = checks();
 for (const [width, height] of [
   [1280, 800],

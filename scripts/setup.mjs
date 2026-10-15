@@ -1,6 +1,6 @@
 // npm run setup: makes this checkout run on its own, next to every other worktree. Safe to rerun; when nothing is
-// missing it takes seconds. In order: .env.local from the main checkout (dev values only), npm ci when node_modules is
-// missing or older than the lockfile, a dev port and backend ports picked from a hash of this path, this checkout's own
+// missing it takes seconds. In order: .env.local from the main checkout (dev values only; with none, the dev URLs and no
+// keys), npm ci when node_modules is missing or older than the lockfile, a dev port and backend ports picked from a hash of this path, this checkout's own
 // local Convex backend with two QA profiles, the .claude/skills link, then the doctor.
 //
 // State lives in .krida.local/ (ignored by git): worktree.json (ports, QA password), backend/ (the local Convex
@@ -125,16 +125,21 @@ export async function setup() {
   mkdirSync(stateDir, { recursive: true });
   const main = mainCheckout();
 
-  // 1. .env.local: dev values from the main checkout. A file that names production is never copied.
+  // 1. .env.local: dev values from the main checkout. A file that names production is never copied. With nothing to
+  // copy (a cloud VM's lone clone), it names the shared dev deployment and holds no keys: those come from the
+  // environment, which Vite reads before .env.local.
   const envFile = join(root, ".env.local");
-  if (!existsSync(envFile) && main && resolve(main) !== resolve(root)) {
-    const source = join(main, ".env.local");
-    const text = existsSync(source) ? readFileSync(source, "utf8") : "";
-    if (!text) console.log(`WARN .env.local: ${source} is missing; npm run dev -- --shared needs it`);
-    else if (text.includes(PROD_DEPLOYMENT) || /^CONVEX_DEPLOY_KEY=prod:/m.test(text)) console.log(`WARN .env.local: not copied, ${source} names production`);
-    else {
+  if (!existsSync(envFile)) {
+    const source = main && resolve(main) !== resolve(root) ? join(main, ".env.local") : undefined;
+    const text = source && existsSync(source) ? readFileSync(source, "utf8") : "";
+    if (text.includes(PROD_DEPLOYMENT) || /^CONVEX_DEPLOY_KEY=prod:/m.test(text)) console.log(`WARN .env.local: not copied, ${source} names production`);
+    else if (text) {
       copyFileSync(source, envFile);
       console.log(`setup: copied .env.local from ${main}`);
+    } else {
+      writeFileSync(envFile, [`CONVEX_DEPLOYMENT=dev:${SHARED_DEV}`, `VITE_CONVEX_URL=https://${SHARED_DEV}.convex.cloud`,
+        `VITE_CONVEX_SITE_URL=https://${SHARED_DEV}.convex.site`, ""].join("\n"));
+      console.log(`setup: wrote .env.local for the shared ${SHARED_DEV} dev (no keys; ${source ? `${source} is missing` : "no other checkout to copy from"})`);
     }
   }
 

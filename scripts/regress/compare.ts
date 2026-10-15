@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "../lib/browser.ts";
 import type { Capture, Shown } from "./walk.ts";
 
 export type StepResult = { step: string; aria: "same" | "changed" | "missing" | "new"; pixels: number; diff: string[]; errors: string[] };
@@ -27,7 +27,7 @@ export function lineDiff(a: string, b: string): string[] {
 }
 
 export async function compare(base: Capture[], next: Capture[], baseDir: string, nextDir: string, reportDir: string): Promise<StepResult[]> {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launchBrowser({ headless: true });
   const page = await browser.newPage();
   const results: StepResult[] = [];
   try {

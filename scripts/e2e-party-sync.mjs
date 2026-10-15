@@ -4,7 +4,7 @@
 // Usage: node scripts/e2e-party-sync.mjs [base]
 import { mkdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const base = baseUrl(process.argv[2]);
@@ -16,7 +16,7 @@ const out = ".artifacts/party-sync";
 const DRIFT_S = 2.5;
 await mkdir(out, { recursive: true });
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launchBrowser();
 const open = async () => (await browser.newContext({ viewport: { width: 1280, height: 760 } })).newPage();
 const a = await open();
 const b = await open();

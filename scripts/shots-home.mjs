@@ -3,14 +3,14 @@
 // backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/shots-home.mjs [base] [profile] [outDir] [width] [height]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/shots-home", width = "1280", height = "800"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: +width, height: +height } })).newPage();
 const { check, finish } = checks(page);
 const shot = async (name) => {

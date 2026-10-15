@@ -3,7 +3,7 @@
 // Needs a brand-new *-QA-* profile (npx convex run profiles:add, or on the QA app's backend) and a second QA profile.
 // Usage: KRIDA_QA_PASSWORD=… node scripts/shots-personal.mjs [base] <newProfile> [otherProfile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, newArg, otherArg, outDir = ".artifacts/shots-personal"] = process.argv.slice(2);
@@ -12,7 +12,7 @@ if (!newArg) throw new Error("Pass a brand-new QA profile: node scripts/shots-pe
 const base = baseUrl(baseArg);
 const [fresh, other] = qaProfiles([newArg, otherArg]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 const { check, finish } = checks(page);
 const shot = async (name) => {

@@ -4,7 +4,7 @@
 // (npm run qa -- up) or two *-QA-* profiles on the dev backend.
 // Usage: node scripts/shots-nav-party.mjs [base] [profileA] [profileB] [outDir] [nav|party|all]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { ConvexHttpClient } from "convex/browser";
 import { baseUrl, checks, convexSignIn, convexUrls, qaProfiles } from "./lib/qa.ts";
 
@@ -28,7 +28,7 @@ for (const who of [A, B]) {
   if (party) await as(who).m("rooms:leave", { roomId: party._id });
 }
 
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await launchBrowser({ headless: true });
 const { finish, watch } = checks();
 const open = async (who, viewport, panel = "closed") => {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });

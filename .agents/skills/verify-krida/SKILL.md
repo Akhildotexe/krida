@@ -16,7 +16,7 @@ Two tools, both on this machine and never on dev or production data:
 ## Doctor
 
 Run `npm run doctor` first in a new worktree and whenever something looks off. It must show PASS for Dependencies,
-.env.local, Dev port, Convex HTTP and Chrome. `npm run doctor -- --fix` copies a missing `.env.local` from the main
+.env.local, Dev port, Convex HTTP and Browser. `npm run doctor -- --fix` copies a missing `.env.local` from the main
 checkout. Doctor is read-only otherwise.
 
 ## Launch
@@ -43,14 +43,15 @@ npm run qa -- down      # stops both processes by PID and deletes the backend's 
 
 ## Drive
 
-Use Playwright (`playwright-core`, `chromium.launch({ channel: "chrome" })`). Helpers in `scripts/lib/qa.ts`:
+Use Playwright (`playwright-core`) through `launchBrowser` from `scripts/lib/browser.ts`: Chrome where it's installed,
+else Playwright's Chromium (a cloud VM's, headless). Helpers in `scripts/lib/qa.ts`:
 
 ```ts
-import { chromium } from "playwright-core";
-import { checks, qaSession, signIn } from "./lib/qa.ts";   // from scripts/
+import { launchBrowser } from "./lib/browser.ts";            // from scripts/
+import { checks, qaSession, signIn } from "./lib/qa.ts";
 
 const s = qaSession();                                       // URL and profiles from `npm run qa -- up`
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const { check, finish } = checks(page);                      // fails the script on a failed check or a page error
 await signIn(page, s.url, s.profiles[0]);                    // refuses non-local URLs and non-QA profiles

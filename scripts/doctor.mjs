@@ -1,7 +1,7 @@
 // Is this checkout ready to run and verify Krida? `npm run doctor`, or `npm run doctor -- --fix` to copy a missing
 // .env.local from the main checkout (only when that one points at dev). Read-only otherwise.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,9 +50,10 @@ if (!env) {
 } else {
   const verdict = checkEnv(env);
   report(verdict.ok ? "PASS" : "FAIL", ".env.local", verdict.detail);
-  const missing = missingApiKeys(env);
+  // Vite lets the shell's variables beat .env.local, so a cloud environment can hold the keys instead of the file.
+  const missing = missingApiKeys({ ...env, ...process.env });
   if (missing.length) {
-    report("WARN", "/api keys", `${missing.join(", ")} missing from .env.local: Home, Search and Title pages load empty in dev`);
+    report("WARN", "/api keys", `${missing.join(", ")} missing from .env.local and the environment: Home, Search and Title pages load empty in dev`);
   } else {
     report("PASS", "/api keys", "set");
   }
@@ -81,19 +82,9 @@ try {
   report("FAIL", "Convex HTTP", "VITE_CONVEX_URL is missing, invalid or unreachable");
 }
 
-// Browser scripts use Playwright's stable Chrome channel.
-const chromePaths = process.platform === "win32"
-  ? [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"],
-      process.env.HOMEDRIVE && `${process.env.HOMEDRIVE}\\Program Files`,
-      process.env.HOMEDRIVE && `${process.env.HOMEDRIVE}\\Program Files (x86)`]
-      .filter(Boolean).map((prefix) => join(prefix, "Google", "Chrome", "Application", "chrome.exe"))
-  : process.platform === "darwin"
-    ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
-    : ["/opt/google/chrome/chrome"];
-const chrome = chromePaths.find((path) => {
-  try { return statSync(path).isFile(); } catch { return false; }
-});
-report(chrome ? "PASS" : "FAIL", "Chrome", chrome ?? "stable Chrome is missing at the paths used by browser scripts");
+// Browser scripts launch through scripts/lib/browser.ts: Chrome when it's installed, else Playwright's Chromium.
+const browser = existsSync("node_modules/playwright-core") ? (await import("./lib/browser.ts")).findBrowser() : undefined;
+report(browser ? "PASS" : "FAIL", "Browser", browser?.name ?? "no Chrome and no Playwright Chromium; install Chrome, or run node node_modules/playwright-core/cli.js install chromium");
 
 const fetched = spawnSync("git", ["fetch", "origin"], { encoding: "utf8", timeout: 30_000 });
 if (fetched.status !== 0) {

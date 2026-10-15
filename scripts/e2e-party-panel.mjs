@@ -4,7 +4,7 @@
 // Usage: node scripts/e2e-party-panel.mjs [base] [profileA] [profileB]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, argA, argB] = process.argv.slice(2);
@@ -14,7 +14,7 @@ const nameB = pb.name;
 const out = ".artifacts/party-panel";
 await mkdir(out, { recursive: true });
 
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await launchBrowser({ headless: true });
 const errors = [];
 const open = async (label, viewport) => {
   const page = await (await browser.newContext({ viewport })).newPage();

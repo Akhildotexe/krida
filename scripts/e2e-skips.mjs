@@ -2,14 +2,14 @@
 // (credits from 2:43:59, nothing up next). Needs a *-QA-* profile on the dev backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-skips.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/skips"] = process.argv.slice(2);
 const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 const { check, finish } = checks(page);
 const t0 = Date.now();

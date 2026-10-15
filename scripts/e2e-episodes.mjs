@@ -3,7 +3,7 @@
 // folded into More where there's no room. Needs a *-QA-* profile on the dev backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-episodes.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 
 const [baseArg, name, outDir = ".artifacts/episodes"] = process.argv.slice(2);
@@ -11,7 +11,7 @@ const base = baseUrl(baseArg);
 const [profile] = qaProfiles([name]);
 await mkdir(outDir, { recursive: true });
 const SHOW = "/title/series/tt0903747"; // Breaking Bad: five seasons
-const br = await chromium.launch({ channel: "chrome" });
+const br = await launchBrowser();
 const page = await (await br.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 const { check, finish } = checks(page);
 await signIn(page, base, profile);
