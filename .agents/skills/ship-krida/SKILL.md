@@ -29,6 +29,7 @@ git log --oneline origin/main..HEAD       # what's going out
 git diff --stat origin/main..HEAD -- convex
 ```
 
+- Every commit going out is authored by me: `git log --format=%ae origin/main..HEAD` prints only `kvnandim@ncsu.edu`. Vercel's Hobby plan doesn't deploy a commit by anyone else, so it would land on `main` and never go live. Cloud sessions commit as Claude unless `scripts/cloud.mjs` set the repo's git author; fix authors before pushing (`git rebase origin/main --exec 'git commit --amend --no-edit --reset-author'` on unpushed commits).
 - Every changed feature was driven in the app and has evidence in this thread (screenshots, script output). Use `verify-krida`, and run `npm run regress` when the change should look the same.
 - If `convex/` changed, the change must work with the live frontend (optional fields, old signatures kept; `docs/ops.md`). Real people may be watching during the deploy.
 - Write the rollback down before going on:

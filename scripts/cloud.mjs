@@ -24,7 +24,13 @@ if (!run("curl -fsSL https://raw.githubusercontent.com/kausthubh-coder/skills/ma
 // 2. Setup: .env.local for dev, npm ci, ports, the local Convex backend with QA profiles, the skills link, the doctor.
 if (!run("node scripts/setup.mjs", process.stderr)) problems.push("setup or the doctor failed (run npm run setup)");
 
-// 3. A browser for the e2e, shots and regress scripts. The VM's Chromium usually counts; the doctor reports it.
+// 3. Commits under my name: the VM commits as Claude, and Vercel's Hobby plan won't deploy a commit whose author
+// isn't on the project, so a ship from here would land on main and never go live.
+if (!run('git config user.name "Kausthubh Nandimandalam" && git config user.email kvnandim@ncsu.edu', process.stderr)) {
+  problems.push("couldn't set the git author, so Vercel won't deploy commits from here");
+}
+
+// 4. A browser for the e2e, shots and regress scripts. The VM's Chromium usually counts; the doctor reports it.
 const { findBrowser } = await import("./lib/browser.ts").catch(() => ({ findBrowser: () => undefined }));
 if (!findBrowser() && !run("node node_modules/playwright-core/cli.js install chromium", process.stderr)) {
   problems.push("no browser for the scripts, and installing Playwright's Chromium failed");
@@ -32,4 +38,4 @@ if (!findBrowser() && !run("node node_modules/playwright-core/cli.js install chr
 
 console.log(problems.length
   ? `cloud: krida NOT ready: ${problems.join("; ")}.`
-  : "cloud: krida ready (deps, .env.local for dev, own local backend with QA profiles, skills, browser). See ## Cloud sessions in AGENTS.md.");
+  : "cloud: krida ready (deps, .env.local for dev, own local backend with QA profiles, skills, git author, browser). See ## Cloud sessions in AGENTS.md.");

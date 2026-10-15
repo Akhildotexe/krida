@@ -57,7 +57,8 @@ A cloud VM (Claude Code on the web, Codex Cloud) is Linux with a bare clone of t
 `.claude/settings.json` runs `node scripts/cloud.mjs` (Codex: set the environment's setup script to
 `CLOUD=1 node scripts/cloud.mjs`). It loads my global skills and rules, then `npm run setup`: with no main checkout to
 copy from, setup writes an `.env.local` naming the dev URLs and no keys, installs, and creates this checkout's own
-local Convex backend with the QA profiles. It does nothing outside the cloud. Its last line says ready or what failed;
+local Convex backend with the QA profiles. It also sets the repo's git author to mine, because Vercel doesn't deploy
+commits by other authors. It does nothing outside the cloud. Its last line says ready or what failed;
 rerun it if you're unsure.
 
 - Works here: setup and the doctor, `npm run check`, `npm run qa -- up`, the e2e scripts that need only the local
