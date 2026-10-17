@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
-import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { useRate, type RatingChange } from "../../data/mine";
@@ -115,7 +115,7 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
   size?: "sm" | "lg";
   align?: "center" | "end";
   loading?: boolean;
-  variant?: "icon" | "card" | "pill" | "toolbar";
+  variant?: "icon" | "card" | "pill" | "secondary" | "toolbar";
   instant?: boolean;
   className?: string;
 }) {
@@ -150,7 +150,7 @@ export function RateMenu({ item, value, onChange, size = "lg", loading = false, 
         <span data-rating-title className="line-clamp-2 text-body font-medium break-words underline-offset-4 group-hover:underline group-hover:decoration-white/30" title={item.name}>{item.name}</span>
         <span className="text-caption text-fg-muted">{[item.type === "movie" ? "Movie" : "Show", item.year].filter(Boolean).join(" · ")}</span>
       </span>
-    </button> : variant === "pill" ? <Button ref={trigger} size="lg" variant="glass" className={className} icon={star} {...triggerProps}>
+    </button> : variant === "pill" || variant === "secondary" ? <Button ref={trigger} size="lg" variant={variant === "pill" ? "glass" : "secondary"} className={className} icon={star} {...triggerProps}>
       {rated ? score("text-fg-muted") : "Rate"}
     </Button> : variant === "toolbar" ? <button ref={trigger} type="button" {...triggerProps}
       // Phones keep the score and drop the word, so the toolbar fits beside the status.
@@ -409,9 +409,11 @@ function StarterSession({ onClose }: { onClose: () => void }) {
 }
 
 export function MakeItYours({ onRate, onDismiss }: { onRate: () => void; onDismiss: () => void }) {
-  return <section className="px-4 md:px-12"><div className="flex flex-wrap items-center gap-4 rounded-card bg-surface p-4 shadow-raised">
-    <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg"><SparkleIcon weight="fill" /></span>
-    <div className="min-w-[200px] flex-1"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
-    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end"><Button variant="ghost" onClick={onDismiss}>Not now</Button><Link to="/settings#connections" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
+  // Phones: "Not now" becomes a close button in the corner, so the two ways in share one row at full width.
+  return <section className="px-4 md:px-12"><div className="relative flex flex-wrap items-center gap-4 rounded-card bg-surface p-4 shadow-raised">
+    <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg max-sm:hidden"><SparkleIcon weight="fill" /></span>
+    <div className="min-w-[200px] flex-1 max-sm:pr-8"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
+    <IconButton label="Not now" size="sm" onClick={onDismiss} className="absolute top-1 right-1 min-h-11 min-w-11 text-fg-muted sm:hidden"><XIcon /></IconButton>
+    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><Link to="/settings#connections" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
   </div></section>;
 }

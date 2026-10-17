@@ -4,6 +4,8 @@ import { Link } from "react-router";
 import { AnimatePresence, motion, spring } from "motion/react";
 import { PlayIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { Art } from "../../ui/artwork";
+import { useLongPress } from "../../ui/longPress";
+import { Peek } from "../../ui/peek";
 import { AmbientTrailer } from "./ambientTrailer";
 import { POSTER_WIDTH } from "../../ui/rail";
 import { cardScores, ScoreStack, type ScoreSource } from "../../ui/scores";
@@ -51,6 +53,7 @@ export type PreviewItem = {
   logo?: string;
   year?: string;
   genres?: string[];
+  description?: string;
   /** The trailer's YouTube id, when the row carries it. */
   trailer?: string;
 };
@@ -123,6 +126,10 @@ export function ExpandingPoster({
   const [shown, setShown] = useState(false);
   const [sound, setSound] = useTrailerSound();
   useMarkPreview(open);
+  // Touch has no hover: a long press opens the title at a glance instead, with Play and the card's actions.
+  // Home has hundreds of posters: the sheet is drawn only once a poster has been held.
+  const [peeking, setPeeking] = useState<boolean>();
+  const longPress = useLongPress(() => setPeeking(true));
 
   const { sources, meta } = useTitleTrailer(item, FILE_HEIGHT, warm);
   const onYouTube = sources?.[0]?.kind === "youtube";
@@ -302,149 +309,174 @@ export function ExpandingPoster({
   const facts = (item.genres ?? []).slice(0, 2).join(" · ");
 
   return (
-    <div
-      ref={root}
-      className={cx(
-        "group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]",
-        width,
-      )}
-      style={sized ? { width: open ? wide : rest } : undefined}
-      data-card
-      data-preview={open ? "open" : "closed"}
-      onPointerMove={onPointerMove}
-      onPointerEnter={stay}
-      onPointerLeave={onPointerLeave}
-      // A click anywhere on a closed poster (a button, or on the way to the title page) means it shouldn't open.
-      onPointerDown={() => !open && cancelOpening()}
-    >
-      <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4" {...prefetch}>
-        <div className={cx("relative w-full", !sized && "aspect-2/3")} style={sized ? { height: restHeight } : undefined}>
-          {/* The window rounds the right edge, the artwork its own left corners; only the artwork takes the pointer. */}
-          <div
-            ref={frame}
-            className="pointer-events-none absolute inset-y-0 left-0 w-full overflow-hidden rounded-card"
-            style={sized ? { width: wide + SLACK } : undefined}
-          >
+    <>
+      <div
+        ref={root}
+        className={cx(
+          "group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]",
+          width,
+        )}
+        style={sized ? { width: open ? wide : rest } : undefined}
+        data-card
+        data-preview={open ? "open" : "closed"}
+        {...longPress}
+        onPointerMove={(e) => {
+          longPress.onPointerMove(e);
+          onPointerMove(e);
+        }}
+        onPointerEnter={stay}
+        onPointerLeave={onPointerLeave}
+        // A click anywhere on a closed poster (a button, or on the way to the title page) means it shouldn't open.
+        onPointerDown={(e) => {
+          longPress.onPointerDown(e);
+          if (!open) cancelOpening();
+        }}
+      >
+        <Link to={to} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4" {...prefetch}>
+          <div className={cx("relative w-full", !sized && "aspect-2/3")} style={sized ? { height: restHeight } : undefined}>
+            {/* The window rounds the right edge, the artwork its own left corners; only the artwork takes the pointer. */}
             <div
-              ref={artwork}
-              className="pointer-events-auto absolute inset-y-0 left-0 isolate w-full overflow-hidden rounded-card bg-surface img-outline"
-              style={sized ? { width: wide } : undefined}
+              ref={frame}
+              className="pointer-events-none absolute inset-y-0 left-0 w-full overflow-hidden rounded-card"
+              style={sized ? { width: wide + SLACK } : undefined}
             >
-              <div className="absolute inset-y-0 left-0 w-full" style={warm && wide ? { width: wide } : undefined}>
-                {rested && (
-                  <>
-                    {/* With no backdrop the poster itself fills the frame, cropped toward its top, where faces usually are. */}
-                    <img src={poster} alt="" aria-hidden decoding="async" className="absolute inset-0 size-full object-cover object-[50%_22%]" />
-                    <Art src={backdrop} alt="" className="absolute inset-0 bg-transparent" />
-                  </>
-                )}
-                {(primed || sized) && !!sources?.length && (
-                  <AmbientTrailer kind="poster" sources={sources} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
-                )}
-                <div
-                  aria-hidden
-                  className={cx(
-                    "absolute inset-0 bg-linear-to-t from-black/80 via-black/25 via-45% to-transparent to-70% transition-opacity",
-                    open ? "opacity-100 duration-200" : "opacity-0 duration-100",
-                  )}
-                />
-                {sized && (
-                  <div
-                    className={cx(
-                      "absolute bottom-3 left-3.5 flex max-w-[58%] flex-col items-start gap-1.5 transition-[opacity,translate]",
-                      open ? "translate-y-0 opacity-100 delay-100 duration-200 ease-snappy" : "translate-y-1 opacity-0 duration-100",
-                    )}
-                  >
-                    <PreviewLogo item={item} />
-                    <p className="truncate text-caption text-fg-muted">
-                      {scores.map((s) => (
-                        <span key={s.key} title={s.label}>
-                          <span className="font-semibold text-fg tabular-nums">{s.value}</span> {s.short} ·{" "}
-                        </span>
-                      ))}
-                      {facts}
-                    </p>
-                  </div>
-                )}
-              </div>
-              {/* The poster keeps its size and fades to show the artwork opening around it. */}
               <div
-                className={cx("absolute inset-y-0 left-0 w-full transition-opacity", open ? "opacity-0 duration-200 ease-out" : "duration-150")}
-                style={sized ? { width: rest } : undefined}
+                ref={artwork}
+                className="pointer-events-auto absolute inset-y-0 left-0 isolate w-full overflow-hidden rounded-card bg-surface img-outline"
+                style={sized ? { width: wide } : undefined}
               >
-                <Art src={poster} titleId={item.id} alt="" fallbackTitle={item.name} className="size-full group-hover/card:brightness-110" />
-                {badge && <div className="absolute top-2 left-2">{badge}</div>}
-                {!!progress && (
-                  <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                    <div className="h-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
-                  </div>
-                )}
+                <div className="absolute inset-y-0 left-0 w-full" style={warm && wide ? { width: wide } : undefined}>
+                  {rested && (
+                    <>
+                      {/* With no backdrop the poster itself fills the frame, cropped toward its top, where faces usually are. */}
+                      <img src={poster} alt="" aria-hidden decoding="async" className="absolute inset-0 size-full object-cover object-[50%_22%]" />
+                      <Art src={backdrop} alt="" className="absolute inset-0 bg-transparent" />
+                    </>
+                  )}
+                  {(primed || sized) && !!sources?.length && (
+                    <AmbientTrailer kind="poster" sources={sources} active={primed || open} muted={!sound || !open} onShown={setShown} className={open ? undefined : "opacity-0!"} />
+                  )}
+                  <div
+                    aria-hidden
+                    className={cx(
+                      "absolute inset-0 bg-linear-to-t from-black/80 via-black/25 via-45% to-transparent to-70% transition-opacity",
+                      open ? "opacity-100 duration-200" : "opacity-0 duration-100",
+                    )}
+                  />
+                  {sized && (
+                    <div
+                      className={cx(
+                        "absolute bottom-3 left-3.5 flex max-w-[58%] flex-col items-start gap-1.5 transition-[opacity,translate]",
+                        open ? "translate-y-0 opacity-100 delay-100 duration-200 ease-snappy" : "translate-y-1 opacity-0 duration-100",
+                      )}
+                    >
+                      <PreviewLogo item={item} />
+                      <p className="truncate text-caption text-fg-muted">
+                        {scores.map((s) => (
+                          <span key={s.key} title={s.label}>
+                            <span className="font-semibold text-fg tabular-nums">{s.value}</span> {s.short} ·{" "}
+                          </span>
+                        ))}
+                        {facts}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {/* The poster keeps its size and fades to show the artwork opening around it. */}
+                <div
+                  className={cx("absolute inset-y-0 left-0 w-full transition-opacity", open ? "opacity-0 duration-200 ease-out" : "duration-150")}
+                  style={sized ? { width: rest } : undefined}
+                >
+                  <Art src={poster} titleId={item.id} alt="" fallbackTitle={item.name} className="size-full group-hover/card:brightness-110" />
+                  {badge && <div className="absolute top-2 left-2">{badge}</div>}
+                  {!!progress && (
+                    <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                      <div className="h-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-        <div className={cx("min-w-0 px-0.5", !caption && "sr-only")} style={sized ? { width: rest } : undefined}>
-          <p className="truncate text-body font-medium text-fg" title={item.name}>
-            {item.name}
-          </p>
-          {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
-        </div>
-      </Link>
-      {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open.
-          Touch screens leave them to the title page. While open it is as wide as the artwork and rides the window's edge. */}
-      <div
-        ref={buttons}
-        data-hover-reveal
-        className={cx(
-          "pointer-events-none absolute inset-x-0 top-0 opacity-0 [@media(hover:none)]:hidden",
-          "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
-          !sized && "aspect-2/3",
-        )}
-        style={sized ? { width: wide, height: restHeight } : undefined}
-      >
-        {!sized && (
-          <>
-            <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
-            {/* With previews, scores wait for the preview, which shows them beside the title. */}
-            {score && hasScores && !enabled && <ScoreStack source={score} className="absolute bottom-2 left-2" />}
-          </>
-        )}
+          <div className={cx("min-w-0 px-0.5", !caption && "sr-only")} style={sized ? { width: rest } : undefined}>
+            <p className="truncate text-body font-medium text-fg" title={item.name}>
+              {item.name}
+            </p>
+            {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+          </div>
+        </Link>
+        {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open.
+            Touch screens get them in the peek a long press opens. While open it is as wide as the artwork and rides the window's edge. */}
         <div
-          data-card-actions
+          ref={buttons}
+          data-hover-reveal
           className={cx(
-            "absolute right-2 bottom-2 flex items-center gap-1.5",
-            "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
+            "pointer-events-none absolute inset-x-0 top-0 opacity-0 [@media(hover:none)]:hidden",
+            "group-hover/card:opacity-100 group-has-focus-visible/card:opacity-100 group-has-[[aria-expanded=true]]/card:opacity-100",
+            !sized && "aspect-2/3",
           )}
+          style={sized ? { width: wide, height: restHeight } : undefined}
         >
-          <AnimatePresence initial={false}>
-            {shown && open && (
-              <motion.div key="sound" {...ARRIVE} exit={LEAVE} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
-                <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" className="min-h-11 min-w-11" onClick={() => setSound(!sound)}>
-                  {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
-                </IconButton>
-              </motion.div>
+          {!sized && (
+            <>
+              <div className="absolute inset-x-0 bottom-0 h-1/2 rounded-b-card bg-linear-to-t from-black/55 to-transparent" />
+              {/* With previews, scores wait for the preview, which shows them beside the title. */}
+              {score && hasScores && !enabled && <ScoreStack source={score} className="absolute bottom-2 left-2" />}
+            </>
+          )}
+          <div
+            data-card-actions
+            className={cx(
+              "absolute right-2 bottom-2 flex items-center gap-1.5",
+              "group-hover/card:pointer-events-auto group-has-focus-visible/card:pointer-events-auto group-has-[[aria-expanded=true]]/card:pointer-events-auto",
             )}
-          </AnimatePresence>
-          {actions}
-          {/* Play comes in last, in the corner: it grows its own room with the poster's spring, so the buttons
-              beside it slide aside instead of jumping. The motion sits on the wrapper so the button keeps its press. */}
-          <AnimatePresence initial={false}>
-            {open && (
-              <motion.div
-                key="play"
-                className="flex shrink-0 origin-right justify-end"
-                initial={{ ...ARRIVE.initial, width: 0, marginLeft: -6 }}
-                animate={{ ...ARRIVE.animate, width: 44, marginLeft: 0 }}
-                exit={{ ...LEAVE, width: 0, marginLeft: -6, transition: { ...CLOSE, opacity: LEAVE.transition } }}
-                transition={OPEN}
-              >
-                <PreviewPlay name={item.name} onPlay={onPlay} media={playMedia} />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          >
+            <AnimatePresence initial={false}>
+              {shown && open && (
+                <motion.div key="sound" {...ARRIVE} exit={LEAVE} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+                  <IconButton label={sound ? "Turn sound off" : "Turn sound on"} tone="glass" className="min-h-11 min-w-11" onClick={() => setSound(!sound)}>
+                    {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
+                  </IconButton>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {actions}
+            {/* Play comes in last, in the corner: it grows its own room with the poster's spring, so the buttons
+                beside it slide aside instead of jumping. The motion sits on the wrapper so the button keeps its press. */}
+            <AnimatePresence initial={false}>
+              {open && (
+                <motion.div
+                  key="play"
+                  className="flex shrink-0 origin-right justify-end"
+                  initial={{ ...ARRIVE.initial, width: 0, marginLeft: -6 }}
+                  animate={{ ...ARRIVE.animate, width: 44, marginLeft: 0 }}
+                  exit={{ ...LEAVE, width: 0, marginLeft: -6, transition: { ...CLOSE, opacity: LEAVE.transition } }}
+                  transition={OPEN}
+                >
+                  <PreviewPlay name={item.name} onPlay={onPlay} media={playMedia} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </div>
-    </div>
+      {/* Outside the card, so presses inside the sheet aren't the card's own. */}
+      {peeking !== undefined && (
+        <Peek
+          open={peeking}
+          onClose={() => setPeeking(false)}
+          to={to}
+          title={item.name}
+          poster={poster}
+          titleId={item.id}
+          facts={[item.year, ...(item.genres ?? []).slice(0, 2)].filter(Boolean).join(" · ")}
+          description={item.description}
+          score={score}
+          actions={actions}
+          onPlay={onPlay}
+        />
+      )}
+    </>
   );
 }
 

@@ -185,7 +185,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const m = row.media;
-  const label = m.type === "series" ? `${episodeLabel(m.season, m.episode)} · ${m.episodeTitle ?? ""}` : m.year;
+  const label = m.type === "series" ? [episodeLabel(m.season, m.episode), m.episodeTitle].filter(Boolean).join(" · ") : m.year;
   return (
     <>
       <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">
@@ -201,7 +201,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
           <div className="h-full rounded-full bg-accent" style={{ width: `${(row.position / row.duration) * 100}%` }} />
         </div>
       )}
-      <div data-actions className="mt-2 flex flex-wrap gap-3">
+      <div data-actions className="mt-2 flex flex-wrap gap-3 max-sm:*:grow">
         <Button
           variant="primary"
           size="lg"
@@ -244,7 +244,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         <span>{facts.join(" · ")}</span>
       </p>
       {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3 short:line-clamp-2">{item.description}</p>}
-      <div data-actions className="mt-2 flex flex-wrap gap-3">
+      <div data-actions className="mt-2 flex flex-wrap gap-3 max-sm:*:grow">
         <Button
           variant="primary"
           size="lg"

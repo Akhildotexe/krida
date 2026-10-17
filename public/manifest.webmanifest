@@ -7,6 +7,7 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
   "background_color": "#151210",
   "theme_color": "#151210",
   "categories": ["entertainment"],
