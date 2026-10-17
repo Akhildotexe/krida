@@ -1,12 +1,12 @@
 // What floats over the picture: who's being waited for, what someone did, skips, and chat while the panel is shut.
 import { AnimatePresence, motion } from "motion/react";
-import { CheckIcon, ClockClockwiseIcon, ClockCounterClockwiseIcon, SkipForwardIcon } from "@phosphor-icons/react";
+import { CheckIcon, ClockClockwiseIcon, ClockCounterClockwiseIcon, SkipForwardIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon, SunDimIcon, SunIcon } from "@phosphor-icons/react";
 import { Avatar, cx, Spinner } from "../../ui/ui";
 import type { Member, RoomData } from "../party";
 import { MotionButton } from "./chrome";
 import type { Note, useFloatingChat } from "./notes";
 import { RECEIPT_SECONDS, type Receipt } from "./together";
-import type { TouchSeek } from "./touch";
+import type { TouchLevel, TouchSeek } from "./touch";
 
 /**
  * A double tap on a side of the picture lights that side and says how far it went, growing as you keep tapping.
@@ -30,6 +30,36 @@ export function SeekRipple({ seek }: { seek: TouchSeek | null }) {
           <span className="flex flex-col items-center gap-1.5 text-body font-medium text-white tabular-nums drop-shadow-[0_1px_8px_oklch(0_0_0/0.6)]">
             {seek.side === "back" ? <ClockCounterClockwiseIcon size={28} /> : <ClockClockwiseIcon size={28} />}
             {seek.seconds} seconds
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Brightness or volume while a finger drags it: one small capsule at the top, so the picture it changes stays in
+ * view. Instant, like the controls; it only fades on the way out.
+ */
+export function LevelMeter({ level }: { level: TouchLevel | null }) {
+  const icon = !level
+    ? null
+    : level.kind === "brightness"
+      ? level.value < 0.5 ? <SunDimIcon size={20} /> : <SunIcon size={20} />
+      : level.value === 0 ? <SpeakerSlashIcon size={20} /> : level.value < 0.5 ? <SpeakerLowIcon size={20} /> : <SpeakerHighIcon size={20} />;
+  return (
+    <AnimatePresence>
+      {level && (
+        <motion.div
+          key="level"
+          role="status"
+          aria-label={`${level.kind === "brightness" ? "Brightness" : "Volume"} ${Math.round(level.value * 100)}%`}
+          exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
+          className="glass pointer-events-none absolute top-[calc(env(safe-area-inset-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-3 rounded-full px-4 text-fg"
+        >
+          {icon}
+          <span className="relative h-1 w-32 overflow-hidden rounded-full bg-white/25">
+            <span className="absolute inset-y-0 left-0 rounded-full bg-fg" style={{ width: `${level.value * 100}%` }} />
           </span>
         </motion.div>
       )}

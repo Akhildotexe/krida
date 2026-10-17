@@ -1,5 +1,6 @@
 // The player on a phone held sideways: a tap shows and hides the controls without pausing, a double tap on a side
-// skips 10 seconds (and each tap after adds 10), swiping up goes full screen and turns the phone sideways, swiping
+// skips 10 seconds (and each tap after adds 10), dragging the left side sets brightness and the right side volume,
+// swiping up the middle goes full screen and turns the phone sideways, swiping
 // down leaves, turning the phone sideways while playing goes full screen, and the lock screen knows what's playing.
 // Runs on the QA app (`npm run qa -- up`). The page gets a test video straight from disk, so it plays even where the
 // local backend can't reach the stand-in providers: the stand-in's own (H.264), or where the browser can't decode
@@ -137,6 +138,27 @@ const back = fromHere - (await videoTime(page));
 check("a double tap on the left skips about 10 seconds back", back > 8 && back < 12, `${back.toFixed(1)} s`);
 check("a double tap doesn't pause", await page.evaluate(() => !document.querySelector("video")!.paused));
 await page.waitForTimeout(900);
+await calls(page);
+
+// Holding and dragging a side: the left third is brightness, the right third volume.
+const filter = () => page.evaluate(() => document.querySelector("video")!.style.filter);
+await swipe(page, w * 0.15, h * 0.55, -120);
+const brighter = await filter();
+check("dragging up the left side brightens the picture", /^brightness\(1\.\d+\)$/.test(brighter), brighter);
+await page.screenshot({ path: `${out}/drag-brightness.png` });
+await swipe(page, w * 0.15, h * 0.2, 250);
+const dimmer = await filter();
+check("dragging down it dims the picture", /^brightness\(0\.\d+\)$/.test(dimmer), dimmer);
+await page.waitForTimeout(800);
+check("the level goes away once the finger lifts", !(await page.getByRole("status", { name: /^Brightness/ }).isVisible()));
+const volumeBefore = await page.evaluate(() => document.querySelector("video")!.volume);
+await swipe(page, w * 0.85, h * 0.2, 120);
+const volumeAfter = await page.evaluate(() => document.querySelector("video")!.volume);
+check("dragging down the right side turns the volume down", volumeAfter < volumeBefore - 0.3, `${volumeBefore} → ${volumeAfter}`);
+await page.screenshot({ path: `${out}/drag-volume.png` });
+check("a drag doesn't skip or pause", await page.evaluate(() => !document.querySelector("video")!.paused) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
+await swipe(page, w * 0.85, h * 0.8, -250);
+await page.waitForTimeout(800);
 await calls(page);
 
 await swipe(page, w / 2, h * 0.6, -150);

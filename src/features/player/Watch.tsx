@@ -15,6 +15,7 @@ import { ButtonLink, IconButton, Spinner } from "../../ui/ui";
 import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, type RoomData } from "../party";
 import { Preparing } from "./Preparing";
 import { Player } from "./Player";
+import { useReleaseOrientation } from "./touch";
 import { canGoBack } from "../../ui/history";
 import { useNow } from "../../ui/clock";
 
@@ -97,6 +98,7 @@ function Room({ room }: { room: RoomData }) {
   const retry = useMutation(api.rooms.retry);
   const heartbeat = useMutation(api.rooms.heartbeat);
 
+  useReleaseOrientation();
   useEffect(() => {
     document.documentElement.dataset.player = "";
     return () => {

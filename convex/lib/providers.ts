@@ -1,4 +1,5 @@
 import { parseDuration } from "./parse";
+import { namesEpisode, type RankContext } from "./rank";
 
 // Convex provides process.env in every runtime; declared here so the web app's typecheck agrees.
 declare const process: { env: Record<string, string | undefined> };
@@ -83,17 +84,22 @@ async function torbox(path: string) {
 
 /**
  * Follow the addon's playback redirects just far enough to learn which TorBox torrent and file it
- * points at. We never download the video here.
+ * points at. We never download the video here. `episode` picks the file out of a season pack when the addon
+ * doesn't name it.
  */
-export async function resolveToTorbox(source: RawSource) {
+export async function resolveToTorbox(source: RawSource, episode: RankContext) {
   let url = source.url;
   let hash: string | undefined;
+  let torrentId: number | undefined;
   for (let hop = 0; hop < 8; hop++) {
     const parsed = new URL(url);
-    const torrentId = parsed.searchParams.get("torrent_id");
+    const torrent = parsed.searchParams.get("torrent_id");
     const fileId = parsed.searchParams.get("file_id");
-    if (parsed.host === "api.torbox.app" && torrentId) {
-      return { torrentId: Number(torrentId), fileId: Number(fileId ?? 0), hash };
+    if (parsed.host === "api.torbox.app" && torrent) {
+      if (fileId !== null) return { torrentId: Number(torrent), fileId: Number(fileId), hash };
+      // A torrent without its file: file 0 of a season pack is episode 1, so find the file below.
+      torrentId = Number(torrent);
+      break;
     }
     hash ??= /\b[a-f0-9]{40}\b/i.exec(decodeURIComponent(url))?.[0]?.toLowerCase();
     if (/tb-cdn\.io$/.test(parsed.host)) break;
@@ -110,6 +116,7 @@ export async function resolveToTorbox(source: RawSource) {
   // No direct ids in the redirect chain: find the torrent the addon just added to TorBox.
   const list = (await torbox("/torrents/mylist?bypass_cache=true")) as any[];
   const torrent =
+    (torrentId !== undefined && list.find((t) => t.id === torrentId)) ||
     (hash && list.find((t) => t.hash?.toLowerCase() === hash)) ||
     list.find((t) => t.files?.some((f: any) => source.filename && f.short_name === source.filename));
   if (!torrent) throw new SourceError("This source didn't reach TorBox. It may not be cached.");
@@ -117,9 +124,22 @@ export async function resolveToTorbox(source: RawSource) {
   const file =
     files.find((f) => source.size && f.size === source.size) ??
     files.find((f) => source.filename && f.short_name === source.filename) ??
-    files.filter((f) => /video/.test(f.mimetype ?? "")).sort((a, b) => b.size - a.size)[0];
+    videoFile(files, episode);
   if (!file) throw new SourceError("Couldn't find the video file inside this torrent");
   return { torrentId: torrent.id as number, fileId: file.id as number, hash: torrent.hash as string };
+}
+
+/**
+ * The file to play when the addon didn't say which: a movie's biggest video, or the one an episode's name points
+ * to. A pack without that episode fails, so the next source is tried rather than another episode playing.
+ */
+function videoFile(files: any[], episode: RankContext) {
+  const videos = files.filter((f) => /video/.test(f.mimetype ?? ""));
+  if (episode.type === "movie" || episode.episode === undefined || videos.length === 1)
+    return videos.sort((a, b) => b.size - a.size)[0];
+  const named = videos.filter((f) => namesEpisode(String(f.short_name ?? ""), episode));
+  if (named.length === 0) throw new SourceError("This source doesn't have this episode");
+  return named.sort((a, b) => b.size - a.size)[0];
 }
 
 export async function createStream(torrentId: number, fileId: number) {

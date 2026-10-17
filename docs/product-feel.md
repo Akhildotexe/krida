@@ -49,8 +49,9 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   change shape use `--ease-spring`; hover and tab text stay instant.
 - A phone held sideways (`short:` in styles.css) gets the tab bar as a rail at the left, never the desktop dock:
   the height is the scarce side there, and Play stays on the first screen. On touch, the picture behaves like
-  every streaming app: a tap shows or hides the controls, a double tap on a side skips 10 seconds, swiping up goes
-  full screen and turns the phone sideways.
+  every streaming app: a tap shows or hides the controls, a double tap on a side skips 10 seconds, holding and
+  dragging the left side sets brightness and the right side volume, swiping up the middle goes full screen and turns
+  the phone sideways, and it stays sideways from one episode to the next.
 - Earn its place. Show each fact once per screen (no year on the card and again beside it) and give each surface one
   main action. A source icon on every episode, or a pill for every filter, is noise.
 - Reuse before you style. The same element looks the same everywhere: one source icon, one row style, one title font
