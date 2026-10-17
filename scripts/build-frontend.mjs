@@ -11,6 +11,8 @@ const env = {
   VITE_CONVEX_SITE_URL: url.origin.replace(/\.cloud$/, ".site"),
   // Previews offer a switch to production on the profile screen (src/data/backend.ts).
   VITE_KRIDA_PREVIEW: process.env.VERCEL_ENV === "preview" ? "true" : "",
+  // The page compares it with /version.json to offer a reload once a newer build is live (src/ui/appStatus.ts).
+  VITE_KRIDA_COMMIT: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
 };
 for (const [file, args] of [
   ["node_modules/typescript/bin/tsc", ["-b"]],

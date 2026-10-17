@@ -52,6 +52,12 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   every streaming app: a tap shows or hides the controls, a double tap on a side skips 10 seconds, holding and
   dragging the left side sets brightness and the right side volume, swiping up the middle goes full screen and turns
   the phone sideways, and it stays sideways from one episode to the next.
+- On a phone held upright, a row shows three posters and a sliver of the fourth, as Netflix does, and a search shows
+  three across. A long press on a poster opens its peek (Play, Details, Plan to watch, Rate): the actions a mouse
+  finds by hovering, which touch otherwise had only on the title page. A tap still opens the title.
+- Installed from the home screen, Krida behaves like an app: an iPhone opens on a dark launch screen, it says when
+  you're offline instead of spinning, and it offers a reload when a newer build is live (never in the player).
+  Settings → Display has Install where the browser allows it, and the Share steps on an iPhone.
 - Earn its place. Show each fact once per screen (no year on the card and again beside it) and give each surface one
   main action. A source icon on every episode, or a pill for every filter, is noise.
 - Reuse before you style. The same element looks the same everywhere: one source icon, one row style, one title font

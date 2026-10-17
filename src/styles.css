@@ -358,14 +358,26 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 }
 
 /*
+ * Safari zooms the page into any field set under 16px when it's focused, and an installed app has no way to zoom
+ * back out. On touch screens fields are 16px at least. Outside a layer, so it wins over the size utilities.
+ */
+@media (pointer: coarse) {
+  :where(input, textarea, select) {
+    font-size: max(1rem, 1em);
+  }
+}
+
+/*
  * Card sizes. From 1024px a poster follows the screen's height, so every screen keeps about two and a half rows
  * in view and a wider one shows more titles: 184px on a laptop, up to 288px on a 1440p or ultrawide monitor.
  * Small viewport units, so a tablet's toolbars showing and hiding never resize the cards.
+ * On phones a row shows three posters and a sliver of the fourth, like Netflix's, so you see that it scrolls and
+ * see a row's worth at once; wide cards show one and a half.
  */
 :root {
-  --poster-w: 38vw;
+  --poster-w: calc((100vw - 16px) / 3.3 - 12px);
   /* Wide (16:9) cards in rows: Continue watching, For you and… */
-  --wide-w: 72vw;
+  --wide-w: calc((100vw - 16px) / 1.55 - 12px);
   @media (width >= 40rem) {
     --poster-w: 160px;
     --wide-w: 300px;

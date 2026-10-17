@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { SignOutIcon } from "@phosphor-icons/react";
+import { ExportIcon, SignOutIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed, useSession } from "../../data/session";
 import { useUpdateProfile } from "../../data/profile";
@@ -8,6 +8,7 @@ import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
+import { useInstall } from "../../ui/install";
 import { Field, Section, Select, Switch } from "./settingsParts";
 import { NameField, PasswordForm } from "./profileFields";
 import { SimklConnection } from "./simklSettings";
@@ -23,6 +24,34 @@ const HUES: { hue: number; name: string }[] = [
   { hue: 300, name: "Violet" },
   { hue: 340, name: "Pink" },
 ];
+
+/** Krida on the home screen, opening full screen like an app. Gone once it's installed, or where it can't be. */
+function InstallApp() {
+  const { state, install } = useInstall();
+  if (state === "installed" || state === "unavailable") return null;
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-4">
+      <span>
+        <span className="block text-body font-medium">Install Krida</span>
+        <span className="block text-body text-fg-muted">
+          {state === "ios" ? (
+            <>
+              In Safari, tap Share <ExportIcon aria-label="(the square with an arrow)" className="inline -translate-y-px" />, then
+              Add to Home Screen. Krida opens full screen, like an app.
+            </>
+          ) : (
+            "On your home screen, opening full screen like an app."
+          )}
+        </span>
+      </span>
+      {state === "prompt" && (
+        <Button variant="primary" onClick={() => void install()}>
+          Install
+        </Button>
+      )}
+    </div>
+  );
+}
 
 const AUTO_SETTINGS = [
   { key: "skipIntro", label: "Skip intros", hint: "Jumps past opening titles, with a moment to undo." },
@@ -126,6 +155,7 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Display">
+        <InstallApp />
         <Switch
           label="Play trailers on Home"
           hint="Muted, behind the banner and on a poster you rest on."

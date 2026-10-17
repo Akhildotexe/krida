@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { moreLike, type RecItem } from "../../data/api";
 import { art, type Meta } from "../../data/cinemeta";
-import { PosterCard } from "../../ui/artwork";
+import { PosterCard } from "../../ui/posterCard";
 import { itemMeta, scoreSource } from "../../ui/scores";
 import { Rail } from "../../ui/rail";
 import { CardActions } from "./actions";

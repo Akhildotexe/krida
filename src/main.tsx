@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Outlet, Route, Routes } from "react-router";
+import { BrowserRouter, Outlet, Route, Routes, useLocation } from "react-router";
 import { ConvexProvider, ConvexReactClient, useConvex, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
@@ -16,6 +16,8 @@ import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./ui/sound";
 import { startRefraction } from "./ui/refraction";
 import { applySurfaces } from "./ui/surfaces";
 import { startKeyboardRepair } from "./ui/keyboard";
+import { startInstallPrompt } from "./ui/install";
+import { useNewBuildNotice, useOfflineNotice, useOnline } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
 import { Search, SearchDraftProvider, useSearchShortcut } from "./features/search";
@@ -39,11 +41,15 @@ unlockAudioOnFirstGesture();
 applySurfaces();
 startRefraction();
 startKeyboardRepair();
+startInstallPrompt();
 // Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function Gate() {
   const { token, me, setToken } = useSession();
+  const online = useOnline();
+  useOfflineNotice();
+  useNewBuildNotice(useLocation().pathname.startsWith("/watch/"));
   // Opening on Home or the Library, its first queries go out with the session check rather than after it.
   const convex = useConvex();
   useEffect(() => {
@@ -82,7 +88,12 @@ function Gate() {
   if (me === undefined)
     return (
       <div className="grid min-h-dvh place-items-center">
-        <Spinner className="text-fg-faint" />
+        {/* Opened from the home screen with no connection: say so, rather than wait without end. */}
+        {online ? (
+          <Spinner className="text-fg-faint" />
+        ) : (
+          <p className="max-w-[30ch] px-4 text-center text-body text-fg-muted">You’re offline. Krida opens once you’re back online.</p>
+        )}
       </div>
     );
   if (me === null) return <ProfileGate />;

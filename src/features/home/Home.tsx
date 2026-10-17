@@ -56,7 +56,7 @@ export function Home() {
   }, [home, continueRows, myList]);
 
   return (
-    <main className="flex flex-col gap-10 pb-16">
+    <main className="flex flex-col gap-8 pb-16 md:gap-10">
       {slides === undefined ? <HeroSkeleton /> : slides.length ? <Hero slides={slides} /> : <WelcomeHero />}
 
       {home?.coldStart && !dismissed && (
