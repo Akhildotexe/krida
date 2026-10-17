@@ -14,7 +14,7 @@ import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
 import { useFloatingChat, useRoomNotes } from "./notes";
-import { ChatOverlay, SeekRipple, SkipStack, StatusPills } from "./overlays";
+import { ChatOverlay, LevelMeter, SeekRipple, SkipStack, StatusPills } from "./overlays";
 import { useRoomSync, type Playback } from "./playbackSync";
 import { PlayerControls } from "./PlayerControls";
 import { landing, type Part } from "./skips";
@@ -22,7 +22,7 @@ import { useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
-import { useAutoRotate, useMediaSession, useTouchGestures } from "./touch";
+import { brightnessFilter, useAutoRotate, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useVideoState } from "./useVideo";
 
 /**
@@ -186,7 +186,7 @@ export function Player({
   const { active, wake, rest } = useAutoHide();
   const visible = active || paused || menu !== null || blocked || !!fatal;
   const touch = useTouchGestures({
-    video, visible, seekTo, fullscreen, toggleFullscreen,
+    video, visible, seekTo, volume, setVolume, fullscreen, toggleFullscreen,
     onTap: (wasVisible) => {
       if (menu) setMenu(null);
       else if (wasVisible) rest();
@@ -194,6 +194,10 @@ export function Player({
     },
   });
   useAutoRotate(!paused);
+  // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.
+  const wakeFor = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" || e.target !== video) wake();
+  };
 
   usePlayerKeys({
     video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen,
@@ -239,8 +243,8 @@ export function Player({
       // Over the picture the glass is clearer than elsewhere, but still dims what's behind it by about a third
       // (Apple's figure for clear glass over bright media), so it reads over the brightest frame.
       className={cx("relative h-full w-full select-none [--glass-tint:oklch(0.18_0.006_60/0.36)]", !visible && "cursor-none")}
-      onPointerMove={wake}
-      onPointerDown={wake}
+      onPointerMove={wakeFor}
+      onPointerDown={wakeFor}
     >
       <video
         ref={setVideo}
@@ -248,6 +252,7 @@ export function Player({
         preload="auto"
         // The picture takes every touch itself: a swipe on it is full screen, never a scroll or a zoom.
         className="absolute inset-0 h-full w-full touch-none bg-black object-contain"
+        style={{ filter: brightnessFilter(touch.brightness) }}
         {...touch.handlers}
         // Touch has its own taps (useTouchGestures); these are the mouse's.
         onClick={() => {
@@ -259,6 +264,7 @@ export function Player({
         onDoubleClick={() => !touch.touching() && toggleFullscreen()}
       />
       <SeekRipple seek={touch.seek} />
+      <LevelMeter level={touch.level} />
 
       {/* Subtitles ride above the controls when they're showing. */}
       {subtitles.cueHtml && (

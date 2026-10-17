@@ -96,7 +96,8 @@ async function buildStream(
   const items = await loadSources(ctx, media.type, media.videoId);
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
-  const candidates = chosenCandidates(items, rankContext(media, viewer), choice);
+  const ranking = rankContext(media, viewer);
+  const candidates = chosenCandidates(items, ranking, choice);
 
   let lastError: unknown;
   for (const i of candidates) {
@@ -105,7 +106,7 @@ async function buildStream(
     const t0 = Date.now();
     try {
       await step("Adding to TorBox…");
-      const { torrentId, fileId, hash } = await resolveToTorbox(item);
+      const { torrentId, fileId, hash } = await resolveToTorbox(item, ranking);
       const resolvedMs = Date.now() - t0;
       await step("Starting stream…");
       const { chapterIntro, ...stream } = await createStream(torrentId, fileId);

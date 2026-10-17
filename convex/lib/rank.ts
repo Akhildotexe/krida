@@ -103,25 +103,36 @@ export function mismatchOf(filename: string | undefined, ctx: RankContext): stri
 
   const { season, episode } = ctx;
   if (episode === undefined) return undefined;
-  const se =
-    /\bS(\d{1,2})\s?E(\d{1,4})\b/i.exec(base) ??
-    /\bS(\d{1,2})\s+-\s+(\d{1,4})\b/i.exec(base) ??
-    /\b(\d{1,2})x(\d{2,3})\b/.exec(base);
-  if (se) {
-    const s = Number(se[1]);
-    const e = Number(se[2]);
-    if (season !== undefined && s !== season) return `Season ${s}`;
-    if (e !== episode) return `Episode ${e}`;
+  const named = numbering(base);
+  if (named?.season !== undefined) {
+    if (season !== undefined && named.season !== season) return `Season ${named.season}`;
+    if (named.episode !== episode) return `Episode ${named.episode}`;
     return undefined;
   }
   // Anime numbering: "Title - 07", "Title E07". Later seasons may count on from the first, so there only a lower
   // number is clearly wrong; without a season (Kitsu entries number their own episodes) any other number is.
-  const abs = /(?:\s-\s|\bE)(\d{1,4})(?:v\d)?(?=[\s\].([]|$)/i.exec(base);
-  if (abs) {
-    const n = Number(abs[1]);
+  if (named) {
+    const n = named.episode;
     if (n !== episode && (season === undefined || season === 1 || n < episode)) return `Episode ${n}`;
   }
   return undefined;
+}
+
+/** The season and episode a file's name gives ("S01E07", "1x07"), or just the episode ("Title - 07"). */
+function numbering(base: string): { season?: number; episode: number } | undefined {
+  const se =
+    /\bS(\d{1,2})\s?E(\d{1,4})\b/i.exec(base) ??
+    /\bS(\d{1,2})\s+-\s+(\d{1,4})\b/i.exec(base) ??
+    /\b(\d{1,2})x(\d{2,3})\b/.exec(base);
+  if (se) return { season: Number(se[1]), episode: Number(se[2]) };
+  const abs = /(?:\s-\s|\bE)(\d{1,4})(?:v\d)?(?=[\s\].([]|$)/i.exec(base);
+  return abs ? { episode: Number(abs[1]) } : undefined;
+}
+
+/** Whether a file's name says it is exactly the requested episode, for picking it out of a season pack. */
+export function namesEpisode(filename: string, ctx: RankContext): boolean {
+  const named = numbering(filename.replace(/\.[a-z0-9]{2,4}$/i, ""));
+  return named?.episode === ctx.episode && !mismatchOf(filename, ctx);
 }
 
 function hasLanguage(languages: string[], name: string) {
