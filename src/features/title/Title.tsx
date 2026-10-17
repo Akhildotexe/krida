@@ -61,8 +61,8 @@ function TitleSkeleton() {
   return (
     <main className="pb-16" aria-busy>
       <section className="flex min-h-[78dvh] items-end">
-        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12">
-          <div className="skeleton h-24 w-80 max-w-[80%] rounded-card md:h-32" />
+        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12 short:gap-3 short:pt-20">
+          <div className="skeleton h-24 w-80 max-w-[80%] rounded-card md:h-32 short:h-18" />
           <div className="flex flex-col gap-3">
             <div className="skeleton h-5 w-72 max-w-full rounded-full" />
             <div className="skeleton h-5 w-56 max-w-full rounded-full" />
@@ -216,19 +216,20 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
 
   return (
     <main className="pb-16">
-      {/* The artwork runs on under the docked Party panel, so its glass has a picture behind it. */}
-      <section className="relative isolate -mr-(--dock-width) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width)">
+      {/* The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it. */}
+      <section className="relative isolate -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px)">
         <Backdrop meta={meta} filling={filling} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
 
-        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12">
+        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12 short:gap-3 short:pt-20">
           <TitleArt imdbId={meta.id} name={meta.name} logo={meta.logo} size="page" />
           <div className="flex flex-col gap-3">
             <Facts meta={meta} certification={info?.certification ?? undefined} />
             <RatingsStrip scores={scores} loading={!!infoId && info === undefined} />
           </div>
-          {meta.description && <Description text={meta.description} />}
+          {/* A sideways phone reads after the buttons, so Play is on the first screen. */}
+          {meta.description && <Description text={meta.description} className="short:order-1" />}
           {target.row && (
             <div className="flex max-w-sm items-center gap-3">
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
@@ -303,7 +304,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               </IconButton>
             </div>
           </div>
-          <Credits meta={meta} />
+          <Credits meta={meta} className="short:order-1" />
         </div>
       </section>
 

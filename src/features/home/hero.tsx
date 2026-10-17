@@ -54,8 +54,8 @@ export function Hero({ slides }: { slides: Slide[] }) {
   return (
     <section
       ref={section}
-      // The artwork runs on under the docked Party panel, so its glass has a picture behind it.
-      className="relative isolate -mr-(--dock-width) flex min-h-[72dvh] items-end overflow-hidden pr-(--dock-width) md:min-h-[80dvh]"
+      // The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it.
+      className="relative isolate -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[72dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -100,7 +100,7 @@ export function Hero({ slides }: { slides: Slide[] }) {
       <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/45 to-page/0" />
       <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent" />
 
-      <div className="flex w-full items-end gap-6 px-4 pt-32 pb-8 md:px-12 md:pb-12">
+      <div className="flex w-full items-end gap-6 px-4 pt-32 pb-8 md:px-12 md:pb-12 short:pt-16 short:pb-6">
         <AnimatePresence mode="wait" initial={false}>
           {/* The wrapper only moves. The fade is a variable each line and each button applies to itself: opacity
               on an ancestor would hide the backdrop from the glass buttons until the fade ended. */}
@@ -109,7 +109,7 @@ export function Hero({ slides }: { slides: Slide[] }) {
             initial={{ "--fade": 0, y: 8 }}
             animate={{ "--fade": 1, y: 0, transition: { duration: 0.32, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ "--fade": 0, transition: { duration: 0.14, ease: "easeIn" } }}
-            className="flex w-full max-w-2xl flex-col gap-4 [&>*:not([data-actions])]:opacity-(--fade) [&>[data-actions]>*]:opacity-(--fade)"
+            className="flex w-full max-w-2xl flex-col gap-4 short:gap-3 [&>*:not([data-actions])]:opacity-(--fade) [&>[data-actions]>*]:opacity-(--fade)"
             aria-live="polite"
           >
             {current.kind === "resume" ? <ResumeContent row={current.row} /> : <TitleContent item={current.item} eyebrow={current.eyebrow} />}
@@ -243,7 +243,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         ))}
         <span>{facts.join(" · ")}</span>
       </p>
-      {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3">{item.description}</p>}
+      {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3 short:line-clamp-2">{item.description}</p>}
       <div data-actions className="mt-2 flex flex-wrap gap-3">
         <Button
           variant="primary"

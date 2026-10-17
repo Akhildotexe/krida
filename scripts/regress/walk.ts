@@ -190,6 +190,16 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await capture(phone, "phone-home");
     await phone.context.close();
 
+    // The same phone held sideways: the nav is a rail at the left, and Play is on the first screen.
+    const sideways = await open({ width: 844, height: 390 });
+    await signIn(sideways.page, base, profiles[0]);
+    await sideways.page.getByRole("heading", { level: 2 }).nth(2).waitFor({ timeout: 60_000 });
+    await capture(sideways, "phone-sideways-home");
+    await sideways.page.goto(`${base}/title/movie/${movies[16].id}`, { waitUntil: "domcontentloaded" });
+    await titlePage(sideways.page);
+    await capture(sideways, "phone-sideways-title");
+    await sideways.context.close();
+
     // A party in two browsers: one starts it and invites the other, who joins from the invite; then a message.
     const host = await open({ width: 1440, height: 900 });
     const guest = await open({ width: 1440, height: 900 });

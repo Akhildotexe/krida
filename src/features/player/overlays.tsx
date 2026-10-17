@@ -1,11 +1,41 @@
 // What floats over the picture: who's being waited for, what someone did, skips, and chat while the panel is shut.
 import { AnimatePresence, motion } from "motion/react";
-import { CheckIcon, SkipForwardIcon } from "@phosphor-icons/react";
+import { CheckIcon, ClockClockwiseIcon, ClockCounterClockwiseIcon, SkipForwardIcon } from "@phosphor-icons/react";
 import { Avatar, cx, Spinner } from "../../ui/ui";
 import type { Member, RoomData } from "../party";
 import { MotionButton } from "./chrome";
 import type { Note, useFloatingChat } from "./notes";
 import { RECEIPT_SECONDS, type Receipt } from "./together";
+import type { TouchSeek } from "./touch";
+
+/**
+ * A double tap on a side of the picture lights that side and says how far it went, growing as you keep tapping.
+ * A wash of light, not glass: it comes and goes over playing video.
+ */
+export function SeekRipple({ seek }: { seek: TouchSeek | null }) {
+  return (
+    <AnimatePresence>
+      {seek && (
+        <motion.div
+          key={seek.side}
+          aria-hidden
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.12 } }}
+          exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeIn" } }}
+          className={cx(
+            "pointer-events-none absolute inset-y-0 grid w-[38%] place-items-center bg-white/10",
+            seek.side === "back" ? "left-0 rounded-r-[50%]" : "right-0 rounded-l-[50%]",
+          )}
+        >
+          <span className="flex flex-col items-center gap-1.5 text-body font-medium text-white tabular-nums drop-shadow-[0_1px_8px_oklch(0_0_0/0.6)]">
+            {seek.side === "back" ? <ClockCounterClockwiseIcon size={28} /> : <ClockClockwiseIcon size={28} />}
+            {seek.seconds} seconds
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
 
 export function StatusPills({ panelOpen, waitingForOthers, holdFor, note }: {
   panelOpen: boolean;

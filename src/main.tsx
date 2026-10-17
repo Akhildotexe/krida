@@ -23,7 +23,7 @@ import { Title } from "./features/title";
 import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, NavDock, TopNav } from "./app/nav";
 import { useFullscreenShortcut } from "./ui/fullscreen";
-import { useMedia } from "./ui/media";
+import { SHORT, useMedia } from "./ui/media";
 import { Spinner } from "./ui/ui";
 import { reloadOntoNewBuild } from "./ui/lazyPage";
 import { CONVEX_URL } from "./data/backend";
@@ -39,6 +39,8 @@ unlockAudioOnFirstGesture();
 applySurfaces();
 startRefraction();
 startKeyboardRepair();
+// Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
+if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function Gate() {
   const { token, me, setToken } = useSession();
@@ -111,17 +113,18 @@ function Shell() {
   useFullscreenShortcut();
   // Only the nav this screen shows is mounted: a hidden one would still measure and re-render on every page.
   const wide = useMedia("(min-width: 768px)");
+  const short = useMedia(SHORT);
   return (
     <SearchDraftProvider>
       <TopNav />
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
-          clear of the floating dock (the tab bar on phones). */}
-      <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-24">
+          clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. */}
+      <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
         <Pages />
       </div>
       <PartyDock />
       <BottomEdge />
-      {wide ? <NavDock /> : <BottomNav />}
+      {wide && !short ? <NavDock /> : <BottomNav rail={short} />}
     </SearchDraftProvider>
   );
 }
@@ -161,7 +164,7 @@ createRoot(document.getElementById("root")!).render(
             <Toaster
               theme="dark"
               position="bottom-right"
-              offset={{ bottom: 96, right: "calc(24px + var(--dock-width, 0px))" }}
+              offset={{ bottom: "var(--toast-bottom, 96px)", right: "calc(24px + var(--dock-width, 0px))" }}
               mobileOffset={{ bottom: "calc(88px + env(safe-area-inset-bottom))" }}
               toastOptions={{
                 className: "glass-thick! text-fg! border-0! rounded-[20px]! font-sans!",

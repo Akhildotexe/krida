@@ -197,8 +197,8 @@ export function TitleArt({
       <Heading
         className={cx(
           "font-display font-semibold text-fg",
-          size === "hero" && "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em]",
-          size === "page" && "text-hero",
+          size === "hero" && "text-[length:clamp(2.25rem,1.5rem+3vw,3.5rem)] leading-[1.05] tracking-[-0.025em] short:text-display",
+          size === "page" && "text-hero short:text-display",
           size === "card" && "line-clamp-2 text-display",
           size === "player" && "line-clamp-1 text-display md:text-hero",
         )}
@@ -214,8 +214,8 @@ export function TitleArt({
         onError={() => setFailed(true)}
         className={cx(
           "w-auto object-contain object-left drop-shadow-[0_2px_12px_oklch(0_0_0/0.5)]",
-          size === "hero" && "max-h-[120px] max-w-[80%] md:max-h-[150px]",
-          size === "page" && "max-h-[100px] max-w-[80%] md:max-h-[140px]",
+          size === "hero" && "max-h-[120px] max-w-[80%] md:max-h-[150px] short:max-h-[72px]",
+          size === "page" && "max-h-[100px] max-w-[80%] md:max-h-[140px] short:max-h-[72px]",
           size === "card" && "max-h-12 max-w-[60%] md:max-h-16",
           size === "player" && "max-h-14 max-w-[min(70vw,480px)] md:max-h-20",
         )}

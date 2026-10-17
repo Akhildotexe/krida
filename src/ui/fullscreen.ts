@@ -16,10 +16,37 @@ export function useFullscreen() {
   return useSyncExternalStore(subscribe, () => !!document.fullscreenElement);
 }
 
-export function toggleFullscreen() {
+/** A phone, held either way: what turns sideways for the picture. Tablets and laptops stay as they're held. */
+export const isPhone = () => matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
+
+// lock() is missing from TypeScript's DOM types: only Chromium on Android has it, and only in full screen.
+type Lockable = ScreenOrientation & { lock?: (orientation: "landscape") => Promise<void> };
+
+/** Turns a phone sideways, as a streaming app does when you press full screen. Elsewhere, and on iPhones, nothing. */
+export function lockLandscape() {
+  if (isPhone()) void (screen.orientation as Lockable | undefined)?.lock?.("landscape").catch(() => {});
+}
+
+export function unlockOrientation() {
+  try {
+    screen.orientation?.unlock();
+  } catch {
+    // Never locked, or a browser without the API.
+  }
+}
+
+/** `landscape` turns a phone sideways once it's full screen; leaving full screen lets it turn freely again. */
+export function toggleFullscreen({ landscape = false } = {}) {
   // Refused without a click or key (or by the browser's own settings): nothing to tell anyone, it just stays as it was.
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-  else void document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+  if (document.fullscreenElement) {
+    unlockOrientation();
+    void document.exitFullscreen().catch(() => {});
+  } else {
+    void document.documentElement
+      .requestFullscreen({ navigationUI: "hide" })
+      .then(() => landscape && lockLandscape())
+      .catch(() => {});
+  }
 }
 
 /** F from anywhere outside the player (which has its own) switches full screen, as it does there. */

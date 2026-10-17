@@ -10,11 +10,16 @@ export function useAutoHide() {
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setActive(false), 2800);
   }, []);
+  /** Hides them now: a tap on the picture on a phone. */
+  const rest = useCallback(() => {
+    window.clearTimeout(hideTimer.current);
+    setActive(false);
+  }, []);
   useEffect(() => {
     wake();
     return () => window.clearTimeout(hideTimer.current);
   }, [wake]);
-  return { active, wake };
+  return { active, wake, rest };
 }
 
 export type PlayerMenu = "audio" | "subs" | "auto" | "react" | "more" | null;

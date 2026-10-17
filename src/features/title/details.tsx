@@ -47,13 +47,13 @@ export function Facts({ meta, certification }: { meta: Meta; certification?: str
 }
 
 /** Who made it and who's in it: quiet, under the buttons, for the curious. */
-export function Credits({ meta }: { meta: Meta }) {
+export function Credits({ meta, className }: { meta: Meta; className?: string }) {
   const directors = meta.director?.slice(0, 2) ?? [];
   const cast = meta.cast?.slice(0, 5) ?? [];
   if (!directors.length && !cast.length) return null;
   return (
     // A step further from the buttons than they are from each other: it's reading, not doing.
-    <dl className="mt-2 grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body">
+    <dl className={cx("mt-2 grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body", className)}>
       {directors.length > 0 && (
         <>
           <dt className="text-fg-faint">{directors.length > 1 ? "Directors" : "Director"}</dt>
@@ -71,7 +71,7 @@ export function Credits({ meta }: { meta: Meta }) {
 }
 
 /** Long synopses (anime especially) clamp to four lines, with a way to read the rest when they're cut. */
-export function Description({ text }: { text: string }) {
+export function Description({ text, className }: { text: string; className?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
@@ -85,8 +85,8 @@ export function Description({ text }: { text: string }) {
     return () => observer.disconnect();
   }, [text, open]);
   return (
-    <div className="flex max-w-[55ch] flex-col items-start gap-1">
-      <p ref={ref} className={cx("text-subhead text-fg-muted", !open && "line-clamp-4")}>
+    <div className={cx("flex max-w-[55ch] flex-col items-start gap-1", className)}>
+      <p ref={ref} className={cx("text-subhead text-fg-muted", !open && "line-clamp-4 short:line-clamp-2")}>
         {text}
       </p>
       {(cut || open) && (

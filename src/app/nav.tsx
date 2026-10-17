@@ -78,10 +78,10 @@ function useScrolled(past = 60) {
 export function TopNav() {
   const scrolled = useScrolled();
   return (
-    <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-0 z-40">
+    <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-(--rail-pad,0px) z-40 pt-[env(safe-area-inset-top)]">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them. */}
       <div aria-hidden className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
-      <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-12">
+      <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-12 short:h-16">
         <BackButton />
         <Link
           to="/"
@@ -114,7 +114,7 @@ export function BottomEdge() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-28 bg-linear-to-t from-page/75 via-page/30 to-transparent"
+      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-28 bg-linear-to-t from-page/75 via-page/30 to-transparent short:hidden"
     />
   );
 }
@@ -400,17 +400,18 @@ function MenuItem({
 
 /**
  * Phones: a floating glass tab bar. The lens follows your finger if you slide along the bar, and lets
- * go onto the tab you stop on.
+ * go onto the tab you stop on. Held sideways, the same bar stands as a rail at the left (`rail`), where the
+ * phone has width to spare and no height.
  */
-export function BottomNav() {
+export function BottomNav({ rail = false }: { rail?: boolean }) {
   const place = usePlace();
   const { entry, go, panelOpen, unread } = usePartyEntry();
   const live = entry.kind !== "none";
   const current = entry.kind === "mine" && panelOpen;
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [pressed, press] = usePressed();
-  const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place));
-  const drag = useRef<{ x: number; moved: boolean } | null>(null);
+  const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place), rail ? "y" : "x");
+  const drag = useRef<{ at: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
   const tab = "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium";
 
@@ -419,13 +420,18 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 md:hidden"
+      className={cx(
+        "fixed z-40",
+        rail
+          ? "top-1/2 left-[calc(8px+env(safe-area-inset-left))] -translate-y-1/2"
+          : "inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] md:hidden",
+      )}
       onPointerDown={(e) => {
-        drag.current = { x: e.clientX, moved: false };
+        drag.current = { at: rail ? e.clientY : e.clientX, moved: false };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
-        if (!d || (!d.moved && Math.abs(e.clientX - d.x) < 8)) return;
+        if (!d || (!d.moved && Math.abs((rail ? e.clientY : e.clientX) - d.at) < 8)) return;
         d.moved = true;
         const item = itemAt(e.clientX, e.clientY);
         if (item && ref.current?.contains(item)) setDragKey(item.dataset.lens ?? null);
@@ -454,7 +460,14 @@ export function BottomNav() {
         e.stopPropagation();
       }}
     >
-      <ul ref={ref} className="glass refract relative grid h-16 touch-pan-y grid-cols-5 rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+      {/* Sliding along the bar moves the lens, not the page: a tab bar still lets the page scroll up and down. */}
+      <ul
+        ref={ref}
+        className={cx(
+          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]",
+          rail ? "w-16 touch-none grid-rows-5 gap-1" : "h-16 touch-pan-y grid-cols-5",
+        )}
+      >
         {lens}
         {links.map((l) => (
           <li key={l.to}>
