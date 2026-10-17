@@ -144,7 +144,7 @@ export function SettingsPage() {
             label="Full screen"
             hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
             checked={fullscreen}
-            onChange={toggleFullscreen}
+            onChange={() => toggleFullscreen()}
           />
         )}
       </Section>

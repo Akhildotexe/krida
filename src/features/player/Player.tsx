@@ -14,7 +14,7 @@ import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
 import { useFloatingChat, useRoomNotes } from "./notes";
-import { ChatOverlay, SkipStack, StatusPills } from "./overlays";
+import { ChatOverlay, SeekRipple, SkipStack, StatusPills } from "./overlays";
 import { useRoomSync, type Playback } from "./playbackSync";
 import { PlayerControls } from "./PlayerControls";
 import { landing, type Part } from "./skips";
@@ -22,6 +22,7 @@ import { useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
+import { useAutoRotate, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useVideoState } from "./useVideo";
 
 /**
@@ -150,9 +151,9 @@ export function Player({
         : null;
 
   // The whole app goes full screen, so the Party panel and toasts stay on screen and it lasts after you leave.
-  // iPhones only let the video itself go full screen.
+  // A phone turns sideways with it. iPhones only let the video itself go full screen, and turn it themselves.
   const toggleFullscreen = useCallback(() => {
-    if (canFullscreen()) toggleAppFullscreen();
+    if (canFullscreen()) toggleAppFullscreen({ landscape: true });
     else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void })?.webkitEnterFullscreen?.();
   }, [video]);
 
@@ -182,8 +183,17 @@ export function Player({
   const note = useRoomNotes(room, me);
   const { overlayOn, floating } = useFloatingChat(room, me, token);
 
-  const { active, wake } = useAutoHide();
+  const { active, wake, rest } = useAutoHide();
   const visible = active || paused || menu !== null || blocked || !!fatal;
+  const touch = useTouchGestures({
+    video, visible, seekTo, fullscreen, toggleFullscreen,
+    onTap: (wasVisible) => {
+      if (menu) setMenu(null);
+      else if (wasVisible) rest();
+      else wake();
+    },
+  });
+  useAutoRotate(!paused);
 
   usePlayerKeys({
     video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen,
@@ -194,6 +204,8 @@ export function Player({
     episodes: isSeries ? onEpisodes : null,
     reactions: room.kind === "party",
   });
+
+  useMediaSession({ media: m, video, togglePlay, seekTo, playNext: nextUp ? next.playNext : null });
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
   const { holdFor, iLead, waitingForOthers } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
@@ -234,15 +246,19 @@ export function Player({
         ref={setVideo}
         playsInline
         preload="auto"
-        className="absolute inset-0 h-full w-full bg-black object-contain"
+        // The picture takes every touch itself: a swipe on it is full screen, never a scroll or a zoom.
+        className="absolute inset-0 h-full w-full touch-none bg-black object-contain"
+        {...touch.handlers}
+        // Touch has its own taps (useTouchGestures); these are the mouse's.
         onClick={() => {
+          if (touch.touching()) return;
           if (menu) setMenu(null);
-          // On touch, the first tap only brings the controls back.
           else if (!visible) wake();
           else togglePlay();
         }}
-        onDoubleClick={toggleFullscreen}
+        onDoubleClick={() => !touch.touching() && toggleFullscreen()}
       />
+      <SeekRipple seek={touch.seek} />
 
       {/* Subtitles ride above the controls when they're showing. */}
       {subtitles.cueHtml && (
@@ -274,7 +290,8 @@ export function Player({
       {/* Top bar: above the "Start watching" and error screens, so Back still answers there. Party is in the controls. */}
       <div
         className={cx(
-          "pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-3 p-4 transition-[padding] duration-200 md:p-6",
+          // Clear of a notch and the status bar; the picture itself runs under them.
+          "pointer-events-none absolute top-[env(safe-area-inset-top)] right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)] z-10 flex items-center gap-3 p-4 transition-[padding] duration-200 md:p-6",
           panelOpen && "md:pr-[408px]",
         )}
       >

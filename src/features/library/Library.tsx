@@ -131,12 +131,12 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const nav = <CollectionNav current={current} counts={counts} data={data} backlog={backlog} onWrapped={() => setWrapped(true)} />;
   const offered = current && current !== "stats" ? SORTS[current] : undefined;
   const sortChoice: SortChoice | undefined = current && offered ? { ...offered, value: sort, onChange: (s) => setSorts((v) => ({ ...v, [current]: s })) } : undefined;
-  return <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24">
+  return <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24 short:pt-16">
     {firstRun ? <><h1 className="font-display text-display font-semibold md:text-hero">Library</h1><FirstRun simkl={simkl} /></>
       : !current ? <><h1 className="font-display text-display font-semibold">Library</h1>
         {filtering && <div className="mt-3">{filterNote(null)}</div>}{nav}</>
-        : <div className="flex gap-10">
-          {isWide && <aside className="sticky top-24 w-52 shrink-0 self-start lg:w-56">{nav}</aside>}
+        : <div className="flex gap-10 short:gap-6">
+          {isWide && <aside className="sticky top-24 w-52 shrink-0 self-start lg:w-56 short:top-16">{nav}</aside>}
           <div className="min-w-0 flex-1">
             {!isWide && <Link to="/library" className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-body font-medium text-fg-muted hover:text-fg">
               <CaretLeftIcon aria-hidden /> Library</Link>}

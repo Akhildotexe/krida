@@ -108,7 +108,7 @@ export function PlayerControls(props: {
     // Each piece fades itself (see `fade`); this wrapper only lets taps through to the video.
     <div
       className={cx(
-        "pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-2 px-3 pb-4 transition-[padding] duration-200 @container sm:px-4 md:px-6 md:pb-6",
+        "pointer-events-none absolute right-[env(safe-area-inset-right)] bottom-[env(safe-area-inset-bottom)] left-[env(safe-area-inset-left)] flex flex-col gap-2 px-3 pb-4 transition-[padding] duration-200 @container sm:px-4 md:px-6 md:pb-6",
         panelOpen && "md:pr-[408px]",
       )}
     >

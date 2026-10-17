@@ -75,6 +75,13 @@
     0 4px 8px 0 oklch(0 0 0 / 0.2), 0 16px 40px -8px oklch(0 0 0 / 0.5);
 }
 
+/*
+ * A phone held sideways: wide enough for the desktop layout, too short for it. The nav moves to a rail at the
+ * left (the tab bar, turned on its side), so the picture and the rows get the whole height. Keep in sync with
+ * SHORT in ui/media.ts.
+ */
+@custom-variant short (@media (orientation: landscape) and (height < 32rem));
+
 /* Inter's metrics on Arial, so nothing moves when the web font arrives. */
 @font-face {
   font-family: "Inter Fallback";
@@ -97,6 +104,23 @@
       scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
     }
     -webkit-tap-highlight-color: transparent;
+    /* A double tap never zooms (a pinch still does), so taps answer at once. */
+    touch-action: manipulation;
+  }
+  /*
+   * An app, not a page: pressing on a control, a link or a picture doesn't select it or open the browser's link
+   * menu. What you read stays selectable.
+   */
+  :where(button, a, img, nav, label, [role="tab"], [role^="menuitem"]) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* Installed or full screen, there's no browser around it: no pull to refresh, no rubber band past the ends. */
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html {
+      overscroll-behavior: none;
+    }
   }
   body {
     font-family: var(--font-sans);
@@ -363,6 +387,24 @@ html[data-surfaces="solid"] [data-sonner-toast] {
 /* The Party panel docked beside the page: the page and the toasts make room for it and its margin. */
 html[data-dock] {
   --dock-width: 396px;
+}
+
+/*
+ * The rail on a sideways phone (nav.tsx): 64px at 8px from the edge, clear of the notch. The page makes room for
+ * it and a 16px gap, less its own gutter (16px, 48px from 768px). Artwork bleeds back under it, like the dock.
+ * Toasts drop to the bottom, which no bar holds there.
+ */
+@media (orientation: landscape) and (height < 32rem) {
+  :root {
+    --rail-pad: calc(env(safe-area-inset-left) + 72px);
+    --toast-bottom: calc(16px + env(safe-area-inset-bottom));
+    @media (width >= 48rem) {
+      --rail-pad: calc(env(safe-area-inset-left) + 40px);
+    }
+  }
+  html {
+    scroll-padding-top: 64px;
+  }
 }
 
 @utility img-outline {

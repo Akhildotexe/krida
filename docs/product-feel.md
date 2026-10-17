@@ -47,6 +47,10 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   lens), and the page's glass stops blurring under an open sheet. Over playing video: at most three panes.
 - The selected item in bars and segmented controls is a lens that slides on a spring (`useLiquidLens`). Things that
   change shape use `--ease-spring`; hover and tab text stay instant.
+- A phone held sideways (`short:` in styles.css) gets the tab bar as a rail at the left, never the desktop dock:
+  the height is the scarce side there, and Play stays on the first screen. On touch, the picture behaves like
+  every streaming app: a tap shows or hides the controls, a double tap on a side skips 10 seconds, swiping up goes
+  full screen and turns the phone sideways.
 - Earn its place. Show each fact once per screen (no year on the card and again beside it) and give each surface one
   main action. A source icon on every episode, or a pill for every filter, is noise.
 - Reuse before you style. The same element looks the same everywhere: one source icon, one row style, one title font
