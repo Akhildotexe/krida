@@ -4,8 +4,9 @@ import { checks, qaSession, signIn } from "./lib/qa.ts";
 import { Network } from "./regress/network.ts";
 
 // A phone held upright, on every main screen: Home, a title, Search, Library, Settings and the player, plus the peek a
-// long press on a poster opens, and Settings' Install row as an iPhone shows it. The sideways phone has its own
-// script (shots-landscape.ts).
+// long press on a poster opens, and Settings' Install row as an iPhone shows it. Pressing the tab you're on takes the
+// page back to the top. Installed on an iPhone, a swipe in from the left edge goes back (only there: Safari and
+// Android have their own). The sideways phone has its own script (shots-landscape.ts).
 // Run against the QA app (`npm run qa -- up`); screenshots go to .artifacts/phone/. Outside data comes from the
 // regress store, so pages show real artwork without the /api keys.
 // Usage: node scripts/shots-phone.ts [width] [height]
@@ -93,9 +94,28 @@ await page.goBack();
 await page.waitForURL((url) => url.pathname === "/");
 await scroll(900);
 await shot("home-rows-more");
+await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).tap();
+await page.waitForTimeout(900);
+check("pressing Home on Home goes back to the top", (await page.evaluate(() => scrollY)) === 0 && new URL(page.url()).pathname === "/");
+await scroll(900);
 await page.goto(`${s.url}/title/movie/${movies[16]!.id}`);
 await page.getByRole("heading", { name: movies[16]!.name }).first().waitFor({ timeout: 30_000 });
 await shot("title-movie");
+/** A finger from the left edge across by `dx`; `during` runs before it lifts. */
+async function edgeSwipe(on: typeof page, dx: number, during?: () => Promise<void>) {
+  const touch = await on.context().newCDPSession(on);
+  const y = height / 2;
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 4, y }] });
+  for (let i = 1; i <= 8; i++) {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 4 + (dx * i) / 8, y }] });
+    await on.waitForTimeout(16);
+  }
+  await during?.();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await on.waitForTimeout(600);
+}
+await edgeSwipe(page, 160);
+check("in the browser, a swipe from the edge is the browser's own", new URL(page.url()).pathname.startsWith("/title/"));
 await scroll(800);
 await shot("title-movie-more");
 await page.goto(`${s.url}/title/series/${shows[16]!.id}`);
@@ -128,8 +148,25 @@ const iphone = await browser.newContext({
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
 });
 await network.attach(iphone);
+// Opened from the home screen: Safari says so with navigator.standalone.
+const installed = await iphone.newPage();
+await installed.addInitScript(() => Object.defineProperty(Navigator.prototype, "standalone", { get: () => true }));
+await signIn(installed, s.url, s.profiles[0]!);
+await installed.getByRole("heading", { level: 2 }).nth(1).waitFor({ timeout: 60_000 });
+const card = installed.locator("[data-card] a[href^='/title/']").nth(1);
+const cardHref = await card.getAttribute("href");
+await card.tap();
+await installed.waitForURL((url) => url.pathname === cardHref, { timeout: 30_000 });
+await installed.waitForTimeout(1000);
+await edgeSwipe(installed, 40);
+check("installed on an iPhone, a short swipe from the edge stays", new URL(installed.url()).pathname === cardHref);
+await edgeSwipe(installed, 160, async () => {
+  await installed.screenshot({ path: `${out}/edge-back.png` });
+});
+check("and a longer one goes back", new URL(installed.url()).pathname === "/", installed.url());
+await installed.close();
+// Signed in already, by the installed page above.
 const ios = await iphone.newPage();
-await signIn(ios, s.url, s.profiles[0]!);
 await ios.goto(`${s.url}/settings`);
 const install = ios.getByText("Install Krida");
 await install.waitFor({ timeout: 30_000 });
@@ -145,7 +182,8 @@ await page.goto(`${s.url}/title/movie/${movies[16]!.id}`);
 await page.getByRole("button", { name: "Play", exact: true }).first().click();
 await page.waitForURL(/\/watch\//);
 await page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 3, null, { timeout: 60_000 }).catch(() => {});
-await page.touchscreen.tap(width / 2, height / 2);
+// Clear of play and the skips in the middle, which a tap there would press.
+if (!(await page.getByRole("button", { name: "Back", exact: true }).isVisible())) await page.touchscreen.tap(width / 2, height * 0.25);
 await shot("player");
 
 network.save();

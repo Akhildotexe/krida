@@ -1,7 +1,10 @@
-// The player on a phone held sideways: a tap shows and hides the controls without pausing, a double tap on a side
-// skips 10 seconds (and each tap after adds 10), dragging the left side sets brightness and the right side volume,
-// swiping up the middle goes full screen and turns the phone sideways, swiping
-// down leaves, turning the phone sideways while playing goes full screen, and the lock screen knows what's playing.
+// The player on a phone held sideways: a tap shows and hides the controls without pausing, play and the skips sit in
+// the middle of the picture, a double tap on a side skips 10 seconds (and each tap after adds 10), dragging the left
+// side sets brightness and the right side volume, holding plays at 2× until the finger lifts, sliding sideways scrubs
+// with the time shown, a pinch fills the screen and fits it again, Playback sets the speed (and it holds against the
+// room's clock), > and < step it, swiping up the middle goes full screen and turns the phone sideways, swiping down
+// leaves, and the lock screen knows what's playing. Upright: the controls, and a bottom sheet dragged down closes.
+// Turning the phone sideways while playing goes full screen.
 // Runs on the QA app (`npm run qa -- up`). The page gets a test video straight from disk, so it plays even where the
 // local backend can't reach the stand-in providers: the stand-in's own (H.264), or where the browser can't decode
 // H.264 (Playwright's Chromium on a cloud VM) a VP9 one this makes with ffmpeg.
@@ -83,34 +86,70 @@ async function open(viewport: { width: number; height: number }) {
 const videoTime = (page: Page) => page.evaluate(() => document.querySelector("video")!.currentTime);
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0));
 const controlsShown = (page: Page) => page.getByRole("button", { name: "Back", exact: true }).isVisible();
+const rate = (page: Page) => page.evaluate(() => document.querySelector("video")!.playbackRate);
+const playing = (page: Page) => page.evaluate(() => !document.querySelector("video")!.paused);
 
-/** A one-finger swipe from (x, y) by dy, as touch events. */
-async function swipe(page: Page, x: number, y: number, dy: number) {
+/** A one-finger swipe from (x, y) by dy (and dx), as touch events; `during` runs before the finger lifts. */
+async function swipe(page: Page, x: number, y: number, dy: number, dx = 0, during?: () => Promise<void>) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-  for (let i = 1; i <= 6; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (dy * i) / 6 }] });
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 6, y: y + (dy * i) / 6 }] });
+    await page.waitForTimeout(16);
+  }
+  await during?.();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await page.waitForTimeout(400);
 }
 
-// ----- Sideways: taps, double taps, swipes and the lock screen.
+/** Two fingers level across (x, y), from `apart` px apart to `to` px apart. */
+async function pinch(page: Page, x: number, y: number, apart: number, to: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const points = (d: number) => [{ x: x - d / 2, y, id: 1 }, { x: x + d / 2, y, id: 2 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(apart) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(apart + ((to - apart) * i) / 8) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(300);
+}
+
+// ----- Sideways: taps, double taps, holds, slides, pinches, swipes, speed and the lock screen.
 const { context, page } = await open({ width: 844, height: 390 });
 const { check, watch, finish } = checks(page);
 const w = 844;
 const h = 390;
 // Side taps go above the middle: the "Skipped intro" pill sits there on the right once the test video's intro skips.
 const side = h * 0.3;
+// Taps that only show or hide the controls go above the middle too, clear of play and the skips there.
+const tapAt = [w / 2, h * 0.22] as const;
 
 await page.waitForFunction(() => !document.querySelector("video")!.paused);
 await page.getByRole("button", { name: "Back", exact: true }).waitFor({ state: "hidden", timeout: 10_000 });
-await page.touchscreen.tap(w / 2, h / 2);
+await page.touchscreen.tap(...tapAt);
 await page.waitForTimeout(250);
 check("a tap brings the controls back", await controlsShown(page));
+const middle = page.getByRole("button", { name: "Pause", exact: true });
+check("touch has pause in the middle of the picture", await middle.isVisible());
+const box = await middle.boundingBox();
+check("right in the middle", !!box && Math.abs(box.x + box.width / 2 - w / 2) < 4 && Math.abs(box.y + box.height / 2 - h / 2) < 4, JSON.stringify(box));
+check(
+  "with the skips either side",
+  (await page.getByRole("button", { name: "Back 10 seconds" }).isVisible()) && (await page.getByRole("button", { name: "Forward 10 seconds" }).isVisible()),
+);
+check("and the capsule along the bottom drops them", !(await page.getByRole("button", { name: "Pause (Space)" }).isVisible()));
 await page.screenshot({ path: `${out}/controls.png` });
-await page.touchscreen.tap(w / 2, h / 2);
+await middle.tap();
+await page.waitForTimeout(250);
+check("pause in the middle pauses", !(await playing(page)));
+await page.screenshot({ path: `${out}/paused.png` });
+await page.getByRole("button", { name: "Play", exact: true }).tap();
+await page.waitForFunction(() => !document.querySelector("video")!.paused);
+await page.touchscreen.tap(...tapAt);
 await page.waitForTimeout(250);
 check("a tap while they show hides them", !(await controlsShown(page)));
-check("and doesn't pause", await page.evaluate(() => !document.querySelector("video")!.paused));
+check("and doesn't pause", await playing(page));
 
 const before = await videoTime(page);
 await page.touchscreen.tap(w * 0.85, side);
@@ -136,7 +175,7 @@ await page.waitForTimeout(150);
 await page.screenshot({ path: `${out}/double-tap-back.png` });
 const back = fromHere - (await videoTime(page));
 check("a double tap on the left skips about 10 seconds back", back > 8 && back < 12, `${back.toFixed(1)} s`);
-check("a double tap doesn't pause", await page.evaluate(() => !document.querySelector("video")!.paused));
+check("a double tap doesn't pause", await playing(page));
 await page.waitForTimeout(900);
 await calls(page);
 
@@ -156,12 +195,86 @@ await swipe(page, w * 0.85, h * 0.2, 120);
 const volumeAfter = await page.evaluate(() => document.querySelector("video")!.volume);
 check("dragging down the right side turns the volume down", volumeAfter < volumeBefore - 0.3, `${volumeBefore} → ${volumeAfter}`);
 await page.screenshot({ path: `${out}/drag-volume.png` });
-check("a drag doesn't skip or pause", await page.evaluate(() => !document.querySelector("video")!.paused) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
+check("a drag doesn't skip or pause", (await playing(page)) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
 await swipe(page, w * 0.85, h * 0.8, -250);
+await swipe(page, w * 0.15, h * 0.8, -125);
 await page.waitForTimeout(800);
 await calls(page);
 
-await swipe(page, w / 2, h * 0.6, -150);
+// Holding still: 2× while held, as YouTube does, and back to normal once the finger lifts.
+const hold = await context.newCDPSession(page);
+await hold.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: w / 2, y: h * 0.3 }] });
+await page.waitForTimeout(800);
+check("holding the picture plays at 2×", (await rate(page)) === 2, String(await rate(page)));
+check("and says so", await page.getByText("2× speed", { exact: true }).isVisible());
+await page.screenshot({ path: `${out}/hold-2x.png` });
+await hold.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+await page.waitForTimeout(300);
+check("letting go goes back to normal", (await rate(page)) === 1, String(await rate(page)));
+check("without pausing or bringing up the controls", (await playing(page)) && !(await controlsShown(page)));
+await page.waitForTimeout(400);
+check("and the 2× note goes", !(await page.getByText("2× speed", { exact: true }).isVisible()));
+
+// Sliding sideways scrubs: the time it would land on shows while the finger moves, and it lands there.
+const slideFrom = await videoTime(page);
+const duration = await page.evaluate(() => document.querySelector("video")!.duration);
+const slideTo = Math.max(0, slideFrom - 0.4 * Math.min(duration, 90));
+let shownWhileSliding = false;
+await swipe(page, w * 0.7, h * 0.4, 0, -w * 0.4, async () => {
+  shownWhileSliding = await page.getByRole("status", { name: /^Seek to / }).isVisible();
+  await page.screenshot({ path: `${out}/scrub.png` });
+});
+check("sliding sideways shows where it would land", shownWhileSliding);
+const landed = await videoTime(page);
+check("and lands there", Math.abs(landed - slideTo) < 3, `${slideFrom.toFixed(1)} → ${landed.toFixed(1)}, expected about ${slideTo.toFixed(1)}`);
+check("without pausing or skipping 10", (await playing(page)) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
+await page.waitForTimeout(600);
+
+// Pinching out fills the screen (the test video is 16:9 on a wider screen); pinching in fits it again.
+const scale = () => page.evaluate(() => document.querySelector("video")!.style.scale);
+await pinch(page, w / 2, h / 2, 80, 320);
+const filledScale = Number(await scale());
+check("pinching out fills the screen", filledScale > 1.15 && filledScale < 1.3, String(filledScale));
+check("and says so", await page.getByText("Zoomed to fill", { exact: true }).isVisible());
+await page.waitForTimeout(350);
+await page.screenshot({ path: `${out}/pinch-fill.png` });
+await pinch(page, w / 2, h / 2, 320, 80);
+check("pinching in fits it again", (await scale()) === "", await scale());
+check("a pinch doesn't pause or skip", (await playing(page)) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
+await page.waitForTimeout(900);
+
+// Playback: the speed, held against the room's clock, which would otherwise pull the picture back to 1×.
+await page.touchscreen.tap(...tapAt);
+await page.waitForTimeout(250);
+await page.getByRole("button", { name: "Playback (A)" }).tap();
+const playback = page.getByRole("dialog", { name: "Playback" });
+await playback.waitFor();
+await playback.getByRole("button", { name: "1.5× speed" }).tap();
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${out}/playback-menu.png` });
+check("Playback sets the speed", (await rate(page)) === 1.5, String(await rate(page)));
+const t1 = await videoTime(page);
+await page.waitForTimeout(4_000);
+const gained = (await videoTime(page)) - t1;
+check("and it holds: 4 seconds later the picture has gone about 6", (await rate(page)) === 1.5 && gained > 5 && gained < 7, `${gained.toFixed(1)} s at ${await rate(page)}×`);
+await playback.getByRole("button", { name: "Normal speed" }).tap();
+await page.waitForTimeout(300);
+check("Normal puts it back", (await rate(page)) === 1, String(await rate(page)));
+const t2 = await videoTime(page);
+await page.waitForTimeout(2_500);
+const after = (await videoTime(page)) - t2;
+check("and the room's clock follows: no jump back afterwards", after > 1.8 && after < 3.2, `${after.toFixed(1)} s`);
+await page.keyboard.press("Escape");
+await page.keyboard.press(">");
+await page.waitForTimeout(150);
+check("> steps up a speed", (await rate(page)) === 1.25 && (await page.getByText("Speed 1.25×", { exact: true }).isVisible()), String(await rate(page)));
+await page.keyboard.press("<");
+await page.waitForTimeout(150);
+check("< steps back down", (await rate(page)) === 1, String(await rate(page)));
+await page.waitForTimeout(3_000);
+await calls(page);
+
+await swipe(page, w / 2, h * 0.75, -150);
 const up = await calls(page);
 check("swiping up goes full screen and turns the phone sideways", up.includes("fullscreen") && up.includes("lock landscape"), up.join(", "));
 await swipe(page, w / 2, h * 0.25, 150);
@@ -172,9 +285,28 @@ const session = await page.evaluate(() => ({ title: navigator.mediaSession.metad
 check("the lock screen shows what's playing", session.title === movie.name && session.album === "Krida", JSON.stringify(session));
 await context.close();
 
-// ----- Upright, then turned sideways while playing: full screen, as YouTube does.
+// ----- Upright: the controls, and a bottom sheet dragged down. Then turned sideways while playing: full screen.
 const upright = await open({ width: 390, height: 844 });
 watch(upright.page, "upright");
+const top = [195, 200] as const;
+if (!(await controlsShown(upright.page))) await upright.page.touchscreen.tap(...top);
+await upright.page.waitForTimeout(300);
+await upright.page.screenshot({ path: `${out}/upright-controls.png` });
+await upright.page.getByRole("button", { name: "More" }).tap();
+await upright.page.getByRole("button", { name: "Change source" }).tap();
+const sources = upright.page.getByRole("dialog", { name: "Choose a source" });
+await sources.waitFor();
+await upright.page.waitForTimeout(400);
+const sheet = (await sources.boundingBox())!;
+await swipe(upright.page, 195, sheet.y + 40, 30);
+check("a short drag on a sheet springs back", await sources.isVisible());
+await upright.page.waitForTimeout(300);
+const settled = (await sources.boundingBox())!;
+check("to where it was", Math.abs(settled.y - sheet.y) < 2, `${sheet.y} → ${settled.y}`);
+await swipe(upright.page, 195, sheet.y + 40, 260);
+await sources.waitFor({ state: "hidden", timeout: 2_000 });
+check("dragging a sheet down closes it", true);
+
 await calls(upright.page);
 const cdp = await upright.context.newCDPSession(upright.page);
 await cdp.send("Emulation.setDeviceMetricsOverride", {

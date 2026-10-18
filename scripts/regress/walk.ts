@@ -158,9 +158,10 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await player.getByRole("button", { name: /^Pause/ }).click();
     await at_(12);
     await capture(watching, "player-skipped-intro");
-    // The keyboard: A opens Automatic. Turning off "Play next episode" keeps Up next from counting down below.
+    // The keyboard: A opens Automatic (Playback since speed joined it). Turning off "Play next episode" keeps Up next
+    // from counting down below.
     await player.keyboard.press("a");
-    const automatic = player.getByRole("dialog", { name: "Automatic" });
+    const automatic = player.getByRole("dialog", { name: /^(Automatic|Playback)$/ });
     await automatic.waitFor();
     await capture(watching, "player-automatic");
     await automatic.getByRole("switch").nth(2).click();

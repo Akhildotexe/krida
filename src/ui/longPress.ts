@@ -1,4 +1,5 @@
 import { createContext, useEffect, useRef } from "react";
+import { tick } from "./haptics";
 
 /**
  * Where a card's actions are drawn: over the poster on hover ("card"), or in the peek sheet a long press opens on
@@ -33,7 +34,7 @@ export function useLongPress(onLongPress: () => void) {
         start.current = null;
         fired.current = true;
         swallowNextClick();
-        navigator.vibrate?.(8);
+        tick();
         onLongPress();
       }, HOLD_MS);
     },

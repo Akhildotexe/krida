@@ -23,7 +23,7 @@ import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDoc
 import { Search, SearchDraftProvider, useSearchShortcut } from "./features/search";
 import { Title } from "./features/title";
 import { NotFound } from "./app/NotFound";
-import { BottomEdge, BottomNav, NavDock, TopNav } from "./app/nav";
+import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav } from "./app/nav";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
 import { Spinner } from "./ui/ui";
@@ -128,6 +128,7 @@ function Shell() {
   return (
     <SearchDraftProvider>
       <TopNav />
+      <EdgeBack />
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
           clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. */}
       <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">

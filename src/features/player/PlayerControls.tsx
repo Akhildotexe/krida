@@ -7,10 +7,11 @@ import {
   CornersInIcon,
   CornersOutIcon,
   DotsThreeIcon,
-  FastForwardIcon,
   FilmStripIcon,
+  GearSixIcon,
   ListNumbersIcon,
   PauseIcon,
+  PictureInPictureIcon,
   PlayIcon,
   SkipForwardIcon,
   SmileyIcon,
@@ -25,6 +26,7 @@ import { CAP, CAPSULE, capOpen, fade, FOLDS } from "./chrome";
 import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
+import { SPEEDS, speedLabel, type useSpeed } from "./playback";
 import type { useSubtitles } from "./useSubtitles";
 
 type Next = Extract<UpNext, { kind: "next" | "episode" }>;
@@ -56,11 +58,16 @@ export function PlayerControls(props: {
   setVolume: (volume: number) => void;
   toggleFullscreen: () => void;
   playNext: () => void;
+  /** Null in a party, which plays at 1×. */
+  speed: ReturnType<typeof useSpeed>;
+  /** Filling the screen, where the picture has bars to lose. */
+  fill: { on: boolean; set: (on: boolean) => void } | null;
+  pip: { on: boolean; toggle: () => void } | null;
   onEpisodes: () => void;
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, setVolume, toggleFullscreen, playNext, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, setVolume, toggleFullscreen, playNext, speed, fill, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
@@ -82,6 +89,58 @@ export function PlayerControls(props: {
         <p className="mt-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint">
           In a party, Krida only skips or moves on when everyone has it on.
         </p>
+      )}
+    </>
+  );
+  // Playback: the speed, then the automatic switches, then the picture. Speed is a row of choices, as on YouTube.
+  const playbackRows = (
+    <>
+      <MenuLabel>Speed</MenuLabel>
+      {speed ? (
+        <div role="group" aria-label="Speed" className="flex gap-1 px-1 pb-1">
+          {SPEEDS.map((s) => (
+            <button
+              key={s}
+              aria-pressed={speed.speed === s}
+              aria-label={s === 1 ? "Normal speed" : `${s}× speed`}
+              onClick={() => speed.setSpeed(s)}
+              className={cx(
+                "h-10 min-w-0 flex-1 rounded-full text-caption font-medium tabular-nums pointer-coarse:h-11",
+                speed.speed === s ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+              )}
+            >
+              {s === 1 ? "1×" : speedLabel(s)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="px-3 pb-2 text-caption text-fg-faint">A party plays at normal speed, so everyone stays together.</p>
+      )}
+      <MenuLabel>Automatic</MenuLabel>
+      {autoRows}
+      {(fill || pip) && <MenuLabel>Picture</MenuLabel>}
+      {fill && (
+        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
+          <span className="min-w-0 flex-1">
+            <span className="block text-body">Fill the screen</span>
+            <span className="block text-caption text-fg-muted">
+              Crops the edges.<span className="hidden pointer-coarse:inline"> Pinch to switch.</span>
+            </span>
+          </span>
+          <Toggle checked={fill.on} onChange={fill.set} />
+        </label>
+      )}
+      {pip && (
+        <button
+          onClick={() => {
+            setMenu(null);
+            pip.toggle();
+          }}
+          className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11"
+        >
+          <PictureInPictureIcon className="size-4 shrink-0" />
+          {pip.on ? "Back to the player" : "Picture in picture"}
+        </button>
       )}
     </>
   );
@@ -135,13 +194,15 @@ export function PlayerControls(props: {
         What shows depends on the room the controls get (a container query), so they fit beside the Party panel
         too. Every button is 44px and both capsules are 52px tall:
         - under 576px (phones from 360px): Play, ±10 | Subtitles, More, Party, Full screen: 140 + 8 + 184
-        - 576 to 672px: adds Volume (+88 while its slider shows), React and Automatic; More keeps Episodes,
+        - 576 to 672px: adds Volume (+88 while its slider shows), React and Playback; More keeps Episodes,
           Audio and Source
         - from 672px: Next and Episodes too, at most 272 + 8 + 360. A show with several audio tracks keeps
           Audio and Source in More up to 768px, then shows everything: 272 + 8 + 404
+        - on touch, the left capsule gives way to play and the skips in the middle of the picture
       */}
       <div className="flex items-center gap-2">
-        <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
+        {/* Touch has play and the skips in the middle of the picture instead (TouchTransport). */}
+        <div className={cx(CAPSULE, "pointer-events-auto pointer-coarse:hidden", fade(visible))}>
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -196,13 +257,13 @@ export function PlayerControls(props: {
               </IconButton>
             )}
             <IconButton
-              label="Automatic (A)"
+              label="Playback (A)"
               aria-haspopup="dialog"
               aria-expanded={menu === "auto"}
               onClick={() => setMenu(menu === "auto" ? null : "auto")}
               className={cx(capOpen(menu === "auto"), "@max-xl:hidden")}
             >
-              <FastForwardIcon />
+              <GearSixIcon weight={menu === "auto" ? "fill" : "regular"} />
             </IconButton>
             <IconButton
               label="Subtitles (C)"
@@ -247,8 +308,8 @@ export function PlayerControls(props: {
             </Popover>
           )}
           {menu === "auto" && (
-            <Popover title="Automatic" onClose={closeMenu}>
-              {autoRows}
+            <Popover title="Playback" showTitle={false} onClose={closeMenu}>
+              {playbackRows}
             </Popover>
           )}
           {menu === "subs" && (
@@ -271,10 +332,7 @@ export function PlayerControls(props: {
           {menu === "more" && (
             // What the capsule had no room for: its settings, then its actions.
             <Popover title="More" showTitle={false} onClose={closeMenu}>
-              <div className="@xl:hidden">
-                <MenuLabel>Automatic</MenuLabel>
-                {autoRows}
-              </div>
+              <div className="@xl:hidden">{playbackRows}</div>
               {manyAudios && (
                 <>
                   <MenuLabel>Audio language</MenuLabel>

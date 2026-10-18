@@ -1,12 +1,141 @@
-// What floats over the picture: who's being waited for, what someone did, skips, and chat while the panel is shut.
+// What floats over the picture: who's being waited for, what someone did, skips, chat while the panel is shut, and
+// what a finger on the picture is doing.
+import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckIcon, ClockClockwiseIcon, ClockCounterClockwiseIcon, SkipForwardIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon, SunDimIcon, SunIcon } from "@phosphor-icons/react";
+import {
+  CheckIcon,
+  ClockClockwiseIcon,
+  ClockCounterClockwiseIcon,
+  PauseIcon,
+  PlayIcon,
+  SkipForwardIcon,
+  SpeakerHighIcon,
+  SpeakerLowIcon,
+  SpeakerSlashIcon,
+  SunDimIcon,
+  SunIcon,
+} from "@phosphor-icons/react";
+import { formatTime } from "../../ui/format";
 import { Avatar, cx, Spinner } from "../../ui/ui";
 import type { Member, RoomData } from "../party";
-import { MotionButton } from "./chrome";
+import { fade, MotionButton } from "./chrome";
+import type { FramePreview, PreviewState } from "./framePreview";
 import type { Note, useFloatingChat } from "./notes";
 import { RECEIPT_SECONDS, type Receipt } from "./together";
-import type { TouchLevel, TouchSeek } from "./touch";
+import type { TouchLevel, TouchScrub, TouchSeek } from "./touch";
+
+/**
+ * On touch, play and the 10-second skips sit in the middle of the picture while the controls show, as Netflix and
+ * YouTube have them on phones, where a thumb can reach them; the capsule along the bottom drops them. Plain icons
+ * on the scrim around one pane of glass, so the picture keeps its panes to three. While the stream loads, the
+ * spinner takes play's place.
+ */
+export function TouchTransport({ visible, paused, loading, panelOpen, onPlay, onBack, onForward }: {
+  visible: boolean;
+  paused: boolean;
+  loading: boolean;
+  panelOpen: boolean;
+  onPlay: () => void;
+  onBack: () => void;
+  onForward: () => void;
+}) {
+  const skip = "press grid size-16 place-items-center rounded-full text-[34px] text-white drop-shadow-[0_1px_8px_oklch(0_0_0/0.6)]";
+  return (
+    <div
+      className={cx(
+        "pointer-events-none absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-8 pointer-coarse:flex sm:gap-14",
+        panelOpen && "md:left-[calc((100%-384px)/2)]",
+      )}
+    >
+      <button aria-label="Back 10 seconds" onClick={onBack} className={cx(skip, "pointer-events-auto", fade(visible))}>
+        <ClockCounterClockwiseIcon />
+      </button>
+      {loading ? (
+        <span className="grid size-20 place-items-center">
+          <Spinner className="size-10 border-[3px] text-white/80" />
+        </span>
+      ) : (
+        <button
+          aria-label={paused ? "Play" : "Pause"}
+          onClick={onPlay}
+          className={cx("press glass pointer-events-auto grid size-20 place-items-center rounded-full text-[36px] text-fg", fade(visible))}
+        >
+          {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
+          {paused ? <PlayIcon weight="fill" className="-translate-x-0.5" /> : <PauseIcon weight="fill" />}
+        </button>
+      )}
+      <button aria-label="Forward 10 seconds" onClick={onForward} className={cx(skip, "pointer-events-auto", fade(visible))}>
+        <ClockClockwiseIcon />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * What a held or pinching finger changed: "2× speed" for as long as it holds, "Zoomed to fill" for a moment. One
+ * small capsule at the top, where the level meter goes.
+ */
+export function GesturePill({ icon, text }: { icon?: ReactNode; text: string | null }) {
+  return (
+    <AnimatePresence>
+      {text && (
+        <motion.div
+          key="gesture"
+          role="status"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }}
+          exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
+          className="glass pointer-events-none absolute top-[calc(env(safe-area-inset-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-body font-medium whitespace-nowrap text-fg"
+        >
+          {icon}
+          {text}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Sliding a finger sideways along the picture: the picture at the time it would land on, that time, and how far it
+ * is from where you were. A dark card, not glass, since it changes with every move, as the timeline's does.
+ */
+export function ScrubCard({ scrub, preview }: { scrub: TouchScrub | null; preview: FramePreview | null }) {
+  const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
+  const canvas = useCallback(
+    (c: HTMLCanvasElement | null) => {
+      preview?.attach(c, setFrame);
+      return () => preview?.attach(null, null);
+    },
+    [preview],
+  );
+  if (!scrub) return null;
+  return (
+    <div
+      role="status"
+      aria-label={`Seek to ${formatTime(scrub.to)}`}
+      className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2"
+    >
+      {preview && (
+        <canvas
+          ref={canvas}
+          aria-hidden
+          className={cx(
+            "aspect-video w-[min(240px,45vw)] rounded-card bg-black object-contain shadow-raised outline-1 -outline-offset-1 outline-white/10",
+            !frame.shown && "hidden",
+            frame.stale && "opacity-50",
+          )}
+        />
+      )}
+      <div className="flex items-baseline gap-2 rounded-full bg-black/75 px-4 py-1.5 tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
+        <span className="text-subhead font-semibold text-fg">{formatTime(scrub.to)}</span>
+        <span className="text-caption text-fg-muted">
+          {scrub.by < 0 ? "−" : "+"}
+          {formatTime(Math.abs(scrub.by))}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 /**
  * A double tap on a side of the picture lights that side and says how far it went, growing as you keep tapping.

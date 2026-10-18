@@ -49,9 +49,15 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   change shape use `--ease-spring`; hover and tab text stay instant.
 - A phone held sideways (`short:` in styles.css) gets the tab bar as a rail at the left, never the desktop dock:
   the height is the scarce side there, and Play stays on the first screen. On touch, the picture behaves like
-  every streaming app: a tap shows or hides the controls, a double tap on a side skips 10 seconds, holding and
-  dragging the left side sets brightness and the right side volume, swiping up the middle goes full screen and turns
-  the phone sideways, and it stays sideways from one episode to the next.
+  every streaming app: a tap shows or hides the controls, with play and the 10-second skips in the middle of the
+  picture where a thumb reaches them; a double tap on a side skips 10 seconds; holding and dragging the left side
+  sets brightness and the right side volume; holding still plays at 2× until the finger lifts (alone, never in a
+  party, which shares one clock); sliding sideways scrubs with the picture at that time; pinching fills the screen
+  or fits it again; swiping up the middle goes full screen and turns the phone sideways, and it stays sideways from
+  one episode to the next. Speed and picture in picture live in Playback, beside the automatic switches.
+- Phones feel like an app: a bottom sheet can be dragged down to close, pressing the tab you're on goes back to the
+  top, a gesture that took gives a short tick on Android, and installed on an iPhone (which has no browser back
+  there) a swipe in from the left edge goes back.
 - On a phone held upright, a row shows three posters and a sliver of the fourth, as Netflix does, and a search shows
   three across. A long press on a poster opens its peek (Play, Details, Plan to watch, Rate): the actions a mouse
   finds by hovering, which touch otherwise had only on the title page. A tap still opens the title.

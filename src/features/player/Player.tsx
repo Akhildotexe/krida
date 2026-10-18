@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowClockwiseIcon, ArrowLeftIcon, FilmStripIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, CornersOutIcon, FastForwardIcon, FilmStripIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../../ui/fullscreen";
@@ -14,7 +14,8 @@ import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
 import { useFloatingChat, useRoomNotes } from "./notes";
-import { ChatOverlay, LevelMeter, SeekRipple, SkipStack, StatusPills } from "./overlays";
+import { ChatOverlay, GesturePill, LevelMeter, ScrubCard, SeekRipple, SkipStack, StatusPills, TouchTransport } from "./overlays";
+import { speedLabel, usePictureInPicture, useSpeed } from "./playback";
 import { useRoomSync, type Playback } from "./playbackSync";
 import { PlayerControls } from "./PlayerControls";
 import { landing, type Part } from "./skips";
@@ -22,7 +23,7 @@ import { useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
-import { brightnessFilter, useAutoRotate, useMediaSession, useTouchGestures } from "./touch";
+import { brightnessFilter, useAutoRotate, useFillScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useVideoState } from "./useVideo";
 
 /**
@@ -90,12 +91,19 @@ export function Player({
   const [fatal, setFatal] = useState<string | null>(null);
   const [menu, setMenu] = useState<PlayerMenu>(null);
 
+  // ----- speed: yours alone in the room; a party shares one clock, so it plays at 1×. Holding the picture is 2×.
+  const speed = useSpeed(room.kind === "party");
+  const [held, setHeld] = useState(false);
+  const rate = !speed ? 1 : held ? 2 : speed.speed;
+  const pip = usePictureInPicture(video);
+
   const sync = useRoomSync({
     video,
     playback: room.playback as Playback,
     roomId: room._id,
     token,
     enabled: !!video && !fatal,
+    rate,
     onAutoplayBlocked: useCallback(() => setBlocked(true), []),
   });
 
@@ -186,13 +194,15 @@ export function Player({
   const { active, wake, rest } = useAutoHide();
   const visible = active || paused || menu !== null || blocked || !!fatal;
   const touch = useTouchGestures({
-    video, visible, seekTo, volume, setVolume, fullscreen, toggleFullscreen,
+    video, visible, duration, preview, seekTo, volume, setVolume, fullscreen, toggleFullscreen,
     onTap: (wasVisible) => {
       if (menu) setMenu(null);
       else if (wasVisible) rest();
       else wake();
     },
+    onHold: speed ? setHeld : null,
   });
+  const fillScale = useFillScale(video);
   useAutoRotate(!paused);
   // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.
   const wakeFor = (e: React.PointerEvent) => {
@@ -207,6 +217,8 @@ export function Player({
     playNext: nextUp ? next.playNext : null,
     episodes: isSeries ? onEpisodes : null,
     reactions: room.kind === "party",
+    speed: speed && ((by) => touch.showFlash("speed", `Speed ${speedLabel(speed.step(by))}`)),
+    pictureInPicture: pip?.toggle ?? null,
   });
 
   useMediaSession({ media: m, video, togglePlay, seekTo, playNext: nextUp ? next.playNext : null });
@@ -224,6 +236,10 @@ export function Player({
       : null;
 
   const reduceMotion = useReducedMotion();
+  const loading = (waiting && !paused) || (!video?.readyState && !fatal);
+  // Touch's play and skip buttons in the middle of the picture, while the controls show. Not at the end (its cards
+  // decide what's next), or over "Start watching" and errors.
+  const transport = visible && !ended && !blocked && !fatal && !touch.scrub;
   const marks = useMemo(
     () => [stream.recap, stream.intro, stream.outro].filter((x): x is NonNullable<typeof x> => !!x),
     [stream.recap, stream.intro, stream.outro],
@@ -250,9 +266,10 @@ export function Player({
         ref={setVideo}
         playsInline
         preload="auto"
-        // The picture takes every touch itself: a swipe on it is full screen, never a scroll or a zoom.
-        className="absolute inset-0 h-full w-full touch-none bg-black object-contain"
-        style={{ filter: brightnessFilter(touch.brightness) }}
+        // The picture takes every touch itself: a swipe on it is full screen, never a scroll or a zoom. Filling the
+        // screen grows it on a spring rather than switching object-fit, which can't move.
+        className="absolute inset-0 h-full w-full touch-none bg-black object-contain transition-[scale] duration-300 ease-spring"
+        style={{ filter: brightnessFilter(touch.brightness), scale: touch.fill && fillScale > 1.01 ? fillScale : undefined }}
         {...touch.handlers}
         // Touch has its own taps (useTouchGestures); these are the mouse's.
         onClick={() => {
@@ -265,6 +282,11 @@ export function Player({
       />
       <SeekRipple seek={touch.seek} />
       <LevelMeter level={touch.level} />
+      <GesturePill
+        icon={held || touch.flash?.kind === "speed" ? <FastForwardIcon weight="fill" size={18} /> : <CornersOutIcon size={18} />}
+        text={held ? "2× speed" : (touch.flash?.text ?? null)}
+      />
+      <ScrubCard scrub={touch.scrub} preview={preview} />
 
       {/* Subtitles ride above the controls when they're showing. */}
       {subtitles.cueHtml && (
@@ -278,11 +300,12 @@ export function Player({
         </div>
       )}
 
-      {(waiting && !paused) || (!video?.readyState && !fatal) ? (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+      {/* On touch, with the controls up, the spinner sits in the middle of their play and skip buttons instead. */}
+      {loading && (
+        <div className={cx("pointer-events-none absolute inset-0 grid place-items-center", transport && "pointer-coarse:hidden")}>
           <Spinner className="size-10 border-[3px] text-white/80" />
         </div>
-      ) : null}
+      )}
 
       {/* Scrims keep controls readable on bright frames: the bottom one reaches up behind the title. */}
       <div
@@ -314,7 +337,17 @@ export function Player({
         )}
       </div>
 
-      {/* Paused: one glass play button in the middle of the picture. Not while there's nothing to play yet, at the
+      <TouchTransport
+        visible={transport}
+        paused={paused}
+        loading={loading || waitingForOthers}
+        panelOpen={panelOpen}
+        onPlay={togglePlay}
+        onBack={() => seekTo((video?.currentTime ?? 0) - 10)}
+        onForward={() => seekTo((video?.currentTime ?? 0) + 10)}
+      />
+
+      {/* Paused: one glass play button in the middle of the picture (touch has its own, above). Not while there's nothing to play yet, at the
           end (its cards decide what's next), or while the party waits for someone: pressing it there would start
           everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
       <AnimatePresence>
@@ -329,7 +362,7 @@ export function Player({
             exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.1, ease: "easeIn" } }}
             onClick={togglePlay}
             className={cx(
-              "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg",
+              "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg pointer-coarse:hidden",
               panelOpen && "md:left-[calc((100%-384px)/2)]",
             )}
           >
@@ -464,6 +497,9 @@ export function Player({
         setVolume={setVolume}
         toggleFullscreen={toggleFullscreen}
         playNext={next.playNext}
+        speed={speed}
+        fill={fillScale > 1.01 ? { on: touch.fill, set: touch.setFill } : null}
+        pip={pip}
         onEpisodes={onEpisodes}
         onSources={onSources}
         onReact={(emoji) => void sendMessage({ token, roomId: room._id, kind: "reaction", body: emoji })}
