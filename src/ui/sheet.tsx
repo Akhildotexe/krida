@@ -10,6 +10,8 @@ import { cx, IconButton } from "./ui";
  * children, for lists with a toolbar above; a side sheet like that is full height from the start, so the list
  * arriving or filtering never resizes it.
  * `descriptionAction` sits at the end of the description's line, outside what the dialog is described by.
+ * On a phone, a bottom sheet carries a grabber and follows a finger dragging its top down: let go far enough, or
+ * flick it, and it closes, as sheets do on iOS and Android.
  */
 export function Sheet({
   open,
@@ -65,6 +67,7 @@ export function Sheet({
     return () => cancelAnimationFrame(frame);
   }, [mounted, open]);
 
+  const drag = useDragToClose(ref, onClose, variant === "side");
   if (!mounted) return null;
 
   return (
@@ -98,7 +101,10 @@ export function Sheet({
           ),
       )}
     >
-      <div className="flex shrink-0 items-start gap-3 px-6 pt-6 pb-4">
+      {variant === "side" && (
+        <span aria-hidden className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/25 md:hidden" />
+      )}
+      <div {...drag} className={cx("flex shrink-0 items-start gap-3 px-6 pt-6 pb-4", variant === "side" && "max-md:touch-none")}>
         {leading && <div className="shrink-0">{leading}</div>}
         <div className={cx("min-w-0 flex-1", !!leading && "self-center")}>
           <h2 id={titleId} className="text-title font-semibold">{title}</h2>
@@ -117,4 +123,66 @@ export function Sheet({
       {footer && <div className="shrink-0 border-t border-line px-6 py-4">{footer}</div>}
     </dialog>
   );
+}
+
+/** Below this the sheet rises from the bottom, and its top can be dragged down to close it. */
+const PHONE = "(max-width: 767.98px)";
+
+/**
+ * The finger moves the sheet itself, not a copy, through its inline style; the classes take over again once it's
+ * let go. Past a third of the way down (or 96px), or flicked, it closes; otherwise it springs back.
+ */
+function useDragToClose(ref: React.RefObject<HTMLDialogElement | null>, onClose: () => void, enabled: boolean) {
+  const drag = useRef<{ y: number; at: number; dy: number } | null>(null);
+  const settle = (el: HTMLDialogElement, closing: boolean) => {
+    const dy = drag.current?.dy ?? 0;
+    drag.current = null;
+    if (closing) {
+      el.style.transition = "translate 140ms ease-in, opacity 140ms ease-in";
+      el.style.translate = `0 ${dy + el.offsetHeight / 3}px`;
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "translate 240ms var(--ease-snappy)";
+      el.style.translate = "";
+    }
+    // Closed by now, or back where it was: the classes are in charge again.
+    setTimeout(() => {
+      el.style.removeProperty("transition");
+      el.style.removeProperty("translate");
+      el.style.removeProperty("opacity");
+    }, 300);
+    if (closing) onClose();
+  };
+  if (!enabled) return {};
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== "touch" || !matchMedia(PHONE).matches) return;
+      drag.current = { y: e.clientY, at: performance.now(), dy: 0 };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const d = drag.current;
+      const el = ref.current;
+      if (!d || !el) return;
+      d.dy = Math.max(0, e.clientY - d.y);
+      if (d.dy < 4) return;
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
+      el.style.transition = "none";
+      el.style.translate = `0 ${d.dy}px`;
+    },
+    onPointerUp: () => {
+      const d = drag.current;
+      const el = ref.current;
+      if (!d || !el) return;
+      if (d.dy < 4) {
+        drag.current = null;
+        return;
+      }
+      const flick = d.dy / (performance.now() - d.at) > 0.6;
+      settle(el, d.dy > Math.min(96, el.offsetHeight / 3) || (flick && d.dy > 24));
+    },
+    onPointerCancel: () => {
+      if (drag.current && ref.current) settle(ref.current, false);
+      drag.current = null;
+    },
+  };
 }

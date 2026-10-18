@@ -43,10 +43,14 @@ type Keys = {
   episodes: (() => void) | null;
   /** R: reactions, which only exist in a party. */
   reactions: boolean;
+  /** Shift+. and Shift+, (> and <): a step faster or slower, as on YouTube. Null in a party, which plays at 1×. */
+  speed: ((by: 1 | -1) => void) | null;
+  /** P: picture in picture, where the browser has it. */
+  pictureInPicture: (() => void) | null;
 };
 
 export function usePlayerKeys(keys: Keys) {
-  const { video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions } = keys;
+  const { video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -66,6 +70,10 @@ export function usePlayerKeys(keys: Keys) {
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if ((key === ">" || key === "<") && speed) {
+        speed(key === ">" ? 1 : -1);
+        return;
+      }
       // Shift+N moves on, like YouTube; it asks the others first, as the button does.
       if (key === "n" && e.shiftKey) {
         if (!playNext) return;
@@ -93,6 +101,7 @@ export function usePlayerKeys(keys: Keys) {
       } else if (key === "f") toggleFullscreen();
       else if (key === "m" && video) video.muted = !video.muted;
       else if (key === "c") toggleSubtitles();
+      else if (key === "p" && pictureInPicture) pictureInPicture();
       else if (key === "s" && skip) skip();
       else if (key === "a") setMenu(menu === "auto" ? null : "auto");
       else if (key === "e" && episodes) {
@@ -106,5 +115,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions]);
+  }, [video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture]);
 }

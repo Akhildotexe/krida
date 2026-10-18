@@ -28,12 +28,25 @@ import { canFullscreen, toggleFullscreen, useFullscreen } from "../ui/fullscreen
 import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
 import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
+import { tick } from "../ui/haptics";
 
 const links = [
   { to: "/", id: "home", label: "Home", icon: HouseIcon, end: true },
   { to: "/search", id: "search", label: "Search", icon: MagnifyingGlassIcon, end: false },
   { to: "/library", id: "library", label: "Library", icon: BooksIcon, end: false },
 ];
+
+/** The pages the nav goes to; every other page has a way back. */
+const isTopLevel = (pathname: string) => ["/", "/search", "/library", "/settings"].includes(pathname);
+
+/**
+ * Pressing the tab you're already on takes its page back to the top, as every phone app's tab bar does. The page
+ * stays as it was otherwise: the press doesn't reload it.
+ */
+function backToTop(here: boolean) {
+  if (!here || window.scrollY === 0) return;
+  window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
 
 /** Which nav item the current page belongs to: the lens sits there. Title pages belong to none. */
 function usePlace() {
@@ -123,8 +136,7 @@ export function BottomEdge() {
 function BackButton() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const topLevel = ["/", "/search", "/library", "/settings"].includes(pathname);
-  if (topLevel) return null;
+  if (isTopLevel(pathname)) return null;
   return (
     <IconButton
       label="Back"
@@ -133,6 +145,88 @@ function BackButton() {
       onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
       <ArrowLeftIcon />
     </IconButton>
+  );
+}
+
+/** How far from the left edge a swipe back has to start, and how far it has to come before letting go goes back. */
+const EDGE_PX = 24;
+const BACK_PX = 72;
+
+/**
+ * Krida opened from an iPhone's home screen has no browser around it, and so no swipe from the left edge to go
+ * back. This puts it back on detail pages: an arrow follows the finger in from the edge, fills once letting go would
+ * go back (with a tick on Android), and does what Back does. Safari, and Android with its own back gesture, keep
+ * theirs.
+ */
+export function EdgeBack() {
+  const navigate = useNavigate();
+  const [pull, setPull] = useState(0);
+  useEffect(() => {
+    if ((navigator as Navigator & { standalone?: boolean }).standalone !== true) return;
+    let start: { x: number; y: number } | null = null;
+    let pulling = false;
+    let armed = false;
+    const reset = () => {
+      start = null;
+      pulling = false;
+      armed = false;
+      setPull(0);
+    };
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || !t || t.clientX > EDGE_PX) return;
+      if (isTopLevel(location.pathname) || document.querySelector("dialog[open]")) return;
+      start = { x: t.clientX, y: t.clientY };
+    };
+    const onMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!start || !t) return;
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (!pulling) {
+        // Mostly up or down, it's the page scrolling.
+        if (Math.abs(dy) > 10 && Math.abs(dy) > dx) return reset();
+        if (dx < 10) return;
+        pulling = true;
+      }
+      // The finger is going back now, not scrolling a row under it.
+      e.preventDefault();
+      setPull(Math.max(0, dx));
+      if (dx >= BACK_PX !== armed) {
+        armed = dx >= BACK_PX;
+        if (armed) tick();
+      }
+    };
+    const onEnd = () => {
+      const back = pulling && armed;
+      reset();
+      if (back) void (canGoBack() ? navigate(-1) : navigate("/"));
+    };
+    document.addEventListener("touchstart", onStart, { passive: true });
+    document.addEventListener("touchmove", onMove, { passive: false });
+    document.addEventListener("touchend", onEnd);
+    document.addEventListener("touchcancel", reset);
+    return () => {
+      document.removeEventListener("touchstart", onStart);
+      document.removeEventListener("touchmove", onMove);
+      document.removeEventListener("touchend", onEnd);
+      document.removeEventListener("touchcancel", reset);
+    };
+  }, [navigate]);
+  if (!pull) return null;
+  const armed = pull >= BACK_PX;
+  return (
+    <div
+      aria-hidden
+      className={cx(
+        "glass pointer-events-none fixed top-1/2 left-0 z-50 grid size-11 -translate-y-1/2 place-items-center rounded-full transition-[background-color,scale] duration-150",
+        armed ? "scale-110 bg-white/25 text-fg" : "text-fg-muted",
+      )}
+      // Follows the finger, slowing as it passes the point of going back.
+      style={{ translate: `${Math.min(pull, BACK_PX) * 0.6 + Math.max(0, pull - BACK_PX) * 0.15 - 44}px 0` }}
+    >
+      <ArrowLeftIcon weight="bold" />
+    </div>
   );
 }
 
@@ -177,6 +271,7 @@ export function NavDock() {
 
 function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[number] & { onPress: (id: string) => void }) {
   const prefetch = usePrefetchPlace(id);
+  const place = usePlace();
   return (
     <NavLink
       to={to}
@@ -184,7 +279,10 @@ function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[nu
       data-lens={id}
       aria-label={label}
       {...prefetch}
-      onClick={() => onPress(id)}
+      onClick={() => {
+        backToTop(place === id);
+        onPress(id);
+      }}
       className={({ isActive }) =>
         cx("dock-item press relative grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg")
       }
@@ -475,7 +573,10 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
               to={l.to}
               end={l.end}
               data-lens={l.id}
-              onClick={() => press(l.id)}
+              onClick={() => {
+                backToTop(place === l.id);
+                press(l.id);
+              }}
               className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
             >
               {({ isActive }) => (
@@ -512,7 +613,10 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
           <NavLink
             to="/settings"
             data-lens="you"
-            onClick={() => press("you")}
+            onClick={() => {
+              backToTop(place === "you");
+              press("you");
+            }}
             className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
           >
             <YouAvatar size={22} />

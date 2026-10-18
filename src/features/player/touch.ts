@@ -1,8 +1,11 @@
-// The player on a phone: taps, double taps, swipes and drags on the picture, turning sideways, and the lock screen.
+// The player on a phone: taps, double taps, holds, swipes, drags and pinches on the picture, turning sideways, and
+// the lock screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canFullscreen, isPhone, unlockOrientation } from "../../ui/fullscreen";
 import { episodeLabel } from "../../ui/format";
+import { tick } from "../../ui/haptics";
 import type { Media } from "../play";
+import type { FramePreview } from "./framePreview";
 
 /** How far one tap on a side of the picture seeks, the same as the buttons and the arrow keys. */
 const STEP = 10;
@@ -16,9 +19,20 @@ const DRAG_PX = 12;
 const FULL_DRAG = 0.6;
 /** How long the level stays on screen after the finger lifts. */
 const LEVEL_LINGER_MS = 600;
+/** Held this long without moving, a finger plays the picture at double speed until it lifts, as YouTube does. */
+const HOLD_MS = 500;
+/** How far two fingers open (or close) before the picture fills the screen (or fits it again). */
+const PINCH_OPEN = 1.15;
+const PINCH_CLOSE = 0.87;
+/** How long "Zoomed to fill" or a new speed stays on screen. */
+const FLASH_MS = 900;
 
 export type TouchSeek = { side: "back" | "forward"; seconds: number };
 export type TouchLevel = { kind: "brightness" | "volume"; value: number };
+/** A finger sliding sideways along the picture: where it would land, and how far that is from where it started. */
+export type TouchScrub = { to: number; by: number };
+/** A change that says itself for a moment at the top of the picture: the zoom, or the speed from the keyboard. */
+export type Flash = { kind: "zoom" | "speed"; text: string };
 
 /**
  * Brightness as a drag sets it, 0 to 1. The middle is the picture as it comes; below dims it, above lifts dark
@@ -29,6 +43,9 @@ let brightness = 0.5;
 /** The filter for a brightness level: 0 is a fifth of the light, the middle as it comes, the top half again. */
 export const brightnessFilter = (level: number) =>
   level === 0.5 ? undefined : `brightness(${level < 0.5 ? 0.2 + 1.6 * level : 1 + (level - 0.5)})`;
+
+/** The picture fills the screen, cropping its edges, instead of fitting inside it. Lasts like brightness. */
+let filled = false;
 
 /** iPhones fix a page's volume at full and leave it to the phone's buttons. */
 let settableVolume: boolean | undefined;
@@ -44,16 +61,27 @@ function canSetVolume() {
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /**
+ * How much of the film one slide across the whole picture covers: a quarter of it, at least a minute and a half
+ * and at most ten, so an episode and a three-hour film both scrub finely enough to land on a scene.
+ */
+export const scrubSpan = (duration: number) => Math.min(duration, Math.max(90, Math.min(600, duration / 4)));
+
+/**
  * Touch on the picture, as streaming apps on phones do it. A tap shows or hides the controls (play and pause have
  * their button). A double tap on the left or right third seeks back or forward 10 seconds, and each tap after it
  * adds 10 more. Holding and dragging up or down the left third sets brightness, the right third volume, as MX Player
- * and VLC do. Swiping up the middle goes full screen, swiping down leaves. A mouse keeps the desktop's click and
- * double click, so `touching()` tells the element's click handlers to stand aside.
+ * and VLC do. Sliding sideways scrubs, with the picture at that time, and lands where the finger lifts. Holding
+ * still plays at double speed while held (`onHold`; only where speed is yours to change). Pinching out fills the
+ * screen and pinching in fits it again. Swiping up the middle goes full screen, swiping down leaves. A mouse keeps
+ * the desktop's click and double click, so `touching()` tells the element's click handlers to stand aside.
  */
 export function useTouchGestures({
   video,
   visible,
+  duration,
+  preview,
   onTap,
+  onHold,
   seekTo,
   volume,
   setVolume,
@@ -62,8 +90,13 @@ export function useTouchGestures({
 }: {
   video: HTMLVideoElement | null;
   visible: boolean;
+  duration: number;
+  /** Frames of the film, for the picture while scrubbing. */
+  preview: FramePreview | null;
   /** A single tap; `wasVisible` is whether the controls were up before the finger came down. */
   onTap: (wasVisible: boolean) => void;
+  /** Double speed while a finger holds still, or null where speed can't change (a party). */
+  onHold: ((held: boolean) => void) | null;
   seekTo: (t: number) => void;
   volume: number;
   setVolume: (v: number) => void;
@@ -73,28 +106,40 @@ export function useTouchGestures({
   const [seek, setSeek] = useState<TouchSeek | null>(null);
   const [level, setLevel] = useState<TouchLevel | null>(null);
   const [light, setLight] = useState(brightness);
+  const [scrub, setScrub] = useState<TouchScrub | null>(null);
+  const [fill, setFillState] = useState(filled);
+  const [flash, setFlash] = useState<Flash | null>(null);
   const down = useRef<{
     x: number;
     y: number;
     wasVisible: boolean;
-    /** Which third of the picture the finger came down on, and its height. */
+    /** Which third of the picture the finger came down on, and the picture's size. */
     zone: "back" | "middle" | "forward";
+    width: number;
     height: number;
     /** Set once the finger has moved far enough up or down a side: what it adjusts, from where. */
     drag?: { kind: TouchLevel["kind"]; from: number; y: number };
+    /** Set once it has moved far enough sideways: the time it started from, from where, and where it would land. */
+    scrub?: { from: number; x: number; to: number };
+    /** Set once it has held still long enough to play at double speed. */
+    held?: boolean;
   } | null>(null);
+  /** Where each finger on the picture is, so a second one makes a pinch. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  /** A pinch: how far apart the fingers started, and whether the picture filled the screen then. */
+  const pinch = useRef<{ from: number; filled: boolean } | null>(null);
   const lastTap = useRef<{ at: number; zone: string } | null>(null);
   const seeking = useRef<TouchSeek & { at: number } | null>(null);
   const tapTimer = useRef<number | undefined>(undefined);
   const seekTimer = useRef<number | undefined>(undefined);
   const levelTimer = useRef<number | undefined>(undefined);
+  const holdTimer = useRef<number | undefined>(undefined);
+  const flashTimer = useRef<number | undefined>(undefined);
   const touch = useRef(false);
 
   useEffect(
     () => () => {
-      window.clearTimeout(tapTimer.current);
-      window.clearTimeout(seekTimer.current);
-      window.clearTimeout(levelTimer.current);
+      for (const t of [tapTimer, seekTimer, levelTimer, holdTimer, flashTimer]) window.clearTimeout(t.current);
     },
     [],
   );
@@ -113,6 +158,7 @@ export function useTouchGestures({
 
   const seekBy = (side: TouchSeek["side"], now: number) => {
     seekTo((video?.currentTime ?? 0) + (side === "back" ? -STEP : STEP));
+    tick();
     const prev = seeking.current;
     const seconds = prev && prev.side === side && now - prev.at < KEEP_SEEKING_MS ? prev.seconds + STEP : STEP;
     seeking.current = { side, seconds, at: now };
@@ -121,33 +167,137 @@ export function useTouchGestures({
     seekTimer.current = window.setTimeout(() => setSeek(null), KEEP_SEEKING_MS);
   };
 
+  const setFill = useCallback((on: boolean) => {
+    filled = on;
+    setFillState(on);
+  }, []);
+
+  const showFlash = useCallback((kind: Flash["kind"], text: string) => {
+    setFlash({ kind, text });
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), FLASH_MS);
+  }, []);
+
+  /** Lets go of whatever one finger was doing, without finishing it: a second finger came, or the browser took over. */
+  const drop = () => {
+    window.clearTimeout(holdTimer.current);
+    const d = down.current;
+    down.current = null;
+    if (!d) return;
+    if (d.held) onHold?.(false);
+    if (d.scrub) {
+      setScrub(null);
+      preview?.hide();
+    }
+    if (d.drag) levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
+  };
+
+  const spread = () => {
+    const [a, b] = [...fingers.current.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+
   const handlers = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       touch.current = e.pointerType !== "mouse";
       if (!touch.current) return;
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.current.size === 2) {
+        // A second finger makes it a pinch, whatever the first was doing.
+        drop();
+        window.clearTimeout(tapTimer.current);
+        pinch.current = { from: spread(), filled };
+        return;
+      }
+      if (fingers.current.size > 2 || pinch.current) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const at = (e.clientX - rect.left) / rect.width;
       const zone = at < 1 / 3 ? "back" : at > 2 / 3 ? "forward" : "middle";
-      down.current = { x: e.clientX, y: e.clientY, wasVisible: visible, zone, height: rect.height };
+      down.current = { x: e.clientX, y: e.clientY, wasVisible: visible, zone, width: rect.width, height: rect.height };
+      window.clearTimeout(holdTimer.current);
+      if (onHold)
+        holdTimer.current = window.setTimeout(() => {
+          const d = down.current;
+          if (!d || d.drag || d.scrub || !video || video.paused) return;
+          d.held = true;
+          window.clearTimeout(tapTimer.current);
+          tick();
+          onHold(true);
+        }, HOLD_MS);
     },
     onPointerMove: (e: React.PointerEvent<HTMLVideoElement>) => {
-      const d = down.current;
-      if (!d || e.pointerType === "mouse" || d.zone === "middle") return;
-      if (!d.drag) {
-        const dy = e.clientY - d.y;
-        if (Math.abs(dy) < DRAG_PX || Math.abs(dy) < Math.abs(e.clientX - d.x) * 1.5) return;
-        const kind = d.zone === "back" ? "brightness" : "volume";
-        if (kind === "volume" && !canSetVolume()) return;
-        // Measured from here, so the level doesn't jump by the distance it took to tell a drag from a tap.
-        d.drag = { kind, from: kind === "brightness" ? brightness : e.currentTarget.muted ? 0 : volume, y: e.clientY };
-        window.clearTimeout(tapTimer.current);
+      if (e.pointerType === "mouse") return;
+      if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = pinch.current;
+      if (p) {
+        if (fingers.current.size < 2 || !p.from) return;
+        const ratio = spread() / p.from;
+        const want = ratio > PINCH_OPEN ? true : ratio < PINCH_CLOSE ? false : p.filled;
+        if (want !== filled) {
+          setFill(want);
+          tick();
+          showFlash("zoom", want ? "Zoomed to fill" : "Fit to screen");
+        }
+        return;
       }
-      adjust(d.drag.kind, clamp01(d.drag.from + (d.drag.y - e.clientY) / (d.height * FULL_DRAG)), e.currentTarget);
+      const d = down.current;
+      if (!d || d.held) return;
+      if (d.scrub && video) {
+        const s = d.scrub;
+        s.to = Math.min(Math.max(0, duration - 1), Math.max(0, s.from + ((e.clientX - s.x) / d.width) * scrubSpan(duration)));
+        setScrub({ to: s.to, by: s.to - s.from });
+        preview?.show(s.to);
+        return;
+      }
+      if (d.drag) {
+        adjust(d.drag.kind, clamp01(d.drag.from + (d.drag.y - e.clientY) / (d.height * FULL_DRAG)), e.currentTarget);
+        return;
+      }
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (Math.hypot(dx, dy) < DRAG_PX) return;
+      // Moving, it's no longer a hold.
+      window.clearTimeout(holdTimer.current);
+      if (Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (!video || !duration) return;
+        // Measured from where the finger came down, so the whole slide counts, as it does on the timeline.
+        const from = video.currentTime;
+        const to = Math.min(Math.max(0, duration - 1), Math.max(0, from + (dx / d.width) * scrubSpan(duration)));
+        d.scrub = { from, x: d.x, to };
+        window.clearTimeout(tapTimer.current);
+        setScrub({ to, by: to - from });
+        preview?.show(to);
+        return;
+      }
+      // Up or down the middle is a swipe for full screen, decided when the finger lifts.
+      if (d.zone === "middle" || Math.abs(dy) < Math.abs(dx) * 1.5) return;
+      const kind = d.zone === "back" ? "brightness" : "volume";
+      if (kind === "volume" && !canSetVolume()) return;
+      d.drag = { kind, from: kind === "brightness" ? brightness : e.currentTarget.muted ? 0 : volume, y: e.clientY };
+      window.clearTimeout(tapTimer.current);
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") return;
+      fingers.current.delete(e.pointerId);
+      if (pinch.current) {
+        // The pinch ends with the last finger; the one left behind isn't a tap.
+        if (fingers.current.size === 0) pinch.current = null;
+        return;
+      }
+      window.clearTimeout(holdTimer.current);
       const d = down.current;
       down.current = null;
-      if (!d || e.pointerType === "mouse") return;
+      if (!d) return;
+      if (d.held) {
+        onHold?.(false);
+        return;
+      }
+      if (d.scrub) {
+        if (Math.abs(d.scrub.to - d.scrub.from) >= 1) seekTo(d.scrub.to);
+        setScrub(null);
+        preview?.hide();
+        return;
+      }
       if (d.drag) {
         levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
         return;
@@ -178,13 +328,53 @@ export function useTouchGestures({
       if (zone === "middle") onTap(d.wasVisible);
       else tapTimer.current = window.setTimeout(() => onTap(d.wasVisible), DOUBLE_TAP_MS);
     },
-    onPointerCancel: () => {
-      if (down.current?.drag) levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
-      down.current = null;
+    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => {
+      fingers.current.delete(e.pointerId);
+      if (fingers.current.size === 0) pinch.current = null;
+      drop();
     },
   };
 
-  return { handlers, seek, level, brightness: light, touching: useCallback(() => touch.current, []) };
+  return {
+    handlers,
+    seek,
+    level,
+    scrub,
+    fill,
+    setFill,
+    flash,
+    showFlash,
+    brightness: light,
+    touching: useCallback(() => touch.current, []),
+  };
+}
+
+/**
+ * How much bigger the picture has to get to fill the screen: 1 when it already does, more when it fits with bars
+ * at the sides or above and below. Follows the window and the film.
+ */
+export function useFillScale(video: HTMLVideoElement | null) {
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    if (!video) return;
+    const measure = () => {
+      const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
+      if (!videoWidth || !videoHeight || !clientWidth || !clientHeight) return;
+      const r = clientWidth / clientHeight / (videoWidth / videoHeight);
+      setScale(Math.max(r, 1 / r));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(video);
+    video.addEventListener("loadedmetadata", measure);
+    video.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      video.removeEventListener("loadedmetadata", measure);
+      video.removeEventListener("resize", measure);
+    };
+  }, [video]);
+  return scale;
 }
 
 /**
