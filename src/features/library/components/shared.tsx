@@ -50,6 +50,10 @@ export function SortSelect({ value, options, onChange, recent }: SortChoice) {
   );
 }
 
+const pill = (on: boolean) => cx("press relative inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-body font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+  on ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg");
+const hiddenInput = "absolute inset-0 cursor-pointer opacity-0";
+
 /** One group of choices in the filter sheet. Radios give each group arrow keys for free. */
 function Choices<T extends string>({ name, legend, value, options, onChange, className }: {
   name: string; legend: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; className?: string;
@@ -59,12 +63,35 @@ function Choices<T extends string>({ name, legend, value, options, onChange, cla
       <legend className="mb-2 text-caption font-medium text-fg-faint">{legend}</legend>
       <div className="flex flex-wrap gap-1.5">
         {options.map((o) => (
-          <label key={o.value} className={cx("press relative inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-body font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-            value === o.value ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")}>
-            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+          <label key={o.value} className={pill(value === o.value)}>
+            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} className={hiddenInput} />
             {o.label}
           </label>
         ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Genres add up, so each is a checkbox; "Any genre" clears them. */
+function GenreChoices({ value, options, onChange }: { value: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void }) {
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="mb-2 text-caption font-medium text-fg-faint">Genre</legend>
+      <div className="flex flex-wrap gap-1.5">
+        <label className={pill(!value.length)}>
+          <input type="checkbox" checked={!value.length} onChange={() => onChange([])} className={hiddenInput} />
+          Any genre
+        </label>
+        {options.map((o) => {
+          const on = value.includes(o.value);
+          return (
+            <label key={o.value} className={pill(on)}>
+              <input type="checkbox" checked={on} onChange={() => onChange(on ? value.filter((g) => g !== o.value) : [...value, o.value])} className={hiddenInput} />
+              {o.label}
+            </label>
+          );
+        })}
       </div>
     </fieldset>
   );
@@ -125,7 +152,7 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
           {sort && <Choices name={`${id}-sort`} legend="Sort by" value={sort.value} onChange={sort.onChange} className="md:hidden"
             options={sort.options.map((o) => ({ value: o, label: sortLabel(o, sort.recent) }))} />}
           <Choices name={`${id}-format`} legend="Type" value={value.format} options={FORMATS} onChange={set("format")} />
-          {genres ? genres.length > 0 && <Choices name={`${id}-genre`} legend="Genre" value={value.genre} options={[{ value: "all", label: "Any genre" }, ...genres]} onChange={set("genre")} />
+          {genres ? genres.length > 0 && <GenreChoices value={value.genres} options={genres} onChange={set("genres")} />
             : <div aria-busy className="flex flex-col">
               <p className="mb-2 text-caption font-medium text-fg-faint">Genre</p>
               <p role="status" className="sr-only">Finding genres…</p>

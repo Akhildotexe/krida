@@ -36,9 +36,9 @@ export function libraryFilter(kind: Kind, query: string) {
 export type Format = "all" | "movie" | "series" | "anime";
 export type Era = "all" | "2020" | "2010" | "2000" | "1990" | "older";
 export type ScoreFilter = "all" | "high" | "scored" | "unscored";
-/** A genre name, or "all". */
-export type Filters = { format: Format; era: Era; score: ScoreFilter; genre: string };
-export const NO_FILTERS: Filters = { format: "all", era: "all", score: "all", genre: "all" };
+/** No genres means any genre. */
+export type Filters = { format: Format; era: Era; score: ScoreFilter; genres: string[] };
+export const NO_FILTERS: Filters = { format: "all", era: "all", score: "all", genres: [] };
 
 export const FORMATS: { value: Format; label: string }[] = [
   { value: "all", label: "All" }, { value: "movie", label: "Movies" }, { value: "series", label: "Shows" }, { value: "anime", label: "Anime" },
@@ -59,7 +59,7 @@ const eraOf = (i: { year?: string }): Era | undefined => {
   return Number.isNaN(y) ? undefined : y < 1990 ? "older" : (String(Math.min(2020, Math.floor(y / 10) * 10)) as Era);
 };
 
-export const activeFilters = (f: Filters) => [f.format !== "all", f.genre !== "all", f.era !== "all", f.score !== "all"].filter(Boolean).length;
+export const activeFilters = (f: Filters) => [f.format !== "all", f.genres.length > 0, f.era !== "all", f.score !== "all"].filter(Boolean).length;
 
 // Cinemeta, the Kitsu addon and TMDB name some genres differently; TMDB's TV genres come in pairs.
 const GENRE_NAMES: Record<string, string[]> = {
@@ -74,16 +74,16 @@ export function genreIndex(titles: { id: string; genres: string[] }[]) {
 /** "Anime · Drama · 2010s · 8 and up": what the filters keep, for the line under a collection's title. */
 export const filtersLabel = (f: Filters) => [
   f.format !== "all" && FORMATS.find((o) => o.value === f.format)!.label,
-  f.genre !== "all" && f.genre,
+  f.genres.join(" + "),
   f.era !== "all" && ERAS.find((o) => o.value === f.era)!.label,
   f.score !== "all" && (f.score === "high" ? "Scored 8 and up" : SCORES.find((o) => o.value === f.score)!.label),
 ].filter(Boolean).join(" · ");
 
-/** Genres come separately; a title without any yet doesn't match a genre. */
+/** Genres come separately; a title without any yet doesn't match a genre. Several genres all have to fit, as in Search. */
 export function matchesFilters(f: Filters, genres?: Map<string, string[]>) {
   return (i: { type: "movie" | "series"; id: string; year?: string; rating?: number }) =>
     (f.format === "all" || formatOf(i) === f.format) &&
-    (f.genre === "all" || !!genres?.get(i.id)?.includes(f.genre)) &&
+    f.genres.every((g) => !!genres?.get(i.id)?.includes(g)) &&
     (f.era === "all" || eraOf(i) === f.era) &&
     (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8));
 }

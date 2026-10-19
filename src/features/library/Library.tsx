@@ -94,8 +94,8 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const [refreshError, setRefreshError] = useState(false);
   const backlog = useBacklog();
   const [genresWanted, setGenresWanted] = useState(false);
-  const genres = useGenres(data, backlog, genresWanted || filters.genre !== "all");
-  const genreOptions = useMemo(() => genres && genreChoices(genres, filters.genre), [genres, filters.genre]);
+  const genres = useGenres(data, backlog, genresWanted || filters.genres.length > 0);
+  const genreOptions = useMemo(() => genres && genreChoices(genres, filters.genres), [genres, filters.genres]);
   const simkl = useQuery(api.simkl.syncState, { token });
   // Stats are read only while they're shown: rebuilding them rewrites this row.
   const result = useQuery(api.wrapped.get, current === "stats" || wrapped ? { token, now } : "skip");
@@ -189,14 +189,14 @@ function useGenres(data: Overview | undefined, backlog: Backlog | undefined, wan
 }
 
 /**
- * The genres a Library has most of, plus the chosen one wherever it ranks. Shown A–Z, so pills keep their
+ * The genres a Library has most of, plus the chosen ones wherever they rank. Shown A–Z, so pills keep their
  * place while late lookups shift the counts.
  */
-function genreChoices(genres: Map<string, string[]>, chosen: string) {
+function genreChoices(genres: Map<string, string[]>, chosen: string[]) {
   const tally = new Map<string, number>();
   for (const list of genres.values()) for (const g of list) tally.set(g, (tally.get(g) ?? 0) + 1);
   const top = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([g]) => g);
-  if (chosen !== "all" && !top.includes(chosen)) top.push(chosen);
+  for (const g of chosen) if (!top.includes(g)) top.push(g);
   return top.sort((a, b) => a.localeCompare(b)).map((g) => ({ value: g, label: g }));
 }
 
