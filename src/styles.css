@@ -117,17 +117,30 @@
 
 @layer base {
   html {
-    /* The screen's edges (notch, home bar). Turned sideways on an upright phone, the frame's top is the screen's
-       right, its left the screen's top, and so on round. The watch room uses these instead of env(). */
-    --safe-top: env(safe-area-inset-top);
-    --safe-right: env(safe-area-inset-right);
-    --safe-bottom: env(safe-area-inset-bottom);
-    --safe-left: env(safe-area-inset-left);
+    /* The screen's edges (notch, status bar, home bar), used everywhere instead of env(). The Android app sets
+       --android-inset-* from the phone itself: its WebView reports these unevenly from one version to the next. */
+    --inset-top: var(--android-inset-top, env(safe-area-inset-top));
+    --inset-right: var(--android-inset-right, env(safe-area-inset-right));
+    --inset-bottom: var(--android-inset-bottom, env(safe-area-inset-bottom));
+    --inset-left: var(--android-inset-left, env(safe-area-inset-left));
+    /* The tab bar's gap from the bottom: on the home bar, as a phone's own tab bars sit, and 12px where there's none. */
+    --dock-bottom: max(12px, var(--inset-bottom));
+    /* Turned sideways on an upright phone, the frame's top is the screen's right, its left the screen's top, and
+       so on round. The watch room uses these. */
+    --safe-top: var(--inset-top);
+    --safe-right: var(--inset-right);
+    --safe-bottom: var(--inset-bottom);
+    --safe-left: var(--inset-left);
     &[data-sideways] {
-      --safe-top: env(safe-area-inset-right);
-      --safe-right: env(safe-area-inset-bottom);
-      --safe-bottom: env(safe-area-inset-left);
-      --safe-left: env(safe-area-inset-top);
+      --safe-top: var(--inset-right);
+      --safe-right: var(--inset-bottom);
+      --safe-bottom: var(--inset-left);
+      --safe-left: var(--inset-top);
+    }
+    /* A sideways phone's camera sits on one side; the player keeps the same space on both, so it stays centred. */
+    &[data-player]:not([data-sideways]) {
+      --safe-right: max(var(--inset-left), var(--inset-right));
+      --safe-left: max(var(--inset-left), var(--inset-right));
     }
     background: var(--color-page);
     color: var(--color-fg);
@@ -136,7 +149,7 @@
     scroll-padding-top: 80px;
     /* Phones: the tab bar covers the bottom, so focus and scroll-into-view stop above it. */
     @media (width < 48rem) {
-      scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+      scroll-padding-bottom: calc(60px + var(--dock-bottom));
     }
     -webkit-tap-highlight-color: transparent;
     /* A double tap never zooms (a pinch still does), so taps answer at once. */
@@ -461,10 +474,10 @@ html[data-dock] {
  */
 @media (orientation: landscape) and (height < 32rem) {
   :root {
-    --rail-pad: calc(env(safe-area-inset-left) + 72px);
-    --toast-bottom: calc(16px + env(safe-area-inset-bottom));
+    --rail-pad: calc(var(--inset-left) + 72px);
+    --toast-bottom: calc(16px + var(--inset-bottom));
     @media (width >= 48rem) {
-      --rail-pad: calc(env(safe-area-inset-left) + 40px);
+      --rail-pad: calc(var(--inset-left) + 40px);
     }
   }
   html {

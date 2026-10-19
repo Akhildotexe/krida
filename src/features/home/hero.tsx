@@ -55,7 +55,8 @@ export function Hero({ slides }: { slides: Slide[] }) {
     <section
       ref={section}
       // The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it.
-      className="relative isolate -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[72dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
+      // A tall phone stops at 36rem, so the first row still shows under it.
+      className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[min(72dvh,36rem)] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -272,7 +273,7 @@ export function WelcomeHero() {
   const { me } = useAuthed();
   const [query, setQuery] = useState("");
   return (
-    <section className="relative isolate flex min-h-[64dvh] items-center overflow-hidden px-4 pt-24 pb-8 md:px-12">
+    <section className="relative isolate -mt-(--inset-top) flex min-h-[64dvh] items-center overflow-hidden px-4 pt-24 pb-8 md:px-12">
       <div
         aria-hidden
         className="absolute inset-0 -z-10"
@@ -313,5 +314,5 @@ export function WelcomeHero() {
 }
 
 export function HeroSkeleton() {
-  return <div className="min-h-[72dvh] md:min-h-[80dvh]" />;
+  return <div className="-mt-(--inset-top) min-h-[min(72dvh,36rem)] md:min-h-[80dvh]" />;
 }

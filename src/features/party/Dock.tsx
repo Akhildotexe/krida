@@ -115,7 +115,7 @@ function DockFor({ room }: { room: RoomData }) {
             className={cx(
               "glass-thick fixed z-30 flex flex-col overflow-hidden",
               // Phones: a sheet above the tab bar.
-              "inset-x-3 bottom-[calc(88px+env(safe-area-inset-bottom))] h-[min(640px,calc(100dvh-168px))] rounded-sheet",
+              "inset-x-3 bottom-[calc(76px+var(--dock-bottom))] h-[min(640px,calc(100dvh-168px))] rounded-sheet",
               // Tablets: a pane of glass floating over the page, the height of the window.
               "md:inset-x-auto md:inset-y-3 md:right-3 md:z-50 md:h-auto md:w-[372px]",
               // Desktops: the same pane beside the page, which makes room for it (--dock-width).

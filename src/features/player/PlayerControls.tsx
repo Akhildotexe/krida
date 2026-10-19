@@ -223,8 +223,9 @@ export function PlayerControls(props: {
             buttonClassName={CAP}
           />
         </div>
-        {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. */}
-        <div className="relative ml-auto">
+        {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. Alone on touch,
+            the capsule sits in the middle, under play and the skips. */}
+        <div className="relative ml-auto pointer-coarse:mr-auto">
           <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
             {room.kind === "party" && (
               // Narrow players react from the Party panel, which has the same board.

@@ -29,6 +29,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -76,6 +77,10 @@ class MainActivity : ComponentActivity() {
     private var playing = false
     private var aspect = Rational(16, 9)
 
+    /** The status bar, navigation bar and cutout, in CSS pixels, for the page to keep its content clear of. */
+    var pageInsets = JSONObject()
+        private set
+
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val origin by lazy { Uri.parse(BuildConfig.START_URL) }
 
@@ -104,19 +109,24 @@ class MainActivity : ComponentActivity() {
         root.addView(offline, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
 
-        // The page sits between the status bar, the navigation bar, a notch and the keyboard. Its own
-        // env(safe-area-inset-*) reads 0 in a WebView, so the margins do that job here.
+        // The page runs edge to edge, under the status bar, the navigation bar and a camera cutout, and keeps its
+        // content clear of them itself from the sizes it's given here (src/ui/android.ts sets --android-inset-*).
+        // WebView's own env(safe-area-inset-*) is 0 on some versions and the real sizes on others, so the page is
+        // told once, by the app. Only the keyboard shrinks the page, so a field stays above it.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            web.updateLayoutParams<FrameLayout.LayoutParams> {
-                if (inPlayer) {
-                    // Sideways, a camera cutout sits on one side: the same margin on the other keeps the film centred.
-                    val side = maxOf(bars.left, bars.right)
-                    setMargins(side, bars.top, side, bars.bottom)
-                } else {
-                    setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
-                }
+            web.updateLayoutParams<FrameLayout.LayoutParams> { setMargins(0, 0, 0, keyboard.bottom) }
+            val px = resources.displayMetrics.density
+            val next = JSONObject()
+                .put("top", bars.top / px)
+                .put("right", bars.right / px)
+                // The keyboard covers the navigation bar.
+                .put("bottom", if (keyboard.bottom > 0) 0 else bars.bottom / px)
+                .put("left", bars.left / px)
+            if (next.toString() != pageInsets.toString()) {
+                pageInsets = next
+                emit("insets", *next.keys().asSequence().map { it to next.get(it) }.toList().toTypedArray())
             }
             insets
         }
@@ -248,6 +258,13 @@ class MainActivity : ComponentActivity() {
             fullscreenDone = null
             bars(show = !inPlayer)
             setOrientation("any")
+        }
+
+        // Convex asks before a page unloads with a save in flight. The app only reloads to open a Krida link, which
+        // you asked for, and WebView's stock "Confirm Navigation" box is no way to ask.
+        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            result.confirm()
+            return true
         }
 
         // Without this a video shows WebView's grey play button until its first frame.

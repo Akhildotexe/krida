@@ -95,7 +95,8 @@ export async function signIn(page: Page, url: string, profile: QaProfile) {
   await page.getByRole("button", { name: profile.name, exact: true }).click({ timeout: 60_000 });
   await page.getByRole("textbox", { name: "Password" }).fill(profile.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Krida home" }).first().waitFor({ timeout: 60_000 });
+  // Signed in once the gate is gone (a sideways phone shows no wordmark to wait for).
+  await page.getByRole("textbox", { name: "Password" }).waitFor({ state: "detached", timeout: 60_000 });
 }
 
 /**

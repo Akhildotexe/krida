@@ -5,7 +5,11 @@
  */
 export type Haptic = "tick" | "detent" | "press" | "confirm" | "reject";
 
+type Insets = { top: number; right: number; bottom: number; left: number };
+
 type Bridge = {
+  /** JSON Insets, in CSS pixels. Missing in app 1.0, which kept the page clear of the bars with margins instead. */
+  insets?(): string;
   haptic(kind: Haptic): void;
   getBrightness(): number;
   setBrightness(level: number): void;
@@ -25,6 +29,7 @@ export const android: Bridge | null = (window as { KridaAndroid?: Bridge }).Krid
 
 /** What the phone tells the page: a volume key's new level, the small window opening or closing, its play button. */
 export type AndroidEvent =
+  | ({ type: "insets" } & Insets)
   | { type: "volume"; value: number }
   | { type: "pip"; on: boolean }
   | { type: "media"; action: "toggle" | "pause" };
@@ -36,14 +41,26 @@ export function onAndroid(listener: (event: AndroidEvent) => void) {
 }
 
 /**
+ * In the app, before the first render: the page learns the phone's bars and cutout (styles.css turns them into
+ * --inset-*), now and whenever they change, and the back button asks the page first.
+ */
+export function startAndroid() {
+  if (!android) return;
+  if (android.insets) setInsets(JSON.parse(android.insets()) as Insets);
+  onAndroid((e) => e.type === "insets" && setInsets(e));
+  (window as { kridaBack?: () => boolean }).kridaBack = back;
+}
+
+function setInsets(insets: Insets) {
+  const style = document.documentElement.style;
+  for (const side of ["top", "right", "bottom", "left"] as const) style.setProperty(`--android-inset-${side}`, `${insets[side]}px`);
+}
+
+/**
  * The phone's back button or gesture asks the page first (`window.kridaBack`): it closes the sheet on top, or leaves
  * full screen, as Escape does. False lets the app go back a page. Chrome does this itself; a WebView leaves it to
  * the app.
  */
-export function startAndroidBack() {
-  if (android) (window as { kridaBack?: () => boolean }).kridaBack = back;
-}
-
 function back() {
   const sheet = [...document.querySelectorAll("dialog[open]")].pop();
   if (sheet instanceof HTMLDialogElement) {

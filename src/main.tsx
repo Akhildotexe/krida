@@ -17,7 +17,7 @@ import { startRefraction } from "./ui/refraction";
 import { applySurfaces } from "./ui/surfaces";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
-import { startAndroidBack } from "./ui/android";
+import { startAndroid } from "./ui/android";
 import { useNewBuildNotice, useOfflineNotice, useOnline } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -43,7 +43,7 @@ applySurfaces();
 startRefraction();
 startKeyboardRepair();
 startInstallPrompt();
-startAndroidBack();
+startAndroid();
 // Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
@@ -132,8 +132,9 @@ function Shell() {
       <TopNav />
       <EdgeBack />
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
-          clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. */}
-      <div className="pr-(--dock-width) pb-[calc(88px+env(safe-area-inset-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
+          clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. The top
+          starts below the status bar; artwork at the top of a page pulls back up under it (-mt-(--inset-top)). */}
+      <div className="pt-(--inset-top) pr-(--dock-width) pb-[calc(76px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
         <Pages />
       </div>
       <PartyDock />
@@ -179,7 +180,7 @@ createRoot(document.getElementById("root")!).render(
               theme="dark"
               position="bottom-right"
               offset={{ bottom: "var(--toast-bottom, 96px)", right: "calc(24px + var(--dock-width, 0px))" }}
-              mobileOffset={{ bottom: "calc(88px + env(safe-area-inset-bottom))" }}
+              mobileOffset={{ bottom: "calc(76px + var(--dock-bottom))" }}
               toastOptions={{
                 className: "glass-thick! text-fg! border-0! rounded-[20px]! font-sans!",
               }}

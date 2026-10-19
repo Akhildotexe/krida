@@ -13,6 +13,10 @@ class Bridge(private val app: MainActivity) {
     @JavascriptInterface
     fun version(): String = BuildConfig.VERSION_NAME
 
+    /** The status bar, navigation bar and cutout as `{top, right, bottom, left}` in CSS pixels; changes come as events. */
+    @JavascriptInterface
+    fun insets(): String = app.pageInsets.toString()
+
     /** "tick" (a step), "detent" (a slider passing a mark), "press" (a long press took), "confirm", "reject". */
     @JavascriptInterface
     fun haptic(kind: String) = onUi { app.haptic(kind) }

@@ -91,17 +91,19 @@ function useScrolled(past = 60) {
 export function TopNav() {
   const scrolled = useScrolled();
   return (
-    <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-(--rail-pad,0px) z-40 pt-[env(safe-area-inset-top)]">
-      {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them. */}
-      <div aria-hidden className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
+    <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
+      {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them.
+          It runs on under a sideways phone's rail, so the artwork there dims with the rest. */}
+      <div aria-hidden className="absolute top-0 right-0 left-[calc(var(--rail-pad,0px)*-1)] h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
       <div className="relative flex h-16 items-center gap-2 px-4 md:h-20 md:px-12 short:h-16">
         <BackButton />
         <Link
           to="/"
           aria-label="Krida home"
           tabIndex={scrolled ? -1 : undefined}
+          // A sideways phone has Home on its rail and no height to spare, so the wordmark steps aside there.
           className={cx(
-            "-ml-1 flex h-10 items-center rounded-control px-1 text-title transition-[opacity,translate] duration-300 ease-snappy",
+            "-ml-1 flex h-10 items-center rounded-control px-1 text-title transition-[opacity,translate] duration-300 ease-snappy short:hidden",
             scrolled ? "pointer-events-none -translate-y-2 opacity-0" : "pointer-events-auto",
           )}
         >
@@ -521,8 +523,8 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       className={cx(
         "fixed z-40",
         rail
-          ? "top-1/2 left-[calc(8px+env(safe-area-inset-left))] -translate-y-1/2"
-          : "inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] md:hidden",
+          ? "top-1/2 left-[calc(8px+var(--inset-left))] -translate-y-1/2"
+          : "inset-x-3 bottom-(--dock-bottom) md:hidden",
       )}
       onPointerDown={(e) => {
         drag.current = { at: rail ? e.clientY : e.clientX, moved: false };

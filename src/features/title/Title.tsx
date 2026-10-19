@@ -60,7 +60,7 @@ export function TitlePage() {
 function TitleSkeleton() {
   return (
     <main className="pb-16" aria-busy>
-      <section className="flex min-h-[78dvh] items-end">
+      <section className="-mt-(--inset-top) flex min-h-[78dvh] items-end">
         <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12 short:gap-3 short:pt-20">
           <div className="skeleton h-24 w-80 max-w-[80%] rounded-card md:h-32 short:h-18" />
           <div className="flex flex-col gap-3">
@@ -217,7 +217,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   return (
     <main className="pb-16">
       {/* The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it. */}
-      <section className="relative isolate -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px)">
+      <section className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px)">
         <Backdrop meta={meta} filling={filling} />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
         <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />

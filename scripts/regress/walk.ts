@@ -271,7 +271,8 @@ async function signIn(page: Page, base: string, profile: Profile, capture?: (ste
   await page.getByRole("textbox", { name: "Password" }).fill(profile.password);
   await capture?.("gate-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Krida home" }).first().waitFor({ timeout: 60_000 });
+  // Signed in once the gate is gone (a sideways phone shows no wordmark to wait for).
+  await page.getByRole("textbox", { name: "Password" }).waitFor({ state: "detached", timeout: 60_000 });
 }
 
 /** Waits until nothing is loading: no request in flight for 750 ms, every image on screen loaded, fonts ready. */

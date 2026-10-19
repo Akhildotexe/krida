@@ -95,7 +95,7 @@ export function Sheet({
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
         variant === "side" &&
-          "inset-x-3 top-auto bottom-[calc(12px+env(safe-area-inset-bottom))] max-h-[88dvh] w-auto max-w-none rounded-sheet translate-y-6 data-shown:translate-y-0 " +
+          "inset-x-3 top-auto bottom-(--dock-bottom) max-h-[88dvh] w-auto max-w-none rounded-sheet translate-y-6 data-shown:translate-y-0 " +
             "md:top-3 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100dvh-24px)] md:w-[460px] md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
         variant === "side" && !scroll && "h-[88dvh] md:h-[calc(100dvh-24px)]",
         variant === "center" &&
