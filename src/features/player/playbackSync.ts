@@ -13,6 +13,21 @@ export type Playback = {
 };
 
 /**
+ * The room state to wait for after sending an action. Each action moves the room on by one, so a second sent before
+ * the first came back (two quick skips) is one past the first, not the same state again.
+ */
+export const pendingAfterSend = (pending: number, roomSeq: number) => Math.max(pending, roomSeq) + 1;
+
+/**
+ * Whether a room state is our own last action coming back, an earlier one of ours already overtaken ("passed": following
+ * it would jump back to where we've just left, and the last one's return would jump forward again), or someone else's.
+ */
+export function echoOf(seq: number, pending: number): "ours" | "passed" | "theirs" {
+  if (pending === 0) return "theirs";
+  return seq >= pending ? "ours" : "passed";
+}
+
+/**
  * Keeps one <video> in step with the room's shared clock.
  *
  * The room stores a single anchor: "at server time T, playback was at position P, playing or not".
@@ -109,7 +124,9 @@ export function useRoomSync({
 
   // Apply every new room state.
   useEffect(() => {
-    if (pendingLocal.current > 0 && playback.seq >= pendingLocal.current) {
+    const echo = echoOf(playback.seq, pendingLocal.current);
+    if (echo === "passed") return;
+    if (echo === "ours") {
       pendingLocal.current = 0;
       // Our own action: the video is already there; only fix a large gap.
       if (video && enabled && Math.abs(video.currentTime - expected(playback)) > 1.5) apply(playback);
@@ -157,7 +174,7 @@ export function useRoomSync({
 
   const send = useCallback(
     (action: "play" | "pause" | "seek" | "wait" | "resume" | "skip" | "rate", playing: boolean, position: number) => {
-      pendingLocal.current = pb.current.seq + 1;
+      pendingLocal.current = pendingAfterSend(pendingLocal.current, pb.current.seq);
       sentAt.current = Date.now();
       void control({ token, roomId, playing, position, action }).catch(() => {
         pendingLocal.current = 0;

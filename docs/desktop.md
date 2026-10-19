@@ -49,7 +49,9 @@ SmartScreen asks once (More info, then Run anyway). It installs per user and nee
 The owner keeps working while tests run, so every run is silent and out of sight:
 
 - `KRIDA_SILENT=1` gives mpv no sound device. `KRIDA_WINDOW_POS=-3000,0` puts the window off-screen and unfocused.
-  `KRIDA_DATA_DIR` keeps the test's sign-ins apart; put it outside the repo, where Vite's file watcher doesn't trip on it.
+  `KRIDA_DATA_DIR` keeps the test's sign-ins apart, and the run from the Krida the owner may have open (without it, a
+  second launch hands over to that window and brings it forward). Put it outside the repo, where Vite's file watcher
+  doesn't trip on it.
 - `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` lets playwright drive the page over CDP.
   Pick a port other than 9339, which the Studi nightly uses.
 - `desktop/scripts/capture.ps1` pictures the window even when it's covered or off-screen (`-Client` for the inside).

@@ -180,6 +180,30 @@ try {
   check("Play plays mpv again", await until(async () => (await mpv(a)).paused === false), await trail(a));
   capture("solo-seeked.png");
 
+  // Two quick skips back: one seek each, the shown time never runs forward again on the way, and no spinner flashes
+  // over skips that land at once. The room's answer to the first used to pull the picture back to it.
+  await a.evaluate(() => {
+    const w = window as unknown as { __skip: { shown: number; spinner: boolean }[]; __skipFrom: number; __skipTimer: number; __mpvLog: unknown[] };
+    w.__skip = [];
+    w.__skipFrom = w.__mpvLog.length;
+    w.__skipTimer = window.setInterval(() => w.__skip.push({
+      shown: Number(document.querySelector('[role="slider"][aria-label="Seek"]')?.getAttribute("aria-valuenow")),
+      spinner: !!document.querySelector('[role="status"][aria-label="Loading"]'),
+    }), 30);
+  });
+  await a.keyboard.press("ArrowLeft");
+  await sleep(20);
+  await a.keyboard.press("ArrowLeft");
+  await sleep(2500);
+  const skipped = await a.evaluate(() => {
+    const w = window as unknown as { __skip: { shown: number; spinner: boolean }[]; __skipFrom: number; __skipTimer: number; __mpvLog: { event?: string }[] };
+    clearInterval(w.__skipTimer);
+    return { samples: w.__skip, seeks: w.__mpvLog.slice(w.__skipFrom).filter((m) => m.event === "seek").length };
+  });
+  const forwardAgain = skipped.samples.some((x, i) => i > 0 && x.shown - skipped.samples[i - 1].shown > 1.5);
+  check("two quick skips back seek twice and never bounce", skipped.seeks === 2 && !forwardAgain, `${skipped.seeks} seeks, shown ${[...new Set(skipped.samples.map((x) => x.shown))].join(" → ")}`);
+  check("a skip that lands at once shows no spinner", !skipped.samples.some((x) => x.spinner), `${skipped.samples.filter((x) => x.spinner).length * 30} ms of spinner`);
+
   await press(a, "Back");
   check("leaving the player stops mpv", await until(async () => (await mpv(a)).stopped));
   check("the page is solid again", await until(() => a.evaluate(() => !document.documentElement.hasAttribute("data-desktop-video") && getComputedStyle(document.documentElement).backgroundColor !== "rgba(0, 0, 0, 0)")));

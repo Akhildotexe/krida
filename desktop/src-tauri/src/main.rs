@@ -59,14 +59,19 @@ fn main() {
         Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
     });
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // Opening Krida again brings back the open window. A run with its own data folder (a test) stays apart: it neither
+    // hands over to nor disturbs the Krida someone is using.
+    if data_dir.is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .manage(mpv::Mpv::default())
         .invoke_handler(tauri::generate_handler![mpv::mpv_load, mpv::mpv_seek, mpv::mpv_set, mpv::mpv_stop])

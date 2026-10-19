@@ -148,3 +148,21 @@ export function useAutoStart(video: HTMLVideoElement | null, room: RoomData, onl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video, room.playback.seq]);
 }
+
+/**
+ * True once `on` has lasted `ms`. A skip inside what's buffered lands in a tenth of a second or two; a spinner that
+ * shows for that long only flickers over it, so the wait has to last before it says anything.
+ */
+export function useLasting(on: boolean, ms: number) {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const id = setTimeout(() => setLasting(true), ms);
+    // The wait is over: the next one starts from nothing again.
+    return () => {
+      clearTimeout(id);
+      setLasting(false);
+    };
+  }, [on, ms]);
+  return on && lasting;
+}

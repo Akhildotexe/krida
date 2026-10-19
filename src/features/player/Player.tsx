@@ -26,7 +26,7 @@ import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, useAutoRotate, useFillScale, useMediaSession, useTouchGestures } from "./touch";
-import { useAutoStart, useHlsStream, useVideoState } from "./useVideo";
+import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { useDesktopStream, useMpvVideo } from "./desktop";
 import { episodeLabel } from "../../ui/format";
 
@@ -258,7 +258,9 @@ export function Player({
       : null;
 
   const reduceMotion = useReducedMotion();
-  const loading = (waiting && !paused) || (!video?.readyState && !fatal);
+  // A wait that ends quickly (most skips) shows nothing; one that lasts brings up the spinner.
+  const stalled = useLasting(waiting && !paused, 400);
+  const loading = stalled || (!video?.readyState && !fatal);
   // Touch's play and skip buttons in the middle of the picture, while the controls show. Not at the end (its cards
   // decide what's next), or over "Start watching" and errors.
   const transport = visible && !ended && !blocked && !fatal && !touch.scrub;
