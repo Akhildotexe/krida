@@ -206,6 +206,13 @@ export async function fetchSegments(imdbId: string, season?: number, episode?: n
   }
 }
 
+/** A file's download link, which reads the whole original file with Range. It carries the account key. */
+export async function fileLink(torrentId: number, fileId: number) {
+  return String(
+    await torbox(`/torrents/requestdl?token=${torboxKey()}&torrent_id=${torrentId}&file_id=${fileId}&zip_link=false&redirect=false`),
+  );
+}
+
 export function playlistUrl(domain: string, presignedToken: string, audio: number) {
   return `${domain}/stream/${presignedToken}/null/null/${audio}/`;
 }

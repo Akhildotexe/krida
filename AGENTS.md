@@ -22,6 +22,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `api/`, `server/` | Vercel functions for public data (search, ratings, artwork, rows, recommender); `api/` is one file per endpoint |
 | `workers/frames/` | The Cloudflare Worker that serves the timeline's keyframes (`docs/ops.md`) |
 | `android/` | The Android app: the live site in a WebView plus a bridge to the phone (`src/ui/android.ts`). Building, signing, testing: `android/README.md` |
+| `desktop/` | Krida for Windows: a Tauri shell around the live site, with mpv playing the picture (`docs/desktop.md`) |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
 | `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
 | `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |
@@ -40,6 +41,7 @@ Deeper docs, read the one that matches your task:
 - `docs/database-reads.md`: Convex bandwidth rules. Read before adding a query.
 - `docs/performance.md`: speed notes, perf measurements, liquid glass cost.
 - `docs/e2e-scripts.md`: what each e2e script checks and which profile it needs.
+- `docs/desktop.md`: Krida for Windows: the player under the page, building and releasing it, testing it quietly.
 - `docs/ops.md`: production commands, secrets, deploys. Needs my explicit go.
 
 Feature notes and deep explanations go in `docs/` or code comments, not in this file.

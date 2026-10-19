@@ -209,6 +209,15 @@
 }
 
 /*
+ * Krida for Windows: mpv draws the picture under the page, which lets it show through (features/player/desktop.ts).
+ * Outside the layers, so it outranks <html class="bg-page">.
+ */
+html[data-desktop-video],
+html[data-desktop-video] body {
+  background: transparent;
+}
+
+/*
  * Liquid glass, only for things that float over artwork or video: the nav, secondary buttons on artwork,
  * menus, sheets and toasts. Rows, cards and Play stay solid, so the picture leads and the white pill still means
  * the main action. `glass` is clear enough to see the artwork move behind it; `glass-thick` is for panels

@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the Krida site may ask of the app: mpv, events and full screen.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["https://krida-tv.vercel.app/*", "http://127.0.0.1:*/*", "http://localhost:*/*"]
+  },
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen",
+    "allow-mpv-load",
+    "allow-mpv-seek",
+    "allow-mpv-set",
+    "allow-mpv-stop"
+  ]
+}

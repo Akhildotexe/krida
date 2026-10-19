@@ -12,6 +12,7 @@ import { episodeLabel } from "../../ui/format";
 import { errorMessage, type Media, SourcesSheet } from "../play";
 import { playReady } from "../../ui/sound";
 import { ButtonLink, cx, IconButton, Spinner } from "../../ui/ui";
+import { desktopApp } from "../../data/desktop";
 import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, type RoomData } from "../party";
 import { Preparing } from "./Preparing";
 import { Player } from "./Player";
@@ -158,7 +159,9 @@ function Room({ room }: { room: RoomData }) {
     <div
       onPointerDownCapture={enterPlayerLandscape}
       className={cx(
-        "fixed overflow-hidden bg-black text-fg",
+        "fixed overflow-hidden text-fg",
+        // In the app, mpv's picture is under the page: the room is see-through while it plays.
+        !(playing && desktopApp()) && "bg-black",
         // A quarter turn clockwise about the top left, moved back on screen: the frame is the phone's length wide.
         sideways ? "top-0 left-full h-[100vw] w-[100dvh] origin-top-left rotate-90" : "inset-0",
       )}

@@ -27,6 +27,8 @@ import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, useAutoRotate, useFillScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useVideoState } from "./useVideo";
+import { useDesktopStream, useMpvVideo } from "./desktop";
+import { episodeLabel } from "../../ui/format";
 
 /**
  * The player. Each part of what it does is a hook in this folder (the stream and the element, presence and
@@ -63,7 +65,10 @@ export function Player({
 }) {
   const { token, me } = useAuthed();
   const stream = room.stream!;
-  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [element, setElement] = useState<HTMLVideoElement | null>(null);
+  // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts).
+  const mpv = useMpvVideo();
+  const video = mpv ? (mpv as unknown as HTMLVideoElement) : element;
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
   const advance = useMutation(api.rooms.advance);
@@ -110,7 +115,16 @@ export function Player({
   });
 
   // ----- the stream, the element's state, and starting once ready
-  useHlsStream(video, src, sync, setFatal);
+  useHlsStream(mpv ? null : video, src, sync, setFatal);
+  useDesktopStream({
+    video: mpv,
+    streamId: stream._id,
+    token,
+    audio,
+    title: m.episodeTitle ? `${m.name} · ${episodeLabel(m.season, m.episode)}` : m.name,
+    startAt: sync.expected,
+    setFatal,
+  });
   const { paused, time, setTime, duration, waiting, canPlay, volume, setVolume, muted, ended } = useVideoState(video, stream.duration ?? 0, setBlocked);
   useAutoStart(video, room, online, me, sync, setBlocked);
 
@@ -209,7 +223,8 @@ export function Player({
     onHold: speed ? setHeld : null,
   });
   useAndroidVolumeKeys(touch.showLevel);
-  const fillScale = useFillScale(video);
+  // Measured on the page's own element: in the app it has no picture, so filling the screen stays off there.
+  const fillScale = useFillScale(element);
   useAutoRotate(!paused);
   // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.
   const wakeFor = (e: React.PointerEvent) => {
@@ -270,12 +285,16 @@ export function Player({
       onPointerDown={wakeFor}
     >
       <video
-        ref={setVideo}
+        ref={setElement}
         playsInline
         preload="auto"
         // The picture takes every touch itself: a swipe on it is full screen, never a scroll or a zoom. Filling the
-        // screen grows it on a spring rather than switching object-fit, which can't move.
-        className="absolute inset-0 h-full w-full touch-none bg-black object-contain transition-[scale] duration-300 ease-spring"
+        // screen grows it on a spring rather than switching object-fit, which can't move. In the app it stays empty and
+        // clear, over mpv's picture, and still takes the clicks.
+        className={cx(
+          "absolute inset-0 h-full w-full touch-none object-contain transition-[scale] duration-300 ease-spring",
+          mpv ? "bg-transparent" : "bg-black",
+        )}
         style={{ filter: brightnessFilter(touch.brightness), scale: touch.fill && fillScale > 1.01 ? fillScale : undefined }}
         {...touch.handlers}
         // Touch has its own taps (useTouchGestures); these are the mouse's.

@@ -54,6 +54,24 @@
       }
     }
   },
+  "desktop:fileLink": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "streamId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "streams"
+        },
+        "optional": false
+      }
+    }
+  },
   "feedback:forTitle": {
     "kind": "query",
     "args": {
