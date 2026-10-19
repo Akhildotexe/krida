@@ -2,9 +2,11 @@
 // the middle of the picture, a double tap on a side skips 10 seconds (and each tap after adds 10), dragging the left
 // side sets brightness and the right side volume, holding plays at 2× until the finger lifts, sliding sideways scrubs
 // with the time shown, a pinch fills the screen and fits it again, Playback sets the speed (and it holds against the
-// room's clock), > and < step it, swiping up the middle goes full screen and turns the phone sideways, swiping down
-// leaves, and the lock screen knows what's playing. Upright: the controls, and a bottom sheet dragged down closes.
-// Turning the phone sideways while playing goes full screen.
+// room's clock), > and < step it, swiping down the middle leaves full screen and swiping up goes back, and the lock
+// screen knows what's playing. Play itself goes full screen and turns the phone sideways. Held upright (where the
+// phone isn't turned for us), the player turns itself sideways: taps, double taps, slides and the timeline work in
+// its turned frame, a sheet turns with it, turning the phone for real puts it back upright, and leaving ends the
+// full screen Play started.
 // Runs on the QA app (`npm run qa -- up`). The page gets a test video straight from disk, so it plays even where the
 // local backend can't reach the stand-in providers: the stand-in's own (H.264), or where the browser can't decode
 // H.264 (Playwright's Chromium on a cloud VM) a VP9 one this makes with ffmpeg.
@@ -118,6 +120,8 @@ async function pinch(page: Page, x: number, y: number, apart: number, to: number
 // ----- Sideways: taps, double taps, holds, slides, pinches, swipes, speed and the lock screen.
 const { context, page } = await open({ width: 844, height: 390 });
 const { check, watch, finish } = checks(page);
+const atPlay = await calls(page);
+check("Play goes full screen and turns the phone sideways", atPlay.includes("fullscreen") && atPlay.includes("lock landscape"), atPlay.join(", "));
 const w = 844;
 const h = 390;
 // Side taps go above the middle: the "Skipped intro" pill sits there on the right once the test video's intro skips.
@@ -274,48 +278,113 @@ check("< steps back down", (await rate(page)) === 1, String(await rate(page)));
 await page.waitForTimeout(3_000);
 await calls(page);
 
-await swipe(page, w / 2, h * 0.75, -150);
-const up = await calls(page);
-check("swiping up goes full screen and turns the phone sideways", up.includes("fullscreen") && up.includes("lock landscape"), up.join(", "));
 await swipe(page, w / 2, h * 0.25, 150);
 const down = await calls(page);
 check("swiping down leaves full screen and lets the phone turn", down.includes("exit") && down.includes("unlock"), down.join(", "));
+await swipe(page, w / 2, h * 0.75, -150);
+const up = await calls(page);
+check("swiping up goes full screen and turns the phone sideways", up.includes("fullscreen") && up.includes("lock landscape"), up.join(", "));
 
 const session = await page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title, album: navigator.mediaSession.metadata?.album }));
 check("the lock screen shows what's playing", session.title === movie.name && session.album === "Krida", JSON.stringify(session));
 await context.close();
 
-// ----- Upright: the controls, and a bottom sheet dragged down. Then turned sideways while playing: full screen.
-const upright = await open({ width: 390, height: 844 });
-watch(upright.page, "upright");
-const top = [195, 200] as const;
-if (!(await controlsShown(upright.page))) await upright.page.touchscreen.tap(...top);
-await upright.page.waitForTimeout(300);
-await upright.page.screenshot({ path: `${out}/upright-controls.png` });
-await upright.page.getByRole("button", { name: "More" }).tap();
-await upright.page.getByRole("button", { name: "Change source" }).tap();
-const sources = upright.page.getByRole("dialog", { name: "Choose a source" });
-await sources.waitFor();
-await upright.page.waitForTimeout(400);
-const sheet = (await sources.boundingBox())!;
-await swipe(upright.page, 195, sheet.y + 40, 30);
-check("a short drag on a sheet springs back", await sources.isVisible());
-await upright.page.waitForTimeout(300);
-const settled = (await sources.boundingBox())!;
-check("to where it was", Math.abs(settled.y - sheet.y) < 2, `${sheet.y} → ${settled.y}`);
-await swipe(upright.page, 195, sheet.y + 40, 260);
-await sources.waitFor({ state: "hidden", timeout: 2_000 });
-check("dragging a sheet down closes it", true);
+// ----- Upright, where the phone isn't turned for us (an iPhone, or rotation locked): the player turns itself a quarter
+// turn clockwise. A point in its frame (fx, fy) is at (W - fy, fx) on the upright screen.
+const W = 390;
+const H = 844;
+const upright = await open({ width: W, height: H });
+const tall = upright.page;
+watch(tall, "upright");
+const onScreen = (fx: number, fy: number) => [W - fy, fx] as const;
+check("held upright, the player turns itself sideways", await tall.evaluate(() => document.documentElement.hasAttribute("data-sideways")));
+const frame = (await tall.locator("video").boundingBox())!;
+check("its frame is the phone's length wide", Math.abs(frame.width - W) < 2 && Math.abs(frame.height - H) < 2, JSON.stringify(frame));
+if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
+await tall.waitForTimeout(300);
+await tall.screenshot({ path: `${out}/upright-turned.png` });
+const pause = (await tall.getByRole("button", { name: "Pause", exact: true }).boundingBox())!;
+check("pause is in the middle", Math.abs(pause.x + pause.width / 2 - W / 2) < 4 && Math.abs(pause.y + pause.height / 2 - H / 2) < 4, JSON.stringify(pause));
+await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
+await tall.waitForTimeout(300);
+check("a tap hides the controls", !(await controlsShown(tall)));
 
-await calls(upright.page);
-const cdp = await upright.context.newCDPSession(upright.page);
+const t0 = await videoTime(tall);
+await tall.touchscreen.tap(...onScreen(H * 0.85, W * 0.3));
+await tall.waitForTimeout(80);
+await tall.touchscreen.tap(...onScreen(H * 0.85, W * 0.3));
+await tall.getByText("10 seconds", { exact: true }).waitFor({ timeout: 2_000 });
+const skipped = (await videoTime(tall)) - t0;
+check("a double tap on the frame's right skips forward", skipped > 8 && skipped < 12, `${skipped.toFixed(1)} s`);
+await tall.waitForTimeout(900);
+
+const slideStart = await videoTime(tall);
+const [sx, sy] = onScreen(H * 0.7, W * 0.4);
+// Sliding left along the frame is sliding up the upright screen.
+await swipe(tall, sx, sy, -H * 0.4);
+const slid = await videoTime(tall);
+const slideExpected = Math.max(0, slideStart - 0.4 * Math.min(await tall.evaluate(() => document.querySelector("video")!.duration), 90));
+check("sliding along the frame scrubs back", Math.abs(slid - slideExpected) < 3, `${slideStart.toFixed(1)} → ${slid.toFixed(1)}, expected about ${slideExpected.toFixed(1)}`);
+await tall.waitForTimeout(600);
+
+await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
+await tall.waitForTimeout(300);
+const bar = (await tall.getByRole("slider", { name: "Seek" }).boundingBox())!;
+check("the timeline runs along the frame", bar.height > bar.width * 5, JSON.stringify(bar));
+const duration2 = await tall.evaluate(() => document.querySelector("video")!.duration);
+await tall.touchscreen.tap(bar.x + bar.width / 2, bar.y + bar.height * 0.25);
+await tall.waitForTimeout(400);
+const tapped = await videoTime(tall);
+check("a tap a quarter along it lands a quarter in", Math.abs(tapped - duration2 * 0.25) < 3, `${tapped.toFixed(1)} of ${duration2.toFixed(1)}`);
+await tall.screenshot({ path: `${out}/upright-turned-controls.png` });
+
+if (!(await tall.getByRole("button", { name: "Change source" }).isVisible())) {
+  if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
+  await tall.getByRole("button", { name: "More" }).tap();
+}
+await tall.getByRole("button", { name: "Change source" }).tap();
+const sources = tall.getByRole("dialog", { name: "Choose a source" });
+await sources.waitFor();
+await tall.waitForTimeout(800);
+const sheetTurn = await sources.evaluate((el) => getComputedStyle(el).rotate);
+check("a sheet opened from it turns with it", sheetTurn === "90deg", sheetTurn);
+await tall.screenshot({ path: `${out}/upright-turned-sheet.png` });
+await sources.getByRole("button", { name: "Close" }).tap();
+await sources.waitFor({ state: "hidden" });
+
+// The Party panel stands beside the picture in the turned frame, as it does on a phone held sideways.
+if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
+await tall.getByRole("button", { name: /^Party/ }).first().tap();
+const party = tall.getByRole("complementary", { name: "Party" });
+await party.waitFor();
+await tall.waitForTimeout(500);
+const pane = (await party.boundingBox())!;
+// In the turned frame its width runs down the screen and its height across it.
+check("the Party panel stands beside the picture", pane.height < H * 0.6 && pane.width > W * 0.8 && pane.x >= 0 && pane.x + pane.width <= W + 1, JSON.stringify(pane));
+await tall.screenshot({ path: `${out}/upright-turned-party.png` });
+await party.getByRole("button", { name: "Close" }).first().tap();
+await party.waitFor({ state: "hidden" });
+
+// Turning the phone for real: the picture is sideways by itself, so the player stops turning.
+await calls(tall);
+const cdp = await upright.context.newCDPSession(tall);
 await cdp.send("Emulation.setDeviceMetricsOverride", {
-  width: 844, height: 390, deviceScaleFactor: 2, mobile: true, screenWidth: 844, screenHeight: 390,
+  width: H, height: W, deviceScaleFactor: 2, mobile: true, screenWidth: H, screenHeight: W,
   screenOrientation: { type: "landscapePrimary", angle: 90 },
 });
-await upright.page.waitForTimeout(600);
-const turned = await calls(upright.page);
-check("turning the phone sideways while playing asks for full screen", turned.includes("fullscreen"), turned.join(", ") || "nothing");
+await tall.waitForTimeout(600);
+const level = (await tall.locator("video").boundingBox())!;
+check(
+  "turned for real, it stops turning itself",
+  !(await tall.evaluate(() => document.documentElement.hasAttribute("data-sideways"))) && Math.abs(level.width - H) < 2,
+  JSON.stringify(level),
+);
+if (!(await controlsShown(tall))) await tall.touchscreen.tap(H / 2, W * 0.22);
+await tall.getByRole("button", { name: "Back", exact: true }).tap();
+await tall.waitForURL((url) => !url.pathname.startsWith("/watch/"));
+await tall.waitForTimeout(400);
+const left = await calls(tall);
+check("leaving ends the full screen Play started", left.includes("exit") && left.includes("unlock"), left.join(", "));
 await upright.context.close();
 
 await browser.close();

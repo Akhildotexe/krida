@@ -1,9 +1,10 @@
 // The player on a phone: taps, double taps, holds, swipes, drags and pinches on the picture, turning sideways, and
 // the lock screen.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canFullscreen, isPhone, unlockOrientation } from "../../ui/fullscreen";
+import { canFullscreen, isPhone, leavePlayerLandscape, unlockOrientation } from "../../ui/fullscreen";
 import { episodeLabel } from "../../ui/format";
 import { tick } from "../../ui/haptics";
+import { pointIn } from "../../ui/sideways";
 import type { Media } from "../play";
 import type { FramePreview } from "./framePreview";
 
@@ -201,7 +202,9 @@ export function useTouchGestures({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       touch.current = e.pointerType !== "mouse";
       if (!touch.current) return;
-      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // In the picture's own frame, which on an upright phone is turned a quarter (sideways.ts).
+      const p = pointIn(e.currentTarget, e.clientX, e.clientY);
+      fingers.current.set(e.pointerId, { x: p.x, y: p.y });
       if (fingers.current.size === 2) {
         // A second finger makes it a pinch, whatever the first was doing.
         drop();
@@ -210,10 +213,9 @@ export function useTouchGestures({
         return;
       }
       if (fingers.current.size > 2 || pinch.current) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const at = (e.clientX - rect.left) / rect.width;
+      const at = p.x / p.width;
       const zone = at < 1 / 3 ? "back" : at > 2 / 3 ? "forward" : "middle";
-      down.current = { x: e.clientX, y: e.clientY, wasVisible: visible, zone, width: rect.width, height: rect.height };
+      down.current = { x: p.x, y: p.y, wasVisible: visible, zone, width: p.width, height: p.height };
       window.clearTimeout(holdTimer.current);
       if (onHold)
         holdTimer.current = window.setTimeout(() => {
@@ -227,12 +229,13 @@ export function useTouchGestures({
     },
     onPointerMove: (e: React.PointerEvent<HTMLVideoElement>) => {
       if (e.pointerType === "mouse") return;
-      if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const p = pinch.current;
-      if (p) {
-        if (fingers.current.size < 2 || !p.from) return;
-        const ratio = spread() / p.from;
-        const want = ratio > PINCH_OPEN ? true : ratio < PINCH_CLOSE ? false : p.filled;
+      const p = pointIn(e.currentTarget, e.clientX, e.clientY);
+      if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: p.x, y: p.y });
+      const two = pinch.current;
+      if (two) {
+        if (fingers.current.size < 2 || !two.from) return;
+        const ratio = spread() / two.from;
+        const want = ratio > PINCH_OPEN ? true : ratio < PINCH_CLOSE ? false : two.filled;
         if (want !== filled) {
           setFill(want);
           tick();
@@ -244,17 +247,17 @@ export function useTouchGestures({
       if (!d || d.held) return;
       if (d.scrub && video) {
         const s = d.scrub;
-        s.to = Math.min(Math.max(0, duration - 1), Math.max(0, s.from + ((e.clientX - s.x) / d.width) * scrubSpan(duration)));
+        s.to = Math.min(Math.max(0, duration - 1), Math.max(0, s.from + ((p.x - s.x) / d.width) * scrubSpan(duration)));
         setScrub({ to: s.to, by: s.to - s.from });
         preview?.show(s.to);
         return;
       }
       if (d.drag) {
-        adjust(d.drag.kind, clamp01(d.drag.from + (d.drag.y - e.clientY) / (d.height * FULL_DRAG)), e.currentTarget);
+        adjust(d.drag.kind, clamp01(d.drag.from + (d.drag.y - p.y) / (d.height * FULL_DRAG)), e.currentTarget);
         return;
       }
-      const dx = e.clientX - d.x;
-      const dy = e.clientY - d.y;
+      const dx = p.x - d.x;
+      const dy = p.y - d.y;
       if (Math.hypot(dx, dy) < DRAG_PX) return;
       // Moving, it's no longer a hold.
       window.clearTimeout(holdTimer.current);
@@ -273,7 +276,7 @@ export function useTouchGestures({
       if (d.zone === "middle" || Math.abs(dy) < Math.abs(dx) * 1.5) return;
       const kind = d.zone === "back" ? "brightness" : "volume";
       if (kind === "volume" && !canSetVolume()) return;
-      d.drag = { kind, from: kind === "brightness" ? brightness : e.currentTarget.muted ? 0 : volume, y: e.clientY };
+      d.drag = { kind, from: kind === "brightness" ? brightness : e.currentTarget.muted ? 0 : volume, y: p.y };
       window.clearTimeout(tapTimer.current);
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
@@ -302,8 +305,9 @@ export function useTouchGestures({
         levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
         return;
       }
-      const dx = e.clientX - d.x;
-      const dy = e.clientY - d.y;
+      const end = pointIn(e.currentTarget, e.clientX, e.clientY);
+      const dx = end.x - d.x;
+      const dy = end.y - d.y;
       // A swipe that's mostly up or down: up goes full screen, down comes out of it.
       if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 2) {
         if (dy < 0 !== fullscreen) toggleFullscreen();
@@ -409,12 +413,17 @@ export function useAutoRotate(playing: boolean) {
   }, [playing]);
 }
 
+/** Rooms on screen: one, or briefly two while React remounts one in development. */
+let rooms = 0;
+
 /**
- * Leaving full screen or the room lets the phone turn freely again. It belongs to the room, not the player: the
- * player is rebuilt for every episode, and the next one has to start as sideways as the last one ended.
+ * Leaving full screen or the room lets the phone turn freely again, and leaving the room ends the full screen that
+ * Play started. It belongs to the room, not the player: the player is rebuilt for every episode, and the next one
+ * has to start as sideways as the last one ended.
  */
 export function useReleaseOrientation() {
   useEffect(() => {
+    rooms++;
     const onChange = () => {
       if (document.fullscreenElement) return;
       turned = false;
@@ -422,9 +431,11 @@ export function useReleaseOrientation() {
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => {
+      rooms--;
       document.removeEventListener("fullscreenchange", onChange);
       turned = false;
-      unlockOrientation();
+      // A room that comes straight back (React's development remount) keeps its full screen.
+      setTimeout(() => rooms === 0 && leavePlayerLandscape(), 0);
     };
   }, []);
 }

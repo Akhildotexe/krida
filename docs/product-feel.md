@@ -55,6 +55,12 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   party, which shares one clock); sliding sideways scrubs with the picture at that time; pinching fills the screen
   or fits it again; swiping up the middle goes full screen and turns the phone sideways, and it stays sideways from
   one episode to the next. Speed and picture in picture live in Playback, beside the automatic switches.
+- Watching on a phone is always sideways. Play goes full screen and turns the phone where the browser allows it
+  (Android); where it doesn't (iPhones, or rotation locked), the player turns itself a quarter turn on the upright
+  screen and you turn the phone, as a sideways app looks. Everything in the room works in that turned frame: its
+  gestures, timeline, panels and sheets (`ui/sideways.ts`; inside the room use `stage:`, not `md:`, and the
+  `--safe-*` insets, not `env()`). The brightness and volume drags change the picture and the player's own volume:
+  a web page can't reach the phone's backlight or system volume, so the phone's own controls still do that.
 - Phones feel like an app: a bottom sheet can be dragged down to close, pressing the tab you're on goes back to the
   top, a gesture that took gives a short tick on Android, and installed on an iPhone (which has no browser back
   there) a swipe in from the left edge goes back.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { formatTime, languageName } from "../../ui/format";
+import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
 
@@ -82,11 +83,12 @@ export function Seekbar({
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
   const shown = drag ?? time;
   const pct = (t: number) => (duration > 0 ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0);
-  const at = (clientX: number) => {
-    const r = bar.current!.getBoundingClientRect();
-    const x = Math.min(r.width, Math.max(0, clientX - r.left));
+  // In the bar's own frame, which on an upright phone is turned a quarter (sideways.ts).
+  const at = (e: { clientX: number; clientY: number }) => {
+    const p = pointIn(bar.current!, e.clientX, e.clientY);
+    const x = Math.min(p.width, Math.max(0, p.x));
     const half = preview ? PREVIEW_WIDTH / 2 + 8 : 0;
-    return { t: (x / r.width) * duration, x: Math.min(window.innerWidth - half - r.left, Math.max(half - r.left, x)) };
+    return { t: (x / p.width) * duration, x: Math.min(p.frameWidth - half - p.left, Math.max(half - p.left, x)) };
   };
   const point = (p: { t: number; x: number }) => {
     setHover(p);
@@ -121,19 +123,19 @@ export function Seekbar({
       onPointerDown={(e) => {
         if (!duration) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        const p = at(e.clientX);
+        const p = at(e);
         setDrag(p.t);
         // A finger has no hover: the picture shows while it holds the bar.
         point(p);
       }}
       onPointerMove={(e) => {
         if (!duration) return;
-        const p = at(e.clientX);
+        const p = at(e);
         point(p);
         if (drag !== null) setDrag(p.t);
       }}
       onPointerUp={(e) => {
-        if (drag !== null) onSeek(at(e.clientX).t);
+        if (drag !== null) onSeek(at(e).t);
         setDrag(null);
         if (e.pointerType !== "mouse") away();
       }}

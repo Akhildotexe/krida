@@ -158,7 +158,7 @@ export function ChatBody({ room }: { room: RoomData }) {
           <TimelineRow key={item.id} item={item} nameOf={nameOf} hueOf={(id) => byId.get(id)?.hue ?? 60} />
         ))}
       </div>
-      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line px-3 pt-3 pb-[max(12px,var(--safe-bottom))]">
         <AnimatePresence initial={false}>
           {reacting && (
             <motion.div

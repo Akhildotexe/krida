@@ -116,6 +116,6 @@ export function compare({ key, dir }: Sort) {
 
 /** The four columns every row lines up on, so a file is found by scanning one: quality, audio, speed, size. */
 export const COLS =
-  "grid grid-cols-[76px_minmax(0,1fr)_40px_64px] items-center gap-x-3 max-sm:grid-cols-[60px_minmax(0,1fr)_32px_56px] max-sm:gap-x-2";
+  "grid grid-cols-[76px_minmax(0,1fr)_40px_64px] items-center gap-x-3 narrow:grid-cols-[60px_minmax(0,1fr)_32px_56px] narrow:gap-x-2";
 
 export const ANY = "any";

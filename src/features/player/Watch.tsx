@@ -11,11 +11,13 @@ import { useAuthed } from "../../data/session";
 import { episodeLabel } from "../../ui/format";
 import { errorMessage, type Media, SourcesSheet } from "../play";
 import { playReady } from "../../ui/sound";
-import { ButtonLink, IconButton, Spinner } from "../../ui/ui";
+import { ButtonLink, cx, IconButton, Spinner } from "../../ui/ui";
 import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, type RoomData } from "../party";
 import { Preparing } from "./Preparing";
 import { Player } from "./Player";
 import { useReleaseOrientation } from "./touch";
+import { useSideways } from "../../ui/sideways";
+import { enterPlayerLandscape } from "../../ui/fullscreen";
 import { canGoBack } from "../../ui/history";
 import { useNow } from "../../ui/clock";
 
@@ -99,6 +101,9 @@ function Room({ room }: { room: RoomData }) {
   const heartbeat = useMutation(api.rooms.heartbeat);
 
   useReleaseOrientation();
+  // Always sideways on a phone: turned for real where the browser can (Play asked already; a first press here asks
+  // again, for a party joined from a link), and otherwise the room turns itself on the upright screen.
+  const sideways = useSideways(true);
   useEffect(() => {
     document.documentElement.dataset.player = "";
     return () => {
@@ -147,7 +152,14 @@ function Room({ room }: { room: RoomData }) {
   );
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-black text-fg">
+    <div
+      onPointerDownCapture={enterPlayerLandscape}
+      className={cx(
+        "fixed overflow-hidden bg-black text-fg",
+        // A quarter turn clockwise about the top left, moved back on screen: the frame is the phone's length wide.
+        sideways ? "top-0 left-full h-[100vw] w-[100dvh] origin-top-left rotate-90" : "inset-0",
+      )}
+    >
       {playing ? (
         <Player
           key={room.stream!._id}
@@ -170,7 +182,7 @@ function Room({ room }: { room: RoomData }) {
           onRetry={() => void retry({ token, roomId: room._id })}
           onSources={() => setSourcesOpen(true)}
           topBar={
-            <div className="flex items-center gap-3 p-4 md:p-6">
+            <div className="flex items-center gap-3 p-4 stage:p-6">
               <IconButton label="Back" tone="glass" onClick={exit}>
                 <ArrowLeftIcon />
               </IconButton>

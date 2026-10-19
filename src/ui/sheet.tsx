@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useModalMark } from "./modal";
 import { XIcon } from "@phosphor-icons/react";
+import { isSideways } from "./sideways";
 import { cx, IconButton } from "./ui";
 
 /**
@@ -76,6 +77,9 @@ export function Sheet({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       data-shown={shown || undefined}
+      // For the player turned sideways on an upright phone, which turns its sheets too (styles.css).
+      data-sheet=""
+      data-tall={(variant === "side" && !scroll) || undefined}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -102,7 +106,7 @@ export function Sheet({
       )}
     >
       {variant === "side" && (
-        <span aria-hidden className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/25 md:hidden" />
+        <span aria-hidden className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/25 stage:hidden" />
       )}
       <div {...drag} className={cx("flex shrink-0 items-start gap-3 px-6 pt-6 pb-4", variant === "side" && "max-md:touch-none")}>
         {leading && <div className="shrink-0">{leading}</div>}
@@ -156,7 +160,8 @@ function useDragToClose(ref: React.RefObject<HTMLDialogElement | null>, onClose:
   if (!enabled) return {};
   return {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType !== "touch" || !matchMedia(PHONE).matches) return;
+      // Turned sideways with the player, it's a centred card, not a sheet from the bottom.
+      if (e.pointerType !== "touch" || !matchMedia(PHONE).matches || isSideways()) return;
       drag.current = { y: e.clientY, at: performance.now(), dy: 0 };
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {

@@ -52,7 +52,7 @@ try {
   }
   await panel(a).waitFor();
   assert.equal(new URL(a.url()).pathname, "/");
-  assert.equal(await a.evaluate(() => getComputedStyle(document.querySelector("header + div")).paddingRight), "384px");
+  assert.equal(await a.evaluate(() => getComputedStyle(document.querySelector("header + div")).paddingRight), "396px");
   passed("starting an empty party stays on the page and docks the panel beside it");
 
   // B joins from the invite and picks from where they are.
