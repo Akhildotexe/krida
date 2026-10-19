@@ -1,9 +1,10 @@
 // The player on a phone: taps, double taps, holds, swipes, drags and pinches on the picture, turning sideways, and
 // the lock screen.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { android } from "../../ui/android";
 import { canFullscreen, isPhone, leavePlayerLandscape, unlockOrientation } from "../../ui/fullscreen";
 import { episodeLabel } from "../../ui/format";
-import { tick } from "../../ui/haptics";
+import { detent, tick } from "../../ui/haptics";
 import { pointIn } from "../../ui/sideways";
 import type { Media } from "../play";
 import type { FramePreview } from "./framePreview";
@@ -43,7 +44,15 @@ export type Flash = { kind: "zoom" | "speed"; text: string };
 let brightness = 0.5;
 /** The filter for a brightness level: 0 is a fifth of the light, the middle as it comes, the top half again. */
 export const brightnessFilter = (level: number) =>
-  level === 0.5 ? undefined : `brightness(${level < 0.5 ? 0.2 + 1.6 * level : 1 + (level - 0.5)})`;
+  android || level === 0.5 ? undefined : `brightness(${level < 0.5 ? 0.2 + 1.6 * level : 1 + (level - 0.5)})`;
+
+/**
+ * In the Android app the drag sets the screen's own brightness instead, and the phone's media volume, as MX Player
+ * does. The screen's level lasts like the filter's, and the phone goes back to its own as the player closes (see
+ * useAndroidPlayer); null until a drag sets it.
+ */
+let screenBrightness: number | null = null;
+export const chosenScreenBrightness = () => screenBrightness;
 
 /** The picture fills the screen, cropping its edges, instead of fitting inside it. Lasts like brightness. */
 let filled = false;
@@ -51,6 +60,7 @@ let filled = false;
 /** iPhones fix a page's volume at full and leave it to the phone's buttons. */
 let settableVolume: boolean | undefined;
 function canSetVolume() {
+  if (android) return true;
   if (settableVolume === undefined) {
     const probe = document.createElement("audio");
     probe.volume = 0.5;
@@ -137,6 +147,8 @@ export function useTouchGestures({
   const holdTimer = useRef<number | undefined>(undefined);
   const flashTimer = useRef<number | undefined>(undefined);
   const touch = useRef(false);
+  /** The level on screen right now, so a drag past one of its marks can click. */
+  const shown = useRef<TouchLevel | null>(null);
 
   useEffect(
     () => () => {
@@ -145,16 +157,37 @@ export function useTouchGestures({
     [],
   );
 
+  const hideLevel = useCallback(() => {
+    shown.current = null;
+    setLevel(null);
+  }, []);
+  /** Shows a level, fading after a moment if `linger`; a step to a new tenth (or the phone's next volume step) clicks. */
+  const showLevel = useCallback((next: TouchLevel, linger = false) => {
+    const last = shown.current;
+    if (last?.kind === next.kind && mark(last) !== mark(next)) detent();
+    shown.current = next;
+    window.clearTimeout(levelTimer.current);
+    setLevel(next);
+    if (linger) levelTimer.current = window.setTimeout(hideLevel, LEVEL_LINGER_MS);
+  }, [hideLevel]);
+
   const adjust = (kind: TouchLevel["kind"], value: number, element: HTMLVideoElement) => {
+    let landed = value;
     if (kind === "brightness") {
-      brightness = value;
-      setLight(value);
+      if (android) {
+        screenBrightness = value;
+        android.setBrightness(value);
+      } else {
+        brightness = value;
+        setLight(value);
+      }
+    } else if (android) {
+      landed = android.setVolume(value);
     } else {
       if (value > 0) element.muted = false;
       setVolume(value);
     }
-    window.clearTimeout(levelTimer.current);
-    setLevel({ kind, value });
+    showLevel({ kind, value: landed });
   };
 
   const seekBy = (side: TouchSeek["side"], now: number) => {
@@ -190,7 +223,7 @@ export function useTouchGestures({
       setScrub(null);
       preview?.hide();
     }
-    if (d.drag) levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
+    if (d.drag) levelTimer.current = window.setTimeout(hideLevel, LEVEL_LINGER_MS);
   };
 
   const spread = () => {
@@ -223,7 +256,7 @@ export function useTouchGestures({
           if (!d || d.drag || d.scrub || !video || video.paused) return;
           d.held = true;
           window.clearTimeout(tapTimer.current);
-          tick();
+          tick(8, "press");
           onHold(true);
         }, HOLD_MS);
     },
@@ -276,7 +309,12 @@ export function useTouchGestures({
       if (d.zone === "middle" || Math.abs(dy) < Math.abs(dx) * 1.5) return;
       const kind = d.zone === "back" ? "brightness" : "volume";
       if (kind === "volume" && !canSetVolume()) return;
-      d.drag = { kind, from: kind === "brightness" ? brightness : e.currentTarget.muted ? 0 : volume, y: p.y };
+      const from =
+        kind === "brightness"
+          ? android ? (screenBrightness ?? android.getBrightness()) : brightness
+          : android ? android.getVolume() : e.currentTarget.muted ? 0 : volume;
+      d.drag = { kind, from, y: p.y };
+      shown.current = { kind, value: from };
       window.clearTimeout(tapTimer.current);
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
@@ -302,7 +340,7 @@ export function useTouchGestures({
         return;
       }
       if (d.drag) {
-        levelTimer.current = window.setTimeout(() => setLevel(null), LEVEL_LINGER_MS);
+        levelTimer.current = window.setTimeout(hideLevel, LEVEL_LINGER_MS);
         return;
       }
       const end = pointIn(e.currentTarget, e.clientX, e.clientY);
@@ -343,6 +381,7 @@ export function useTouchGestures({
     handlers,
     seek,
     level,
+    showLevel,
     scrub,
     fill,
     setFill,
@@ -352,6 +391,12 @@ export function useTouchGestures({
     touching: useCallback(() => touch.current, []),
   };
 }
+
+/**
+ * Where a level sits among the marks a drag clicks past: tenths, or in the Android app the phone's own volume
+ * steps, which `setVolume` lands on exactly.
+ */
+const mark = (level: TouchLevel) => (android && level.kind === "volume" ? level.value : Math.round(level.value * 10));
 
 /**
  * How much bigger the picture has to get to fill the screen: 1 when it already does, more when it fits with bars

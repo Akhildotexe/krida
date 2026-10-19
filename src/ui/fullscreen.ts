@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { android } from "./android";
 
 /**
  * Full screen is the whole app, not just the player: the page itself goes full screen, so it stays that way from
@@ -22,12 +23,18 @@ export const isPhone = () => matchMedia("(pointer: coarse)").matches && Math.min
 // lock() is missing from TypeScript's DOM types: only Chromium on Android has it, and only in full screen.
 type Lockable = ScreenOrientation & { lock?: (orientation: "landscape") => Promise<void> };
 
-/** Turns a phone sideways, as a streaming app does when you press full screen. Elsewhere, and on iPhones, nothing. */
+/**
+ * Turns a phone sideways, as a streaming app does when you press full screen. Elsewhere, and on iPhones, nothing. A
+ * WebView has no lock(), so the Android app holds the phone itself.
+ */
 export function lockLandscape() {
-  if (isPhone()) void (screen.orientation as Lockable | undefined)?.lock?.("landscape").catch(() => {});
+  if (!isPhone()) return;
+  if (android) android.setOrientation("landscape");
+  else void (screen.orientation as Lockable | undefined)?.lock?.("landscape").catch(() => {});
 }
 
 export function unlockOrientation() {
+  android?.setOrientation("any");
   try {
     screen.orientation?.unlock();
   } catch {

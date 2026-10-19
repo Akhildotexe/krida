@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "tv.krida.app",
+      "sha256_cert_fingerprints": ["A5:08:98:59:66:B3:DE:3E:CA:00:BE:49:BC:C7:34:8F:11:CD:9E:12:81:98:AF:89:FB:5D:12:DA:C9:AF:C8:E2"]
+    }
+  }
+]

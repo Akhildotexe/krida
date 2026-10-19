@@ -34,7 +34,7 @@ export function useLongPress(onLongPress: () => void) {
         start.current = null;
         fired.current = true;
         swallowNextClick();
-        tick();
+        tick(8, "press");
         onLongPress();
       }, HOLD_MS);
     },

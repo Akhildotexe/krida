@@ -8,6 +8,7 @@ import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen }
 import { Button, cx, IconButton, Spinner } from "../../ui/ui";
 import type { Media } from "../play";
 import { ReactionLayer, SITE, type Member, type RoomData, type UpNext } from "../party";
+import { useAndroidPlayer, useAndroidVolumeKeys } from "./androidPlayer";
 import { AUTO_SKIPS, joinNames, MIN_AUTO_SKIP, useAutomatic, type SkipPart } from "./automatic";
 import { fade } from "./chrome";
 import { useFramePreview } from "./framePreview";
@@ -95,7 +96,7 @@ export function Player({
   const speed = useSpeed(room.kind === "party");
   const [held, setHeld] = useState(false);
   const rate = !speed ? 1 : held ? 2 : speed.speed;
-  const pip = usePictureInPicture(video);
+  const browserPip = usePictureInPicture(video);
 
   const sync = useRoomSync({
     video,
@@ -142,6 +143,10 @@ export function Player({
     },
     [video, duration, sync, setTime],
   );
+
+  // In the Android app: the screen kept on, the small window, the phone's brightness given back on the way out.
+  const appPip = useAndroidPlayer({ video, paused, togglePlay });
+  const pip = appPip ?? browserPip;
 
   // ----- skippable parts (IntroDB, or the file's own chapters): intro, recap, credits.
   // A skip is a seek, so in a party it moves everyone.
@@ -202,6 +207,7 @@ export function Player({
     },
     onHold: speed ? setHeld : null,
   });
+  useAndroidVolumeKeys(touch.showLevel);
   const fillScale = useFillScale(video);
   useAutoRotate(!paused);
   // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.

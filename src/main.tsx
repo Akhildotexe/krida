@@ -17,6 +17,7 @@ import { startRefraction } from "./ui/refraction";
 import { applySurfaces } from "./ui/surfaces";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
+import { startAndroidBack } from "./ui/android";
 import { useNewBuildNotice, useOfflineNotice, useOnline } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -42,6 +43,7 @@ applySurfaces();
 startRefraction();
 startKeyboardRepair();
 startInstallPrompt();
+startAndroidBack();
 // Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 

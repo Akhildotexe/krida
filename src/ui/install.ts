@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { android } from "./android";
 
 /**
  * Krida on the home screen, as an app. Chrome and Edge (Android, desktop) offer it with `beforeinstallprompt`, which
@@ -12,8 +13,11 @@ let installed = false;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 
+// The Android app (android/) is Krida installed too, though its WebView reports a browser tab.
 const standalone = () =>
-  matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  !!android ||
+  matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
 // iPadOS asks for the desktop site, so it reads as a Mac that has a touch screen.
 const appleTouch = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 

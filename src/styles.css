@@ -191,6 +191,15 @@
   html[data-player] {
     scrollbar-gutter: auto;
   }
+  /* The Android app's picture-in-picture window (features/player/androidPlayer.ts): the picture and its subtitles
+     alone. Visibility, unlike display, lets the video show through its hidden parents. */
+  html[data-pip] body * {
+    visibility: hidden;
+  }
+  html[data-pip] video,
+  html[data-pip] .subtitle-cue {
+    visibility: visible;
+  }
   html {
     scrollbar-color: oklch(1 0 0 / 0.18) transparent;
   }
