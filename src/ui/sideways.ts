@@ -1,4 +1,5 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { android } from "./android";
 import { isPhone } from "./fullscreen";
 
 /**
@@ -15,9 +16,12 @@ const subscribe = (onChange: () => void) => {
   return () => query.removeEventListener("change", onChange);
 };
 
-/** Turns the frame while `active` (the room is on screen) on a phone held upright. */
+/**
+ * Turns the frame while `active` (the room is on screen) on a phone held upright. Never in the Android app, which
+ * turns the phone itself the moment the room opens (useAndroidWatching).
+ */
 export function useSideways(active: boolean) {
-  const turned = useSyncExternalStore(subscribe, upright) && active && isPhone();
+  const turned = useSyncExternalStore(subscribe, upright) && active && isPhone() && !android;
   useLayoutEffect(() => {
     if (!turned) return;
     document.documentElement.dataset.sideways = "";

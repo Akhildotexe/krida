@@ -18,6 +18,7 @@ import { Player } from "./Player";
 import { useReleaseOrientation } from "./touch";
 import { useSideways } from "../../ui/sideways";
 import { enterPlayerLandscape } from "../../ui/fullscreen";
+import { useAndroidWatching } from "./androidPlayer";
 import { canGoBack } from "../../ui/history";
 import { useNow } from "../../ui/clock";
 
@@ -102,8 +103,10 @@ function Room({ room }: { room: RoomData }) {
 
   useReleaseOrientation();
   // Always sideways on a phone: turned for real where the browser can (Play asked already; a first press here asks
-  // again, for a party joined from a link), and otherwise the room turns itself on the upright screen.
+  // again, for a party joined from a link), and otherwise the room turns itself on the upright screen. The Android
+  // app turns the phone itself.
   const sideways = useSideways(true);
+  useAndroidWatching();
   useEffect(() => {
     document.documentElement.dataset.player = "";
     return () => {

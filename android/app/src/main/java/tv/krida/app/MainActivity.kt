@@ -110,7 +110,13 @@ class MainActivity : ComponentActivity() {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             web.updateLayoutParams<FrameLayout.LayoutParams> {
-                setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+                if (inPlayer) {
+                    // Sideways, a camera cutout sits on one side: the same margin on the other keeps the film centred.
+                    val side = maxOf(bars.left, bars.right)
+                    setMargins(side, bars.top, side, bars.bottom)
+                } else {
+                    setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+                }
             }
             insets
         }
@@ -368,11 +374,17 @@ class MainActivity : ComponentActivity() {
 
     // ----- the player
 
-    /** The player fills the screen edge to edge, bars hidden until a swipe, as a streaming app's does. */
+    /**
+     * Watching, from Play until you leave: sideways and edge to edge, bars hidden until a swipe, as Netflix does.
+     * Upright, a film is a strip across the middle of the screen.
+     */
     fun setPlayer(on: Boolean) {
         inPlayer = on
+        requestedOrientation =
+            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         root.setBackgroundColor(if (on) Color.BLACK else getColor(R.color.page))
         if (fullscreen == null) bars(show = !on)
+        ViewCompat.requestApplyInsets(root)
         if (!on) {
             playing = false
             resetBrightness()
@@ -397,6 +409,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun setOrientation(kind: String) {
+        if (inPlayer) return
         requestedOrientation =
             if (kind == "landscape") ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }

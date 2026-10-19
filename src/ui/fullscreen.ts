@@ -4,9 +4,10 @@ import { android } from "./android";
 /**
  * Full screen is the whole app, not just the player: the page itself goes full screen, so it stays that way from
  * Home to a title to the player and back, and the Party panel and toasts still show over the picture. Browsers
- * only allow it from a click or a key, so it can't carry over to the next visit. iPhones can't do it at all.
+ * only allow it from a click or a key, so it can't carry over to the next visit. iPhones can't do it at all. The
+ * Android app has no browser bars to hide, and its player is always full screen (useAndroidWatching).
  */
-export const canFullscreen = () => document.fullscreenEnabled === true;
+export const canFullscreen = () => !android && document.fullscreenEnabled === true;
 
 const subscribe = (l: () => void) => {
   document.addEventListener("fullscreenchange", l);

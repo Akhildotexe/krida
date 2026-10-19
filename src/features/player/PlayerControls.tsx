@@ -56,7 +56,8 @@ export function PlayerControls(props: {
   togglePlay: () => void;
   seekTo: (t: number) => void;
   setVolume: (volume: number) => void;
-  toggleFullscreen: () => void;
+  /** Null where the player can't leave full screen (the Android app). */
+  toggleFullscreen: (() => void) | null;
   playNext: () => void;
   /** Null in a party, which plays at 1×. */
   speed: ReturnType<typeof useSpeed>;
@@ -298,9 +299,11 @@ export function PlayerControls(props: {
               <DotsThreeIcon weight="bold" />
             </IconButton>
             {partyButton}
-            <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen} className={CAP}>
-              {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
-            </IconButton>
+            {toggleFullscreen && (
+              <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen} className={CAP}>
+                {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
+              </IconButton>
+            )}
           </div>
           {menu === "react" && (
             <Popover title="React" onClose={closeMenu}>

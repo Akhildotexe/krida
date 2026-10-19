@@ -5,25 +5,36 @@ import { android, onAndroid } from "../../ui/android";
 import { chosenScreenBrightness, type TouchLevel } from "./touch";
 
 /**
- * Tells the app the player is open and whether it plays: the screen stays on while it does, leaving the app shrinks
- * it into the small picture-in-picture window, and the phone's brightness comes back as the player closes. The
- * small window's play button and closing it reach the player as `togglePlay`, so in a party they move everyone, as
- * the buttons on screen do. Returns the small window (null outside the app), shown with only the picture in it.
+ * Watching, from pressing Play until you leave: the app turns the phone sideways and fills the screen, bars hidden,
+ * as Netflix does, through the wait for the stream and every episode after it. Leaving gives the phone back its own
+ * brightness and lets it turn freely.
+ */
+export function useAndroidWatching() {
+  useEffect(() => {
+    if (!android) return;
+    android.setPlayer(true);
+    return () => android?.setPlayer(false);
+  }, []);
+}
+
+/**
+ * Tells the app whether the picture plays: the screen stays on while it does, and leaving the app shrinks it into
+ * the small picture-in-picture window. The small window's play button and closing it reach the player as
+ * `togglePlay`, so in a party they move everyone, as the buttons on screen do. Returns the small window (null outside
+ * the app), shown with only the picture in it.
  */
 export function useAndroidPlayer({ video, paused, togglePlay }: { video: HTMLVideoElement | null; paused: boolean; togglePlay: () => void }) {
   const [pip, setPip] = useState(false);
 
+  // A brightness you chose carries on to the next episode, whose player is a new one.
   useEffect(() => {
-    if (!android) return;
-    android.setPlayer(true);
-    // A brightness you chose carries on to the next episode, whose player is a new one.
     const chosen = chosenScreenBrightness();
-    if (chosen !== null) android.setBrightness(chosen);
-    return () => android?.setPlayer(false);
+    if (android && chosen !== null) android.setBrightness(chosen);
   }, []);
 
   useEffect(() => {
     android?.setPlaying(!paused);
+    return () => android?.setPlaying(false);
   }, [paused]);
 
   useEffect(() => {

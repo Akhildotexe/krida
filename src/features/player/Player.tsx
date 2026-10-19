@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowClockwiseIcon, ArrowLeftIcon, CornersOutIcon, FastForwardIcon, FilmStripIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
+import { android } from "../../ui/android";
 import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { Button, cx, IconButton, Spinner } from "../../ui/ui";
 import type { Media } from "../play";
@@ -167,7 +168,7 @@ export function Player({
   // A phone turns sideways with it. iPhones only let the video itself go full screen, and turn it themselves.
   const toggleFullscreen = useCallback(() => {
     if (canFullscreen()) toggleAppFullscreen({ landscape: true });
-    else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void })?.webkitEnterFullscreen?.();
+    else if (!android) (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void })?.webkitEnterFullscreen?.();
   }, [video]);
 
   const subtitles = useSubtitles(video, room, me);
@@ -501,7 +502,8 @@ export function Player({
         togglePlay={togglePlay}
         seekTo={seekTo}
         setVolume={setVolume}
-        toggleFullscreen={toggleFullscreen}
+        // The Android app's player is always full screen and sideways.
+        toggleFullscreen={android ? null : toggleFullscreen}
         playNext={next.playNext}
         speed={speed}
         fill={fillScale > 1.01 ? { on: touch.fill, set: touch.setFill } : null}
