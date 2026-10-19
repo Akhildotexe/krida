@@ -11,6 +11,7 @@ import type { Meta, Video } from "../../data/cinemeta";
 import { episodeTitle, nextEpisode } from "../../data/cinemeta";
 import { playAdd } from "../../ui/sound";
 import { currentScreen } from "../../ui/screen";
+import { enterPlayerLandscape } from "../../ui/fullscreen";
 
 export type Media = {
   type: "movie" | "series";
@@ -63,6 +64,8 @@ export function usePlay() {
 
   return useCallback(
     async (media: Media, options: { startAt?: number; sourceIndex?: number; sourceKey?: string } = {}) => {
+      // While the press still counts: a phone goes full screen and sideways now, before the room exists.
+      enterPlayerLandscape();
       const startAt = options.startAt && options.startAt > 5 ? options.startAt : 0;
       const { sourceIndex, sourceKey } = options;
       try {
@@ -136,6 +139,7 @@ export function useStartParty() {
   const createParty = useMutation(api.rooms.createParty);
   return useCallback(
     async (inviteIds: Id<"profiles">[], media?: Media, startAt?: number) => {
+      if (media) enterPlayerLandscape();
       try {
         const roomId = await createParty({
           token,

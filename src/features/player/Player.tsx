@@ -320,8 +320,8 @@ export function Player({
       <div
         className={cx(
           // Clear of a notch and the status bar; the picture itself runs under them.
-          "pointer-events-none absolute top-[env(safe-area-inset-top)] right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)] z-10 flex items-center gap-3 p-4 transition-[padding] duration-200 md:p-6",
-          panelOpen && "md:pr-[408px]",
+          "pointer-events-none absolute top-[var(--safe-top)] right-[var(--safe-right)] left-[var(--safe-left)] z-10 flex items-center gap-3 p-4 transition-[padding] duration-200 stage:p-6",
+          panelOpen && "stage:pr-[408px]",
         )}
       >
         <IconButton label="Back" tone="glass" onClick={onExit} className={cx("pointer-events-auto", fade(visible))}>
@@ -363,7 +363,7 @@ export function Player({
             onClick={togglePlay}
             className={cx(
               "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg pointer-coarse:hidden",
-              panelOpen && "md:left-[calc((100%-384px)/2)]",
+              panelOpen && "stage:left-[calc((100%-384px)/2)]",
             )}
           >
             {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
@@ -504,7 +504,7 @@ export function Player({
         onSources={onSources}
         onReact={(emoji) => void sendMessage({ token, roomId: room._id, kind: "reaction", body: emoji })}
       />
-      <ReactionLayer room={room} className={cx("right-8 bottom-40 h-64 w-24", panelOpen && "md:right-[408px]")} />
+      <ReactionLayer room={room} className={cx("right-8 bottom-40 h-64 w-24", panelOpen && "stage:right-[408px]")} />
     </div>
   );
 }

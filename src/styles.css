@@ -82,6 +82,29 @@
  */
 @custom-variant short (@media (orientation: landscape) and (height < 32rem));
 
+/*
+ * The player's stage is wide: room for a panel beside the picture. A wide window, or the player turned sideways on
+ * an upright phone (ui/sideways.ts), whose window is narrow but whose frame is a phone's length wide. Use it instead
+ * of md: for anything inside the watch room.
+ */
+@custom-variant stage {
+  @media (width >= 48rem) {
+    @slot;
+  }
+  &:where(html[data-sideways] *) {
+    @slot;
+  }
+}
+
+/* A phone-narrow window (max-sm:), except the player turned sideways on one, whose frame is wide. */
+@custom-variant narrow {
+  @media (width < 40rem) {
+    &:where(html:not([data-sideways]) *) {
+      @slot;
+    }
+  }
+}
+
 /* Inter's metrics on Arial, so nothing moves when the web font arrives. */
 @font-face {
   font-family: "Inter Fallback";
@@ -94,6 +117,18 @@
 
 @layer base {
   html {
+    /* The screen's edges (notch, home bar). Turned sideways on an upright phone, the frame's top is the screen's
+       right, its left the screen's top, and so on round. The watch room uses these instead of env(). */
+    --safe-top: env(safe-area-inset-top);
+    --safe-right: env(safe-area-inset-right);
+    --safe-bottom: env(safe-area-inset-bottom);
+    --safe-left: env(safe-area-inset-left);
+    &[data-sideways] {
+      --safe-top: env(safe-area-inset-right);
+      --safe-right: env(safe-area-inset-bottom);
+      --safe-bottom: env(safe-area-inset-left);
+      --safe-left: env(safe-area-inset-top);
+    }
     background: var(--color-page);
     color: var(--color-fg);
     color-scheme: dark;
@@ -622,4 +657,23 @@ html[data-dock] {
   to {
     transform: scaleX(1);
   }
+}
+
+/*
+ * A sheet opened from the player while it's turned sideways on an upright phone (ui/sideways.ts) turns with it,
+ * centred in the frame. Sheets live in the top layer, outside the turned room, so they turn themselves.
+ */
+html[data-sideways] dialog[data-sheet] {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: min(460px, calc(100dvh - 24px));
+  max-width: none;
+  height: auto;
+  max-height: calc(100vw - 24px);
+  translate: -50% -50%;
+  rotate: 90deg;
+}
+html[data-sideways] dialog[data-sheet][data-tall] {
+  height: calc(100vw - 24px);
 }

@@ -35,7 +35,7 @@ export function Loading() {
       <div className="mt-6 flex flex-col">
         {[96, 72, 120, 64, 88, 104].map((width, i) => (
           // Ends where a row's columns end, before its caret.
-          <div key={i} className={cx(COLS, "min-h-12 pr-9 max-sm:pr-8")}>
+          <div key={i} className={cx(COLS, "min-h-12 pr-9 narrow:pr-8")}>
             <span className="flex flex-col gap-1.5">
               <span className="skeleton h-3 w-9 rounded-sm" />
               <span className="skeleton h-2.5 w-12 rounded-sm" />
@@ -127,7 +127,7 @@ export function PickCard({
         </div>
         {/* The gaps between the cells are the dividers. Each cell is as wide as its value, so a long language list
             takes the room short sizes leave; on phones they sit two by two. */}
-        <dl className="mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 max-sm:grid max-sm:grid-cols-2">
+        <dl className="mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 narrow:grid narrow:grid-cols-2">
           {facts.map(([label, value]) => (
             <div key={label} className="min-w-0 flex-auto bg-page/85 px-3 py-2">
               <dt className="text-caption text-fg-faint">{label}</dt>
@@ -244,7 +244,7 @@ export function SourceRow({
         <button
           onClick={onPick}
           aria-current={current || undefined}
-          className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left max-sm:pr-2")}
+          className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left narrow:pr-2")}
         >
           <span className="flex min-w-0 flex-col">
             <span className={cx("text-body font-semibold", o.resolution === "2160p" ? "text-fg" : "text-fg-muted")}>

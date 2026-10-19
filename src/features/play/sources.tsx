@@ -241,7 +241,7 @@ function SourceList({
 
       {/* On the rows' columns: the same padding, grid and caret slot. */}
       <div className={cx("-mx-2 flex shrink-0 pl-2", resolutions.length > 1 ? "mt-2" : "mt-4")}>
-        <div className={cx(COLS, "min-w-0 flex-1 pr-3 max-sm:pr-2")}>
+        <div className={cx(COLS, "min-w-0 flex-1 pr-3 narrow:pr-2")}>
           <SortHeader label="Quality" column="quality" sort={sort} onSort={setSort} className="justify-self-start" />
           <AudioMenu value={audio} onChange={setAudio} choices={audioChoices} />
           <SortHeader label="Speed" column="speed" sort={sort} onSort={setSort} className="justify-self-center" />

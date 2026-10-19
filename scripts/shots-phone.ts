@@ -71,8 +71,23 @@ check("a long press opens the peek", await peek.isVisible());
 check("and stays on Home", new URL(page.url()).pathname === "/");
 check("the peek has Details", await peek.getByRole("link", { name: "Details" }).isVisible());
 await shot("home-peek");
-await peek.getByRole("button", { name: "Close" }).click();
-await peek.waitFor({ state: "hidden" });
+// Its top dragged down a little springs back; dragged further, it closes.
+async function dragDown(from: { x: number; y: number }, by: number) {
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x, y: from.y + (by * i) / 6 }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(400);
+}
+const sheetTop = (await peek.boundingBox())!;
+await dragDown({ x: width / 2, y: sheetTop.y + 30 }, 30);
+const settled = (await peek.boundingBox())!;
+check("a short drag on the peek springs back", (await peek.isVisible()) && Math.abs(settled.y - sheetTop.y) < 2, `${sheetTop.y} → ${settled.y}`);
+await dragDown({ x: width / 2, y: sheetTop.y + 30 }, 260);
+await peek.waitFor({ state: "hidden", timeout: 2_000 });
+check("dragging it down closes it", true);
 
 // Play in the peek starts the title, and the peek doesn't stay open over the player.
 await longPress(poster);

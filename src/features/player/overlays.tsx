@@ -44,7 +44,7 @@ export function TouchTransport({ visible, paused, loading, panelOpen, onPlay, on
     <div
       className={cx(
         "pointer-events-none absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-8 pointer-coarse:flex sm:gap-14",
-        panelOpen && "md:left-[calc((100%-384px)/2)]",
+        panelOpen && "stage:left-[calc((100%-384px)/2)]",
       )}
     >
       <button aria-label="Back 10 seconds" onClick={onBack} className={cx(skip, "pointer-events-auto", fade(visible))}>
@@ -85,7 +85,7 @@ export function GesturePill({ icon, text }: { icon?: ReactNode; text: string | n
           initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
-          className="glass pointer-events-none absolute top-[calc(env(safe-area-inset-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-body font-medium whitespace-nowrap text-fg"
+          className="glass pointer-events-none absolute top-[calc(var(--safe-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-body font-medium whitespace-nowrap text-fg"
         >
           {icon}
           {text}
@@ -184,7 +184,7 @@ export function LevelMeter({ level }: { level: TouchLevel | null }) {
           role="status"
           aria-label={`${level.kind === "brightness" ? "Brightness" : "Volume"} ${Math.round(level.value * 100)}%`}
           exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeIn" } }}
-          className="glass pointer-events-none absolute top-[calc(env(safe-area-inset-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-3 rounded-full px-4 text-fg"
+          className="glass pointer-events-none absolute top-[calc(var(--safe-top)+20px)] left-1/2 flex h-11 -translate-x-1/2 items-center gap-3 rounded-full px-4 text-fg"
         >
           {icon}
           <span className="relative h-1 w-32 overflow-hidden rounded-full bg-white/25">
@@ -206,7 +206,7 @@ export function StatusPills({ panelOpen, waitingForOthers, holdFor, note }: {
     <div
       className={cx(
         "pointer-events-none absolute inset-x-0 top-20 flex flex-col items-center gap-2 px-4",
-        panelOpen && "md:pr-[408px]",
+        panelOpen && "stage:pr-[408px]",
       )}
     >
       <AnimatePresence>
@@ -270,9 +270,9 @@ export function SkipStack({ visible, panelOpen, menuOpen, receipt, held, onHold,
   return (
     <div
       className={cx(
-        "pointer-events-none absolute right-4 bottom-8 flex flex-col items-end gap-2 transition-transform duration-200 ease-snappy md:right-6",
+        "pointer-events-none absolute right-4 bottom-8 flex flex-col items-end gap-2 transition-transform duration-200 ease-snappy stage:right-6",
         visible && "-translate-y-36",
-        panelOpen && "md:right-[408px]",
+        panelOpen && "stage:right-[408px]",
       )}
     >
       <AnimatePresence>
@@ -360,7 +360,7 @@ export function ChatOverlay({ room, floating, visible, onOpenParty }: {
   return (
     <div
       className={cx(
-        "absolute bottom-8 left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-transform duration-200 ease-snappy md:left-6",
+        "absolute bottom-8 left-4 flex max-w-[min(420px,calc(100%-32px))] flex-col items-start gap-2 transition-transform duration-200 ease-snappy stage:left-6",
         visible && "-translate-y-36",
       )}
     >

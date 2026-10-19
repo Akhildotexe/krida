@@ -65,3 +65,29 @@ export function useFullscreenShortcut() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** Full screen came from pressing Play, so leaving the player leaves it too. */
+let forPlayer = false;
+
+/**
+ * Pressing Play on a phone goes full screen and turns the phone sideways at once, as Netflix does, while the press
+ * still counts as one (browsers only allow full screen from a press). Where that's refused (iPhones), the player
+ * turns itself instead (sideways.ts).
+ */
+export function enterPlayerLandscape() {
+  if (!isPhone() || !canFullscreen() || document.fullscreenElement) return;
+  void document.documentElement
+    .requestFullscreen({ navigationUI: "hide" })
+    .then(() => {
+      forPlayer = true;
+      lockLandscape();
+    })
+    .catch(() => {});
+}
+
+/** Leaving the player: the phone turns freely again, and full screen that Play started ends. */
+export function leavePlayerLandscape() {
+  unlockOrientation();
+  if (forPlayer && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  forPlayer = false;
+}
