@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import { CONVEX_SITE_URL } from "../../data/backend";
 import { useNow } from "../../ui/clock";
+import { createServerClock } from "./serverClock";
 
 export const SITE = CONVEX_SITE_URL;
 export const ONLINE_MS = 20_000;
@@ -12,31 +13,28 @@ export type RoomData = NonNullable<FunctionReturnType<typeof api.rooms.get>>;
 export type Member = RoomData["members"][number];
 export type Suggestion = RoomData["suggestions"][number];
 
-// This device's clock minus the server's, measured once per session. Countdowns that end on the
-// server (invites, switch requests, "starting in 3") read the server's time, so a phone whose clock
-// is off still shows the right number.
-let serverOffset = 0;
-let measuring: Promise<void> | null = null;
+const server = createServerClock();
 
-/** Date.now() on the server's clock, ticking every `every` ms. */
-export function useServerNow(every = 1000) {
+/** Date.now() on the server's clock, for refs and event handlers. A screen using `useServerNow` keeps it measured. */
+export function serverNow() {
+  return server.now();
+}
+
+/** Date.now() on the server's clock, ticking every `every` ms (with `null` it stands still). */
+export function useServerNow(every: number | null = 1000) {
   const clock = useMutation(api.rooms.clock);
   const now = useNow(every);
   useEffect(() => {
-    measuring ??= (async () => {
-      let best = Infinity;
-      for (let i = 0; i < 3; i++) {
-        const t0 = Date.now();
-        const server = await clock({}).catch(() => null);
-        const t1 = Date.now();
-        if (server !== null && t1 - t0 < best) {
-          best = t1 - t0;
-          serverOffset = server - (t0 + t1) / 2;
-        }
-      }
-    })();
+    const ask = () => clock({});
+    void server.measure(ask);
+    // Back from sleep or a background tab, the clocks may have drifted apart.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void server.measure(ask, true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [clock]);
-  return now + serverOffset;
+  return now + server.offset();
 }
 
 /** "Lost" and "Severance S1 E3" read the same way everywhere. */
