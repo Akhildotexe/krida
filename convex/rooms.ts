@@ -408,7 +408,9 @@ export const stop = mutation({
       sourceIndex: undefined,
       step: undefined,
       error: undefined,
+      // Both: readers fall back to the legacy queue, which would bring "after this" back on the next title.
       next: undefined,
+      queue: [],
       starting: undefined,
       switchRequest: undefined,
       stopAfter: undefined,

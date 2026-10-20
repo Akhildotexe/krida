@@ -69,6 +69,25 @@ describe("being in a party and watching alone at once", () => {
   });
 });
 
+describe("back to picking", () => {
+  test("drops what was lined up after the title, so it doesn't come back as Up next on the next one", async () => {
+    const { t, roomId } = await party();
+    const severance = { type: "series" as const, imdbId: "tt11280740", videoId: "tt11280740:1:1", name: "Severance", season: 1, episode: 1 };
+    const arrival = { type: "movie" as const, imdbId: "tt2543164", videoId: "tt2543164", name: "Arrival" };
+    await t.mutation(api.rooms.playNow, { token: "host", roomId, media: dune });
+    await t.mutation(api.rooms.setNext, { token: "friend", roomId, media: severance });
+    await t.mutation(api.rooms.stop, { token: "host", roomId });
+    expect((await t.query(api.rooms.get, { token: "host", roomId }))?.next).toBeUndefined();
+    expect((await t.query(api.rooms.mine, { token: "host" }))?.next).toBeUndefined();
+
+    await t.mutation(api.rooms.playNow, { token: "host", roomId, media: arrival });
+    const r = await t.query(api.rooms.get, { token: "friend", roomId });
+    expect(r?.media?.videoId).toBe(arrival.videoId);
+    expect(r?.next).toBeUndefined();
+    expect(r?.queue).toEqual([]);
+  });
+});
+
 describe("a laptop that slept through being counted as gone", () => {
   /** Kausthubh's laptop sleeps; Sahir keeps watching, and the sweep counts Kausthubh as gone. */
   async function swept() {
