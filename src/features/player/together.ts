@@ -11,15 +11,15 @@ export const RECEIPT_SECONDS = 8;
 
 /**
  * Who the room holds for, and who leads. The first viewer who isn't buffering leads, so the leader is the same on
- * every screen.
+ * every screen. Alone, you still hold for yourself: it stops the room's clock where the picture stalled, so it doesn't
+ * jump ahead once it loads. Only `together` says anyone is waiting.
  */
 export function bufferingHold(online: Member[], myId: string, buffering: boolean) {
   const isBuffering = (x: Member) => (x.isMe ? buffering : x.buffering);
   const watchers = online.filter((x) => x.watching || x.isMe).sort((a, b) => a._id.localeCompare(b._id));
-  // Watching alone there's no one to wait for: a stall is just a stall, and the spinner says so.
-  const holdFor = watchers.length > 1 ? watchers.filter(isBuffering) : [];
+  const holdFor = watchers.filter(isBuffering);
   const leader = watchers.find((x) => !isBuffering(x)) ?? watchers[0];
-  return { holdFor, iLead: leader?._id === myId };
+  return { holdFor, iLead: leader?._id === myId, together: watchers.length > 1 };
 }
 
 /**
@@ -36,7 +36,7 @@ export function useBufferingHold({ video, room, online, me, buffering, sync, set
   sync: ReturnType<typeof useRoomSync>;
   setBlocked: (blocked: boolean) => void;
 }) {
-  const { holdFor, iLead } = bufferingHold(online, me._id, buffering);
+  const { holdFor, iLead, together } = bufferingHold(online, me._id, buffering);
   const waitingForOthers = room.playback.action === "wait" && !room.playback.playing;
   useEffect(() => {
     if (!iLead || !video) return;
@@ -57,7 +57,7 @@ export function useBufferingHold({ video, room, online, me, buffering, sync, set
       return () => clearTimeout(t);
     }
   }, [iLead, video, room.playback.seq, holdFor.length, waitingForOthers]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { holdFor, iLead, waitingForOthers };
+  return { holdFor, iLead, waitingForOthers, together };
 }
 
 export type Receipt = { parts: SkipPart[]; seq: number };

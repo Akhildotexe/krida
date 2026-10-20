@@ -240,7 +240,7 @@ export function Player({
   useMediaSession({ media: m, video, togglePlay, seekTo, skipBy, playNext: nextUp ? next.playNext : null });
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
-  const { holdFor, iLead, waitingForOthers } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
+  const { holdFor, iLead, waitingForOthers, together } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
   const skipped = useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo });
 
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
@@ -429,7 +429,8 @@ export function Player({
         </div>
       )}
 
-      <StatusPills panelOpen={panelOpen} waitingForOthers={waitingForOthers} holdFor={holdFor} note={note} />
+      {/* Alone, the spinner is enough: nobody is waiting for you. */}
+      <StatusPills panelOpen={panelOpen} waitingForOthers={waitingForOthers && together} holdFor={holdFor} note={note} />
 
       <SkipStack
         visible={visible}
