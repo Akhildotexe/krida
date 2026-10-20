@@ -9,7 +9,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { useParty, type MyParty } from "./party";
 import { errorMessage, useStartParty, type Media } from "../play";
-import { useNow } from "../../ui/clock";
+import { useServerNow } from "./shared";
 import { useUnread } from "./chat";
 import { StartPartySheet } from "./together";
 import { cx } from "../../ui/ui";
@@ -103,8 +103,8 @@ export type PartyEntry =
 function useLiveRooms() {
   const { token } = useAuthed();
   const live = useQuery(api.rooms.live, { token });
-  // Presence is a heartbeat, so "here" is judged on this clock rather than by the server.
-  const now = useNow(10_000);
+  // Presence is a heartbeat, so "here" is judged here rather than by the server, on the server's clock.
+  const now = useServerNow(10_000);
   return live
     ?.map((r) => ({ ...r, members: r.members.filter((m) => now - m.lastSeenAt < 60_000) }))
     .filter((r) => r.members.length > 0);

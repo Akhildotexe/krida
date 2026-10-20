@@ -13,7 +13,7 @@ import { errorMessage, type Media, SourcesSheet } from "../play";
 import { playReady } from "../../ui/sound";
 import { ButtonLink, cx, IconButton, Spinner } from "../../ui/ui";
 import { desktopApp } from "../../data/desktop";
-import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, type RoomData } from "../party";
+import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, useServerNow, type RoomData } from "../party";
 import { Preparing } from "./Preparing";
 import { Player } from "./Player";
 import { useReleaseOrientation } from "./touch";
@@ -21,7 +21,6 @@ import { useSideways } from "../../ui/sideways";
 import { enterPlayerLandscape } from "../../ui/fullscreen";
 import { useAndroidWatching } from "./androidPlayer";
 import { canGoBack } from "../../ui/history";
-import { useNow } from "../../ui/clock";
 
 export function Watch() {
   const { roomId } = useParams<{ roomId: string }>();
@@ -92,7 +91,8 @@ function BackToPicking() {
 function Room({ room }: { room: RoomData }) {
   const { token, me } = useAuthed();
   const navigate = useNavigate();
-  const now = useNow();
+  // lastSeenAt is the server's time; a device clock 20 s off would show everyone as away.
+  const now = useServerNow(5000);
   const profiles = useQuery(api.profiles.list);
   // One side panel at a time, beside the picture: the party, or the show's episodes.
   const [panel, setPanel] = useState<"party" | "episodes" | null>(null);

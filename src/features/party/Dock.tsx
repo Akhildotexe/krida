@@ -12,8 +12,7 @@ import { BrowsePanel } from "./lobby";
 import { useUnread } from "./chat";
 import { ArrivalBanner, useEventToasts, useJoinMoments } from "./moments";
 import { useReactionSounds } from "./soundboard";
-import { ONLINE_MS, type RoomData } from "./shared";
-import { useNow } from "../../ui/clock";
+import { ONLINE_MS, useServerNow, type RoomData } from "./shared";
 import { useMedia } from "../../ui/media";
 
 /**
@@ -46,7 +45,8 @@ function DockFor({ room }: { room: RoomData }) {
     if (previousPath.current !== pathname && !docked) setOpen(false);
     previousPath.current = pathname;
   }, [pathname, docked, setOpen]);
-  const now = useNow();
+  // lastSeenAt is the server's time; a device clock 20 s off would show everyone as away.
+  const now = useServerNow(5000);
   const online = room.members.filter((m) => m.isMe || now - m.lastSeenAt < ONLINE_MS);
   const arrival = useJoinMoments(online);
   useEventToasts(room, open);

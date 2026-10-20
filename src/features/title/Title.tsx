@@ -13,7 +13,7 @@ import { art, getMeta, useAsync, type Meta } from "../../data/cinemeta";
 import { useAnimeFill } from "./animeFill";
 import { episodeLabel, timeLeft } from "../../ui/format";
 import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, SourcesSheet } from "../play";
-import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom, ONLINE_MS } from "../party";
+import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom, ONLINE_MS, useServerNow } from "../party";
 import { parseRating, publicScores } from "../../ui/scoreValues";
 import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
@@ -22,7 +22,6 @@ import { RateButton } from "./taste";
 import { ListButton, toolbarItem } from "./watchStatus";
 import { RatingsStrip } from "../../ui/ratings";
 import { TrailerDialog, trailerIds } from "../trailers";
-import { useNow } from "../../ui/clock";
 import { Credits, Description, Facts } from "./details";
 import { useTitleInfo } from "./titleInfo";
 import { Episodes } from "./titleEpisodes";
@@ -130,7 +129,8 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   const suggest = useSuggest();
   const picking = party?.status === "idle";
   // Only who's still here while picking needs the time; outside that, ticking would redraw the page every 5 s.
-  const now = useNow(picking ? 5000 : null);
+  // It's the server's time, as lastSeenAt is: a device clock 20 s off would leave nobody to pick with.
+  const now = useServerNow(picking ? 5000 : null);
   const suggestedIds = new Set(room?.suggestions.map((s) => s.media.videoId));
 
   const simkl = useQuery(api.simkl.forTitle, { token, id: meta.id });
