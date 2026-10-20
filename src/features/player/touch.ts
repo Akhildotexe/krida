@@ -94,6 +94,7 @@ export function useTouchGestures({
   onTap,
   onHold,
   seekTo,
+  skipBy,
   volume,
   setVolume,
   fullscreen,
@@ -109,6 +110,7 @@ export function useTouchGestures({
   /** Double speed while a finger holds still, or null where speed can't change (a party). */
   onHold: ((held: boolean) => void) | null;
   seekTo: (t: number) => void;
+  skipBy: (seconds: number) => void;
   volume: number;
   setVolume: (v: number) => void;
   fullscreen: boolean;
@@ -191,7 +193,7 @@ export function useTouchGestures({
   };
 
   const seekBy = (side: TouchSeek["side"], now: number) => {
-    seekTo((video?.currentTime ?? 0) + (side === "back" ? -STEP : STEP));
+    skipBy(side === "back" ? -STEP : STEP);
     tick();
     const prev = seeking.current;
     const seconds = prev && prev.side === side && now - prev.at < KEEP_SEEKING_MS ? prev.seconds + STEP : STEP;
@@ -494,12 +496,14 @@ export function useMediaSession({
   video,
   togglePlay,
   seekTo,
+  skipBy,
   playNext,
 }: {
   media: Media;
   video: HTMLVideoElement | null;
   togglePlay: () => void;
   seekTo: (t: number) => void;
+  skipBy: (seconds: number) => void;
   playNext: (() => void) | null;
 }) {
   const { name, type, season, episode, episodeTitle, year, poster } = media;
@@ -522,8 +526,8 @@ export function useMediaSession({
     const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ["play", () => video.paused && togglePlay()],
       ["pause", () => !video.paused && togglePlay()],
-      ["seekbackward", (d) => seekTo(video.currentTime - (d.seekOffset ?? STEP))],
-      ["seekforward", (d) => seekTo(video.currentTime + (d.seekOffset ?? STEP))],
+      ["seekbackward", (d) => skipBy(-(d.seekOffset ?? STEP))],
+      ["seekforward", (d) => skipBy(d.seekOffset ?? STEP)],
       ["seekto", (d) => d.seekTime !== undefined && seekTo(d.seekTime)],
       ["nexttrack", playNext && (() => playNext())],
     ];
@@ -538,5 +542,5 @@ export function useMediaSession({
     return () => {
       for (const [action] of handlers) set(action, null);
     };
-  }, [video, togglePlay, seekTo, playNext]);
+  }, [video, togglePlay, seekTo, skipBy, playNext]);
 }

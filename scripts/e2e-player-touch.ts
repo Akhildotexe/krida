@@ -164,7 +164,8 @@ check("a double tap on the right says 10 seconds", true);
 await page.touchscreen.tap(w * 0.85, side);
 await page.getByText("20 seconds", { exact: true }).waitFor({ timeout: 2_000 });
 check("a third tap adds 10 more", true);
-await page.waitForTimeout(150);
+// The taps after the first gather into one seek, 300 ms after the last (skipping.ts).
+await page.waitForTimeout(450);
 await page.screenshot({ path: `${out}/double-tap-forward.png` });
 const ahead = (await videoTime(page)) - before;
 check("the video skipped about 20 seconds ahead", ahead > 18 && ahead < 23, `${ahead.toFixed(1)} s`);

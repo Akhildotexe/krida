@@ -180,8 +180,15 @@ try {
   check("Play plays mpv again", await until(async () => (await mpv(a)).paused === false), await trail(a));
   capture("solo-seeked.png");
 
-  // Two quick skips back: one seek each, the shown time never runs forward again on the way, and no spinner flashes
-  // over skips that land at once. The room's answer to the first used to pull the picture back to it.
+  // Three quick skips back (skipping.ts): the first lands at once, the other two gather into one seek after the last,
+  // the timeline goes straight to where they aim, the shown time never runs forward again on the way (the room's
+  // answer to the first used to pull the picture back to it), and no spinner flashes over skips that land at once.
+  // From 0:45, so they land after the stand-in's intro (0:02 to 0:12), which would skip itself.
+  await seekTo(a, 45);
+  await until(async () => Math.abs(((await mpv(a)).t ?? 0) - 45) < 2);
+  // The player's keys, not the focused timeline's own 5-second steps.
+  await a.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const before = (await mpv(a)).t ?? 0;
   await a.evaluate(() => {
     const w = window as unknown as { __skip: { shown: number; spinner: boolean }[]; __skipFrom: number; __skipTimer: number; __mpvLog: unknown[] };
     w.__skip = [];
@@ -191,9 +198,10 @@ try {
       spinner: !!document.querySelector('[role="status"][aria-label="Loading"]'),
     }), 30);
   });
-  await a.keyboard.press("ArrowLeft");
-  await sleep(20);
-  await a.keyboard.press("ArrowLeft");
+  for (let i = 0; i < 3; i++) {
+    await a.keyboard.press("ArrowLeft");
+    await sleep(60);
+  }
   await sleep(2500);
   const skipped = await a.evaluate(() => {
     const w = window as unknown as { __skip: { shown: number; spinner: boolean }[]; __skipFrom: number; __skipTimer: number; __mpvLog: { event?: string }[] };
@@ -201,7 +209,10 @@ try {
     return { samples: w.__skip, seeks: w.__mpvLog.slice(w.__skipFrom).filter((m) => m.event === "seek").length };
   });
   const forwardAgain = skipped.samples.some((x, i) => i > 0 && x.shown - skipped.samples[i - 1].shown > 1.5);
-  check("two quick skips back seek twice and never bounce", skipped.seeks === 2 && !forwardAgain, `${skipped.seeks} seeks, shown ${[...new Set(skipped.samples.map((x) => x.shown))].join(" → ")}`);
+  const after = (await mpv(a)).t ?? 0;
+  const shownPath = `${skipped.seeks} seeks, shown ${[...new Set(skipped.samples.map((x) => x.shown))].join(" → ")}, mpv ${before.toFixed(1)} → ${after.toFixed(1)}`;
+  check("three quick skips back seek twice, land 30 s back and never bounce", skipped.seeks === 2 && !forwardAgain && Math.abs(after - (before - 30)) < 4, shownPath);
+  check("the timeline shows where quick skips aim at once", skipped.samples.slice(0, 10).some((x) => Math.abs(x.shown - (before - 30)) < 2), shownPath);
   check("a skip that lands at once shows no spinner", !skipped.samples.some((x) => x.spinner), `${skipped.samples.filter((x) => x.spinner).length * 30} ms of spinner`);
 
   await press(a, "Back");

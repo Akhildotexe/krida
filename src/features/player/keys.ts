@@ -30,7 +30,7 @@ type Keys = {
   setMenu: (menu: PlayerMenu | ((menu: PlayerMenu) => PlayerMenu)) => void;
   wake: () => void;
   togglePlay: () => void;
-  seekTo: (t: number) => void;
+  skipBy: (seconds: number) => void;
   setVolume: (volume: (v: number) => number) => void;
   toggleFullscreen: () => void;
   /** C: subtitles off, or on in the profile's language. */
@@ -50,7 +50,7 @@ type Keys = {
 };
 
 export function usePlayerKeys(keys: Keys) {
-  const { video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture } = keys;
+  const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -88,10 +88,10 @@ export function usePlayerKeys(keys: Keys) {
         togglePlay();
       } else if (key === "arrowleft" || key === "j") {
         e.preventDefault();
-        seekTo((video?.currentTime ?? 0) - 10);
+        skipBy(-10);
       } else if (key === "arrowright" || key === "l") {
         e.preventDefault();
-        seekTo((video?.currentTime ?? 0) + 10);
+        skipBy(10);
       } else if (key === "arrowup") {
         e.preventDefault();
         setVolume((v) => Math.min(1, +(v + 0.1).toFixed(2)));
@@ -115,5 +115,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture]);
+  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture]);
 }

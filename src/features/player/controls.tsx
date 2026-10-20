@@ -16,19 +16,26 @@ import type { FramePreview, PreviewState } from "./framePreview";
 export function Timeline({
   video,
   duration,
+  aim,
   marks,
   preview,
   onSeek,
+  onSkip,
   className,
 }: {
   video: HTMLVideoElement | null;
   duration: number;
+  /** Where quick skips are headed, shown before the picture goes there. */
+  aim: number | null;
   marks: { start: number; end: number }[];
   preview?: FramePreview | null;
   onSeek: (t: number) => void;
+  /** Back and forward with the arrow keys, gathered like the player's own (skipping.ts). */
+  onSkip: (seconds: number) => void;
   className?: string;
 }) {
-  const [time, setTime] = useState(0);
+  const [now, setTime] = useState(0);
+  const time = aim ?? now;
   const [buffered, setBuffered] = useState(0);
   useEffect(() => {
     if (!video) return;
@@ -51,7 +58,7 @@ export function Timeline({
     <div className={cx("flex items-center gap-3", className)}>
       <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>
       <div className="min-w-0 flex-1">
-        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} />
+        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} onSkip={onSkip} />
       </div>
       <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
     </div>
@@ -65,6 +72,7 @@ export function Seekbar({
   marks = [],
   preview,
   onSeek,
+  onSkip,
 }: {
   time: number;
   duration: number;
@@ -74,6 +82,7 @@ export function Seekbar({
   /** Frames of the video to show above the pointer. */
   preview?: FramePreview | null;
   onSeek: (t: number) => void;
+  onSkip: (seconds: number) => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   // Where the pointer is: the time under it, and where the tooltip's middle goes along the bar. The tooltip is
@@ -117,8 +126,8 @@ export function Seekbar({
       aria-valuetext={`${formatTime(shown)} of ${formatTime(duration)}`}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation();
-        if (e.key === "ArrowLeft") onSeek(time - 5);
-        if (e.key === "ArrowRight") onSeek(time + 5);
+        if (e.key === "ArrowLeft") onSkip(-5);
+        if (e.key === "ArrowRight") onSkip(5);
       }}
       onPointerDown={(e) => {
         if (!duration) return;

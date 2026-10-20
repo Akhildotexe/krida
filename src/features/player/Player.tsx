@@ -21,6 +21,7 @@ import { speedLabel, usePictureInPicture, useSpeed } from "./playback";
 import { useRoomSync, type Playback } from "./playbackSync";
 import { PlayerControls } from "./PlayerControls";
 import { landing, type Part } from "./skips";
+import { useSeek } from "./skipping";
 import { useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
@@ -148,16 +149,9 @@ export function Player({
     }
   }, [video, sync]);
 
-  const seekTo = useCallback(
-    (t: number, action: "seek" | "skip" = "seek") => {
-      if (!video) return;
-      const target = Math.max(0, Math.min(t, (duration || Infinity) - 1));
-      video.currentTime = target;
-      setTime(target);
-      sync.send(action, !video.paused, target);
-    },
-    [video, duration, sync, setTime],
-  );
+  // Back and forward (keys, buttons, a double tap, a headset) gather quick presses into one seek; `aim` is where
+  // they're headed, for the timeline, until the picture goes there.
+  const { seekTo, skipBy, aim } = useSeek({ video, duration, sync, setTime });
 
   // In the Android app: the screen kept on, the small window, the phone's brightness given back on the way out.
   const appPip = useAndroidPlayer({ video, paused, togglePlay });
@@ -214,7 +208,7 @@ export function Player({
   const { active, wake, rest } = useAutoHide();
   const visible = active || paused || menu !== null || blocked || !!fatal;
   const touch = useTouchGestures({
-    video, visible, duration, preview, seekTo, volume, setVolume, fullscreen, toggleFullscreen,
+    video, visible, duration, preview, seekTo, skipBy, volume, setVolume, fullscreen, toggleFullscreen,
     onTap: (wasVisible) => {
       if (menu) setMenu(null);
       else if (wasVisible) rest();
@@ -232,7 +226,7 @@ export function Player({
   };
 
   usePlayerKeys({
-    video, menu, setMenu, wake, togglePlay, seekTo, setVolume, toggleFullscreen,
+    video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen,
     toggleSubtitles: () =>
       subtitles.setSubPick(subtitles.subId ? null : (subtitles.subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null)),
     skip: skip ? skipIntro : null,
@@ -243,7 +237,7 @@ export function Player({
     pictureInPicture: pip?.toggle ?? null,
   });
 
-  useMediaSession({ media: m, video, togglePlay, seekTo, playNext: nextUp ? next.playNext : null });
+  useMediaSession({ media: m, video, togglePlay, seekTo, skipBy, playNext: nextUp ? next.playNext : null });
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
   const { holdFor, iLead, waitingForOthers } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
@@ -371,8 +365,8 @@ export function Player({
         loading={loading || waitingForOthers}
         panelOpen={panelOpen}
         onPlay={togglePlay}
-        onBack={() => seekTo((video?.currentTime ?? 0) - 10)}
-        onForward={() => seekTo((video?.currentTime ?? 0) + 10)}
+        onBack={() => skipBy(-10)}
+        onForward={() => skipBy(10)}
       />
 
       {/* Paused: one glass play button in the middle of the picture (touch has its own, above). Not while there's nothing to play yet, at the
@@ -522,6 +516,8 @@ export function Player({
         automatic={automatic}
         togglePlay={togglePlay}
         seekTo={seekTo}
+        skipBy={skipBy}
+        aim={aim}
         setVolume={setVolume}
         // The Android app's player is always full screen and sideways.
         toggleFullscreen={android ? null : toggleFullscreen}

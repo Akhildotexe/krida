@@ -55,6 +55,9 @@ export function PlayerControls(props: {
   automatic: { others: unknown[]; mine: (key: AutoKey) => boolean; setMine: (key: AutoKey, on: boolean) => void; whoHasIt: (key: AutoKey) => string };
   togglePlay: () => void;
   seekTo: (t: number) => void;
+  skipBy: (seconds: number) => void;
+  /** Where quick skips are headed before the picture goes there. */
+  aim: number | null;
   setVolume: (volume: number) => void;
   /** Null where the player can't leave full screen (the Android app). */
   toggleFullscreen: (() => void) | null;
@@ -68,7 +71,7 @@ export function PlayerControls(props: {
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, setVolume, toggleFullscreen, playNext, speed, fill, pip, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, speed, fill, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
@@ -188,7 +191,9 @@ export function PlayerControls(props: {
         duration={duration}
         marks={marks}
         preview={preview}
+        aim={aim}
         onSeek={seekTo}
+        onSkip={skipBy}
         className={cx("pointer-events-auto [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}
       />
       {/*
@@ -208,10 +213,10 @@ export function PlayerControls(props: {
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
           </IconButton>
-          <IconButton label="Back 10 seconds" onClick={() => seekTo((video?.currentTime ?? 0) - 10)} className={CAP}>
+          <IconButton label="Back 10 seconds" onClick={() => skipBy(-10)} className={CAP}>
             <ClockCounterClockwiseIcon />
           </IconButton>
-          <IconButton label="Forward 10 seconds" onClick={() => seekTo((video?.currentTime ?? 0) + 10)} className={CAP}>
+          <IconButton label="Forward 10 seconds" onClick={() => skipBy(10)} className={CAP}>
             <ClockClockwiseIcon />
           </IconButton>
           <Volume
