@@ -79,7 +79,10 @@ export async function upsertMember(
     });
 }
 
-/** Someone leaving a party behind for good: leave every other party they're still in. */
+/**
+ * Someone leaving a party behind for good: leave every other party they're still in. A room they're watching
+ * alone (on the TV, say, while the phone joins a party) carries on.
+ */
 export async function leaveOtherParties(ctx: MutationCtx, profileId: Id<"profiles">, keep: Id<"rooms">) {
   const memberships = await ctx.db
     .query("roomMembers")
@@ -87,6 +90,7 @@ export async function leaveOtherParties(ctx: MutationCtx, profileId: Id<"profile
     .collect();
   for (const m of memberships) {
     if (m.roomId === keep || m.left) continue;
+    if ((await ctx.db.get(m.roomId))?.kind !== "party") continue;
     await ctx.db.patch(m._id, { left: true, watching: false });
     await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId: m.roomId });
   }
