@@ -10,9 +10,22 @@ import type { SkipPart } from "./automatic";
 export const RECEIPT_SECONDS = 8;
 
 /**
+ * Who the room holds for, and who leads. The first viewer who isn't buffering leads, so the leader is the same on
+ * every screen.
+ */
+export function bufferingHold(online: Member[], myId: string, buffering: boolean) {
+  const isBuffering = (x: Member) => (x.isMe ? buffering : x.buffering);
+  const watchers = online.filter((x) => x.watching || x.isMe).sort((a, b) => a._id.localeCompare(b._id));
+  // Watching alone there's no one to wait for: a stall is just a stall, and the spinner says so.
+  const holdFor = watchers.length > 1 ? watchers.filter(isBuffering) : [];
+  const leader = watchers.find((x) => !isBuffering(x)) ?? watchers[0];
+  return { holdFor, iLead: leader?._id === myId };
+}
+
+/**
  * Hold for whoever is buffering (yourself included), then carry on together. Without this, a stalled viewer falls
- * behind, jumps ahead to catch up, and lands somewhere TorBox hasn't converted yet. The first viewer who isn't
- * buffering leads: they pause the room and start it again.
+ * behind, jumps ahead to catch up, and lands somewhere TorBox hasn't converted yet. The leader pauses the room and
+ * starts it again.
  */
 export function useBufferingHold({ video, room, online, me, buffering, sync, setBlocked }: {
   video: HTMLVideoElement | null;
@@ -23,11 +36,7 @@ export function useBufferingHold({ video, room, online, me, buffering, sync, set
   sync: ReturnType<typeof useRoomSync>;
   setBlocked: (blocked: boolean) => void;
 }) {
-  const isBuffering = (x: Member) => (x.isMe ? buffering : x.buffering);
-  const watchers = online.filter((x) => x.watching || x.isMe).sort((a, b) => a._id.localeCompare(b._id));
-  const holdFor = watchers.filter(isBuffering);
-  const leader = watchers.find((x) => !isBuffering(x)) ?? watchers[0];
-  const iLead = leader?._id === me._id;
+  const { holdFor, iLead } = bufferingHold(online, me._id, buffering);
   const waitingForOthers = room.playback.action === "wait" && !room.playback.playing;
   useEffect(() => {
     if (!iLead || !video) return;
