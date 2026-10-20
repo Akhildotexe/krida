@@ -6,7 +6,7 @@ import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { playJoin } from "../../ui/sound";
 import { cx } from "../../ui/ui";
-import type { Member, RoomData } from "./shared";
+import { serverNow, type Member, type RoomData } from "./shared";
 
 /** Someone landing in your party is the rare moment that earns a sound and a little ceremony. */
 export function useJoinMoments(online: Member[]) {
@@ -68,7 +68,8 @@ export function useEventToasts(room: RoomData, panelOpen: boolean) {
   const { token, me } = useAuthed();
   const messages = useQuery(api.messages.list, { token, roomId: room._id });
   const profiles = useQuery(api.profiles.list);
-  const since = useRef(Date.now());
+  // On the server's clock, as createdAt is: on a slow device clock, what happened before would replay.
+  const since = useRef(serverNow());
   const shown = useRef(new Set<string>());
   useEffect(() => {
     for (const m of messages ?? []) {

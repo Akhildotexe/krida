@@ -26,7 +26,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { playMessage, playSend } from "../../ui/sound";
 import { Avatar, cx, IconButton } from "../../ui/ui";
-import type { RoomData } from "./shared";
+import { serverNow, type RoomData } from "./shared";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
 import { ReactionPicker } from "./soundboard";
 
@@ -40,9 +40,10 @@ import { ReactionPicker } from "./soundboard";
 export function useUnread(roomId: Id<"rooms"> | undefined, open: boolean, sound = false) {
   const { token, me } = useAuthed();
   const messages = useQuery(api.messages.list, roomId ? { token, roomId } : "skip");
-  const [seenAt, setSeenAt] = useState(() => Date.now());
+  // On the server's clock, as createdAt is: on a slow device clock the dot would stay on.
+  const [seenAt, setSeenAt] = useState(serverNow);
   useEffect(() => {
-    if (open) setSeenAt(Date.now());
+    if (open) setSeenAt(serverNow());
   }, [open, messages]);
   const heard = useRef<number | null>(null);
   useEffect(() => {
