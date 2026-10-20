@@ -104,7 +104,11 @@ export function useVideoState(video: HTMLVideoElement | null, initialDuration: n
         setCanPlay(true);
       }),
       on("seeking", () => setWaiting(true)),
-      on("seeked", () => setWaiting(false)),
+      on("seeked", () => {
+        setWaiting(false);
+        // Scrubbing back from the end, paused: Up next's countdown is over, and nothing advances the room.
+        setEnded(video.ended);
+      }),
       on("ended", () => setEnded(true)),
       on("volumechange", () => setMuted(video.muted)),
     ];

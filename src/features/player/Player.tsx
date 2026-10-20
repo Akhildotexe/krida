@@ -112,6 +112,7 @@ export function Player({
     token,
     enabled: !!video && !fatal,
     rate,
+    myId: me._id,
     onAutoplayBlocked: useCallback(() => setBlocked(true), []),
   });
 
@@ -140,14 +141,18 @@ export function Player({
   // ----- controls
   const togglePlay = useCallback(() => {
     if (!video) return;
-    if (video.paused) {
+    if (video.paused && !video.ended && room.playback.playing) {
+      // The room plays on without us (the browser blocked autoplay, or we just came back): join it where it is.
+      // Sending "play" from here would pull everyone back to where we stopped.
+      sync.apply(room.playback as Playback);
+    } else if (video.paused) {
       video.play().catch(() => setBlocked(true));
       sync.send("play", true, video.currentTime);
     } else {
       video.pause();
       sync.send("pause", false, video.currentTime);
     }
-  }, [video, sync]);
+  }, [video, sync, room.playback]);
 
   // Back and forward (keys, buttons, a double tap, a headset) gather quick presses into one seek; `aim` is where
   // they're headed, for the timeline, until the picture goes there.
@@ -241,7 +246,7 @@ export function Player({
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
   const { holdFor, iLead, waitingForOthers, together } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
-  const skipped = useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo });
+  const skipped = useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow: sync.serverNow });
 
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;

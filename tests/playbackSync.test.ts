@@ -19,3 +19,15 @@ test("two quick skips: the first one coming back is passed, not followed, and th
 test("with nothing of ours on its way, a room state is someone else's", () => {
   expect(echoOf(6, 0)).toBe("theirs");
 });
+
+test("someone else's action landing in the place we expected ours is passed: ours, right behind it, wins", () => {
+  // We skip (room at 5, so ours should come back as 6); their pause lands first, as 6.
+  const pending = pendingAfterSend(0, 5);
+  expect(echoOf(6, pending, false)).toBe("passed");
+  expect(echoOf(7, pending, true)).toBe("ours");
+});
+
+test("someone else's action landing after ours is theirs to follow", () => {
+  const pending = pendingAfterSend(0, 5);
+  expect(echoOf(7, pending, false)).toBe("theirs");
+});

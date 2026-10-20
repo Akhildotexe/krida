@@ -19,12 +19,16 @@ export type Playback = {
 export const pendingAfterSend = (pending: number, roomSeq: number) => Math.max(pending, roomSeq) + 1;
 
 /**
- * Whether a room state is our own last action coming back, an earlier one of ours already overtaken ("passed": following
- * it would jump back to where we've just left, and the last one's return would jump forward again), or someone else's.
+ * Whether a room state is our own last action coming back, an earlier one overtaken by ours ("passed": following it
+ * would jump back to where we've just left, and ours coming back would jump forward again), or someone else's.
+ * Someone else's action landing just before ours takes the place we expected ours in: ours still overwrites it.
+ * One landing after ours is theirs, whoever's turn it seemed to be.
  */
-export function echoOf(seq: number, pending: number): "ours" | "passed" | "theirs" {
+export function echoOf(seq: number, pending: number, byMe = true): "ours" | "passed" | "theirs" {
   if (pending === 0) return "theirs";
-  return seq >= pending ? "ours" : "passed";
+  if (seq < pending) return "passed";
+  if (byMe) return "ours";
+  return seq === pending ? "passed" : "theirs";
 }
 
 /**
@@ -45,6 +49,7 @@ export function useRoomSync({
   token,
   enabled,
   rate = 1,
+  myId,
   onAutoplayBlocked,
 }: {
   video: HTMLVideoElement | null;
@@ -53,6 +58,8 @@ export function useRoomSync({
   token: string;
   enabled: boolean;
   rate?: number;
+  /** Tells our own actions coming back from someone else's landing at the same moment. */
+  myId?: Id<"profiles">;
   onAutoplayBlocked: () => void;
 }) {
   const clock = useMutation(api.rooms.clock);
@@ -86,10 +93,12 @@ export function useRoomSync({
     };
   }, [clock]);
 
+  /** Now, on the server's clock, which the room's anchors are stamped with. */
+  const serverNow = useCallback(() => Date.now() + offset.current, []);
   const expected = useCallback((p: Playback = pb.current) => {
     if (!p.playing) return p.position;
-    return p.position + (Date.now() + offset.current - p.anchorAt) / 1000;
-  }, []);
+    return p.position + (serverNow() - p.anchorAt) / 1000;
+  }, [serverNow]);
 
   const blocked = useRef(false);
   const apply = useCallback(
@@ -124,10 +133,10 @@ export function useRoomSync({
 
   // Apply every new room state.
   useEffect(() => {
-    const echo = echoOf(playback.seq, pendingLocal.current);
+    const echo = echoOf(playback.seq, pendingLocal.current, !myId || playback.by === myId);
     if (echo === "passed") return;
+    pendingLocal.current = 0;
     if (echo === "ours") {
-      pendingLocal.current = 0;
       // Our own action: the video is already there; only fix a large gap.
       if (video && enabled && Math.abs(video.currentTime - expected(playback)) > 1.5) apply(playback);
       return;
@@ -172,15 +181,22 @@ export function useRoomSync({
     return () => window.clearInterval(id);
   }, [video, enabled, expected, apply]);
 
+  // Our action didn't come back (refused, or lost): what we passed over meanwhile is the room's state after all.
+  const giveUp = useCallback((pending: number) => {
+    if (pendingLocal.current !== pending) return;
+    pendingLocal.current = 0;
+    applyRef.current(pb.current);
+  }, []);
+
   const send = useCallback(
-    (action: "play" | "pause" | "seek" | "wait" | "resume" | "skip" | "rate", playing: boolean, position: number) => {
-      pendingLocal.current = pendingAfterSend(pendingLocal.current, pb.current.seq);
+    (action: "play" | "pause" | "seek" | "wait" | "resume" | "move on" | "skip" | "rate", playing: boolean, position: number) => {
+      const pending = pendingAfterSend(pendingLocal.current, pb.current.seq);
+      pendingLocal.current = pending;
       sentAt.current = Date.now();
-      void control({ token, roomId, playing, position, action }).catch(() => {
-        pendingLocal.current = 0;
-      });
+      window.setTimeout(() => giveUp(pending), 3000);
+      void control({ token, roomId, playing, position, action }).catch(() => giveUp(pending));
     },
-    [control, token, roomId],
+    [control, token, roomId, giveUp],
   );
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -196,5 +212,5 @@ export function useRoomSync({
     if (!video.paused) send("rate", true, video.currentTime);
   }, [video, enabled, rate, send]);
 
-  return { expected, send, apply };
+  return { expected, send, apply, serverNow };
 }

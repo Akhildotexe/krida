@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Me } from "../../data/session";
 import type { Member, RoomData } from "../party";
-import type { useRoomSync } from "./playbackSync";
+import type { Playback, useRoomSync } from "./playbackSync";
 import { inside, landing, skippedAt, type Part } from "./skips";
 import type { SkipPart } from "./automatic";
 
@@ -20,6 +20,30 @@ export function bufferingHold(online: Member[], myId: string, buffering: boolean
   const holdFor = watchers.filter(isBuffering);
   const leader = watchers.find((x) => !isBuffering(x)) ?? watchers[0];
   return { holdFor, iLead: leader?._id === myId, together: watchers.length > 1 };
+}
+
+/** The longest the room waits for anyone. */
+export const HOLD_MAX_MS = 20_000;
+/** After carrying on without someone, how long before their stalls hold the room again. */
+export const MOVED_ON_MS = 30_000;
+
+/**
+ * The leader's next step in a hold, `now` on the server's clock. A short stall right after starting or seeking is
+ * normal, so only one that lasts 2.5 seconds holds the room. It carries on once everyone has caught up, or after
+ * 20 seconds ("move on") so one bad connection can't stall the party; then their stalls don't hold it again for a
+ * while, or it would sit paused nearly all the time. Alone, it holds for as long as the stall lasts: there's no one
+ * to move on for.
+ */
+export function holdStep(p: Playback, holding: number, now: number, together: boolean): { send: "wait" | "resume" | "move on"; delay: number } | null {
+  const since = now - p.anchorAt;
+  if (p.playing && holding > 0) {
+    return { send: "wait", delay: p.action === "move on" ? Math.max(2500, MOVED_ON_MS - since) : 2500 };
+  }
+  if (p.action === "wait" && !p.playing) {
+    if (holding === 0) return { send: "resume", delay: 600 };
+    return together ? { send: "move on", delay: Math.max(0, HOLD_MAX_MS - since) } : null;
+  }
+  return null;
 }
 
 /**
@@ -40,24 +64,30 @@ export function useBufferingHold({ video, room, online, me, buffering, sync, set
   const waitingForOthers = room.playback.action === "wait" && !room.playback.playing;
   useEffect(() => {
     if (!iLead || !video) return;
-    const p = room.playback;
-    if (p.playing && holdFor.length > 0) {
-      // A short stall right after starting or seeking is normal; only hold for a real one.
-      const t = setTimeout(() => sync.send("wait", false, video.currentTime), 2500);
-      return () => clearTimeout(t);
-    }
-    if (waitingForOthers) {
-      // Carry on once everyone has caught up, or after 20 seconds so one bad connection can't stall the party.
-      const waited = Date.now() - p.anchorAt;
-      const delay = holdFor.length === 0 ? 600 : Math.max(0, 20_000 - waited);
-      const t = setTimeout(() => {
+    const step = holdStep(room.playback as Playback, holdFor.length, sync.serverNow(), together);
+    if (!step) return;
+    const t = setTimeout(() => {
+      if (step.send === "wait") {
+        // The room's clock stops here, so the picture has to: playing on would leave whoever stalled to jump ahead
+        // to catch up when it starts again. Stalled ourselves, the picture has stopped already.
+        if (!buffering) video.pause();
+        sync.send("wait", false, video.currentTime);
+      } else {
         video.play().catch(() => setBlocked(true));
-        sync.send("resume", true, video.currentTime);
-      }, delay);
-      return () => clearTimeout(t);
-    }
-  }, [iLead, video, room.playback.seq, holdFor.length, waitingForOthers]); // eslint-disable-line react-hooks/exhaustive-deps
+        sync.send(step.send, true, video.currentTime);
+      }
+    }, step.delay);
+    return () => clearTimeout(t);
+  }, [iLead, video, room.playback.seq, holdFor.length, waitingForOthers, together]); // eslint-disable-line react-hooks/exhaustive-deps
   return { holdFor, iLead, waitingForOthers, together };
+}
+
+/**
+ * Whether playback at `time` has just run into `seg`. With no tick before (`prev` null) it only counts when this
+ * screen opened the title there: a reload, or someone joining, inside an intro mustn't skip it for everyone.
+ */
+export function ranInto(seg: { start: number; end: number }, prev: number | null, time: number, openedHere: boolean) {
+  return (prev === null ? openedHere : prev < seg.start) && inside(seg, time);
 }
 
 export type Receipt = { parts: SkipPart[]; seq: number };
@@ -66,7 +96,7 @@ export type Receipt = { parts: SkipPart[]; seq: number };
  * Only playback running into an intro or recap skips it (opening an episode inside one counts); a seek into one
  * never does. The leader seeks once, for everyone, and everyone sees what was skipped, with a moment to bring it back.
  */
-export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo }: {
+export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow }: {
   video: HTMLVideoElement | null;
   room: RoomData;
   time: number;
@@ -75,9 +105,12 @@ export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoPa
   autoParts: Part<SkipPart>[];
   declined: RefObject<Set<SkipPart>>;
   seekTo: (t: number, action?: "seek" | "skip") => void;
+  serverNow: () => number;
 }) {
   const stream = room.stream!;
   const lastTick = useRef<number | null>(null);
+  // The title was ready but not yet started when this screen opened it.
+  const openedHere = useRef(room.playback.action === "ready");
   useEffect(() => {
     if (!video || video.paused) return;
     const prev = lastTick.current;
@@ -85,7 +118,7 @@ export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoPa
     if (prev !== null && Math.abs(time - prev) > 2) return;
     if (!iLead || waitingForOthers) return;
     for (const seg of autoParts) {
-      if ((prev === null || prev < seg.start) && inside(seg, time)) {
+      if (ranInto(seg, prev, time, openedHere.current)) {
         // One seek past this part and any it overlaps or nearly touches (a recap running into the intro).
         const to = landing(autoParts, seg.end);
         // Just before the end, so a part that starts later is run into, not jumped to.
@@ -103,7 +136,7 @@ export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoPa
   const [focusedSeq, setFocusedSeq] = useState<number | null>(null);
   useEffect(() => {
     const p = room.playback;
-    if (p.action !== "skip" || Date.now() - p.anchorAt > RECEIPT_SECONDS * 1000) return;
+    if (p.action !== "skip" || serverNow() - p.anchorAt > RECEIPT_SECONDS * 1000) return;
     const parts = skippedAt(autoParts, p.position);
     if (parts.length > 0) setReceipt({ parts, seq: p.seq });
   }, [room.playback.seq]); // eslint-disable-line react-hooks/exhaustive-deps
