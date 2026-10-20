@@ -68,3 +68,50 @@ describe("being in a party and watching alone at once", () => {
     expect((await t.query(api.rooms.mine, { token: "host" }))?._id).toBe(theirs);
   });
 });
+
+describe("a laptop that slept through being counted as gone", () => {
+  /** Kausthubh's laptop sleeps; Sahir keeps watching, and the sweep counts Kausthubh as gone. */
+  async function swept() {
+    const p = await party();
+    vi.setSystemTime(now + 11 * MINUTE);
+    await p.t.mutation(api.rooms.heartbeat, { token: "friend", roomId: p.roomId, watching: true });
+    await p.t.mutation(internal.rooms.sweep, {});
+    expect(await p.member(p.roomId, p.host)).toMatchObject({ left: true, swept: true });
+    return p;
+  }
+
+  test("stays out of a party left behind for another one when it wakes", async () => {
+    const { t, roomId, host, member, names } = await swept();
+    const other = await t.mutation(api.rooms.createParty, { token: "host", inviteIds: [] });
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    expect(await member(roomId, host)).toMatchObject({ left: true, swept: false });
+    expect(await names(roomId)).toEqual(["Sahir"]);
+    expect((await t.query(api.rooms.mine, { token: "host" }))?._id).toBe(other);
+  });
+
+  test("stays out after pressing Leave on another device", async () => {
+    const { t, roomId, host, member, names } = await swept();
+    await t.mutation(api.rooms.leave, { token: "host", roomId, announce: true });
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    expect(await member(roomId, host)).toMatchObject({ left: true, swept: false });
+    expect(await names(roomId)).toEqual(["Sahir"]);
+  });
+
+  test("stays out of a party that ended and was opened again", async () => {
+    const { t, roomId, host, member, names } = await swept();
+    await t.mutation(api.rooms.leave, { token: "friend", roomId });
+    await t.mutation(internal.rooms.closeIfEmpty, { roomId });
+    expect(await member(roomId, host)).toMatchObject({ left: true, swept: false });
+    // Sahir comes back within the grace period, which opens the party again.
+    await t.mutation(api.rooms.join, { token: "friend", roomId });
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    expect(await names(roomId)).toEqual(["Sahir"]);
+  });
+
+  test("still comes back to the party it was counted out of", async () => {
+    const { t, roomId, host, member, names } = await swept();
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    expect(await member(roomId, host)).toMatchObject({ left: false, swept: false });
+    expect(await names(roomId)).toEqual(["Kausthubh", "Sahir"]);
+  });
+});

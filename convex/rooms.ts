@@ -170,7 +170,8 @@ export const leave = mutation({
       .query("roomMembers")
       .withIndex("by_room", (q) => q.eq("roomId", roomId))
       .collect();
-    for (const m of members) if (m.profileId === profile._id) await ctx.db.patch(m._id, { left: true, watching: false });
+    // Leaving on purpose, so a laptop the sweep counted out doesn't bring them back when it wakes.
+    for (const m of members) if (m.profileId === profile._id) await ctx.db.patch(m._id, { left: true, watching: false, swept: false });
     if (announce) await event(ctx, roomId, profile._id, "left the party");
     const stillHere = members.filter((m) => m.profileId !== profile._id && !m.left);
     if (stillHere.length === 0) {

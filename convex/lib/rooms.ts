@@ -89,10 +89,11 @@ export async function leaveOtherParties(ctx: MutationCtx, profileId: Id<"profile
     .withIndex("by_profile", (q) => q.eq("profileId", profileId))
     .collect();
   for (const m of memberships) {
-    if (m.roomId === keep || m.left) continue;
+    // A row the sweep counted out is still one heartbeat from being back in: it needs leaving too.
+    if (m.roomId === keep || (m.left && !m.swept)) continue;
     if ((await ctx.db.get(m.roomId))?.kind !== "party") continue;
-    await ctx.db.patch(m._id, { left: true, watching: false });
-    await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId: m.roomId });
+    await ctx.db.patch(m._id, { left: true, watching: false, swept: false });
+    if (!m.left) await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId: m.roomId });
   }
 }
 
@@ -139,7 +140,8 @@ export async function closeRoom(ctx: MutationCtx, room: Doc<"rooms">) {
     .query("roomMembers")
     .withIndex("by_room", (q) => q.eq("roomId", room._id))
     .collect();
-  for (const m of members) if (!m.left) await ctx.db.patch(m._id, { left: true, watching: false });
+  // Swept rows too: a room opened again within the grace period mustn't take back a laptop that wakes later.
+  for (const m of members) if (!m.left || m.swept) await ctx.db.patch(m._id, { left: true, watching: false, swept: false });
   const invites = await ctx.db
     .query("invites")
     .withIndex("by_room", (q) => q.eq("roomId", room._id))
