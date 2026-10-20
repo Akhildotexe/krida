@@ -258,9 +258,10 @@ export const heartbeat = mutation({
     if (!member) return;
     const now = Date.now();
     if (member.left) {
-      // Pressed Leave: stay out. Counted as gone by the sweep (laptop asleep): back in, if the party's on.
+      // Pressed Leave: stay out. Counted as gone by the sweep (laptop asleep): back in, if the party's on and they
+      // weren't away longer than a party lasts (leaveOtherParties doesn't look further back).
       const room = await ctx.db.get(roomId);
-      if (!member.swept || !room || room.closedAt) return;
+      if (!member.swept || !room || room.closedAt || now - member.lastSeenAt > PARTY_TTL_MS) return;
       if (room.kind === "party") await event(ctx, roomId, profile._id, "is back");
     }
     await ctx.db.patch(member._id, {

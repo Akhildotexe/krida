@@ -108,6 +108,15 @@ describe("a laptop that slept through being counted as gone", () => {
     expect(await names(roomId)).toEqual(["Sahir"]);
   });
 
+  test("asleep for longer than a party lasts, it stays out of one that's still going", async () => {
+    const { t, roomId, host, member, names } = await swept();
+    vi.setSystemTime(now + 13 * 60 * MINUTE);
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true });
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    expect((await member(roomId, host))?.left).toBe(true);
+    expect(await names(roomId)).toEqual(["Sahir"]);
+  });
+
   test("still comes back to the party it was counted out of", async () => {
     const { t, roomId, host, member, names } = await swept();
     await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });

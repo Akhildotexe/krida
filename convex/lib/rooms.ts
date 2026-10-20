@@ -84,9 +84,11 @@ export async function upsertMember(
  * alone (on the TV, say, while the phone joins a party) carries on.
  */
 export async function leaveOtherParties(ctx: MutationCtx, profileId: Id<"profiles">, keep: Id<"rooms">) {
+  // Nothing deletes memberships, so only recent ones are read. Anyone silent for AWAY_LEAVE_MS is swept out, and a
+  // swept row silent for PARTY_TTL_MS no longer comes back (heartbeat), so older rows are out for good.
   const memberships = await ctx.db
     .query("roomMembers")
-    .withIndex("by_profile", (q) => q.eq("profileId", profileId))
+    .withIndex("by_profile", (q) => q.eq("profileId", profileId).gt("lastSeenAt", Date.now() - PARTY_TTL_MS))
     .collect();
   for (const m of memberships) {
     // A row the sweep counted out is still one heartbeat from being back in: it needs leaving too.
