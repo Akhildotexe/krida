@@ -69,6 +69,25 @@ describe("being in a party and watching alone at once", () => {
   });
 });
 
+describe("rooms to drop into", () => {
+  test("a friend's party shows however many ended rooms were active after it", async () => {
+    const { t, friend } = await friends();
+    const theirs = await t.mutation(api.rooms.createParty, { token: "friend", inviteIds: [] });
+    await t.run(async (ctx) => {
+      for (let i = 1; i <= 25; i++) {
+        const roomId = await ctx.db.insert("rooms", {
+          hostId: friend, kind: "party", status: "idle", jobId: 0, createdAt: now + i, lastActiveAt: now + i, closedAt: now + i,
+          playback: { playing: false, position: 0, anchorAt: now, seq: 0 },
+        });
+        await ctx.db.insert("roomMembers", {
+          roomId, profileId: friend, joinedAt: now, lastSeenAt: now + i, buffering: false, position: 0, left: true,
+        });
+      }
+    });
+    expect((await t.query(api.rooms.live, { token: "host" })).map((r) => r._id)).toEqual([theirs]);
+  });
+});
+
 describe("back to picking", () => {
   test("drops what was lined up after the title, so it doesn't come back as Up next on the next one", async () => {
     const { t, roomId } = await party();

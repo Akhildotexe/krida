@@ -737,14 +737,14 @@ export const live = query({
   handler: async (ctx, { token }) => {
     const me = await requireProfile(ctx, token);
     const since = Date.now() - 6 * 60 * 60 * 1000;
+    // Open rooms only: ended ones would take up the 20 and hide one that's on.
     const rooms = await ctx.db
       .query("rooms")
-      .withIndex("by_lastActive", (q) => q.gt("lastActiveAt", since))
+      .withIndex("by_open", (q) => q.eq("closedAt", undefined).gt("lastActiveAt", since))
       .order("desc")
       .take(20);
     const out = [];
     for (const room of rooms) {
-      if (room.closedAt) continue;
       const members = await ctx.db
         .query("roomMembers")
         .withIndex("by_room", (q) => q.eq("roomId", room._id))
