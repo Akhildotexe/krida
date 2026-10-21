@@ -7,9 +7,9 @@ import {
   CornersInIcon,
   CornersOutIcon,
   CropIcon,
+  FastForwardIcon,
   FilmStripIcon,
   ListNumbersIcon,
-  MagicWandIcon,
   PauseIcon,
   PictureInPictureIcon,
   PlayIcon,
@@ -246,7 +246,7 @@ export function PlayerControls(props: {
               onClick={() => setMenu(menu === "auto" ? null : "auto")}
               className={capOpen(menu === "auto")}
             >
-              <MagicWandIcon weight={menu === "auto" ? "fill" : "regular"} />
+              <FastForwardIcon weight={menu === "auto" ? "fill" : "regular"} />
             </IconButton>
             <IconButton
               label="Subtitles (C)"
