@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
+import { requireMember } from "./lib/rooms";
 
 const LIMIT = 60;
 // Reactions only matter for the moment they float over the picture, so only the newest few share
@@ -37,6 +38,7 @@ export const send = mutation({
   },
   handler: async (ctx, { token, roomId, kind, body }) => {
     const me = await requireProfile(ctx, token);
+    await requireMember(ctx, roomId, me._id);
     const text = body.trim();
     if (!text) return;
     if (text.length > 500) throw new ConvexError({ code: "INVALID", message: "Keep messages under 500 characters" });

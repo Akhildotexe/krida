@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, leaveOtherParties, maybeStart, mediaTitle, newRoom, presentMembers, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -20,6 +20,7 @@ export const create = mutation({
   },
   handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey, screen }) => {
     const profile = await requireProfile(ctx, token);
+    if (isGuest(profile)) throw guestOnly();
     const roomId = await newRoom(ctx, profile._id, "solo", media);
     await upsertMember(ctx, roomId, profile._id, true, screen);
     await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, key: sourceKey, startAt, by: profile._id });
@@ -38,6 +39,7 @@ export const createParty = mutation({
   },
   handler: async (ctx, { token, media, startAt = 0, inviteIds, screen }) => {
     const profile = await requireProfile(ctx, token);
+    if (isGuest(profile)) throw guestOnly();
     const roomId = await newRoom(ctx, profile._id, "party", media);
     await leaveOtherParties(ctx, profile._id, roomId);
     await upsertMember(ctx, roomId, profile._id, true, screen);
@@ -131,6 +133,7 @@ export const join = mutation({
     const profile = await requireProfile(ctx, token);
     const room = await ctx.db.get(roomId);
     if (!room) throw new ConvexError({ code: "NOT_FOUND", message: "This party doesn’t exist" });
+    await requireGuestRoom(ctx, profile, roomId);
     // Coming back to a room that emptied out a moment ago reopens it; an old link to a long-ended
     // party doesn't (it would pull you out of the one you're in now).
     if (room.closedAt) {
@@ -170,6 +173,7 @@ export const leave = mutation({
       .query("roomMembers")
       .withIndex("by_room", (q) => q.eq("roomId", roomId))
       .collect();
+    if (!members.some((m) => m.profileId === profile._id)) return;
     // Leaving on purpose, so a laptop the sweep counted out doesn't bring them back when it wakes.
     for (const m of members) if (m.profileId === profile._id) await ctx.db.patch(m._id, { left: true, watching: false, swept: false });
     if (announce) await event(ctx, roomId, profile._id, "left the party");
@@ -294,6 +298,7 @@ export const control = mutation({
   handler: async (ctx, { token, roomId, playing, position, action }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const now = Date.now();
     await ctx.db.patch(roomId, {
       lastActiveAt: now,
@@ -323,6 +328,7 @@ export const chooseSource = mutation({
   handler: async (ctx, { token, roomId, index, key }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await startJob(ctx, room, { index, key, startAt: currentPosition(room), by: profile._id });
   },
 });
@@ -332,6 +338,7 @@ export const retry = mutation({
   handler: async (ctx, { token, roomId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await startJob(ctx, room, { startAt: currentPosition(room), by: profile._id });
   },
 });
@@ -349,6 +356,7 @@ export const playNow = mutation({
   handler: async (ctx, { token, roomId, media, startAt = 0, sourceIndex, sourceKey }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await upsertMember(ctx, roomId, profile._id);
     await startJob(ctx, room, { media, startAt, index: sourceIndex, key: sourceKey, by: profile._id });
     if (room.kind === "party") await event(ctx, roomId, profile._id, `put on ${mediaTitle(media)}`);
@@ -361,6 +369,7 @@ export const changeMedia = mutation({
   handler: async (ctx, { token, roomId, media, startAt = 0 }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await startJob(ctx, room, { media, startAt, by: profile._id });
   },
 });
@@ -380,6 +389,7 @@ export const advance = mutation({
   handler: async (ctx, { token, roomId, fromVideoId, media, queueItemId, auto }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     if (room.media?.videoId !== fromVideoId || room.status !== "ready") return false;
     if (room.stopAfter?.videoId === fromVideoId) return false;
     if (queueItemId) await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== queueItemId) });
@@ -399,6 +409,7 @@ export const stop = mutation({
   handler: async (ctx, { token, roomId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const now = Date.now();
     await ctx.db.patch(roomId, {
       status: "idle",
@@ -432,6 +443,7 @@ export const setNext = mutation({
   handler: async (ctx, { token, roomId, media }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     if (room.next?.media.videoId === media.videoId) return;
     if (room.media?.videoId === media.videoId)
       throw new ConvexError({ code: "INVALID", message: "That’s what’s on now" });
@@ -457,8 +469,9 @@ export const setNext = mutation({
 export const clearNext = mutation({
   args: { token: v.string(), roomId: v.id("rooms") },
   handler: async (ctx, { token, roomId }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await ctx.db.patch(roomId, { next: undefined, queue: [] });
   },
 });
@@ -470,6 +483,7 @@ export const watchCredits = mutation({
   handler: async (ctx, { token, roomId, videoId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     if (room.media?.videoId !== videoId || room.credits?.videoId === videoId) return;
     await ctx.db.patch(roomId, { credits: { by: profile._id, videoId } });
   },
@@ -482,6 +496,7 @@ export const setStopAfter = mutation({
   handler: async (ctx, { token, roomId, on, videoId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     if (!room.media || room.media.videoId !== videoId || on === !!room.stopAfter) return;
     await ctx.db.patch(roomId, { stopAfter: on ? { by: profile._id, videoId: room.media.videoId } : undefined });
     await event(
@@ -501,6 +516,7 @@ export const suggest = mutation({
   handler: async (ctx, { token, roomId, media }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const list = room.suggestions ?? [];
     const existing = list.find((s) => s.media.videoId === media.videoId);
     if (existing) {
@@ -531,6 +547,7 @@ export const vote = mutation({
   handler: async (ctx, { token, roomId, suggestionId, in: isIn }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const target = (room.suggestions ?? []).find((s) => s.id === suggestionId);
     if (!target || target.inIds.includes(profile._id) === isIn) return;
     await ctx.db.patch(roomId, {
@@ -551,8 +568,9 @@ export const vote = mutation({
 export const removeSuggestion = mutation({
   args: { token: v.string(), roomId: v.id("rooms"), suggestionId: v.string() },
   handler: async (ctx, { token, roomId, suggestionId }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await ctx.db.patch(roomId, {
       suggestions: (room.suggestions ?? []).filter((s) => s.id !== suggestionId),
       ...(room.starting?.suggestionId === suggestionId ? { starting: undefined } : {}),
@@ -564,8 +582,9 @@ export const removeSuggestion = mutation({
 export const restoreSuggestion = mutation({
   args: { token: v.string(), roomId: v.id("rooms"), item: suggestionValidator, index: v.number() },
   handler: async (ctx, { token, roomId, item, index }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const list = (room.suggestions ?? []).filter((s) => s.id !== item.id);
     list.splice(Math.min(index, list.length), 0, item);
     await ctx.db.patch(roomId, { suggestions: list });
@@ -578,6 +597,7 @@ export const cancelStart = mutation({
   handler: async (ctx, { token, roomId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     if (!room.starting) return;
     const target = (room.suggestions ?? []).find((s) => s.id === room.starting!.suggestionId);
     // Cancelling means you're not in after all, or the countdown would just restart.
@@ -597,6 +617,7 @@ export const playSuggestion = mutation({
   handler: async (ctx, { token, roomId, suggestionId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const target = (room.suggestions ?? []).find((s) => s.id === suggestionId);
     if (!target) return;
     await upsertMember(ctx, roomId, profile._id);
@@ -628,6 +649,7 @@ export const requestSwitch = mutation({
   handler: async (ctx, { token, roomId, media, startAt = 0 }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const watching = room.status === "ready" || room.status === "preparing";
     const others = (await presentMembers(ctx, roomId)).filter((m) => m.profileId !== profile._id);
     if (!watching || others.length === 0 || room.kind !== "party") {
@@ -648,6 +670,7 @@ export const answerSwitch = mutation({
   handler: async (ctx, { token, roomId, requestId, accept }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const request = room.switchRequest;
     if (!request || request.id !== requestId || request.declinedBy) return "gone" as const;
     if (Date.now() - request.createdAt > SWITCH_TTL_MS) return "expired" as const;
@@ -667,8 +690,9 @@ export const answerSwitch = mutation({
 export const cancelSwitch = mutation({
   args: { token: v.string(), roomId: v.id("rooms") },
   handler: async (ctx, { token, roomId }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     await ctx.db.patch(roomId, { switchRequest: undefined });
   },
 });
@@ -736,6 +760,7 @@ export const live = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const me = await requireProfile(ctx, token);
+    if (isGuest(me)) return [];
     const since = Date.now() - 6 * 60 * 60 * 1000;
     // Open rooms only: ended ones would take up the 20 and hide one that's on.
     const rooms = await ctx.db
@@ -836,6 +861,7 @@ export const queueAdd = mutation({
   handler: async (ctx, { token, roomId, media }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const queue = room.queue ?? [];
     if (queue.some((q) => q.media.videoId === media.videoId)) return false;
     if (queue.length >= QUEUE_LIMIT) throw new ConvexError({ code: "INVALID", message: "Up next is full" });
@@ -855,8 +881,9 @@ export const queueAdd = mutation({
 export const queueRemove = mutation({
   args: { token: v.string(), roomId: v.id("rooms"), itemId: v.string() },
   handler: async (ctx, { token, roomId, itemId }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const queue = (room.queue ?? []).filter((q) => q.id !== itemId);
     await ctx.db.patch(roomId, { queue, next: queue[0] });
   },
@@ -870,8 +897,9 @@ export const queueRestore = mutation({
     index: v.number(),
   },
   handler: async (ctx, { token, roomId, item, index }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const queue = (room.queue ?? []).filter((q) => q.id !== item.id);
     queue.splice(Math.min(index, queue.length), 0, item);
     await ctx.db.patch(roomId, { queue, next: queue[0] });
@@ -881,8 +909,9 @@ export const queueRestore = mutation({
 export const queueMove = mutation({
   args: { token: v.string(), roomId: v.id("rooms"), itemId: v.string(), to: v.number() },
   handler: async (ctx, { token, roomId, itemId, to }) => {
-    await requireProfile(ctx, token);
+    const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const queue = [...(room.queue ?? [])];
     const from = queue.findIndex((q) => q.id === itemId);
     if (from === -1) return;
@@ -897,6 +926,7 @@ export const queuePlay = mutation({
   handler: async (ctx, { token, roomId, itemId }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
+    await requireMember(ctx, roomId, profile._id);
     const item = (room.queue ?? []).find((q) => q.id === itemId);
     if (!item) return;
     await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== itemId) });

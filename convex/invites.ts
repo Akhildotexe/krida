@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { publicProfile, requireProfile } from "./lib/auth";
+import { requireMember } from "./lib/rooms";
 
 /** An invite that goes unanswered this long expires: the inviter can send another. */
 export const INVITE_TTL_MS = 10 * 60 * 1000;
@@ -13,6 +14,7 @@ export const send = mutation({
     if (toId === me._id) throw new ConvexError({ code: "INVALID", message: "You're already here" });
     const room = await ctx.db.get(roomId);
     if (!room || room.closedAt) throw new ConvexError({ code: "NOT_FOUND", message: "This room has ended" });
+    await requireMember(ctx, roomId, me._id);
     // One live invite per person: a newer one replaces older ones.
     const pending = await ctx.db
       .query("invites")

@@ -69,6 +69,79 @@ describe("being in a party and watching alone at once", () => {
   });
 });
 
+describe("who can act on a room", () => {
+  test("someone who never joined can't play, stop, chat, invite or suggest in it", async () => {
+    const { t, roomId, profile, friend } = await party();
+    await profile("Stranger", "stranger");
+    const token = "stranger";
+    const attempts = [
+      () => t.mutation(api.rooms.control, { token, roomId, playing: false, position: 10, action: "pause" }),
+      () => t.mutation(api.rooms.stop, { token, roomId }),
+      () => t.mutation(api.rooms.playNow, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.requestSwitch, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.suggest, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.setNext, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.queueAdd, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.cancelSwitch, { token, roomId }),
+      () => t.mutation(api.messages.send, { token, roomId, kind: "chat", body: "hi" }),
+      () => t.mutation(api.invites.send, { token, roomId, toId: friend }),
+    ];
+    for (const attempt of attempts) await expect(attempt()).rejects.toThrow(/not in this party/);
+    // Nothing they tried got through, and they never became a member.
+    const r = await t.query(api.rooms.get, { token: "host", roomId });
+    expect(r?.media).toBeUndefined();
+    expect(r?.members.map((m) => m.name).sort()).toEqual(["Kausthubh", "Sahir"]);
+    expect((await t.query(api.messages.list, { token: "host", roomId })).map((m) => m.body)).toEqual(["started the party", "joined"]);
+  });
+
+  test("someone the sweep counted out can still pause before their heartbeat puts them back", async () => {
+    const { t, roomId, host, member } = await party();
+    await t.run((ctx) => ctx.db.patch(roomId, { status: "ready", media: dune }));
+    const row = (await member(roomId, host))!;
+    await t.run((ctx) => ctx.db.patch(row._id, { left: true, swept: true }));
+    await t.mutation(api.rooms.control, { token: "host", roomId, playing: false, position: 42, action: "pause" });
+    expect((await t.query(api.rooms.get, { token: "friend", roomId }))?.playback).toMatchObject({ playing: false, position: 42, by: host });
+  });
+
+  test("leaving a room you were never in does nothing", async () => {
+    const { t, roomId, profile } = await party();
+    await profile("Stranger", "stranger");
+    await t.mutation(api.rooms.leave, { token: "stranger", roomId, announce: true });
+    const events = (await t.query(api.messages.list, { token: "host", roomId })).map((m) => m.body);
+    expect(events).toEqual(["started the party", "joined"]);
+  });
+});
+
+describe("a guest from a one-use link", () => {
+  async function guest() {
+    const p = await party();
+    const { code } = await p.t.mutation(api.profiles.inviteTemporary, { token: "host", roomId: p.roomId, name: "Guest" });
+    const { token } = await p.t.mutation(api.profiles.joinTemporary, { code });
+    return { ...p, token };
+  }
+
+  test("joins and chats in the party they were invited to", async () => {
+    const { t, roomId, token, names } = await guest();
+    await t.mutation(api.rooms.join, { token, roomId });
+    await t.mutation(api.rooms.heartbeat, { token, roomId, watching: true });
+    await t.mutation(api.messages.send, { token, roomId, kind: "chat", body: "Hello" });
+    await t.mutation(api.rooms.suggest, { token, roomId, media: dune });
+    expect(await names(roomId)).toEqual(["Guest", "Kausthubh", "Sahir"]);
+    expect((await t.query(api.messages.list, { token, roomId })).filter((m) => m.kind === "chat").map((m) => m.body)).toEqual(["Hello"]);
+  });
+
+  test("can't see, join or start other rooms", async () => {
+    const { t, token } = await guest();
+    const other = await t.mutation(api.rooms.create, { token: "friend", media: dune });
+    expect((await t.query(api.rooms.live, { token: "host" })).map((r) => r._id)).toEqual([other]);
+    expect(await t.query(api.rooms.live, { token })).toEqual([]);
+    await expect(t.mutation(api.rooms.join, { token, roomId: other })).rejects.toThrow(/party they were invited to/);
+    await expect(t.mutation(api.rooms.create, { token, media: dune })).rejects.toThrow(/party they were invited to/);
+    await expect(t.mutation(api.rooms.createParty, { token, inviteIds: [] })).rejects.toThrow(/party they were invited to/);
+    expect((await t.query(api.rooms.get, { token: "friend", roomId: other }))?.members.map((m) => m.name)).toEqual(["Sahir"]);
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();

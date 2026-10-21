@@ -39,6 +39,37 @@ export async function getRoomOrThrow(ctx: MutationCtx, roomId: Id<"rooms">) {
   return room;
 }
 
+/**
+ * Acting on a room takes having joined it. Any row counts, left or swept: a laptop waking may send a pause before
+ * its heartbeat puts it back.
+ */
+export async function requireMember(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id<"profiles">) {
+  const member = await ctx.db
+    .query("roomMembers")
+    .withIndex("by_room_profile", (q) => q.eq("roomId", roomId).eq("profileId", profileId))
+    .first();
+  if (!member) throw new ConvexError({ code: "FORBIDDEN", message: "You're not in this party" });
+  return member;
+}
+
+/** A guest from a one-use link (a temporary profile) watches only in the party they were invited to. */
+export function isGuest(profile: Doc<"profiles">) {
+  return profile.expiresAt !== undefined;
+}
+
+export function guestOnly() {
+  return new ConvexError({ code: "FORBIDDEN", message: "Guests can only watch in the party they were invited to" });
+}
+
+export async function requireGuestRoom(ctx: MutationCtx, profile: Doc<"profiles">, roomId: Id<"rooms">) {
+  if (!isGuest(profile)) return;
+  const invites = await ctx.db
+    .query("temporaryInvites")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  if (!invites.some((i) => i.profileId === profile._id)) throw guestOnly();
+}
+
 /** Where playback is right now, from the room's last anchor. */
 export function currentPosition(room: Doc<"rooms">, now = Date.now()) {
   const p = room.playback;
