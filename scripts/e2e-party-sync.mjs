@@ -86,6 +86,36 @@ try {
   sa = await state(a);
   sb = await state(b);
   check("still in step after resuming", !!sa && !!sb && !sa.paused && !sb.paused && Math.abs(sa.t - sb.t) < DRIFT_S, JSON.stringify({ A: sa, B: sb }));
+
+  // B's connection crawls: every segment takes 7 seconds. A seeks somewhere B hasn't loaded, so B stalls there. The
+  // party holds for B, A's picture stops with it, and both carry on together once B has loaded.
+  const STALL_MS = 7000;
+  // Reloaded, B has only what's ahead of where the party is.
+  await b.reload({ waitUntil: "domcontentloaded" });
+  check("B plays again after a reload", await playing(b));
+  await b.route(/seg\d+\.ts/, async (route) => {
+    await new Promise((r) => setTimeout(r, STALL_MS));
+    await route.continue().catch(() => {});
+  });
+  const loaded = await b.evaluate(() => { const v = document.querySelector("video"); return [...Array(v.buffered.length).keys()].map((i) => [v.buffered.start(i), v.buffered.end(i)]); });
+  // Past the intro (seeking into it is fine, but a skip would muddle the check) and short of the end.
+  const target = [14, 20, 26, 32, 38, 44].find((t) => !loaded.some(([s, e]) => t >= s - 1 && t <= e + 1));
+  check("there's a spot B hasn't loaded", target !== undefined, JSON.stringify(loaded));
+  await a.mouse.move(640, 380);
+  const seekBar = await a.getByRole("slider", { name: "Seek" }).boundingBox();
+  await a.mouse.click(seekBar.x + (seekBar.width * target) / duration, seekBar.y + seekBar.height / 2);
+  await a.mouse.move(640, 200);
+  const waitingPill = a.getByText(`Waiting for ${pb.name} to catch up`);
+  check("A is told the party is waiting for B", await waitingPill.waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await a.waitForTimeout(1000);
+  const held = await state(a);
+  await a.screenshot({ path: `${out}/waiting-a.png` });
+  check("A's picture stops while the party waits for B", !!held && held.paused, JSON.stringify(held));
+  check("A and B both play again once B has loaded", (await playing(a)) && (await playing(b)));
+  await a.waitForTimeout(2000);
+  sa = await state(a);
+  sb = await state(b);
+  check("in step after the hold, without B jumping ahead", !!sa && !!sb && Math.abs(sa.t - sb.t) < DRIFT_S && sb.t < target + 6, JSON.stringify({ target, A: sa, B: sb }));
 } finally {
   finish();
   await browser.close();
