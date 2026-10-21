@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -148,10 +148,11 @@ export const join = mutation({
       .first();
     const isNew = !existing || existing.left;
     await upsertMember(ctx, roomId, profile._id);
-    // Someone dropping into a solo room turns it into a party.
+    // Someone dropping into a solo room turns it into a party, until the host is alone in it again.
     const kind = room.kind === "party" || profile._id !== room.hostId ? "party" : "solo";
     if (kind === "party") await leaveOtherParties(ctx, profile._id, roomId);
-    await ctx.db.patch(roomId, { kind, lastActiveAt: Date.now() });
+    const startedSolo = room.kind !== "party" && kind === "party";
+    await ctx.db.patch(roomId, { kind, lastActiveAt: Date.now(), ...(startedSolo ? { startedSolo } : {}) });
     if (isNew && profile._id !== room.hostId) await event(ctx, roomId, profile._id, "joined");
     const invites = await ctx.db
       .query("invites")
@@ -179,6 +180,7 @@ export const leave = mutation({
     if (announce) await event(ctx, roomId, profile._id, "left the party");
     const stillHere = members.filter((m) => m.profileId !== profile._id && !m.left);
     if (room.hostId === profile._id) await passHost(ctx, roomId, stillHere);
+    if (room.startedSolo) await backToSoloIfAlone(ctx, roomId, stillHere);
     if (stillHere.length === 0) {
       // A refresh or a quick back-and-forth shouldn't end the room; close it only if nobody returns.
       await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId });
@@ -243,6 +245,7 @@ export const sweep = internalMutation({
       }
       const stillHere = members.filter((m) => !m.left && now - m.lastSeenAt <= AWAY_LEAVE_MS);
       if (!stillHere.some((m) => m.profileId === room.hostId)) await passHost(ctx, room._id, stillHere);
+      if (room.startedSolo) await backToSoloIfAlone(ctx, room._id, stillHere);
     }
     // Rooms still open: come back. None: nothing runs until the next one opens.
     if (rooms.some((r) => !(now - r.lastActiveAt > IDLE_CLOSE_MS))) await bookSweep(ctx);

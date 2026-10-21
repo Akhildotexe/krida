@@ -255,6 +255,45 @@ describe("the host leaving", () => {
   });
 });
 
+describe("a friend peeking into a movie watched alone", () => {
+  async function peeked() {
+    const f = await friends();
+    const roomId = await f.t.mutation(api.rooms.create, { token: "host", media: dune });
+    await f.t.mutation(api.rooms.join, { token: "friend", roomId });
+    expect((await f.room(roomId))?.kind).toBe("party");
+    return { ...f, roomId };
+  }
+
+  test("turns it back into watching alone once they leave", async () => {
+    const { t, roomId, room } = await peeked();
+    await t.mutation(api.rooms.leave, { token: "friend", roomId, announce: true });
+    expect((await room(roomId))?.kind).toBe("solo");
+    expect(await t.query(api.rooms.mine, { token: "host" })).toBeNull();
+  });
+
+  test("turns it back once the sweep counts them as gone", async () => {
+    const { t, roomId, room } = await peeked();
+    vi.setSystemTime(now + 11 * MINUTE);
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    await t.mutation(internal.rooms.sweep, {});
+    expect((await room(roomId))?.kind).toBe("solo");
+  });
+
+  test("stays a party while someone else is invited", async () => {
+    const { t, roomId, room, profile } = await peeked();
+    const third = await profile("Ananya", "third");
+    await t.mutation(api.invites.send, { token: "host", roomId, toId: third });
+    await t.mutation(api.rooms.leave, { token: "friend", roomId });
+    expect((await room(roomId))?.kind).toBe("party");
+  });
+
+  test("a party started as one stays a party when the friend leaves", async () => {
+    const { t, roomId, room } = await party();
+    await t.mutation(api.rooms.leave, { token: "friend", roomId });
+    expect((await room(roomId))?.kind).toBe("party");
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();

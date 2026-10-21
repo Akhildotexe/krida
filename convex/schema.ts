@@ -519,6 +519,8 @@ export default defineSchema({
     hostId: v.id("profiles"),
     // "solo": someone pressed Play. "party": a shared space that outlives any one title.
     kind: v.optional(v.union(v.literal("solo"), v.literal("party"))),
+    // A solo room a friend dropped into: it goes back to solo once the host is alone in it again.
+    startedSolo: v.optional(v.boolean()),
     // Empty while a party is still picking what to watch.
     media: v.optional(mediaValidator),
     // Legacy multi-item Up next. Replaced by `next`; kept so older rooms still validate.

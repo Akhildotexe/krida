@@ -144,6 +144,22 @@ export async function passHost(ctx: MutationCtx, roomId: Id<"rooms">, remaining:
   }
 }
 
+/**
+ * A friend dropped into a solo room and has gone again: with only the host left and nobody invited, it's watching
+ * alone again, so it no longer shows as a party or outlives the host walking away.
+ */
+export async function backToSoloIfAlone(ctx: MutationCtx, roomId: Id<"rooms">, stillHere: Doc<"roomMembers">[]) {
+  const room = await ctx.db.get(roomId);
+  if (!room?.startedSolo || room.kind !== "party") return;
+  if (stillHere.length !== 1 || stillHere[0].profileId !== room.hostId) return;
+  const invites = await ctx.db
+    .query("invites")
+    .withIndex("by_room", (q) => q.eq("roomId", roomId))
+    .collect();
+  if (invites.some((i) => i.status === "pending")) return;
+  await ctx.db.patch(roomId, { kind: "solo" });
+}
+
 export async function event(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id<"profiles">, body: string) {
   await ctx.db.insert("messages", { roomId, profileId, kind: "event", body, createdAt: Date.now() });
 }
