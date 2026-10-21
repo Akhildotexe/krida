@@ -13,7 +13,7 @@ import { art, getMeta, useAsync, type Meta } from "../../data/cinemeta";
 import { useAnimeFill } from "./animeFill";
 import { episodeLabel, timeLeft } from "../../ui/format";
 import { mediaFor, playTarget, usePlay, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter, type Media, SourcesSheet } from "../play";
-import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom, ONLINE_MS, useServerNow } from "../party";
+import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom, ONLINE_MS, useServerNow, names } from "../party";
 import { parseRating, publicScores } from "../../ui/scoreValues";
 import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
@@ -178,10 +178,10 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
     ? null
     : !picking
       ? partyNames.length
-        ? `You’re in a party with ${partyNames.join(" and ")}. Play puts this on for everyone.`
+        ? `You’re in a party with ${names(partyNames)}. Play puts this on for everyone.`
         : "You’re in a party. Play puts this on there."
       : pickingWith.length
-        ? `Picking with ${pickingWith.join(" and ")}. Suggest puts it on the table, and it starts when you’re ${pickingWith.length > 1 ? "all" : "both"} in.`
+        ? `Picking with ${names(pickingWith)}. Suggest puts it on the table, and it starts when you’re ${pickingWith.length > 1 ? "all" : "both"} in.`
         : "You’re in a party. Suggest this for when they get here, or play it now.";
   const playButton = (primary = true, label = playLabel, before?: () => void) => (
     <Button
