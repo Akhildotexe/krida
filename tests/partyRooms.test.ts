@@ -214,6 +214,47 @@ describe("invites", () => {
   });
 });
 
+describe("the host leaving", () => {
+  /** Kausthubh's party with a guest who arrived first, then Sahir a minute later. */
+  async function withGuest() {
+    const f = await friends();
+    const roomId = await f.t.mutation(api.rooms.createParty, { token: "host", inviteIds: [f.friend] });
+    const { code } = await f.t.mutation(api.profiles.inviteTemporary, { token: "host", roomId, name: "Guest" });
+    await f.t.mutation(api.profiles.joinTemporary, { code });
+    vi.setSystemTime(now + MINUTE);
+    await f.t.mutation(api.rooms.join, { token: "friend", roomId });
+    return { ...f, roomId };
+  }
+
+  test("hands the party to the friend who joined first, not a guest", async () => {
+    const { t, roomId, friend } = await withGuest();
+    await t.mutation(api.rooms.leave, { token: "host", roomId, announce: true });
+    expect((await t.query(api.rooms.get, { token: "friend", roomId }))?.hostId).toBe(friend);
+    // Hosting is what lets them add a guest.
+    expect((await t.mutation(api.profiles.inviteTemporary, { token: "friend", roomId, name: "Another" })).code).toHaveLength(64);
+  });
+
+  test("hands it on when the sweep counts the host as gone", async () => {
+    const { t, roomId, friend } = await withGuest();
+    vi.setSystemTime(now + 11 * MINUTE);
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true });
+    const guest = (await t.query(api.rooms.get, { token: "friend", roomId }))!.members.find((m) => m.temporary)!;
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("roomMembers").withIndex("by_room_profile", (q) => q.eq("roomId", roomId).eq("profileId", guest._id)).first();
+      await ctx.db.patch(row!._id, { lastSeenAt: now + 11 * MINUTE });
+    });
+    await t.mutation(internal.rooms.sweep, {});
+    expect((await t.query(api.rooms.get, { token: "friend", roomId }))?.hostId).toBe(friend);
+  });
+
+  test("keeps the host when only guests are left", async () => {
+    const { t, roomId, host } = await withGuest();
+    await t.mutation(api.rooms.leave, { token: "friend", roomId });
+    await t.mutation(api.rooms.leave, { token: "host", roomId });
+    expect((await t.run((ctx) => ctx.db.get(roomId)))?.hostId).toBe(host);
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();

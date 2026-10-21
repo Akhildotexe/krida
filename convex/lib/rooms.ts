@@ -130,6 +130,20 @@ export async function leaveOtherParties(ctx: MutationCtx, profileId: Id<"profile
   }
 }
 
+/**
+ * The host is gone: the permanent profile who joined first among those still here hosts now, so someone can still
+ * add guests. A guest never hosts; with only guests left, nothing changes.
+ */
+export async function passHost(ctx: MutationCtx, roomId: Id<"rooms">, remaining: Doc<"roomMembers">[]) {
+  for (const m of [...remaining].sort((a, b) => a.joinedAt - b.joinedAt)) {
+    const profile = await ctx.db.get(m.profileId);
+    if (profile && !isGuest(profile)) {
+      await ctx.db.patch(roomId, { hostId: profile._id });
+      return;
+    }
+  }
+}
+
 export async function event(ctx: MutationCtx, roomId: Id<"rooms">, profileId: Id<"profiles">, body: string) {
   await ctx.db.insert("messages", { roomId, profileId, kind: "event", body, createdAt: Date.now() });
 }

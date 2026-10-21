@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -178,6 +178,7 @@ export const leave = mutation({
     for (const m of members) if (m.profileId === profile._id) await ctx.db.patch(m._id, { left: true, watching: false, swept: false });
     if (announce) await event(ctx, roomId, profile._id, "left the party");
     const stillHere = members.filter((m) => m.profileId !== profile._id && !m.left);
+    if (room.hostId === profile._id) await passHost(ctx, roomId, stillHere);
     if (stillHere.length === 0) {
       // A refresh or a quick back-and-forth shouldn't end the room; close it only if nobody returns.
       await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId });
@@ -236,7 +237,12 @@ export const sweep = internalMutation({
           if (room.kind === "party") await event(ctx, room._id, m.profileId, "left the party");
         }
       }
-      if (now - room.lastActiveAt > IDLE_CLOSE_MS) await closeRoom(ctx, room);
+      if (now - room.lastActiveAt > IDLE_CLOSE_MS) {
+        await closeRoom(ctx, room);
+        continue;
+      }
+      const stillHere = members.filter((m) => !m.left && now - m.lastSeenAt <= AWAY_LEAVE_MS);
+      if (!stillHere.some((m) => m.profileId === room.hostId)) await passHost(ctx, room._id, stillHere);
     }
     // Rooms still open: come back. None: nothing runs until the next one opens.
     if (rooms.some((r) => !(now - r.lastActiveAt > IDLE_CLOSE_MS))) await bookSweep(ctx);
