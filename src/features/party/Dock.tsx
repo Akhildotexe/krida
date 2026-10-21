@@ -48,7 +48,7 @@ function DockFor({ room }: { room: RoomData }) {
   // lastSeenAt is the server's time; a device clock 20 s off would show everyone as away.
   const now = useServerNow(5000);
   const online = room.members.filter((m) => m.isMe || now - m.lastSeenAt < ONLINE_MS);
-  const arrival = useJoinMoments(online);
+  const arrival = useJoinMoments(room.members);
   useEventToasts(room, open);
   // The header pill and the Party tab show the count; the blip plays from here, once.
   useUnread(room._id, open, true);

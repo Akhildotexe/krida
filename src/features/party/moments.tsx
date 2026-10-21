@@ -7,25 +7,22 @@ import { useAuthed } from "../../data/session";
 import { playJoin } from "../../ui/sound";
 import { cx } from "../../ui/ui";
 import { serverNow, type Member, type RoomData } from "./shared";
+import { arrivals } from "./presence";
 
-/** Someone landing in your party is the rare moment that earns a sound and a little ceremony. */
-export function useJoinMoments(online: Member[]) {
+/**
+ * Someone landing in your party is the rare moment that earns a sound and a little ceremony. It reads the
+ * room's members, not who's online: a friend whose phone was locked for a minute hasn't just arrived.
+ */
+export function useJoinMoments(members: Member[]) {
   const seen = useRef<Set<string> | null>(null);
   const [arrival, setArrival] = useState<string | null>(null);
   useEffect(() => {
-    const ids = new Set(online.filter((m) => !m.isMe).map((m) => m._id as string));
-    if (seen.current === null) {
-      seen.current = ids;
-      return;
+    for (const name of arrivals(seen.current, members)) {
+      setArrival(name);
+      playJoin();
     }
-    for (const m of online) {
-      if (!m.isMe && !seen.current.has(m._id)) {
-        setArrival(m.name);
-        playJoin();
-      }
-    }
-    seen.current = ids;
-  }, [online]);
+    seen.current = new Set(members.map((m) => m._id as string));
+  }, [members]);
   useEffect(() => {
     if (!arrival) return;
     const t = setTimeout(() => setArrival(null), 4000);

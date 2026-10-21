@@ -1,8 +1,18 @@
 export type PresenceStatus = "here" | "watching" | "browsing" | "buffering" | "away";
 export type Presence = { id: string; name: string; isMe: boolean; status: PresenceStatus };
 
-function names(list: string[]) {
+/** Names as a sentence says them: "Sahir", "Sahir and Ana", "Sahir, Ana and Guest". */
+export function names(list: string[]) {
   return list.length <= 2 ? list.join(" and ") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+
+/**
+ * Who joined since the last member list, by name. Members who left are already gone from the list, so
+ * someone coming back arrives again; a heartbeat that lapsed (a locked phone, a background tab) doesn't
+ * change the list. The first list is who was already here.
+ */
+export function arrivals(before: ReadonlySet<string> | null, members: { _id: string; name: string; isMe: boolean }[]) {
+  return before === null ? [] : members.filter((m) => !m.isMe && !before.has(m._id)).map((m) => m.name);
 }
 
 /** Who's in the party and what they're doing, as one line: "You and Sahir are watching". */

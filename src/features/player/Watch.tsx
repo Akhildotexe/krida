@@ -116,7 +116,7 @@ function Room({ room }: { room: RoomData }) {
   }, []);
 
   const online = room.members.filter((m) => m.isMe || now - m.lastSeenAt < ONLINE_MS);
-  const arrival = useJoinMoments(online);
+  const arrival = useJoinMoments(room.members);
   useEventToasts(room, partyOpen);
   useReactionSounds(room._id);
 
