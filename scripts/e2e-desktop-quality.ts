@@ -171,6 +171,21 @@ try {
     ffmpeg(["-init_hw_device", "vulkan", "-ss", tApp.toFixed(3), "-i", link, "-vf", `libplacebo=w=${W}:h=${H}:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:tonemapping=auto:apply_dolbyvision=1:format=yuv420p`, "-frames:v", "1", reference]);
     const score = ssim(appPicture, reference);
     check(`${label}: the app's frame matches the original`, score >= 0.9, `SSIM ${score.toFixed(3)} at ${tApp.toFixed(2)} s`);
+    // The timeline's picture: the whole frame, as wide as the film. WebView2 once called only the top-left 1280x720 of
+    // a 4K HEVC keyframe the picture, so the card showed that corner blown up at 16:9.
+    const seek = (await a.getByRole("slider", { name: "Seek" }).boundingBox())!;
+    await a.mouse.move(seek.x + seek.width / 2 - 5, seek.y + seek.height / 2);
+    await a.mouse.move(seek.x + seek.width / 2, seek.y + seek.height / 2);
+    const card = await a
+      .waitForFunction(() => {
+        const c = document.querySelector<HTMLCanvasElement>("canvas[aria-hidden]:not(.hidden)");
+        return c && { w: c.width, h: c.height, png: c.toDataURL("image/png").split(",")[1] };
+      }, null, { timeout: 60_000 })
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+    if (card) writeFileSync(resolve(out, `${option.index}-timeline-card.png`), Buffer.from(card.png, "base64"));
+    check(`${label}: the timeline's picture is the whole frame`, !!card && Math.abs(card.w / card.h - aspect) < 0.05, card ? `${card.w}x${card.h}, film ${aspect.toFixed(2)}:1` : "no picture");
+    await a.mouse.move(640, 300);
 
     // ----- with someone on the web: what each side shows at the same moment, side by side
     const party = await client.mutation(makeFunctionReference<"mutation">("rooms:createParty"), { token: tokenA, inviteIds: [idB], screen: "hdr" });

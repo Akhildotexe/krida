@@ -11,6 +11,9 @@ export type Keyframe = {
   data: Uint8Array;
   /** The configuration record (hvcC or avcC) for frames whose NAL units are length-prefixed; none for Annex B. */
   description?: Uint8Array;
+  /** The picture's size, when the file says. */
+  width?: number;
+  height?: number;
 };
 
 /**
@@ -214,7 +217,9 @@ export async function decodeKeyframe(frame: Keyframe, width: number): Promise<Im
   });
   try {
     // Without a description the data is Annex B, with its parameter sets in band.
-    decoder.configure({ codec: frame.codec, description: frame.description, optimizeForLatency: true });
+    // Krida for Windows' WebView2, told no size, decodes a 4K HEVC frame whole but says only its top-left 1280x720 is
+    // the picture, so the card showed that corner blown up. Told the size, it says all of it.
+    decoder.configure({ codec: frame.codec, description: frame.description, codedWidth: frame.width, codedHeight: frame.height, optimizeForLatency: true });
     decoder.decode(new EncodedVideoChunk({ type: "key", timestamp: 0, data: frame.data }));
     await decoder.flush();
   } catch (error) {

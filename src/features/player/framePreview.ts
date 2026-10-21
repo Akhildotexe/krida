@@ -525,7 +525,9 @@ async function fileSource(size: number): Promise<Source | null> {
         }
         throw error;
       }
-      return decodeKeyframe({ codec, description, data }, WIDTH);
+      // A file that doesn't say its size has 0 here, which the decoder refuses.
+      const sized = index.width > 0 && index.height > 0;
+      return decodeKeyframe({ codec, description, data, ...(sized && { width: index.width, height: index.height }) }, WIDTH);
     },
   };
   return source;
