@@ -29,6 +29,7 @@ import { Avatar, cx, IconButton } from "../../ui/ui";
 import { serverNow, type RoomData } from "./shared";
 import { buildTimeline, timeLabel, type Activity, type ActivityKind, type TimelineItem } from "./timeline";
 import { ReactionPicker } from "./soundboard";
+import { markSeen, seenAt } from "./unread";
 
 // ---------------------------------------------------------------------------------------------
 // Small shared pieces
@@ -41,10 +42,12 @@ export function useUnread(roomId: Id<"rooms"> | undefined, open: boolean, sound 
   const { token, me } = useAuthed();
   const messages = useQuery(api.messages.list, roomId ? { token, roomId } : "skip");
   // On the server's clock, as createdAt is: on a slow device clock the dot would stay on.
-  const [seenAt, setSeenAt] = useState(serverNow);
+  const [since, setSince] = useState(() => (roomId ? seenAt(roomId, serverNow()) : 0));
   useEffect(() => {
-    if (open) setSeenAt(serverNow());
-  }, [open, messages]);
+    if (!roomId) return;
+    if (open) markSeen(roomId, serverNow());
+    setSince(seenAt(roomId, serverNow()));
+  }, [roomId, open, messages]);
   const heard = useRef<number | null>(null);
   useEffect(() => {
     if (!messages || !sound) return;
@@ -52,7 +55,7 @@ export function useUnread(roomId: Id<"rooms"> | undefined, open: boolean, sound 
     if (heard.current !== null && latest > heard.current && !open) playMessage();
     heard.current = latest;
   }, [messages, me._id, open, sound]);
-  return (messages ?? []).filter((m) => m.kind === "chat" && m.profileId !== me._id && m.createdAt > seenAt).length;
+  return (messages ?? []).filter((m) => m.kind === "chat" && m.profileId !== me._id && m.createdAt > since).length;
 }
 
 /** Chat over the picture is a preference: some people want the picture alone. */
