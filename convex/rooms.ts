@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -184,8 +184,8 @@ export const leave = mutation({
     if (stillHere.length === 0) {
       // A refresh or a quick back-and-forth shouldn't end the room; close it only if nobody returns.
       await ctx.scheduler.runAfter(CLOSE_GRACE_MS, internal.rooms.closeIfEmpty, { roomId });
-    } else if (room.playback.playing) {
-      // Freeze the shared clock where it is, so nobody's position jumps when one person leaves.
+    } else if (room.playback.playing && !(await pauseIfNobodyWatching(ctx, room, profile._id, Date.now()))) {
+      // Re-anchor the shared clock where it is, so nobody's position jumps when one person leaves.
       await ctx.db.patch(roomId, {
         playback: { ...room.playback, position: currentPosition(room), anchorAt: Date.now() },
       });
@@ -292,6 +292,11 @@ export const heartbeat = mutation({
       if (room && !room.closedAt && now - room.lastActiveAt > 60_000) await ctx.db.patch(roomId, { lastActiveAt: now });
       // Someone arriving in the lobby may be the last "in" a suggestion was waiting for.
       if (room && room.status === "idle" && !room.starting && (room.suggestions ?? []).length > 0) await maybeStart(ctx, roomId);
+    } else if (!member.left && member.watching === false) {
+      // A second beat in a row from outside the player: one alone could be a phone browsing while the same profile
+      // watches on the TV, whose beats in between say watching. Nobody else in the player stops the clock.
+      const room = await ctx.db.get(roomId);
+      if (room && !room.closedAt) await pauseIfNobodyWatching(ctx, room, profile._id, member.lastSeenAt);
     }
   },
 });

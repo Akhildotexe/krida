@@ -175,6 +175,23 @@ export async function presentMembers(ctx: MutationCtx, roomId: Id<"rooms">) {
 }
 
 /**
+ * Nobody but `by` is in the player: stop the shared clock, so whoever comes back carries on from where it was left
+ * instead of minutes later. `since` is when `by` stopped watching, at most the presence window ago. Returns whether
+ * it stopped.
+ */
+export async function pauseIfNobodyWatching(ctx: MutationCtx, room: Doc<"rooms">, by: Id<"profiles">, since: number) {
+  if (!room.playback.playing) return false;
+  const others = (await presentMembers(ctx, room._id)).filter((m) => m.profileId !== by);
+  if (others.length > 0) return false;
+  const now = Date.now();
+  const at = Math.max(since, room.playback.anchorAt, now - PRESENT_MS);
+  await ctx.db.patch(room._id, {
+    playback: { playing: false, position: currentPosition(room, at), anchorAt: now, seq: room.playback.seq + 1, action: "pause", by },
+  });
+  return true;
+}
+
+/**
  * The screen to pick a stream for: SDR if anyone here, or whoever asked, is on one. An SDR picture looks right on
  * an HDR screen; an HDR one comes out dark on SDR. Unknown when nobody has said (older tabs).
  */

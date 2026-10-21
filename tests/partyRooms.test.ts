@@ -294,6 +294,69 @@ describe("a friend peeking into a movie watched alone", () => {
   });
 });
 
+describe("the shared clock when nobody is in the player", () => {
+  const SECOND = 1000;
+  /** Dune playing from 100 s, both in the player. */
+  async function playing() {
+    const p = await party();
+    await p.t.mutation(api.rooms.playNow, { token: "host", roomId: p.roomId, media: dune });
+    await p.t.run(async (ctx) => {
+      const room = (await ctx.db.get(p.roomId))!;
+      await ctx.db.patch(p.roomId, { status: "ready", playback: { ...room.playback, playing: true, position: 100, anchorAt: now } });
+    });
+    await p.t.mutation(api.rooms.heartbeat, { token: "host", roomId: p.roomId, watching: true });
+    await p.t.mutation(api.rooms.heartbeat, { token: "friend", roomId: p.roomId, watching: true });
+    const seq = (await p.room(p.roomId))!.playback.seq;
+    const at = (ms: number, token: string, watching: boolean) => {
+      vi.setSystemTime(now + ms);
+      return p.t.mutation(api.rooms.heartbeat, { token, roomId: p.roomId, watching });
+    };
+    return { ...p, seq, at };
+  }
+
+  test("stops where it was once everyone has backed out to browse", async () => {
+    const { roomId, room, host, seq, at } = await playing();
+    await at(10 * SECOND, "host", false);
+    await at(12 * SECOND, "friend", false);
+    expect((await room(roomId))?.playback.playing).toBe(true);
+    // A second beat from outside the player: Kausthubh really has left it, and nobody else is in it.
+    await at(20 * SECOND, "host", false);
+    expect((await room(roomId))?.playback).toEqual({
+      playing: false, position: 110, anchorAt: now + 20 * SECOND, seq: seq + 1, action: "pause", by: host,
+    });
+  });
+
+  test("keeps going while someone else is still in the player", async () => {
+    const { roomId, room, at } = await playing();
+    await at(5 * SECOND, "friend", true);
+    await at(10 * SECOND, "host", false);
+    await at(10 * SECOND, "friend", true);
+    await at(20 * SECOND, "host", false);
+    expect((await room(roomId))?.playback).toMatchObject({ playing: true, position: 100, anchorAt: now });
+  });
+
+  test("keeps going on the TV while the same profile browses on the phone", async () => {
+    const { roomId, room, at } = await playing();
+    // Sahir stepped away long ago; Kausthubh watches on the TV and browses on the phone.
+    await at(MINUTE, "host", true);
+    await at(MINUTE + 1 * SECOND, "host", false);
+    await at(MINUTE + 5 * SECOND, "host", true);
+    await at(MINUTE + 10 * SECOND, "host", true);
+    await at(MINUTE + 11 * SECOND, "host", false);
+    expect((await room(roomId))?.playback).toMatchObject({ playing: true, position: 100, anchorAt: now });
+  });
+
+  test("stops when the last one in the player presses Leave", async () => {
+    const { t, roomId, room, host, seq, at } = await playing();
+    await at(5 * SECOND, "friend", false);
+    vi.setSystemTime(now + 30 * SECOND);
+    await t.mutation(api.rooms.leave, { token: "host", roomId, announce: true });
+    expect((await room(roomId))?.playback).toEqual({
+      playing: false, position: 130, anchorAt: now + 30 * SECOND, seq: seq + 1, action: "pause", by: host,
+    });
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();
