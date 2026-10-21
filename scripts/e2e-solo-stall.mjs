@@ -24,9 +24,19 @@ const video = () => page.evaluate(() => {
   const v = document.querySelector("video");
   return { t: +v.currentTime.toFixed(2), paused: v.paused, ready: v.readyState, buffered: [...Array(v.buffered.length).keys()].map((i) => [v.buffered.start(i), v.buffered.end(i)]) };
 });
+// Start alone: a party from an earlier run (e2e-party-sync leaves one open) would make Play a party's.
+const leaveAnyParty = async () => {
+  const mine = page.getByRole("button", { name: /^Party,/ }).first();
+  if (!(await mine.waitFor({ timeout: 4000 }).then(() => true, () => false))) return;
+  await mine.click();
+  await page.getByRole("button", { name: "More party options" }).click();
+  await page.getByRole("menuitem", { name: "Leave party" }).click();
+  await mine.waitFor({ state: "hidden", timeout: 15_000 });
+};
 
 try {
   await signIn(page, base, pa);
+  await leaveAnyParty();
   await page.goto(`${base}/title/movie/${film.id}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { level: 1 }).first().waitFor();
   await page.getByRole("button", { name: "Play", exact: true }).first().click();
