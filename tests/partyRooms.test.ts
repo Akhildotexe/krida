@@ -357,6 +357,52 @@ describe("the shared clock when nobody is in the player", () => {
   });
 });
 
+describe("play and pause from the player", () => {
+  const arrival = { type: "movie" as const, imdbId: "tt2543164", videoId: "tt2543164", name: "Arrival" };
+
+  async function ready() {
+    const p = await party();
+    await p.t.mutation(api.rooms.playNow, { token: "host", roomId: p.roomId, media: arrival });
+    await p.t.run((ctx) => ctx.db.patch(p.roomId, { status: "ready" }));
+    const before = (await p.room(p.roomId))!.playback;
+    return { ...p, before };
+  }
+
+  test("a late pause from the title before doesn't move this one", async () => {
+    const { t, roomId, room, before } = await ready();
+    await t.mutation(api.rooms.control, { token: "friend", roomId, playing: false, position: 5400, action: "pause", videoId: dune.videoId });
+    expect((await room(roomId))?.playback).toEqual(before);
+  });
+
+  test("a pause while the next title is still getting ready is ignored", async () => {
+    const { t, roomId, room } = await ready();
+    await t.mutation(api.rooms.playNow, { token: "host", roomId, media: dune });
+    const preparing = (await room(roomId))!.playback;
+    await t.mutation(api.rooms.control, { token: "friend", roomId, playing: false, position: 30, action: "pause", videoId: dune.videoId });
+    expect((await room(roomId))?.playback).toEqual(preparing);
+  });
+
+  test("anchors at when the person pressed, no more than 3 seconds back", async () => {
+    const { t, roomId, room, friend, before } = await ready();
+    vi.setSystemTime(now + 10_000);
+    const press = (at: number) =>
+      t.mutation(api.rooms.control, { token: "friend", roomId, playing: true, position: 60, action: "play", videoId: arrival.videoId, at });
+    await press(now + 9_000);
+    expect((await room(roomId))?.playback).toEqual({ playing: true, position: 60, anchorAt: now + 9_000, seq: before.seq + 1, by: friend, action: "play" });
+    await press(now);
+    expect((await room(roomId))?.playback.anchorAt).toBe(now + 7_000);
+    await press(now + 60_000);
+    expect((await room(roomId))?.playback.anchorAt).toBe(now + 10_000);
+  });
+
+  test("tabs that send neither still anchor at the server's now", async () => {
+    const { t, roomId, room, host, before } = await ready();
+    vi.setSystemTime(now + 10_000);
+    await t.mutation(api.rooms.control, { token: "host", roomId, playing: false, position: 75, action: "pause" });
+    expect((await room(roomId))?.playback).toEqual({ playing: false, position: 75, anchorAt: now + 10_000, seq: before.seq + 1, by: host, action: "pause" });
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();

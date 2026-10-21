@@ -308,18 +308,24 @@ export const control = mutation({
     playing: v.boolean(),
     position: v.number(),
     action: v.string(),
+    // The title the player was showing: a late press from the one before mustn't move the next one.
+    videoId: v.optional(v.string()),
+    // The client's estimate of server time at the press; `position` is as of then.
+    at: v.optional(v.number()),
   },
-  handler: async (ctx, { token, roomId, playing, position, action }) => {
+  handler: async (ctx, { token, roomId, playing, position, action, videoId, at }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
     await requireMember(ctx, roomId, profile._id);
+    if (videoId !== undefined && (videoId !== room.media?.videoId || room.status !== "ready")) return;
     const now = Date.now();
     await ctx.db.patch(roomId, {
       lastActiveAt: now,
       playback: {
         playing,
         position: Math.max(0, position),
-        anchorAt: now,
+        // Never in the future, and a slow request can't push everyone more than 3 s back.
+        anchorAt: at === undefined ? now : Math.min(now, Math.max(now - 3000, at)),
         seq: room.playback.seq + 1,
         by: profile._id,
         action,

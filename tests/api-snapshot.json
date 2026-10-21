@@ -2752,6 +2752,18 @@
           "type": "string"
         },
         "optional": false
+      },
+      "videoId": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "at": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": true
       }
     }
   },
