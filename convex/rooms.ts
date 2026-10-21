@@ -46,7 +46,7 @@ export const createParty = mutation({
     await event(ctx, roomId, profile._id, "started the party");
     if (media) await startJob(ctx, (await ctx.db.get(roomId))!, { startAt, by: profile._id });
     const now = Date.now();
-    for (const toId of inviteIds) {
+    for (const toId of new Set(inviteIds)) {
       if (toId === profile._id) continue;
       await ctx.db.insert("invites", { roomId, fromId: profile._id, toId, status: "pending", createdAt: now });
     }

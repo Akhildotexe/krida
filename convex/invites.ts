@@ -15,12 +15,14 @@ export const send = mutation({
     const room = await ctx.db.get(roomId);
     if (!room || room.closedAt) throw new ConvexError({ code: "NOT_FOUND", message: "This room has ended" });
     await requireMember(ctx, roomId, me._id);
-    // One live invite per person: a newer one replaces older ones.
+    // One live invite per person: a newer one replaces older ones from me, and anyone's to this room.
     const pending = await ctx.db
       .query("invites")
       .withIndex("by_to_status", (q) => q.eq("toId", toId).eq("status", "pending"))
       .collect();
-    for (const i of pending) if (i.fromId === me._id) await ctx.db.patch(i._id, { status: "cancelled" });
+    for (const i of pending) {
+      if (i.fromId === me._id || i.roomId === roomId) await ctx.db.patch(i._id, { status: "cancelled" });
+    }
     // Inviting someone into a room you were watching alone makes it a party.
     if (room.kind !== "party") await ctx.db.patch(roomId, { kind: "party" });
     await ctx.db.insert("invites", { roomId, fromId: me._id, toId, status: "pending", createdAt: Date.now() });
@@ -83,7 +85,8 @@ export const respond = mutation({
   handler: async (ctx, { token, inviteId, accept }) => {
     const me = await requireProfile(ctx, token);
     const invite = await ctx.db.get(inviteId);
-    if (!invite || invite.toId !== me._id) return;
+    // A replaced, cancelled or expired invite stays that way.
+    if (!invite || invite.toId !== me._id || invite.status !== "pending") return;
     await ctx.db.patch(inviteId, { status: accept ? "accepted" : "declined" });
   },
 });

@@ -183,6 +183,37 @@ describe("asking to switch while someone is watching", () => {
   });
 });
 
+describe("invites", () => {
+  const pending = (t: Awaited<ReturnType<typeof friends>>["t"]) =>
+    t.run(async (ctx) => (await ctx.db.query("invites").collect()).filter((i) => i.status === "pending").length);
+
+  test("an invite that was replaced can't be accepted afterwards", async () => {
+    const { t, friend } = await friends();
+    const roomId = await t.mutation(api.rooms.createParty, { token: "host", inviteIds: [friend] });
+    const [first] = await t.query(api.invites.mine, { token: "friend" });
+    await t.mutation(api.invites.send, { token: "host", roomId, toId: friend });
+    await t.mutation(api.invites.respond, { token: "friend", inviteId: first._id, accept: true });
+    expect((await t.run((ctx) => ctx.db.get(first._id)))?.status).toBe("cancelled");
+    expect(await t.query(api.invites.mine, { token: "friend" })).toHaveLength(1);
+  });
+
+  test("two people inviting the same friend to one party send one invite", async () => {
+    const { t, roomId, profile } = await party();
+    const third = await profile("Ananya", "third");
+    await t.mutation(api.invites.send, { token: "host", roomId, toId: third });
+    await t.mutation(api.invites.send, { token: "friend", roomId, toId: third });
+    expect((await t.query(api.invites.mine, { token: "third" })).map((i) => i.roomId)).toEqual([roomId]);
+    expect(await pending(t)).toBe(1);
+  });
+
+  test("starting a party with someone listed twice invites them once", async () => {
+    const { t, friend } = await friends();
+    await t.mutation(api.rooms.createParty, { token: "host", inviteIds: [friend, friend] });
+    expect(await t.query(api.invites.mine, { token: "friend" })).toHaveLength(1);
+    expect(await pending(t)).toBe(1);
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();
