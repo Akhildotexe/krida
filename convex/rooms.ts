@@ -673,7 +673,12 @@ export const answerSwitch = mutation({
     await requireMember(ctx, roomId, profile._id);
     const request = room.switchRequest;
     if (!request || request.id !== requestId || request.declinedBy) return "gone" as const;
-    if (Date.now() - request.createdAt > SWITCH_TTL_MS) return "expired" as const;
+    if (request.by === profile._id)
+      throw new ConvexError({ code: "FORBIDDEN", message: "You asked for this switch; the others answer it" });
+    if (Date.now() - request.createdAt > SWITCH_TTL_MS) {
+      await ctx.db.patch(roomId, { switchRequest: undefined });
+      return "expired" as const;
+    }
     if (accept) {
       await startJob(ctx, room, { media: request.media, startAt: request.startAt, by: request.by });
       await event(ctx, roomId, request.by, `put on ${mediaTitle(request.media)}`);
@@ -686,13 +691,16 @@ export const answerSwitch = mutation({
   },
 });
 
-/** The asker lets it go ("Never mind", or acknowledging a no). */
+/** The asker lets it go ("Never mind", or acknowledging a no). The others say no with answerSwitch. */
 export const cancelSwitch = mutation({
   args: { token: v.string(), roomId: v.id("rooms") },
   handler: async (ctx, { token, roomId }) => {
     const profile = await requireProfile(ctx, token);
-    await getRoomOrThrow(ctx, roomId);
+    const room = await getRoomOrThrow(ctx, roomId);
     await requireMember(ctx, roomId, profile._id);
+    if (!room.switchRequest) return;
+    if (room.switchRequest.by !== profile._id)
+      throw new ConvexError({ code: "FORBIDDEN", message: "Only whoever asked can call off a switch" });
     await ctx.db.patch(roomId, { switchRequest: undefined });
   },
 });

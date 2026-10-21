@@ -142,6 +142,47 @@ describe("a guest from a one-use link", () => {
   });
 });
 
+describe("asking to switch while someone is watching", () => {
+  const arrival = { type: "movie" as const, imdbId: "tt2543164", videoId: "tt2543164", name: "Arrival" };
+
+  /** Dune is on and Sahir is watching; Kausthubh asks to switch to Arrival. */
+  async function asked() {
+    const p = await party();
+    await p.t.mutation(api.rooms.playNow, { token: "host", roomId: p.roomId, media: dune });
+    await p.t.run((ctx) => ctx.db.patch(p.roomId, { status: "ready" }));
+    await p.t.mutation(api.rooms.heartbeat, { token: "friend", roomId: p.roomId, watching: true });
+    expect(await p.t.mutation(api.rooms.requestSwitch, { token: "host", roomId: p.roomId, media: arrival })).toBe("asked");
+    const request = (await p.t.query(api.rooms.get, { token: "host", roomId: p.roomId }))!.switchRequest!;
+    return { ...p, request };
+  }
+
+  test("the one who asked can't answer for the other", async () => {
+    const { t, roomId, request } = await asked();
+    await expect(t.mutation(api.rooms.answerSwitch, { token: "host", roomId, requestId: request.id, accept: true }))
+      .rejects.toThrow(/asked/);
+    const r = await t.query(api.rooms.get, { token: "friend", roomId });
+    expect(r?.media?.videoId).toBe(dune.videoId);
+    expect(r?.switchRequest?.id).toBe(request.id);
+  });
+
+  test("an answer after the time ran out clears the request", async () => {
+    const { t, roomId, request } = await asked();
+    vi.setSystemTime(now + 31_000);
+    expect(await t.mutation(api.rooms.answerSwitch, { token: "friend", roomId, requestId: request.id, accept: true })).toBe("expired");
+    const r = await t.query(api.rooms.get, { token: "host", roomId });
+    expect(r?.switchRequest).toBeUndefined();
+    expect(r?.media?.videoId).toBe(dune.videoId);
+  });
+
+  test("only the one who asked can call it off", async () => {
+    const { t, roomId, request } = await asked();
+    await expect(t.mutation(api.rooms.cancelSwitch, { token: "friend", roomId })).rejects.toThrow(/asked/);
+    expect((await t.query(api.rooms.get, { token: "host", roomId }))?.switchRequest?.id).toBe(request.id);
+    await t.mutation(api.rooms.cancelSwitch, { token: "host", roomId });
+    expect((await t.query(api.rooms.get, { token: "host", roomId }))?.switchRequest).toBeUndefined();
+  });
+});
+
 describe("rooms to drop into", () => {
   test("a friend's party shows however many ended rooms were active after it", async () => {
     const { t, friend } = await friends();
