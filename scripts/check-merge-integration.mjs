@@ -129,8 +129,11 @@ await check("switching asks first and a decline keeps the current video", async 
   const c = context();
   assert.equal(await call(rooms.requestSwitch, c, { media: media(2) }), "asked");
   const request = c.data.get("room").switchRequest;
+  // The others answer; only whoever asked can call it off.
+  c.data.get("session").profileId = "friend";
   await call(rooms.answerSwitch, c, { requestId: request.id, accept: false });
   assert.equal(c.data.get("room").media.videoId, media(1).videoId);
+  c.data.get("session").profileId = "me";
   await call(rooms.cancelSwitch, c);
   assert.equal(c.data.get("room").switchRequest, undefined);
 });
@@ -139,9 +142,15 @@ await check("an accepted switch starts the new video; an expired one does not", 
   await call(rooms.requestSwitch, c, { media: media(2) });
   const request = c.data.get("room").switchRequest;
   request.createdAt -= 31_000;
+  // The others answer.
+  c.data.get("session").profileId = "friend";
   assert.equal(await call(rooms.answerSwitch, c, { requestId: request.id, accept: true }), "expired");
-  request.createdAt = Date.now();
-  await call(rooms.answerSwitch, c, { requestId: request.id, accept: true });
+  // An expired request is cleared; asked again, it can be accepted.
+  c.data.get("session").profileId = "me";
+  await call(rooms.requestSwitch, c, { media: media(2) });
+  const again = c.data.get("room").switchRequest;
+  c.data.get("session").profileId = "friend";
+  await call(rooms.answerSwitch, c, { requestId: again.id, accept: true });
   assert.equal(c.data.get("room").media.videoId, media(2).videoId);
   assert.equal(c.data.get("room").status, "preparing");
 });
