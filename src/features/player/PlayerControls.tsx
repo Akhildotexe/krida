@@ -6,10 +6,10 @@ import {
   ClosedCaptioningIcon,
   CornersInIcon,
   CornersOutIcon,
-  DotsThreeIcon,
+  CropIcon,
   FilmStripIcon,
-  GearSixIcon,
   ListNumbersIcon,
+  MagicWandIcon,
   PauseIcon,
   PictureInPictureIcon,
   PlayIcon,
@@ -22,11 +22,11 @@ import { episodeLabel, languageName } from "../../ui/format";
 import { cx, IconButton, Toggle } from "../../ui/ui";
 import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party";
 import { AUTO_ROWS, type AutoKey } from "./automatic";
-import { CAP, CAPSULE, capOpen, fade, FOLDS } from "./chrome";
-import { MenuLabel, MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
+import { CAP, CAPSULE, capOpen, fade } from "./chrome";
+import { MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
-import { SPEEDS, speedLabel, type useSpeed } from "./playback";
+import { FITS, type Fit } from "./touch";
 import type { useSubtitles } from "./useSubtitles";
 
 type Next = Extract<UpNext, { kind: "next" | "episode" }>;
@@ -35,7 +35,6 @@ export function PlayerControls(props: {
   room: RoomData;
   video: HTMLVideoElement | null;
   visible: boolean;
-  panelOpen: boolean;
   paused: boolean;
   duration: number;
   marks: { start: number; end: number }[];
@@ -62,21 +61,18 @@ export function PlayerControls(props: {
   /** Null where the player can't leave full screen (the Android app). */
   toggleFullscreen: (() => void) | null;
   playNext: () => void;
-  /** Null in a party, which plays at 1×. */
-  speed: ReturnType<typeof useSpeed>;
-  /** Filling the screen, where the picture has bars to lose. */
-  fill: { on: boolean; set: (on: boolean) => void } | null;
+  /** How the picture sits in the frame. Null where the page can't scale the picture (mpv, in the app). */
+  fit: { fit: Fit; setFit: (fit: Fit) => void } | null;
   pip: { on: boolean; toggle: () => void } | null;
   onEpisodes: () => void;
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, panelOpen, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, speed, fill, pip, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
   const manyAudios = stream.audios.length > 1;
-  const fold = FOLDS[Number(manyAudios) + Number(isSeries)];
   const { others, mine, setMine, whoHasIt } = automatic;
   const autoRows = (
     <>
@@ -96,55 +92,28 @@ export function PlayerControls(props: {
       )}
     </>
   );
-  // Playback: the speed, then the automatic switches, then the picture. Speed is a row of choices, as on YouTube.
-  const playbackRows = (
+  // The ways to fit the picture, then picture in picture.
+  const pictureRows = (
     <>
-      <MenuLabel>Speed</MenuLabel>
-      {speed ? (
-        <div role="group" aria-label="Speed" className="flex gap-1 px-1 pb-1">
-          {SPEEDS.map((s) => (
-            <button
-              key={s}
-              aria-pressed={speed.speed === s}
-              aria-label={s === 1 ? "Normal speed" : `${s}× speed`}
-              onClick={() => speed.setSpeed(s)}
-              className={cx(
-                "h-10 min-w-0 flex-1 rounded-full text-caption font-medium tabular-nums pointer-coarse:h-11",
-                speed.speed === s ? "lens text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
-              )}
-            >
-              {s === 1 ? "1×" : speedLabel(s)}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="px-3 pb-2 text-caption text-fg-faint">A party plays at normal speed, so everyone stays together.</p>
-      )}
-      <MenuLabel>Automatic</MenuLabel>
-      {autoRows}
-      {(fill || pip) && <MenuLabel>Picture</MenuLabel>}
-      {fill && (
-        <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
-          <span className="min-w-0 flex-1">
-            <span className="block text-body">Fill the screen</span>
-            <span className="block text-caption text-fg-muted">
-              Crops the edges.<span className="hidden pointer-coarse:inline"> Pinch to switch.</span>
-            </span>
-          </span>
-          <Toggle checked={fill.on} onChange={fill.set} />
-        </label>
-      )}
+      {fit &&
+        FITS.map((x) => (
+          <MenuRow key={x.fit} selected={fit.fit === x.fit} onClick={() => fit.setFit(x.fit)} hint={x.hint}>
+            {x.label}
+          </MenuRow>
+        ))}
       {pip && (
-        <button
-          onClick={() => {
-            setMenu(null);
-            pip.toggle();
-          }}
-          className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11"
-        >
-          <PictureInPictureIcon className="size-4 shrink-0" />
-          {pip.on ? "Back to the player" : "Picture in picture"}
-        </button>
+        <div className={cx(fit && "mt-1 border-t border-line pt-1")}>
+          <button
+            onClick={() => {
+              setMenu(null);
+              pip.toggle();
+            }}
+            className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11"
+          >
+            <PictureInPictureIcon className="size-4 shrink-0" />
+            {pip.on ? "Back to the player" : "Picture in picture"}
+          </button>
+        </div>
       )}
     </>
   );
@@ -171,8 +140,7 @@ export function PlayerControls(props: {
     // Each piece fades itself (see `fade`); this wrapper only lets taps through to the video.
     <div
       className={cx(
-        "pointer-events-none absolute right-[var(--safe-right)] bottom-[var(--safe-bottom)] left-[var(--safe-left)] flex flex-col gap-2 px-3 pb-4 transition-[padding] duration-200 @container sm:px-4 stage:px-6 stage:pb-6",
-        panelOpen && "stage:pr-[408px]",
+        "pointer-events-none absolute right-[var(--safe-right)] bottom-[var(--safe-bottom)] left-[var(--safe-left)] flex flex-col gap-2 px-3 pb-4 sm:px-4 stage:px-6 stage:pb-6",
       )}
     >
       {/* Like a cinema: the title's logo and the episode, a thin timeline with the time at each end, then two small
@@ -197,18 +165,15 @@ export function PlayerControls(props: {
         className={cx("pointer-events-auto [text-shadow:0_1px_2px_oklch(0_0_0/0.6)]", fade(visible))}
       />
       {/*
-        What shows depends on the room the controls get (a container query), so they fit beside the Party panel
-        too. Every button is 44px and both capsules are 52px tall:
-        - under 576px (phones from 360px): Play, ±10 | Subtitles, More, Party, Full screen: 140 + 8 + 184
-        - 576 to 672px: adds Volume (+88 while its slider shows), React and Playback; More keeps Episodes,
-          Audio and Source
-        - from 672px: Next and Episodes too, at most 272 + 8 + 360. A show with several audio tracks keeps
-          Audio and Source in More up to 768px, then shows everything: 272 + 8 + 404
-        - on touch, the left capsule gives way to play and the skips in the middle of the picture
+        Every button shows, always: nothing folds away. Each is 44px and the capsules are 52px tall. Play, ±10 and
+        Volume (+88 while its slider shows) on the left, 272; then React (parties), Next, Episodes, Picture,
+        Automatic, Subtitles, Audio, Source, Party and Full screen, at most 448. Speed has no button: > and <, or
+        hold the picture for 2×. On touch, or a window too narrow for both (`compact:`), the left capsule gives way
+        to play and the skips in the middle of the picture (TouchTransport), and the right one sits in the middle.
+        Panels and menus open over the picture, so nothing here moves for them.
       */}
       <div className="flex items-center gap-2">
-        {/* Touch has play and the skips in the middle of the picture instead (TouchTransport). */}
-        <div className={cx(CAPSULE, "pointer-events-auto pointer-coarse:hidden", fade(visible))}>
+        <div className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -224,29 +189,28 @@ export function PlayerControls(props: {
             muted={muted}
             onVolume={setVolume}
             onMute={() => video && (video.muted = !video.muted)}
-            className="hidden @xl:flex"
+            className="flex"
             buttonClassName={CAP}
           />
         </div>
-        {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. Alone on touch,
-            the capsule sits in the middle, under play and the skips. */}
-        <div className="relative ml-auto pointer-coarse:mr-auto">
-          <div className={cx(CAPSULE, "pointer-events-auto", fade(visible))}>
+        {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. Alone, the capsule
+            sits in the middle, under play and the skips. Party and Episodes open from it too (data-panel-anchor). */}
+        <div className="relative ml-auto max-w-full min-w-0 compact:mr-auto">
+          {/* A window too narrow even for this (under about 470px) scrolls it sideways rather than cut it off. */}
+          <div data-panel-edge className={cx(CAPSULE, "pointer-events-auto max-w-full overflow-x-auto [scrollbar-width:none]", fade(visible))}>
             {room.kind === "party" && (
-              // Narrow players react from the Party panel, which has the same board.
               <IconButton
                 label="React (R)"
                 aria-haspopup="dialog"
                 aria-expanded={menu === "react"}
                 onClick={() => setMenu(menu === "react" ? null : "react")}
-                className={cx(capOpen(menu === "react"), "@max-xl:hidden")}
+                className={capOpen(menu === "react")}
               >
                 <SmileyIcon weight={menu === "react" ? "fill" : "regular"} />
               </IconButton>
             )}
             {nextUp && (
-              // Narrower, the up-next card offers it.
-              <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext} className={cx(CAP, "@max-2xl:hidden")}>
+              <IconButton label={`Play next: ${mediaLabel(nextUp.media)}`} onClick={playNext} className={CAP}>
                 <SkipForwardIcon />
               </IconButton>
             )}
@@ -254,23 +218,35 @@ export function PlayerControls(props: {
               <IconButton
                 label="Episodes (E)"
                 aria-pressed={episodesOpen}
+                data-panel-anchor="episodes"
                 onClick={() => {
                   setMenu(null);
                   onEpisodes();
                 }}
-                className={cx(capOpen(episodesOpen), "@max-2xl:hidden")}
+                className={capOpen(episodesOpen)}
               >
                 <ListNumbersIcon weight={episodesOpen ? "fill" : "regular"} />
               </IconButton>
             )}
+            {(fit || pip) && (
+              <IconButton
+                label="Picture (V)"
+                aria-haspopup="dialog"
+                aria-expanded={menu === "picture"}
+                onClick={() => setMenu(menu === "picture" ? null : "picture")}
+                className={capOpen(menu === "picture")}
+              >
+                <CropIcon weight={menu === "picture" || (fit && fit.fit !== "fit") ? "fill" : "regular"} />
+              </IconButton>
+            )}
             <IconButton
-              label="Playback (A)"
+              label="Automatic (A)"
               aria-haspopup="dialog"
               aria-expanded={menu === "auto"}
               onClick={() => setMenu(menu === "auto" ? null : "auto")}
-              className={cx(capOpen(menu === "auto"), "@max-xl:hidden")}
+              className={capOpen(menu === "auto")}
             >
-              <GearSixIcon weight={menu === "auto" ? "fill" : "regular"} />
+              <MagicWandIcon weight={menu === "auto" ? "fill" : "regular"} />
             </IconButton>
             <IconButton
               label="Subtitles (C)"
@@ -287,22 +263,13 @@ export function PlayerControls(props: {
                 aria-haspopup="dialog"
                 aria-expanded={menu === "audio"}
                 onClick={() => setMenu(menu === "audio" ? null : "audio")}
-                className={cx(capOpen(menu === "audio"), fold.folded)}
+                className={capOpen(menu === "audio")}
               >
                 <TranslateIcon />
               </IconButton>
             )}
-            <IconButton label="Change source" onClick={onSources} className={cx(CAP, fold.folded)}>
+            <IconButton label="Change source" onClick={onSources} className={CAP}>
               <FilmStripIcon />
-            </IconButton>
-            <IconButton
-              label="More"
-              aria-haspopup="dialog"
-              aria-expanded={menu === "more"}
-              onClick={() => setMenu(menu === "more" ? null : "more")}
-              className={cx(capOpen(menu === "more"), fold.more)}
-            >
-              <DotsThreeIcon weight="bold" />
             </IconButton>
             {partyButton}
             {toggleFullscreen && (
@@ -316,9 +283,14 @@ export function PlayerControls(props: {
               <ReactionPicker onReact={onReact} />
             </Popover>
           )}
+          {menu === "picture" && (
+            <Popover title="Picture" onClose={closeMenu}>
+              {pictureRows}
+            </Popover>
+          )}
           {menu === "auto" && (
-            <Popover title="Playback" showTitle={false} onClose={closeMenu}>
-              {playbackRows}
+            <Popover title="Automatic" onClose={closeMenu}>
+              {autoRows}
             </Popover>
           )}
           {menu === "subs" && (
@@ -336,42 +308,6 @@ export function PlayerControls(props: {
           {menu === "audio" && (
             <Popover title="Audio language" onClose={closeMenu}>
               {audioRows}
-            </Popover>
-          )}
-          {menu === "more" && (
-            // What the capsule had no room for: its settings, then its actions.
-            <Popover title="More" showTitle={false} onClose={closeMenu}>
-              <div className="@xl:hidden">{playbackRows}</div>
-              {manyAudios && (
-                <>
-                  <MenuLabel>Audio language</MenuLabel>
-                  {audioRows}
-                </>
-              )}
-              <div className="mt-1 border-t border-line pt-1">
-                {isSeries && (
-                  <button
-                    onClick={() => {
-                      setMenu(null);
-                      onEpisodes();
-                    }}
-                    className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11 @2xl:hidden"
-                  >
-                    <ListNumbersIcon className="size-4 shrink-0" />
-                    Episodes
-                  </button>
-                )}
-                <button
-                  onClick={() => {
-                    setMenu(null);
-                    onSources();
-                  }}
-                  className="flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body text-fg-muted hover:bg-white/8 hover:text-fg pointer-coarse:min-h-11"
-                >
-                  <FilmStripIcon className="size-4 shrink-0" />
-                  Change source
-                </button>
-              </div>
             </Popover>
           )}
         </div>

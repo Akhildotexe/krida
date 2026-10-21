@@ -21,3 +21,17 @@ export function useAnchorRect(anchor: RefObject<HTMLElement | null>, active: boo
   }, [anchor, active]);
   return active ? rect : null;
 }
+
+/**
+ * Where an element sits inside `frame`, one of its positioned ancestors, ignoring transforms: the player turned
+ * sideways (sideways.ts) is still one frame, and a pressed button's spring doesn't move its menu.
+ */
+export function offsetIn(el: HTMLElement, frame: HTMLElement) {
+  let x = 0;
+  let y = 0;
+  for (let at: HTMLElement | null = el; at && at !== frame; at = at.offsetParent as HTMLElement | null) {
+    x += at.offsetLeft;
+    y += at.offsetTop;
+  }
+  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+}

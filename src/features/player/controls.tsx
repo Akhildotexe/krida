@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
+import { offsetIn } from "../../ui/anchor";
 import { formatTime, languageName } from "../../ui/format";
 import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
@@ -270,6 +271,16 @@ export function Popover({
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
   }, [onClose]);
+  // It grows out of the button that opened it.
+  const [origin, setOrigin] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    const frame = menu?.offsetParent as HTMLElement | null;
+    const button = frame?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    if (!menu || !frame || !button) return;
+    const b = offsetIn(button, frame);
+    setOrigin(`${b.x + b.w / 2 - menu.offsetLeft}px calc(100% + ${b.y + b.h / 2 - (menu.offsetTop + menu.offsetHeight)}px)`);
+  }, []);
   useEffect(() => {
     // Opened from the keyboard, focus goes into the menu; a click leaves it on the button.
     if (document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button, input")?.focus();
@@ -279,6 +290,7 @@ export function Popover({
       ref={ref}
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
+      style={{ transformOrigin: origin }}
       className="pointer-events-auto absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"
       role="dialog"
       aria-label={title}

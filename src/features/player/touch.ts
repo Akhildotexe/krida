@@ -54,8 +54,19 @@ export const brightnessFilter = (level: number) =>
 let screenBrightness: number | null = null;
 export const chosenScreenBrightness = () => screenBrightness;
 
-/** The picture fills the screen, cropping its edges, instead of fitting inside it. Lasts like brightness. */
-let filled = false;
+/**
+ * How the picture sits in the frame, as in Stremio and Nuvio: whole with bars (fit), filling it with the edges
+ * trimmed (crop), filling it out of shape (stretch), or at the file's own size, one pixel to a pixel (original).
+ * Lasts like brightness.
+ */
+export type Fit = "fit" | "crop" | "stretch" | "original";
+export const FITS: { fit: Fit; label: string; hint: string; flash: string }[] = [
+  { fit: "fit", label: "Fit", hint: "Whole picture", flash: "Fit to screen" },
+  { fit: "crop", label: "Crop", hint: "Trims the edges", flash: "Zoomed to fill" },
+  { fit: "stretch", label: "Stretch", hint: "Out of shape", flash: "Stretched to fill" },
+  { fit: "original", label: "Original", hint: "1:1 pixels", flash: "Original size" },
+];
+let chosenFit: Fit = "fit";
 
 /** iPhones fix a page's volume at full and leave it to the phone's buttons. */
 let settableVolume: boolean | undefined;
@@ -120,7 +131,7 @@ export function useTouchGestures({
   const [level, setLevel] = useState<TouchLevel | null>(null);
   const [light, setLight] = useState(brightness);
   const [scrub, setScrub] = useState<TouchScrub | null>(null);
-  const [fill, setFillState] = useState(filled);
+  const [fit, setFitState] = useState(chosenFit);
   const [flash, setFlash] = useState<Flash | null>(null);
   const down = useRef<{
     x: number;
@@ -139,8 +150,8 @@ export function useTouchGestures({
   } | null>(null);
   /** Where each finger on the picture is, so a second one makes a pinch. */
   const fingers = useRef(new Map<number, { x: number; y: number }>());
-  /** A pinch: how far apart the fingers started, and whether the picture filled the screen then. */
-  const pinch = useRef<{ from: number; filled: boolean } | null>(null);
+  /** A pinch: how far apart the fingers started, and how the picture sat then. */
+  const pinch = useRef<{ from: number; fit: Fit } | null>(null);
   const lastTap = useRef<{ at: number; zone: string } | null>(null);
   const seeking = useRef<TouchSeek & { at: number } | null>(null);
   const tapTimer = useRef<number | undefined>(undefined);
@@ -203,9 +214,9 @@ export function useTouchGestures({
     seekTimer.current = window.setTimeout(() => setSeek(null), KEEP_SEEKING_MS);
   };
 
-  const setFill = useCallback((on: boolean) => {
-    filled = on;
-    setFillState(on);
+  const setFit = useCallback((to: Fit) => {
+    chosenFit = to;
+    setFitState(to);
   }, []);
 
   const showFlash = useCallback((kind: Flash["kind"], text: string) => {
@@ -244,7 +255,7 @@ export function useTouchGestures({
         // A second finger makes it a pinch, whatever the first was doing.
         drop();
         window.clearTimeout(tapTimer.current);
-        pinch.current = { from: spread(), filled };
+        pinch.current = { from: spread(), fit: chosenFit };
         return;
       }
       if (fingers.current.size > 2 || pinch.current) return;
@@ -270,11 +281,12 @@ export function useTouchGestures({
       if (two) {
         if (fingers.current.size < 2 || !two.from) return;
         const ratio = spread() / two.from;
-        const want = ratio > PINCH_OPEN ? true : ratio < PINCH_CLOSE ? false : two.filled;
-        if (want !== filled) {
-          setFill(want);
+        // Out crops, in fits; a picture stretched or at its own size stays so until the fingers move far enough.
+        const want = ratio > PINCH_OPEN ? "crop" : ratio < PINCH_CLOSE ? "fit" : two.fit;
+        if (want !== chosenFit) {
+          setFit(want);
           tick();
-          showFlash("zoom", want ? "Zoomed to fill" : "Fit to screen");
+          showFlash("zoom", FITS.find((x) => x.fit === want)!.flash);
         }
         return;
       }
@@ -385,8 +397,8 @@ export function useTouchGestures({
     level,
     showLevel,
     scrub,
-    fill,
-    setFill,
+    fit,
+    setFit,
     flash,
     showFlash,
     brightness: light,
@@ -401,18 +413,21 @@ export function useTouchGestures({
 const mark = (level: TouchLevel) => (android && level.kind === "volume" ? level.value : Math.round(level.value * 10));
 
 /**
- * How much bigger the picture has to get to fill the screen: 1 when it already does, more when it fits with bars
- * at the sides or above and below. Follows the window and the film.
+ * The `scale` that sets the picture the way `fit` asks, from how its shape compares with the frame's; none for fit,
+ * or where a mode changes nothing. Scaling, rather than switching object-fit, lets it move on a spring. Follows the
+ * window and the film.
  */
-export function useFillScale(video: HTMLVideoElement | null) {
-  const [scale, setScale] = useState(1);
+export function useFitScale(video: HTMLVideoElement | null, fit: Fit) {
+  const [shape, setShape] = useState<{ r: number; native: number } | null>(null);
   useEffect(() => {
     if (!video) return;
     const measure = () => {
       const { videoWidth, videoHeight, clientWidth, clientHeight } = video;
       if (!videoWidth || !videoHeight || !clientWidth || !clientHeight) return;
+      // Above 1 the frame is wider than the film, so the film fits with bars at the sides; below, above and below.
       const r = clientWidth / clientHeight / (videoWidth / videoHeight);
-      setScale(Math.max(r, 1 / r));
+      const fitted = r > 1 ? clientHeight * (videoWidth / videoHeight) : clientWidth;
+      setShape({ r, native: videoWidth / devicePixelRatio / fitted });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -425,7 +440,13 @@ export function useFillScale(video: HTMLVideoElement | null) {
       video.removeEventListener("resize", measure);
     };
   }, [video]);
-  return scale;
+  if (!shape || fit === "fit") return undefined;
+  const { r, native } = shape;
+  const cover = Math.max(r, 1 / r);
+  if (fit === "original") return Math.abs(native - 1) > 0.01 ? `${native}` : undefined;
+  if (cover < 1.01) return undefined;
+  if (fit === "crop") return `${cover}`;
+  return r > 1 ? `${r} 1` : `1 ${1 / r}`;
 }
 
 /**

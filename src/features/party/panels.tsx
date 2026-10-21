@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
   PopcornIcon,
@@ -7,6 +7,7 @@ import {
 import type { Id } from "../../../convex/_generated/dataModel";
 import { getMeta, nextEpisode, useAsync } from "../../data/cinemeta";
 import { mediaFor, type Media } from "../play";
+import { offsetIn } from "../../ui/anchor";
 import { Avatar, cx, IconButton } from "../../ui/ui";
 import type { Member, RoomData } from "./shared";
 import { presenceLine, type Presence } from "./presence";
@@ -15,9 +16,6 @@ import { CopyLinkButton, PartyMenu } from "./partyMenu";
 import { EpisodesView } from "./episodes";
 import { Invites } from "./invitePanel";
 import { NextRow } from "./lobby";
-
-/** Both side panels share one width, so the player makes room for them the same way. */
-export const PANEL_WIDTH = "stage:w-[372px]";
 
 /** Header buttons: 32px for a mouse, 44px under a finger. */
 export const HEADER_ICON = "text-fg-muted pointer-coarse:size-11";
@@ -80,7 +78,69 @@ export function PartyButton({
 // ---------------------------------------------------------------------------------------------
 // Panels
 
-export function SidePanel({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+/** The gap between a panel and its button, and between a panel and the frame's edges. */
+const GAP = 12;
+/** Tall enough for the chat, short of the whole height: the picture still shows above it. */
+const PANEL_MAX = { width: 372, height: 520 };
+/** Shorter than this (a phone held sideways), the panel's top gives the chat more of it (PanelTop). */
+const SHORT_PANEL = 380;
+
+/**
+ * Places a panel at the button that opened it (`data-panel-anchor`): above it when the button sits low, as in the
+ * player's controls, below it when high, as in the top bar. Its right edge lines up with the button's group
+ * (`data-panel-edge`), and it grows from the button. The first rendered button wins, so Episodes falls back to More.
+ */
+function useAnchoredPlace(anchor: string, ref: React.RefObject<HTMLElement | null>) {
+  const [place, setPlace] = useState<{ style: CSSProperties; short: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    const frame = panel?.offsetParent as HTMLElement | null;
+    if (!panel || !frame) return;
+    const measure = () => {
+      const button = [...frame.querySelectorAll<HTMLElement>(`[data-panel-anchor~="${anchor}"]`)].find((el) => el.offsetWidth > 0);
+      if (!button) return;
+      const W = frame.clientWidth;
+      const H = frame.clientHeight;
+      const b = offsetIn(button, frame);
+      const edge = offsetIn((button.closest("[data-panel-edge]") as HTMLElement | null) ?? button, frame);
+      const width = Math.min(PANEL_MAX.width, W - 2 * GAP);
+      const right = Math.min(Math.max(W - (edge.x + edge.w), GAP), W - width - GAP);
+      const left = W - right - width;
+      const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+      const above = centre.y > H / 2;
+      const room = above ? b.y - 2 * GAP : H - b.y - b.h - 2 * GAP;
+      setPlace({
+        short: Math.min(PANEL_MAX.height, room) < SHORT_PANEL,
+        style: above
+          ? {
+              right,
+              width,
+              bottom: H - b.y + GAP,
+              height: `min(${PANEL_MAX.height}px, calc(${b.y - 2 * GAP}px - var(--safe-top)))`,
+              transformOrigin: `${centre.x - left}px calc(100% + ${centre.y - (b.y - GAP)}px)`,
+            }
+          : {
+              right,
+              width,
+              top: b.y + b.h + GAP,
+              height: `min(${PANEL_MAX.height}px, calc(${H - b.y - b.h - 2 * GAP}px - var(--safe-bottom)))`,
+              transformOrigin: `${centre.x - left}px ${centre.y - (b.y + b.h + GAP)}px`,
+            },
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [anchor, ref]);
+  return place;
+}
+
+/**
+ * Party and Episodes, over the picture: a pane of glass that grows out of its button and leaves the controls where
+ * they are. Closed with its own button, Escape, or its button again.
+ */
+export function SidePanel({ label, anchor, onClose, children }: { label: string; anchor: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A dialog on top handles its own Escape.
@@ -99,19 +159,18 @@ export function SidePanel({ label, onClose, children }: { label: string; onClose
       if ((!at || at === document.body || panel?.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
+  const place = useAnchoredPlace(anchor, ref);
   return (
     <motion.aside
       ref={ref}
       aria-label={label}
-      initial={{ opacity: 0, x: 24 }}
-      animate={{ opacity: 1, x: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
-      exit={{ opacity: 0, x: 12, transition: { duration: 0.12, ease: "easeIn" } }}
-      className={cx(
-        "absolute inset-x-3 bottom-[calc(12px+var(--safe-bottom))] z-20 flex max-h-[80dvh] flex-col overflow-hidden rounded-sheet glass-thick",
-        // The same pane, width and margin as the Party panel beside the app (Dock.tsx).
-        "h-[70dvh] stage:inset-y-3 stage:right-3 stage:left-auto stage:h-auto stage:max-h-none",
-        PANEL_WIDTH,
-      )}
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1, transition: { duration: 0.22, ease: [0.23, 1, 0.32, 1] } }}
+      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: "easeIn" } }}
+      // Unplaced for the one frame before it's measured.
+      style={place?.style ?? { visibility: "hidden" }}
+      data-short={place?.short || undefined}
+      className="group/panel absolute z-20 flex flex-col overflow-hidden rounded-sheet glass-thick"
     >
       {children}
     </motion.aside>
@@ -221,11 +280,13 @@ export function PartyHeader({
 
 /**
  * The top of the panel: invites, then what's on the table or what's playing and next. It scrolls on
- * its own past half the panel, so the conversation always keeps room.
+ * its own past half the panel (a quarter in a short one), so the conversation always keeps room.
  */
 export function PanelTop({ children }: { children: ReactNode }) {
   return (
-    <div className="flex max-h-[50%] min-h-0 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain px-2 pb-4">{children}</div>
+    <div className="flex max-h-[50%] min-h-0 shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain px-2 pb-4 group-data-short/panel:max-h-[25%] group-data-short/panel:pb-2">
+      {children}
+    </div>
   );
 }
 
@@ -247,7 +308,7 @@ export function PartyPanel({
   const [view, setView] = useState<"chat" | "episodes">("chat");
   const isSeries = room.media?.type === "series";
   return (
-    <SidePanel label="Party" onClose={onClose}>
+    <SidePanel label="Party" anchor="party" onClose={onClose}>
       {view === "episodes" && room.media ? (
         <EpisodesView room={room} online={online} onBack={() => setView("chat")} onClose={onClose} />
       ) : (

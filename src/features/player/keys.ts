@@ -22,7 +22,7 @@ export function useAutoHide() {
   return { active, wake, rest };
 }
 
-export type PlayerMenu = "audio" | "subs" | "auto" | "react" | "more" | null;
+export type PlayerMenu = "audio" | "subs" | "auto" | "picture" | "react" | null;
 
 type Keys = {
   video: HTMLVideoElement | null;
@@ -47,10 +47,12 @@ type Keys = {
   speed: ((by: 1 | -1) => void) | null;
   /** P: picture in picture, where the browser has it. */
   pictureInPicture: (() => void) | null;
+  /** V: the next way to fit the picture, as in Stremio. Null where the page can't scale the picture. */
+  cycleFit: (() => void) | null;
 };
 
 export function usePlayerKeys(keys: Keys) {
-  const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture } = keys;
+  const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -102,6 +104,7 @@ export function usePlayerKeys(keys: Keys) {
       else if (key === "m" && video) video.muted = !video.muted;
       else if (key === "c") toggleSubtitles();
       else if (key === "p" && pictureInPicture) pictureInPicture();
+      else if (key === "v" && cycleFit) cycleFit();
       else if (key === "s" && skip) skip();
       else if (key === "a") setMenu(menu === "auto" ? null : "auto");
       else if (key === "e" && episodes) {
@@ -115,5 +118,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture]);
+  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit]);
 }

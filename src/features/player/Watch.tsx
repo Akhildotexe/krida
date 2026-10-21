@@ -150,9 +150,11 @@ function Room({ room }: { room: RoomData }) {
   const togglePanel = () => setPanel((p) => (p === "party" ? null : "party"));
   const episodesOpen = panel === "episodes" && media.type === "series";
 
-  // In the player it sits in the controls' glass; while preparing it floats on its own.
+  // In the player it sits in the controls' glass; while preparing it floats on its own. The panel opens from it.
   const partyButton = (tone: "glass" | "capsule") => (
-    <PartyButton room={room} online={online} active={partyOpen} onClick={togglePanel} tone={tone} />
+    <span data-panel-anchor="party" className="flex">
+      <PartyButton room={room} online={online} active={partyOpen} onClick={togglePanel} tone={tone} />
+    </span>
   );
 
   return (
@@ -175,6 +177,7 @@ function Room({ room }: { room: RoomData }) {
           partyButton={partyButton("capsule")}
           episodesOpen={episodesOpen}
           onEpisodes={() => setPanel((p) => (p === "episodes" ? null : "episodes"))}
+          onClosePanel={() => setPanel(null)}
           upNext={upNext}
           stoppedNext={stoppedNext}
           onExit={exit}

@@ -146,8 +146,9 @@ export function ChatBody({ room }: { room: RoomData }) {
         }}
         className={cx(
           "flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line px-4 pt-3 pb-4 scroll-fade-y",
-          // The board is tall; on a phone sheet the conversation gives it room while it's open.
-          reacting ? "min-h-16" : "min-h-40",
+          // The board is tall; on a phone sheet the conversation gives it room while it's open. A short panel in
+          // the player (a phone held sideways) keeps room for the box to type in.
+          reacting ? "min-h-16" : "min-h-40 group-data-short/panel:min-h-16",
         )}
       >
         {messages && items.length === 0 && (

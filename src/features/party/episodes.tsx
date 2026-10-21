@@ -24,7 +24,7 @@ import { HEADER_ICON, SidePanel } from "./panels";
 /** The show's episodes beside the picture, from the player's Episodes button, in a party or on your own. */
 export function EpisodesPanel({ room, online, onClose }: { room: RoomData; online: Member[]; onClose: () => void }) {
   return (
-    <SidePanel label="Episodes" onClose={onClose}>
+    <SidePanel label="Episodes" anchor="episodes" onClose={onClose}>
       <EpisodesView room={room} online={online} onClose={onClose} />
     </SidePanel>
   );

@@ -25,16 +25,16 @@ import { RECEIPT_SECONDS, type Receipt } from "./together";
 import type { TouchLevel, TouchScrub, TouchSeek } from "./touch";
 
 /**
- * On touch, play and the 10-second skips sit in the middle of the picture while the controls show, as Netflix and
- * YouTube have them on phones, where a thumb can reach them; the capsule along the bottom drops them. Plain icons
+ * On touch, and in a window too narrow for two capsules (`compact:`), play and the 10-second skips sit in the middle
+ * of the picture while the controls show, as Netflix and YouTube have them on phones, where a thumb can reach them;
+ * the capsule along the bottom drops them. Plain icons
  * on the scrim around one pane of glass, so the picture keeps its panes to three. While the stream loads, the
  * spinner takes play's place.
  */
-export function TouchTransport({ visible, paused, loading, panelOpen, onPlay, onBack, onForward }: {
+export function TouchTransport({ visible, paused, loading, onPlay, onBack, onForward }: {
   visible: boolean;
   paused: boolean;
   loading: boolean;
-  panelOpen: boolean;
   onPlay: () => void;
   onBack: () => void;
   onForward: () => void;
@@ -42,10 +42,7 @@ export function TouchTransport({ visible, paused, loading, panelOpen, onPlay, on
   const skip = "press grid size-16 place-items-center rounded-full text-[34px] text-white drop-shadow-[0_1px_8px_oklch(0_0_0/0.6)]";
   return (
     <div
-      className={cx(
-        "pointer-events-none absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-8 pointer-coarse:flex sm:gap-14",
-        panelOpen && "stage:left-[calc((100%-384px)/2)]",
-      )}
+      className="pointer-events-none absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-8 compact:flex sm:gap-14"
     >
       <button aria-label="Back 10 seconds" onClick={onBack} className={cx(skip, "pointer-events-auto", fade(visible))}>
         <ClockCounterClockwiseIcon />

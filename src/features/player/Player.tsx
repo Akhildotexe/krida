@@ -26,7 +26,7 @@ import { useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
-import { brightnessFilter, useAutoRotate, useFillScale, useMediaSession, useTouchGestures } from "./touch";
+import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { useDesktopStream, useMpvVideo } from "./desktop";
 import { episodeLabel } from "../../ui/format";
@@ -43,6 +43,7 @@ export function Player({
   partyButton,
   episodesOpen,
   onEpisodes,
+  onClosePanel,
   upNext,
   stoppedNext,
   onExit,
@@ -57,6 +58,7 @@ export function Player({
   /** The show's episodes are open beside the picture. */
   episodesOpen: boolean;
   onEpisodes: () => void;
+  onClosePanel: () => void;
   upNext: UpNext;
   /** What would have played if nobody had stopped autoplay, for "Play it anyway". */
   stoppedNext?: Media;
@@ -98,6 +100,20 @@ export function Player({
   const [blocked, setBlocked] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [menu, setMenu] = useState<PlayerMenu>(null);
+  // Menus and panels open from the same capsule, so one gives way to the other.
+  const openMenu = useCallback(
+    (next: PlayerMenu | ((menu: PlayerMenu) => PlayerMenu)) => {
+      const to = typeof next === "function" ? next(menu) : next;
+      if (to) onClosePanel();
+      setMenu(to);
+    },
+    [menu, onClosePanel],
+  );
+  const [panelWas, setPanelWas] = useState(panelOpen);
+  if (panelOpen !== panelWas) {
+    setPanelWas(panelOpen);
+    if (panelOpen) setMenu(null);
+  }
 
   // ----- speed: yours alone in the room; a party shares one clock, so it plays at 1×. Holding the picture is 2×.
   const speed = useSpeed(room.kind === "party");
@@ -223,8 +239,16 @@ export function Player({
     onHold: speed ? setHeld : null,
   });
   useAndroidVolumeKeys(touch.showLevel);
-  // Measured on the page's own element: in the app it has no picture, so filling the screen stays off there.
-  const fillScale = useFillScale(element);
+  // Measured on the page's own element. In the app it has no picture: mpv draws it, and the page can't scale that yet.
+  const fitScale = useFitScale(element, touch.fit);
+  const fit = mpv ? null : { fit: touch.fit, setFit: touch.setFit };
+  const cycleFit = fit
+    ? () => {
+        const to = FITS[(FITS.findIndex((x) => x.fit === fit.fit) + 1) % FITS.length]!;
+        fit.setFit(to.fit);
+        touch.showFlash("zoom", to.flash);
+      }
+    : null;
   useAutoRotate(!paused);
   // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.
   const wakeFor = (e: React.PointerEvent) => {
@@ -232,7 +256,7 @@ export function Player({
   };
 
   usePlayerKeys({
-    video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen,
+    video, menu, setMenu: openMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen,
     toggleSubtitles: () =>
       subtitles.setSubPick(subtitles.subId ? null : (subtitles.subs?.find((s) => s.lang === (me.prefs.subLang ?? "eng"))?.id ?? null)),
     skip: skip ? skipIntro : null,
@@ -241,6 +265,7 @@ export function Player({
     reactions: room.kind === "party",
     speed: speed && ((by) => touch.showFlash("speed", `Speed ${speedLabel(speed.step(by))}`)),
     pictureInPicture: pip?.toggle ?? null,
+    cycleFit,
   });
 
   useMediaSession({ media: m, video, togglePlay, seekTo, skipBy, playNext: nextUp ? next.playNext : null });
@@ -261,7 +286,7 @@ export function Player({
   // A wait that ends quickly (most skips) shows nothing; one that lasts brings up the spinner.
   const stalled = useLasting(waiting && !paused, 400);
   const loading = stalled || (!video?.readyState && !fatal);
-  // Touch's play and skip buttons in the middle of the picture, while the controls show. Not at the end (its cards
+  // The one-capsule layout's play and skip buttons in the middle of the picture, while the controls show. Not at the end (its cards
   // decide what's next), or over "Start watching" and errors.
   const transport = visible && !ended && !blocked && !fatal && !touch.scrub;
   const marks = useMemo(
@@ -297,7 +322,7 @@ export function Player({
           "absolute inset-0 h-full w-full touch-none object-contain transition-[scale] duration-300 ease-spring",
           mpv ? "bg-transparent" : "bg-black",
         )}
-        style={{ filter: brightnessFilter(touch.brightness), scale: touch.fill && fillScale > 1.01 ? fillScale : undefined }}
+        style={{ filter: brightnessFilter(touch.brightness), scale: fitScale }}
         {...touch.handlers}
         // Touch has its own taps (useTouchGestures); these are the mouse's.
         onClick={() => {
@@ -328,9 +353,9 @@ export function Player({
         </div>
       )}
 
-      {/* On touch, with the controls up, the spinner sits in the middle of their play and skip buttons instead. */}
+      {/* In the one-capsule layout, with the controls up, the spinner sits between its play and skip buttons instead. */}
       {loading && (
-        <div className={cx("pointer-events-none absolute inset-0 grid place-items-center", transport && "pointer-coarse:hidden")}>
+        <div className={cx("pointer-events-none absolute inset-0 grid place-items-center", transport && "compact:hidden")}>
           <Spinner className="size-10 border-[3px] text-white/80" />
         </div>
       )}
@@ -369,13 +394,12 @@ export function Player({
         visible={transport}
         paused={paused}
         loading={loading || waitingForOthers}
-        panelOpen={panelOpen}
         onPlay={togglePlay}
         onBack={() => skipBy(-10)}
         onForward={() => skipBy(10)}
       />
 
-      {/* Paused: one glass play button in the middle of the picture (touch has its own, above). Not while there's nothing to play yet, at the
+      {/* Paused: one glass play button in the middle of the picture (the one-capsule layout has its own, above). Not while there's nothing to play yet, at the
           end (its cards decide what's next), or while the party waits for someone: pressing it there would start
           everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
       <AnimatePresence>
@@ -389,10 +413,7 @@ export function Player({
             animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.15, bounce: 0 } }}
             exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.1, ease: "easeIn" } }}
             onClick={togglePlay}
-            className={cx(
-              "glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg pointer-coarse:hidden",
-              panelOpen && "stage:left-[calc((100%-384px)/2)]",
-            )}
+            className="glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg compact:hidden"
           >
             {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
             <PlayIcon weight="fill" className="-translate-x-0.5" />
@@ -503,7 +524,6 @@ export function Player({
         room={room}
         video={video}
         visible={visible}
-        panelOpen={panelOpen}
         paused={paused}
         duration={duration}
         marks={marks}
@@ -512,7 +532,7 @@ export function Player({
         muted={muted}
         fullscreen={fullscreen}
         menu={menu}
-        setMenu={setMenu}
+        setMenu={openMenu}
         closeMenu={closeMenu}
         nextUp={nextUp}
         episodesOpen={episodesOpen}
@@ -529,8 +549,7 @@ export function Player({
         // The Android app's player is always full screen and sideways.
         toggleFullscreen={android ? null : toggleFullscreen}
         playNext={next.playNext}
-        speed={speed}
-        fill={fillScale > 1.01 ? { on: touch.fill, set: touch.setFill } : null}
+        fit={fit}
         pip={pip}
         onEpisodes={onEpisodes}
         onSources={onSources}

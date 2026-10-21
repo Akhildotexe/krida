@@ -1,6 +1,7 @@
 // Episodes in the player: the capsule's Episodes button and its panel (current episode in view, seasons, focus in and
-// back, Escape, E), picking an episode, Shift+N, and the controls fitting from 360px to wide screens with Episodes
-// folded into More where there's no room. Needs a *-QA-* profile on the dev backend (real TorBox streams).
+// back, Escape, E), picking an episode, Shift+N, and the controls fitting from 360px to wide screens: one capsule under
+// 832px, two above, Episodes always in them, and nothing moving when the panel opens. Needs a *-QA-* profile on the
+// dev backend (real TorBox streams).
 // Usage: KRIDA_QA_PASSWORD=… node scripts/e2e-episodes.mjs [base] [profile] [outDir]
 import { mkdir } from "node:fs/promises";
 import { launchBrowser } from "./lib/browser.ts";
@@ -98,7 +99,17 @@ await page.keyboard.press("Shift+N");
 await playing("S1 E2");
 check("Shift+N plays S1 E2", true);
 
-// The controls fit at every width, with and without the panel; below 672px Episodes is in More.
+// The controls fit at every width: one capsule in the middle under 832px (as on a phone), two above, and Episodes in
+// them at every width. The panel opens over the picture, so opening it moves no capsule.
+const capsules = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".refract.rounded-full")]
+      .filter((el) => el.querySelector("button") && el.checkVisibility())
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.right)];
+      }),
+  );
 for (const [width, height] of [
   [360, 740],
   [390, 844],
@@ -109,37 +120,24 @@ for (const [width, height] of [
   [1280, 800],
 ]) {
   await page.setViewportSize({ width, height });
-  for (const open of width >= 768 ? [false, true] : [false]) {
-    if (open) {
-      await wake();
-      await episodesButton.click();
-      await panel.waitFor();
-    }
-    await wake();
-    await page.waitForTimeout(250);
-    const fit = await page.evaluate(() => {
-      const caps = [...document.querySelectorAll(".refract.rounded-full")].filter((el) => el.querySelector("button"));
-      const [left, right] = caps.map((el) => el.getBoundingClientRect());
-      return { left: left?.right, right: right?.left, rightEdge: right?.right, width: innerWidth };
-    });
-    const fits = fit.left !== undefined && fit.right - fit.left >= 8 && fit.rightEdge <= fit.width;
-    check(`${width}px${open ? " with the panel" : ""}: capsules fit`, fits, JSON.stringify(fit));
-    const inCapsule = await episodesButton.isVisible();
-    if (!open) check(`${width}px: Episodes in the capsule from 720px, in More below`, inCapsule === width >= 720, inCapsule ? "in the capsule" : "in More");
-    if (open) {
-      await page.keyboard.press("Escape");
-      await panel.waitFor({ state: "detached" });
-    }
-  }
+  await wake();
+  await page.waitForTimeout(250);
+  const shut = await capsules();
+  const fits =
+    shut.length === (width < 832 ? 1 : 2) && shut.every(([l, r]) => l >= 0 && r <= width) && (shut.length < 2 || shut[1][0] - shut[0][1] >= 8);
+  check(`${width}px: ${width < 832 ? "one capsule" : "two capsules"}, on screen`, fits, JSON.stringify(shut));
+  check(`${width}px: Episodes in the capsule`, await episodesButton.isVisible());
+  await episodesButton.click();
+  await panel.waitFor();
+  await wake();
+  await page.waitForTimeout(250);
+  check(`${width}px: opening Episodes moves no capsule`, JSON.stringify(await capsules()) === JSON.stringify(shut));
   if (width === 390) {
-    await page.getByRole("button", { name: "More" }).click();
-    await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: "Episodes" }).click();
-    await panel.waitFor();
-    check("phone: More → Episodes opens the list", await panel.getByRole("listitem").filter({ hasText: "Watching now" }).isVisible());
+    check("phone: the list opens", await panel.getByRole("listitem").filter({ hasText: "Watching now" }).isVisible());
     await page.screenshot({ path: `${outDir}/episodes-phone.png` });
-    await panel.getByRole("button", { name: "Close" }).click();
-    await panel.waitFor({ state: "detached" });
   }
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
 }
 
 await br.close();

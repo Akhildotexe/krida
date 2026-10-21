@@ -1,9 +1,9 @@
 // The player on a phone held sideways: a tap shows and hides the controls without pausing, play and the skips sit in
 // the middle of the picture, a double tap on a side skips 10 seconds (and each tap after adds 10), dragging the left
 // side sets brightness and the right side volume, holding plays at 2× until the finger lifts, sliding sideways scrubs
-// with the time shown, a pinch fills the screen and fits it again, Playback sets the speed (and it holds against the
-// room's clock), > and < step it, swiping down the middle leaves full screen and swiping up goes back, and the lock
-// screen knows what's playing. Play itself goes full screen and turns the phone sideways. Held upright (where the
+// with the time shown, a pinch fills the screen and fits it again, Picture stretches it and fits it, > and < set the
+// speed (and it holds against the room's clock), swiping down the middle leaves full screen and swiping up goes back,
+// and the lock screen knows what's playing. Play itself goes full screen and turns the phone sideways. Held upright (where the
 // phone isn't turned for us), the player turns itself sideways: taps, double taps, slides and the timeline work in
 // its turned frame, a sheet turns with it, turning the phone for real puts it back upright, and leaving ends the
 // full screen Play started.
@@ -248,23 +248,36 @@ check("pinching in fits it again", (await scale()) === "", await scale());
 check("a pinch doesn't pause or skip", (await playing(page)) && !(await page.getByText("10 seconds", { exact: true }).isVisible()));
 await page.waitForTimeout(900);
 
-// Playback: the speed, held against the room's clock, which would otherwise pull the picture back to 1×.
+// Picture: Stretch fills the screen out of shape, wider only; Fit puts it back.
 await page.touchscreen.tap(...tapAt);
 await page.waitForTimeout(250);
-await page.getByRole("button", { name: "Playback (A)" }).tap();
-const playback = page.getByRole("dialog", { name: "Playback" });
-await playback.waitFor();
-await playback.getByRole("button", { name: "1.5× speed" }).tap();
+await page.getByRole("button", { name: "Picture (V)" }).tap();
+const pictureMenu = page.getByRole("dialog", { name: "Picture" });
+await pictureMenu.getByRole("button", { name: /^Stretch/ }).tap();
+await page.waitForTimeout(350);
+const [stretchX, stretchY] = (await scale()).split(" ").map(Number);
+check("Stretch widens the picture and keeps its height", stretchX! > 1.15 && stretchX! < 1.3 && stretchY === 1, await scale());
+await page.screenshot({ path: `${out}/picture-stretch.png` });
+await pictureMenu.getByRole("button", { name: /^Fit/ }).tap();
+await page.waitForTimeout(350);
+check("Fit puts it back", (await scale()) === "", await scale());
+await page.touchscreen.tap(...tapAt);
+await page.waitForTimeout(600);
+
+// Speed, held against the room's clock, which would otherwise pull the picture back to 1×. It has no button: > and <.
+await page.keyboard.press(">");
+await page.keyboard.press(">");
 await page.waitForTimeout(300);
-await page.screenshot({ path: `${out}/playback-menu.png` });
-check("Playback sets the speed", (await rate(page)) === 1.5, String(await rate(page)));
+check("> twice sets 1.5×", (await rate(page)) === 1.5 && (await page.getByText("Speed 1.5×", { exact: true }).isVisible()), String(await rate(page)));
+check("with no Speed button", (await page.getByRole("button", { name: /^Speed/ }).count()) === 0);
 const t1 = await videoTime(page);
 await page.waitForTimeout(4_000);
 const gained = (await videoTime(page)) - t1;
 check("and it holds: 4 seconds later the picture has gone about 6", (await rate(page)) === 1.5 && gained > 5 && gained < 7, `${gained.toFixed(1)} s at ${await rate(page)}×`);
-await playback.getByRole("button", { name: "Normal speed" }).tap();
+await page.keyboard.press("<");
+await page.keyboard.press("<");
 await page.waitForTimeout(300);
-check("Normal puts it back", (await rate(page)) === 1, String(await rate(page)));
+check("< twice puts it back", (await rate(page)) === 1, String(await rate(page)));
 const t2 = await videoTime(page);
 await page.waitForTimeout(2_500);
 const after = (await videoTime(page)) - t2;
@@ -339,10 +352,7 @@ const tapped = await videoTime(tall);
 check("a tap a quarter along it lands a quarter in", Math.abs(tapped - duration2 * 0.25) < 3, `${tapped.toFixed(1)} of ${duration2.toFixed(1)}`);
 await tall.screenshot({ path: `${out}/upright-turned-controls.png` });
 
-if (!(await tall.getByRole("button", { name: "Change source" }).isVisible())) {
-  if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
-  await tall.getByRole("button", { name: "More" }).tap();
-}
+if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
 await tall.getByRole("button", { name: "Change source" }).tap();
 const sources = tall.getByRole("dialog", { name: "Choose a source" });
 await sources.waitFor();
@@ -353,15 +363,23 @@ await tall.screenshot({ path: `${out}/upright-turned-sheet.png` });
 await sources.getByRole("button", { name: "Close" }).tap();
 await sources.waitFor({ state: "hidden" });
 
-// The Party panel stands beside the picture in the turned frame, as it does on a phone held sideways.
+// The Party panel opens from its button in the turned frame, over the picture, as it does on a phone held sideways.
 if (!(await controlsShown(tall))) await tall.touchscreen.tap(...onScreen(H / 2, W * 0.22));
-await tall.getByRole("button", { name: /^Party/ }).first().tap();
+const partyButton = tall.getByRole("button", { name: /^Party/ }).first();
+const buttonBox = (await partyButton.boundingBox())!;
+await partyButton.tap();
 const party = tall.getByRole("complementary", { name: "Party" });
 await party.waitFor();
 await tall.waitForTimeout(500);
 const pane = (await party.boundingBox())!;
-// In the turned frame its width runs down the screen and its height across it.
-check("the Party panel stands beside the picture", pane.height < H * 0.6 && pane.width > W * 0.8 && pane.x >= 0 && pane.x + pane.width <= W + 1, JSON.stringify(pane));
+// The frame's up is the screen's right, so above the controls is to the right of the button, and the panel's
+// right edge (the screen's bottom) lines up with the capsule's.
+check(
+  "the Party panel opens above its button, on screen",
+  pane.x >= buttonBox.x + buttonBox.width && pane.x + pane.width <= W + 1 && pane.y >= 0 && pane.y + pane.height <= H + 1,
+  JSON.stringify({ pane, button: buttonBox }),
+);
+check("and leaves the controls where they were", JSON.stringify(await partyButton.boundingBox()) === JSON.stringify(buttonBox));
 await tall.screenshot({ path: `${out}/upright-turned-party.png` });
 await party.getByRole("button", { name: "Close" }).first().tap();
 await party.waitFor({ state: "hidden" });

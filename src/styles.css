@@ -96,6 +96,20 @@
   }
 }
 
+/*
+ * The player's one-capsule layout, as on a phone: play and the skips in the middle of the picture and every other
+ * button in one row under it. Touch, or a window too narrow for two capsules side by side (52rem holds both with
+ * every button, 728px, inside its padding).
+ */
+@custom-variant compact {
+  @media (pointer: coarse) {
+    @slot;
+  }
+  @media (width < 52rem) {
+    @slot;
+  }
+}
+
 /* A phone-narrow window (max-sm:), except the player turned sideways on one, whose frame is wide. */
 @custom-variant narrow {
   @media (width < 40rem) {
