@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { serverNow as appServerNow } from "../party";
 
 export type Playback = {
   playing: boolean;
@@ -50,11 +51,14 @@ export function useRoomSync({
   enabled,
   rate = 1,
   myId,
+  videoId,
   onAutoplayBlocked,
 }: {
   video: HTMLVideoElement | null;
   playback: Playback;
   roomId: Id<"rooms">;
+  /** The title on screen. */
+  videoId?: string;
   token: string;
   enabled: boolean;
   rate?: number;
@@ -64,7 +68,8 @@ export function useRoomSync({
 }) {
   const clock = useMutation(api.rooms.clock);
   const control = useMutation(api.rooms.control);
-  const offset = useRef(0);
+  // Until this room's own measure is in, the app's (usually measured already) places a joiner mid-title.
+  const offset = useRef(appServerNow() - Date.now());
   const pb = useRef(playback);
   pb.current = playback;
   // Ignore our own echo for actions we already applied locally.
@@ -194,9 +199,11 @@ export function useRoomSync({
       pendingLocal.current = pending;
       sentAt.current = Date.now();
       window.setTimeout(() => giveUp(pending), 3000);
-      void control({ token, roomId, playing, position, action }).catch(() => giveUp(pending));
+      // When it was pressed, and on which title: a slow request still starts the clock from the press, and a late
+      // one from the title before can't move the next.
+      void control({ token, roomId, playing, position, action, videoId, at: serverNow() }).catch(() => giveUp(pending));
     },
-    [control, token, roomId, giveUp],
+    [control, token, roomId, videoId, serverNow, giveUp],
   );
   const sendRef = useRef(send);
   sendRef.current = send;

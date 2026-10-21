@@ -113,6 +113,7 @@ export function Player({
     enabled: !!video && !fatal,
     rate,
     myId: me._id,
+    videoId: m.videoId,
     onAutoplayBlocked: useCallback(() => setBlocked(true), []),
   });
 

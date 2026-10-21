@@ -11,6 +11,6 @@ export { AfterThisButton, CardSuggest, SuggestIcon, usePartyRoom } from "./party
 export { PartyNavButton, PartyUIProvider, useOpenStartParty, usePartyEntry, usePartyPanel } from "./partyEntry";
 export { names } from "./presence";
 export { ReactionLayer } from "./reactions";
-export { type Member, ONLINE_MS, type RoomData, SITE, mediaLabel, useServerNow } from "./shared";
+export { type Member, ONLINE_MS, type RoomData, SITE, mediaLabel, serverNow, useServerNow } from "./shared";
 export { ReactionPicker, useReactionSounds } from "./soundboard";
 export { SwitchPrompt } from "./SwitchPrompt";
