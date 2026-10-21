@@ -7,7 +7,8 @@ import { useAuthed } from "../../data/session";
 import { art } from "../../data/cinemeta";
 import { Art } from "../../ui/artwork";
 import { Avatar, Button, cx } from "../../ui/ui";
-import { mediaLabel, useServerNow, type RoomData } from "./shared";
+import { mediaLabel, ONLINE_MS, useServerNow, type RoomData } from "./shared";
+import { names } from "./presence";
 
 /** Matches SWITCH_TTL_MS on the server. */
 const SWITCH_TTL_MS = 30_000;
@@ -31,7 +32,10 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
   const expired = !!request && left === 0;
   // Someone else's request that timed out or was turned down is no longer theirs to answer.
   const show = !!request && (mine || (!expired && !request.declinedBy));
-  const others = room.members.filter((m) => !m.isMe).map((m) => m.name).join(" and ") || "them";
+  // Only who's here and watching is asked; a friend who stepped away isn't waited on.
+  const others = names(
+    room.members.filter((m) => !m.isMe && m.watching && now - m.lastSeenAt < ONLINE_MS).map((m) => m.name),
+  );
   const asker = room.members.find((m) => m._id === request?.by);
 
   return (
@@ -64,8 +68,10 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
                   ? request.declinedBy
                     ? `${name(request.declinedBy)} wants to keep watching`
                     : expired
-                      ? `${others} didn’t answer`
-                      : `Asking ${others} to switch to`
+                      ? others
+                        ? `${others} didn’t answer`
+                        : "No answer"
+                      : `Asking ${others || "them"} to switch to`
                   : `${name(request.by)} wants to switch to`}
               </p>
               <p className="truncate text-body font-medium" title={mediaLabel(request.media)}>

@@ -25,6 +25,7 @@ import { PanelTop, PartyHeader, type UpNext, useUpNext } from "./panels";
 import { Invites } from "./invitePanel";
 import { ChatBody } from "./chat";
 import { ReactionLayer } from "./reactions";
+import { names } from "./presence";
 
 /**
  * The party while you browse: who's here, then what's on the table (picking) or what's playing and
@@ -158,7 +159,7 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
       ? by
       : iAmIn
         ? waitingOn.length
-          ? `You’re in · waiting for ${waitingOn.map((p) => p.name).join(" and ")}`
+          ? `You’re in · waiting for ${names(waitingOn.map((p) => p.name))}`
           : "Everyone’s in"
         : `${by} · waiting for you`;
 
@@ -247,7 +248,8 @@ export function NextRow({ room, upNext, onEpisodes }: { room: RoomData; upNext: 
   const profiles = useQuery(api.profiles.list);
   const setStopAfter = useMutation(api.rooms.setStopAfter);
   const clearNext = useMutation(api.rooms.clearNext);
-  const name = (id: string) => (id === me._id ? "You" : (profiles?.find((p) => p._id === id)?.name ?? "Someone"));
+  // Always mid-sentence: "lined up by you", "you turned this on".
+  const name = (id: string) => (id === me._id ? "you" : (profiles?.find((p) => p._id === id)?.name ?? "Someone"));
   const isSeries = room.media?.type === "series";
   // Quiet actions: what's next leads, these only adjust it.
   const episodes = onEpisodes && (
