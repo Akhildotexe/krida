@@ -11,23 +11,43 @@ import { join } from "node:path";
  */
 export type Providers = { url: string; env: Record<string, string>; stop: () => Promise<void> };
 
-/** A one-minute test picture with a tone, cut into HLS segments, and the same as an MKV file, made once in `dir`. */
+/**
+ * A one-minute test picture with a tone, cut into HLS segments, and the same as an MKV file, made once in `dir`.
+ * Beside them, letterbox.mkv: a minute and a half of a 2.39:1 film stored in a 1080p frame with black bars built in,
+ * as many 4K files are, for the app's trimming of them (scripts/e2e-desktop.ts). It opens with a logo on black; from
+ * 0:12 a shot lit only across its middle, between dark sky and ground, in a film's shape (2.76:1); then a fade in from
+ * 0:26. It's bright from 0:30, apart from a dark scene from 1:10 to 1:16.
+ */
 export function testVideo(dir: string) {
   mkdirSync(dir, { recursive: true });
-  const make = (out: string, format: string[]) => {
+  const make = (out: string, args: string[]) => {
     if (existsSync(join(dir, out))) return;
-    const r = spawnSync("ffmpeg", [
-      "-y", "-loglevel", "error",
-      "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=60",
-      "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
-      "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "48",
-      "-c:a", "aac", "-b:a", "64k",
-      ...format, join(dir, out),
-    ], { encoding: "utf8" });
+    const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", ...args, join(dir, out)], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`ffmpeg couldn't make the test video (is it installed?): ${r.stderr ?? r.error}`);
   };
-  make("playlist.m3u8", ["-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, "seg%02d.ts")]);
-  make("test.mkv", ["-f", "matroska"]);
+  const test = [
+    "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=60",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
+    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "48",
+    "-c:a", "aac", "-b:a", "64k",
+  ];
+  make("playlist.m3u8", [...test, "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, "seg%02d.ts")]);
+  make("test.mkv", [...test, "-f", "matroska"]);
+  make("letterbox.mkv", [
+    "-f", "lavfi", "-i", "testsrc2=size=1920x804:rate=24:duration=90",
+    "-f", "lavfi", "-i", "testsrc2=size=1920x696:rate=24:duration=90",
+    "-f", "lavfi", "-i", "sine=frequency=330:duration=90",
+    "-filter_complex", [
+      "[0:v]drawbox=color=black@0.85:t=fill:enable='between(t,70,76)',fade=t=in:st=26:d=4[film]",
+      "[1:v]eq=brightness=-0.15[middle]",
+      "[film][middle]overlay=0:54:enable='between(t,12,26)'[scene]",
+      "[scene]drawbox=x=840:y=362:w=240:h=80:color=gray:t=fill:enable='lt(t,12)'[opening]",
+      "[opening]pad=1920:1080:0:138:black[v]",
+    ].join(";"),
+    "-map", "[v]", "-map", "2:a",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-g", "48",
+    "-c:a", "aac", "-b:a", "64k", "-f", "matroska",
+  ]);
 }
 
 const SOURCES = [
@@ -66,11 +86,14 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
         presigned_token: `test-${url.searchParams.get("id")}`, domain: base, size: 1_200_000_000,
         metadata: { video: { duration: "00:01:00", width: 640, height: 360, codec: "h264" }, audios: [{ language: "eng", title: "English", codec: "aac", channels: 2 }], subtitles: [{ language: "eng", title: "English", codec: "subrip" }, { language: "eng", title: "SDH", codec: "subrip" }, { language: "spa", title: "Forced", codec: "subrip" }] },
       } });
-    // The account's torrents hold one file, the size every stand-in stream reports; its link reads test.mkv.
+    // The account's torrents hold one file, the size every stand-in stream reports. Its link reads test.mkv, apart
+    // from the 2160p source's (torrent 3, which the app picks), whose film has black bars built in.
     if (path === "/v1/api/torrents/mylist") return json({ success: true, data: [{ id: 1, files: [{ id: 1, size: 1_200_000_000 }] }] });
-    if (path === "/v1/api/torrents/requestdl") return json({ success: true, data: `${base}/dld/1?token=${url.searchParams.get("token")}` });
-    if (path === "/dld/1" && url.searchParams.get("token") === "test") {
-      const mkv = readFileSync(join(mediaDir, "test.mkv"));
+    if (path === "/v1/api/torrents/requestdl")
+      return json({ success: true, data: `${base}/dld/${url.searchParams.get("torrent_id")}?token=${url.searchParams.get("token")}` });
+    const dld = /^\/dld\/(\d+)$/.exec(path);
+    if (dld && url.searchParams.get("token") === "test") {
+      const mkv = readFileSync(join(mediaDir, dld[1] === "3" ? "letterbox.mkv" : "test.mkv"));
       const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") ?? [];
       if (from === undefined) {
         res.writeHead(200, { "content-type": "application/octet-stream", "access-control-allow-origin": "*" });

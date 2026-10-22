@@ -1,8 +1,11 @@
 // Krida for Windows on the QA app: the app plays the stand-in's test file in mpv under a see-through page (no HLS),
 // the controls drive mpv, the Picture menu sets how mpv fits the picture, leaving the player stops it, and in a party with someone on the web (headless Chrome) the
-// two start in step, a pause, a seek and a resume from either side reach the other.
+// two start in step, a pause, a seek and a resume from either side reach the other. A film with black bars built in
+// is trimmed once its bright picture settles them, never by an opening shot with dark edges, and the Picture menu's
+// switch puts them back. The window has an ultrawide's shape, where those bars box the picture in on all four sides.
 // Quiet and out of the way: mpv has no sound device (KRIDA_SILENT), the window sits off-screen and never takes focus,
-// and Chrome is headless and muted. Pictures of the app's window come from desktop/scripts/capture.ps1.
+// and Chrome is headless and muted. Pictures of the app's window come from desktop/scripts/capture.ps1, and of mpv's
+// own window from mpv.
 // Usage: npm run qa -- up; cd desktop/src-tauri && cargo build; node scripts/e2e-desktop.ts [app.exe]
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -39,6 +42,7 @@ const app = spawn(exe, [], {
     KRIDA_URL: s.url,
     KRIDA_DATA_DIR: webviewData,
     KRIDA_WINDOW_POS: "-3000,0",
+    KRIDA_WINDOW_SIZE: "1376,576",
     KRIDA_SILENT: "1",
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
   },
@@ -264,9 +268,51 @@ try {
   check("the timeline shows where quick skips aim at once", skipped.samples.slice(0, 10).some((x) => Math.abs(x.shown - (before - 30)) < 2), shownPath);
   check("a skip that lands at once shows no spinner", !skipped.samples.some((x) => x.spinner), `${skipped.samples.filter((x) => x.spinner).length * 30} ms of spinner`);
 
+  // The test film has no black bars built in: its first picture lit to the edges settles that, and mpv shows it whole.
+  const crop = async () => String((await mpvProps(["video-crop"]))["video-crop"]);
+  await press(a, "Picture (V)");
+  const whole = await until(async () => (await a.getByText("No bars built in").isVisible()) && (await crop()) === "", 20_000);
+  check("a film with no bars built in is left whole", whole, await crop());
+  await a.keyboard.press("Escape");
+
   await press(a, "Back");
   check("leaving the player stops mpv", await until(async () => (await mpv(a)).stopped));
   check("the page is solid again", await until(() => a.evaluate(() => !document.documentElement.hasAttribute("data-desktop-video") && getComputedStyle(document.documentElement).backgroundColor !== "rgba(0, 0, 0, 0)")));
+
+  // ----- a film with black bars built in: the app's own pick, the 2160p source, whose file is a 2.39:1 film in a
+  // 1080p frame (scripts/regress/providers.ts). From 0:12 a shot lit only between dark sky and ground leaves a band in
+  // a film's shape (2.76:1); the film fades in at 0:26, is bright from 0:30 and dark again from 1:10 to 1:16. Bars
+  // settle once they've held for 20 seconds of film. mpv's own pictures of its window show each stage.
+  const at = (t: number) => until(async () => ((await mpv(a)).t ?? 0) >= t, 60_000);
+  const shoot = (name: string) => askMpv([["screenshot-to-file", resolve(out, name), "window"]]);
+  const wide = await client.mutation(makeFunctionReference<"mutation">("rooms:create"), { token: tokenA, media, screen: "app", startAt: 12 });
+  await a.goto(`${s.url}/watch/${wide}`, { waitUntil: "domcontentloaded" });
+  check("the app plays its pick, the film with bars built in", await at(13) && String((await mpvProps(["path"])).path).includes("/dld/3"), JSON.stringify(await mpvProps(["path"])));
+  await at(24);
+  await shoot("bars-dark-edges.png");
+  check("its opening shot, lit only between dark sky and ground, isn't taken for bars", (await crop()) === "", await crop());
+  await at(40);
+  await shoot("bars-before.png");
+  check("nor are the film's first bright seconds: the bars wait to settle", (await crop()) === "", await crop());
+  check("then mpv trims the bars, down to the film's own picture", await until(async () => (await crop()) === "1920x804+0+138", 20_000), `${await crop()} at ${(await mpv(a)).t}`);
+  await sleep(1500);
+  await shoot("bars-after.png");
+  await press(a, "Picture (V)");
+  check("the Picture menu says the bars are trimmed", await a.getByText("Trimmed the built-in bars").waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await a.keyboard.press("Escape");
+  await at(73);
+  await shoot("bars-dark-scene.png");
+  check("a dark scene leaves the trim as it was", (await crop()) === "1920x804+0+138", await crop());
+  // The switch puts the bars back, is remembered, and trims again at once, without looking again.
+  await press(a, "Picture (V)");
+  await a.getByRole("switch", { name: /^Trim black bars/ }).click();
+  check("switching trimming off puts the bars back", await until(async () => (await crop()) === "" && (await a.getByText("Built-in bars stay").isVisible()), 5000), await crop());
+  check("and is remembered", (await a.evaluate(() => localStorage.getItem("krida.trimBars"))) === "off");
+  await a.getByRole("switch", { name: /^Trim black bars/ }).click();
+  check("switching it on trims them again at once", await until(async () => (await crop()) === "1920x804+0+138", 5000), await crop());
+  await a.keyboard.press("Escape");
+  await press(a, "Back");
+  await until(async () => (await mpv(a)).stopped);
 
   // ----- a party with someone on the web
   const b = await (await browser.newContext({ viewport: { width: 1280, height: 760 } })).newPage();

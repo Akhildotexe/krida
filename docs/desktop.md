@@ -77,7 +77,9 @@ SmartScreen asks once (More info, then Run anyway). It installs per user and nee
 
 The owner keeps working while tests run, so every run is silent and out of sight:
 
-- `KRIDA_SILENT=1` gives mpv no sound device. `KRIDA_WINDOW_POS=-3000,0` puts the window off-screen and unfocused.
+- `KRIDA_SILENT=1` gives mpv no sound device. `KRIDA_WINDOW_POS=-3000,0` puts the window off-screen and unfocused,
+  and `KRIDA_WINDOW_SIZE=1376,576` gives it a screen's shape (an ultrawide's, there). Windows makes no window wider
+  than the desktop, so a size past a laptop's screen comes out narrower and loses the shape.
   `KRIDA_DATA_DIR` keeps the test's sign-ins apart, and the run from the Krida the owner may have open (without it, a
   second launch hands over to that window and brings it forward). Put it outside the repo, where Vite's file watcher
   doesn't trip on it.

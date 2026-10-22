@@ -54,10 +54,14 @@ fn main() {
     // KRIDA_URL points the app at another Krida (a QA app on this machine); KRIDA_DATA_DIR keeps its sign-ins apart.
     let home: Url = std::env::var("KRIDA_URL").ok().and_then(|u| u.parse().ok()).unwrap_or_else(|| SITE.parse().unwrap());
     let data_dir = std::env::var("KRIDA_DATA_DIR").ok();
-    let position = std::env::var("KRIDA_WINDOW_POS").ok().and_then(|p| {
-        let (x, y) = p.split_once(',')?;
-        Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
-    });
+    // Tests place the window off-screen (KRIDA_WINDOW_POS) and can give it a screen's shape (KRIDA_WINDOW_SIZE).
+    let pair = |name: &str| {
+        let value = std::env::var(name).ok()?;
+        let (a, b) = value.split_once(',')?;
+        Some((a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?))
+    };
+    let position = pair("KRIDA_WINDOW_POS");
+    let (width, height) = pair("KRIDA_WINDOW_SIZE").unwrap_or((1280.0, 800.0));
 
     let mut builder = tauri::Builder::default();
     // Opening Krida again brings back the open window. A run with its own data folder (a test) stays apart: it neither
@@ -87,7 +91,7 @@ fn main() {
             let popup_app = app.handle().clone();
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Krida")
-                .inner_size(1280.0, 800.0)
+                .inner_size(width, height)
                 .min_inner_size(720.0, 480.0)
                 .theme(Some(tauri::Theme::Dark))
                 // See-through, so mpv's picture shows wherever the page is transparent.
