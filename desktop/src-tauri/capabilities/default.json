@@ -13,6 +13,7 @@
     "allow-mpv-load",
     "allow-mpv-seek",
     "allow-mpv-set",
-    "allow-mpv-stop"
+    "allow-mpv-stop",
+    "allow-mpv-frame-light"
   ]
 }

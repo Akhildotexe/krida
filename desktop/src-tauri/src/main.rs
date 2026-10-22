@@ -74,7 +74,13 @@ fn main() {
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .manage(mpv::Mpv::default())
-        .invoke_handler(tauri::generate_handler![mpv::mpv_load, mpv::mpv_seek, mpv::mpv_set, mpv::mpv_stop])
+        .invoke_handler(tauri::generate_handler![
+            mpv::mpv_load,
+            mpv::mpv_seek,
+            mpv::mpv_set,
+            mpv::mpv_stop,
+            mpv::mpv_frame_light
+        ])
         .setup(move |app| {
             let nav_home = home.clone();
             let nav_app = app.handle().clone();

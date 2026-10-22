@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     process::{Child, Command},
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex,
     },
     time::Duration,
@@ -51,8 +51,9 @@ const OBSERVED: &[&str] = &[
     "decoder-frame-drop-count",
 ];
 const TIME_STEP: Duration = Duration::from_millis(250);
-/// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. The last three
-/// are the player's Picture menu: crop, stretch and original size.
+/// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. panscan,
+/// keepaspect and video-unscaled are the player's Picture menu: crop, stretch and original size. The file's own
+/// video-crop trims black bars built into the film, and mpv drops it when the file ends.
 const SETTABLE: &[&str] = &[
     "pause",
     "speed",
@@ -64,10 +65,12 @@ const SETTABLE: &[&str] = &[
     "panscan",
     "keepaspect",
     "video-unscaled",
+    "file-local-options/video-crop",
 ];
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 static GENERATION: AtomicU32 = AtomicU32::new(0);
+static LOOKING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct Mpv(Mutex<Option<Running>>);
@@ -76,6 +79,7 @@ struct Running {
     generation: u32,
     child: Child,
     tx: mpsc::UnboundedSender<Value>,
+    pipe: String,
     _job: Job,
 }
 
@@ -129,6 +133,11 @@ impl Mpv {
         if let Some(running) = self.0.lock().unwrap().as_ref() {
             let _ = running.tx.send(command);
         }
+    }
+
+    /// The running player's pipe, for asking it something on a line of its own.
+    fn pipe(&self) -> Option<String> {
+        self.0.lock().unwrap().as_ref().map(|r| r.pipe.clone())
     }
 
     /// Forgets a player that has gone, unless a newer one has replaced it meanwhile.
@@ -208,8 +217,8 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
         .map_err(|e| format!("couldn't start mpv: {e}"))?;
     let job = Job::kill_on_close(&child)?;
     let (tx, rx) = mpsc::unbounded_channel();
-    tauri::async_runtime::spawn(pump(app.clone(), pipe, rx, hwnd, generation));
-    Ok(Running { generation, child, tx, _job: job })
+    tauri::async_runtime::spawn(pump(app.clone(), pipe.clone(), rx, hwnd, generation));
+    Ok(Running { generation, child, tx, pipe, _job: job })
 }
 
 /// mpv makes its own window inside ours, on top of the page. It goes to the bottom, under the page.
@@ -352,4 +361,122 @@ pub fn mpv_set(mpv: State<Mpv>, name: String, value: Value) -> Result<(), String
 #[tauri::command]
 pub fn mpv_stop(mpv: State<Mpv>) {
     mpv.send(json!(["stop"]));
+}
+
+/// How lit each row and column of the frame showing now is, for finding black bars built into the film
+/// (src/features/player/bars.ts in the site). It reads mpv's own picture of the decoded frame, without subtitles; once
+/// video-crop is set that picture is cropped too, so the site looks only before it trims. mpv's cropdetect filter
+/// can't do this here: it refuses frames the GPU decoded, and decoding a 4K film without the GPU to feed it would stutter.
+#[tauri::command]
+pub async fn mpv_frame_light(mpv: State<'_, Mpv>, level: u8) -> Result<FrameLight, String> {
+    let pipe = mpv.pipe().ok_or("mpv isn't running")?;
+    // One look at a time, whatever the page asks: mpv takes the picture while playback waits, and an install doesn't
+    // update itself, so this can't rely on the site. It also means one file per run: a look that times out before mpv
+    // writes its picture leaves it for the next look to replace, not a new file each time.
+    if LOOKING.swap(true, Ordering::AcqRel) {
+        return Err("already looking".into());
+    }
+    let _looking = Looking;
+    let file = std::env::temp_dir().join(format!("krida-frame-{}.jpg", std::process::id()));
+    let taken = ask(&pipe, json!(["screenshot-to-file", file.to_string_lossy(), "video"])).await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let jpeg = taken.and_then(|_| std::fs::read(&file).map_err(|e| e.to_string()));
+        let _ = std::fs::remove_file(&file);
+        frame_light(&jpeg?, level)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lets the next look start when this one ends, however it ends.
+struct Looking;
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        LOOKING.store(false, Ordering::Release);
+    }
+}
+
+/// Sends mpv one command on a line of its own (it takes several at once) and waits for the answer.
+async fn ask(pipe: &str, command: Value) -> Result<Value, String> {
+    let mut client = None;
+    for _ in 0..40 {
+        match ClientOptions::new().open(pipe) {
+            Ok(c) => {
+                client = Some(c);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(25)).await,
+        }
+    }
+    let (read, mut write) = tokio::io::split(client.ok_or("mpv's pipe didn't answer")?);
+    let line = format!("{}\n", json!({ "command": command, "request_id": 1 }));
+    write.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+    let mut lines = BufReader::new(read).lines();
+    // Other lines are mpv's events, which every line it serves hears.
+    let answer = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+            if message["request_id"] == 1 {
+                return Some(message);
+            }
+        }
+        None
+    })
+    .await
+    .map_err(|_| "mpv didn't answer in time".to_string())?
+    .ok_or("mpv closed the pipe")?;
+    match answer["error"].as_str() {
+        Some("success") => Ok(answer["data"].clone()),
+        error => Err(error.unwrap_or("mpv refused").to_string()),
+    }
+}
+
+/// A frame's light: for each row from the top, then each column from the left, the share of its pixels brighter
+/// than the level asked for, to a thousandth.
+#[derive(serde::Serialize)]
+pub struct FrameLight {
+    width: usize,
+    height: usize,
+    rows: Vec<f32>,
+    cols: Vec<f32>,
+}
+
+fn frame_light(jpeg: &[u8], level: u8) -> Result<FrameLight, String> {
+    let mut decoder = jpeg_decoder::Decoder::new(jpeg);
+    decoder.read_info().map_err(|e| e.to_string())?;
+    // Read at about 960x540: a quarter of a 4K frame each way, which still places a bar's edge to within 4 of its
+    // pixels, and decodes a fraction of them.
+    let (width, height) = decoder.scale(960, 540).map_err(|e| e.to_string())?;
+    let (width, height) = (width as usize, height as usize);
+    let pixels = decoder.decode().map_err(|e| e.to_string())?;
+    let channels = match decoder.info().map(|i| i.pixel_format) {
+        Some(jpeg_decoder::PixelFormat::L8) => 1,
+        Some(jpeg_decoder::PixelFormat::RGB24) => 3,
+        _ => return Err("mpv's picture isn't one this reads".into()),
+    };
+    if pixels.len() != width * height * channels {
+        return Err("mpv's picture is the wrong size".into());
+    }
+    let mut rows = vec![0u32; height];
+    let mut cols = vec![0u32; width];
+    for (i, pixel) in pixels.chunks_exact(channels).enumerate() {
+        // Luma, weighed as BT.709 does.
+        let luma = match pixel {
+            [r, g, b] => (54 * u32::from(*r) + 183 * u32::from(*g) + 19 * u32::from(*b)) >> 8,
+            [l, ..] => u32::from(*l),
+            [] => 0,
+        };
+        if luma > u32::from(level) {
+            rows[i / width] += 1;
+            cols[i % width] += 1;
+        }
+    }
+    let share = |lit: u32, of: usize| (lit as f32 / of as f32 * 1000.0).round() / 1000.0;
+    Ok(FrameLight {
+        width,
+        height,
+        rows: rows.into_iter().map(|lit| share(lit, width)).collect(),
+        cols: cols.into_iter().map(|lit| share(lit, height)).collect(),
+    })
 }
