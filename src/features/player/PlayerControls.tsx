@@ -24,12 +24,21 @@ import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party
 import { AUTO_ROWS, type AutoKey } from "./automatic";
 import { CAP, CAPSULE, capOpen, fade } from "./chrome";
 import { MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
+import type { BarsState } from "./desktop";
 import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
 import { FITS, type Fit } from "./touch";
 import type { useSubtitles } from "./useSubtitles";
 
 type Next = Extract<UpNext, { kind: "next" | "episode" }>;
+
+/** What the Picture menu says under Trim black bars, short enough to fit beside the switch. */
+const BARS_HINTS: Record<BarsState, string> = {
+  off: "Built-in bars stay",
+  looking: "Looking for bars…",
+  none: "No bars built in",
+  trimmed: "Trimmed the built-in bars",
+};
 
 export function PlayerControls(props: {
   room: RoomData;
@@ -63,12 +72,14 @@ export function PlayerControls(props: {
   playNext: () => void;
   /** How the picture sits in the frame. Null where the page can't scale the picture (mpv, in the app). */
   fit: { fit: Fit; setFit: (fit: Fit) => void } | null;
+  /** Trimming black bars built into the film: only in the app, where mpv can. */
+  bars: { state: BarsState; setTrim: (on: boolean) => void } | null;
   pip: { on: boolean; toggle: () => void } | null;
   onEpisodes: () => void;
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, pip, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, bars, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
@@ -92,7 +103,7 @@ export function PlayerControls(props: {
       )}
     </>
   );
-  // The ways to fit the picture, then picture in picture.
+  // The ways to fit the picture, trimming bars built into the film (the app), then picture in picture.
   const pictureRows = (
     <>
       {fit &&
@@ -101,6 +112,17 @@ export function PlayerControls(props: {
             {x.label}
           </MenuRow>
         ))}
+      {bars && (
+        <div className="mt-1 border-t border-line pt-1">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
+            <span className="min-w-0 flex-1">
+              <span className="block text-body">Trim black bars</span>
+              <span className="block truncate text-caption text-fg-muted">{BARS_HINTS[bars.state]}</span>
+            </span>
+            <Toggle checked={bars.state !== "off"} onChange={bars.setTrim} />
+          </label>
+        </div>
+      )}
       {pip && (
         <div className={cx(fit && "mt-1 border-t border-line pt-1")}>
           <button

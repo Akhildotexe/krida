@@ -43,6 +43,23 @@ Picture (fit, crop, stretch, original): the web scales its `<video>`, which can'
 and Stremio Kai do. The app allows those from 0.1.1; an older install gets no Picture menu (`mpvFits`), since its
 mpv would refuse them.
 
+Black bars built into a film: many widescreen films are stored in a 16:9 frame with black bands above and below, so
+on a screen wider than 16:9 the picture is boxed in on all four sides. While a film plays, `MpvVideo` asks the app
+how lit each row and column of the frame is every 2 seconds of film (`mpv_frame_light`: mpv's own screenshot of the
+decoded frame, read at about 960x540, one at a time), and `bars.ts` settles where the picture ends: the thinnest bars
+any frame has shown. A dark frame can only show bars too thick, but a bright shot with dark edges (a street at night,
+a lit doorway) looks like bars while it lasts. So bars settle only once they've held for 20 seconds of film with 4
+bright frames among them, only one pair is trimmed (above and below, or the sides), and only if the picture left is
+within 1% of a shape films are made in. Anything else leaves the film whole, as does a frame lit to its edges. Then
+the file's own `video-crop` trims them once, and every Picture mode fits the film without them. The switch is in the
+Picture menu, on unless turned off, and remembered on this computer (`krida.trimBars`). The app can from 0.1.2
+(`mpvTrims`).
+
+What it can't tell: a shot holding the same film-shaped dark edges for over 20 seconds is trimmed to them. A trim
+stays for the whole film, so later IMAX scenes keep the first shape's trim, and burned-in subtitles that first show
+in the bar after it are cut. A bright picture lit to the frame's edges (a full-frame studio logo) leaves the film
+untrimmed.
+
 ## Build and release
 
 ```sh
@@ -80,3 +97,10 @@ The owner keeps working while tests run, so every run is silent and out of sight
   Convex; scripts that call it raise the limit with `setDefaultAutoSelectFamilyAttemptTimeout`.
 - mpv's own Windows media controls are off: a pause from them would happen behind the party's back.
 - mpv's `video-target-params` changes every frame (it carries the live HDR peak); observing it floods the page.
+- mpv's `cropdetect` filter refuses frames the GPU decoded ("Impossible to convert between the formats"), and mpv's
+  own autocrop script turns GPU decoding off to feed it, which stutters a 4K film. Its screenshot of the frame
+  works with GPU decoding, takes 50 to 150 ms for 4K, and dropped no frames in testing.
+- A `video-crop` change while playing waits for the frame on screen to finish, and the wakeup for that can be lost
+  (mpv's VO loop skips it while a redraw is pending): the picture froze in about a quarter of changes on a file
+  without sound, until the next command came. A file with sound never froze in 50 changes, since the audio keeps
+  waking mpv. Films have sound.

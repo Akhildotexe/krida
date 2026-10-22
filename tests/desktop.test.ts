@@ -5,7 +5,8 @@ import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { desktopAtLeast, type DesktopApp } from "../src/data/desktop";
-import { MpvVideo, mpvFits, type MpvMessage } from "../src/features/player/desktop";
+import type { FrameLight } from "../src/features/player/bars";
+import { MpvVideo, mpvFits, mpvTrims, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -60,15 +61,18 @@ describe("the desktop app's file link", () => {
 });
 
 describe("mpv as a <video>", () => {
-  /** An MpvVideo on a fake app and a fake clock: `calls` is what it asked mpv, `say` is mpv talking back. */
-  function player() {
+  /**
+   * An MpvVideo on a fake app and a fake clock: `calls` is what it asked mpv, `say` is mpv talking back, and `light`
+   * is how lit mpv says each frame it's asked about is.
+   */
+  function player(light: () => FrameLight | Promise<FrameLight> = () => Promise.reject(new Error("no picture"))) {
     const calls: [string, Record<string, unknown> | undefined][] = [];
     let handler: (event: { payload: MpvMessage }) => void = () => {};
     const app: DesktopApp = {
       core: {
         invoke: async <T>(command: string, args?: Record<string, unknown>) => {
           calls.push([command, args]);
-          return undefined as T;
+          return (command === "mpv_frame_light" ? await light() : undefined) as T;
         },
       },
       event: {
@@ -262,6 +266,151 @@ describe("mpv as a <video>", () => {
       ["mpv_set", { name: "video-unscaled", value: "no" }],
     ]);
   });
+
+  describe("black bars built into the film", () => {
+    /** How mpv reads a frame of a 2.39:1 film in a 1080p frame, 69 of its 540 rows black above and below. */
+    const widescreen = (lit: number): FrameLight => ({
+      width: 960,
+      height: 540,
+      rows: Array.from({ length: 540 }, (_, i) => (i >= 69 && i < 471 ? lit : 0)),
+      cols: Array.from({ length: 960 }, () => (lit * 402) / 540),
+    });
+
+    /** The 1920x1080 film `film` playing from `start` with trimming on. */
+    async function trimming(light: () => FrameLight | Promise<FrameLight>, { start = 0, film = "stream-1" } = {}) {
+      const p = player(light);
+      await p.attach();
+      p.video.setTrim(true);
+      await p.video.load("https://cdn.test/film.mkv", { start, aid: 2, title: "Film", film });
+      p.say({ event: "file-loaded", time: null });
+      p.say({ name: "width", value: 1920, time: null });
+      p.say({ name: "height", value: 1080, time: null });
+      p.say({ event: "playback-restart", time: start });
+      await p.video.play();
+      return p;
+    }
+    /** mpv reporting each quarter second of the film from `from` to before `to`, and the reads they ask for. */
+    async function plays(p: ReturnType<typeof player>, from: number, to: number) {
+      for (let t = from; t < to; t += 0.25) {
+        p.say({ name: "time-pos", value: t, time: t });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    const reads = (p: ReturnType<typeof player>) => p.calls.filter(([command]) => command === "mpv_frame_light");
+    const crops = (p: ReturnType<typeof player>) =>
+      p.calls.filter(([, args]) => args?.name === "file-local-options/video-crop").map(([, args]) => args!.value);
+
+    test("reads the picture every 2 seconds of film while it plays, and trims once the bars have held for 20 seconds of it", async () => {
+      const p = await trimming(() => widescreen(0.8));
+      expect(p.video.bars).toBe("looking");
+      await plays(p, 0, 6);
+      expect(reads(p)).toEqual([
+        ["mpv_frame_light", { level: 24 }],
+        ["mpv_frame_light", { level: 24 }],
+        ["mpv_frame_light", { level: 24 }],
+      ]);
+      expect(crops(p)).toEqual([]);
+      await plays(p, 6, 20);
+      expect([reads(p).length, crops(p)]).toEqual([10, []]);
+      await plays(p, 20, 22);
+      expect([reads(p).length, crops(p), p.video.bars]).toEqual([11, ["1920x804+0+138"], "trimmed"]);
+    });
+
+    test("doesn't read the picture while paused", async () => {
+      const p = await trimming(() => widescreen(0.8));
+      p.video.pause();
+      p.say({ name: "pause", value: true, time: 0 });
+      await plays(p, 0, 10);
+      expect(reads(p)).toEqual([]);
+    });
+
+    test("a dark opening isn't trimmed, and the bright film after it is once four of its frames agree", async () => {
+      let lit = 0.05;
+      const p = await trimming(() => widescreen(lit));
+      await plays(p, 0, 20);
+      expect([crops(p), p.video.bars]).toEqual([[], "looking"]);
+      lit = 0.8;
+      await plays(p, 20, 26);
+      expect([crops(p), p.video.bars]).toEqual([[], "looking"]);
+      await plays(p, 26, 28);
+      expect([crops(p), p.video.bars]).toEqual([["1920x804+0+138"], "trimmed"]);
+    });
+
+    test("a film with no bars is left whole after one look", async () => {
+      const whole: FrameLight = { width: 960, height: 540, rows: Array(540).fill(0.8), cols: Array(960).fill(0.8) };
+      const p = await trimming(() => whole);
+      await plays(p, 0, 10);
+      expect([reads(p).length, crops(p), p.video.bars]).toEqual([1, [], "none"]);
+    });
+
+    test("after five reads fail in a row it stops asking and leaves the film whole", async () => {
+      const p = await trimming(() => Promise.reject(new Error("mpv's pipe didn't answer")));
+      await plays(p, 0, 20);
+      expect([reads(p).length, crops(p), p.video.bars]).toEqual([5, [], "none"]);
+    });
+
+    test("reads that fail and then succeed go on to trim", async () => {
+      let fails = 4;
+      const p = await trimming(() => (fails-- > 0 ? Promise.reject(new Error("no picture yet")) : widescreen(0.8)));
+      await plays(p, 0, 30);
+      expect([reads(p).length, crops(p)]).toEqual([15, ["1920x804+0+138"]]);
+    });
+
+    test("switched off, the picture gets its bars back; on again, it's trimmed without reading it again", async () => {
+      const p = await trimming(() => widescreen(0.8));
+      await plays(p, 0, 22);
+      const changes: string[] = [];
+      p.video.addEventListener("barschange", () => changes.push(p.video.bars));
+      p.video.setTrim(false);
+      p.video.setTrim(true);
+      await plays(p, 22, 26);
+      expect(crops(p)).toEqual(["1920x804+0+138", "", "1920x804+0+138"]);
+      expect(reads(p)).toHaveLength(11);
+      expect(changes).toEqual(["off", "trimmed"]);
+    });
+
+    test("switched off, it never reads the picture", async () => {
+      const p = await trimming(() => widescreen(0.8));
+      p.video.setTrim(false);
+      await plays(p, 0, 10);
+      expect([reads(p), crops(p)]).toEqual([[], []]);
+    });
+
+    test("the same film loaded again is trimmed as it loads; another film starts over", async () => {
+      const p = await trimming(() => widescreen(0.8));
+      await plays(p, 0, 22);
+      p.calls.length = 0;
+      await p.video.load("https://cdn.test/fresh-link.mkv", { start: 22, aid: 2, title: "Film", film: "stream-1" });
+      // mpv may report the new file's size before it says the file is loaded: a crop then would go to the old file.
+      p.say({ name: "width", value: 1920, time: null });
+      p.say({ name: "height", value: 1080, time: null });
+      expect(crops(p)).toEqual([]);
+      p.say({ event: "file-loaded", time: null });
+      expect([crops(p), reads(p)]).toEqual([["1920x804+0+138"], []]);
+      p.calls.length = 0;
+      await p.video.load("https://cdn.test/other.mkv", { start: 0, aid: 2, title: "Other", film: "stream-2" });
+      p.say({ event: "file-loaded", time: null });
+      expect([crops(p), p.video.bars]).toEqual([[], "looking"]);
+    });
+
+    test("a frame read before another film loads says nothing about it", async () => {
+      let late: (frame: FrameLight) => void = () => {};
+      let lit = 0;
+      const p = await trimming(() => (lit ? widescreen(lit) : new Promise<FrameLight>((r) => (late = r))));
+      await plays(p, 0, 0.5);
+      await p.video.load("https://cdn.test/other.mkv", { start: 0, aid: 2, title: "Other", film: "stream-2" });
+      p.say({ event: "file-loaded", time: null });
+      p.say({ event: "playback-restart", time: 0 });
+      await p.video.play();
+      late(widescreen(0.8));
+      lit = 0.8;
+      // Had the late frame counted, the tenth of this film's would trim.
+      await plays(p, 0, 20);
+      expect(crops(p)).toEqual([]);
+      await plays(p, 20, 22);
+      expect(crops(p)).toEqual(["1920x804+0+138"]);
+    });
+  });
 });
 
 describe("the app's version", () => {
@@ -273,6 +422,14 @@ describe("the app's version", () => {
       return mpvFits();
     };
     expect([fits("0.1.0"), fits("0.1.1"), fits("0.1.10"), fits("0.2.0"), fits("1.0.0"), fits(null)]).toEqual([false, true, true, true, true, false]);
+  });
+
+  test("trims black bars from 0.1.2, whose mpv reads the picture and takes the crop", () => {
+    const trims = (version: string | null) => {
+      at(version);
+      return mpvTrims();
+    };
+    expect([trims("0.1.1"), trims("0.1.2"), trims("0.2.0"), trims(null)]).toEqual([false, true, true, false]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {

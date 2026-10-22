@@ -28,7 +28,7 @@ import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
-import { mpvFits, useDesktopStream, useMpvVideo } from "./desktop";
+import { mpvFits, mpvTrims, useBarsState, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { episodeLabel } from "../../ui/format";
 
 /**
@@ -245,6 +245,14 @@ export function Player({
   useEffect(() => {
     if (mpv && mpvFits()) mpv.setFit(touch.fit);
   }, [mpv, touch.fit]);
+  // In the app, mpv trims black bars built into the film too, unless they're switched off in the Picture menu.
+  const [trimBars, setTrimBars] = useTrimBars();
+  const trims = !!mpv && mpvTrims();
+  useEffect(() => {
+    if (mpv && trims) mpv.setTrim(trimBars);
+  }, [mpv, trims, trimBars]);
+  const barsState = useBarsState(trims ? mpv : null);
+  const bars = trims ? { state: barsState, setTrim: setTrimBars } : null;
   const cycleFit = fit
     ? () => {
         const to = FITS[(FITS.findIndex((x) => x.fit === fit.fit) + 1) % FITS.length]!;
@@ -552,6 +560,7 @@ export function Player({
         toggleFullscreen={android ? null : toggleFullscreen}
         playNext={next.playNext}
         fit={fit}
+        bars={bars}
         pip={pip}
         onEpisodes={onEpisodes}
         onSources={onSources}

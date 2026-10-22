@@ -1,10 +1,11 @@
 // In Krida for Windows, mpv plays the stream's own file under the page instead of a <video> playing TorBox's HLS:
 // HEVC, HDR and Dolby Vision, every audio codec, at the file's full quality, decoded on the GPU.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { desktopApp, desktopAtLeast, type DesktopApp } from "../../data/desktop";
+import { cropOf, LIT_LEVEL, look, NOTHING_SEEN, type Finding, type FrameLight } from "./bars";
 import type { Fit } from "./touch";
 
 /** What the app reports from mpv (desktop/src-tauri/src/mpv.rs): a property that changed, or an event. */
@@ -20,6 +21,14 @@ export type MpvMessage = {
 const HAVE_METADATA = 1;
 const HAVE_CURRENT_DATA = 2;
 const HAVE_ENOUGH_DATA = 4;
+
+/** While the film plays, the picture is looked at for black bars every this many seconds of it until they settle. */
+const LOOK_EVERY = 2;
+/** Looks in a row that can fail before the film is left whole, rather than asking every 2 seconds all film. */
+const MAX_FAILURES = 5;
+
+/** Trimming black bars built into the film: switched off, still looking, none found, or trimmed. */
+export type BarsState = "off" | "looking" | "none" | "trimmed";
 
 /**
  * mpv, dressed as the <video> element the player drives: the properties, methods and events it uses, so party sync,
@@ -45,6 +54,20 @@ export class MpvVideo extends EventTarget {
   private stalled = false;
   private cachedTo = 0;
   private fit: Fit = "fit";
+  /**
+   * Black bars built into the film (bars.ts): whether to trim them, which film (stream) the finding is about, the
+   * film's size in pixels, where in it the picture was last looked at, the looks that failed in a row, and the crop
+   * mpv has for the file playing now.
+   */
+  private trim = false;
+  private film: string | undefined;
+  private finding: Finding = NOTHING_SEEN;
+  private size = { width: 0, height: 0 };
+  private lookedAt = -Infinity;
+  private looking = false;
+  private failures = 0;
+  private loads = 0;
+  private cropped = "";
   private app: DesktopApp;
   private now: () => number;
 
@@ -69,10 +92,18 @@ export class MpvVideo extends EventTarget {
     };
   }
 
-  load(url: string, { start, aid, title }: { start: number; aid: number; title: string }) {
+  /** Plays `url`; `film` names what it is (the stream), so loading the same film again keeps the bars found in it. */
+  load(url: string, { start, aid, title, film }: { start: number; aid: number; title: string; film?: string }) {
     Object.assign(this, { paused: true, ended: false, seeking: false, stalled: false, readyState: 0, duration: NaN, cachedTo: 0 });
     this.position = Math.max(0, start);
     this.positionAt = this.now();
+    // mpv drops the file's crop when the file ends.
+    Object.assign(this, { loads: this.loads + 1, cropped: "", lookedAt: -Infinity, failures: 0 });
+    if (film === undefined || film !== this.film) {
+      this.film = film;
+      this.finding = NOTHING_SEEN;
+      this.emit("barschange");
+    }
     // An mpv started afresh (the first title, or after it closed) begins at fit.
     return this.app.core.invoke("mpv_load", { url, start: this.position, paused: true, aid, title }).then(() => {
       if (this.fit !== "fit") this.setFit(this.fit);
@@ -104,6 +135,25 @@ export class MpvVideo extends EventTarget {
     this.set("panscan", fit === "crop" ? 1 : 0);
     this.set("keepaspect", fit !== "stretch");
     this.set("video-unscaled", fit === "original" ? "yes" : "no");
+  }
+
+  /**
+   * Trims black bars built into the film, or leaves the picture whole. They're found as the film plays (bars.ts), so a
+   * dark opening or a fade can't trim the picture; once they settle they stay, and every way of fitting the picture
+   * then fits the film without them.
+   */
+  setTrim(on: boolean) {
+    if (on === this.trim) return;
+    this.trim = on;
+    this.showBars();
+    this.emit("barschange");
+  }
+
+  get bars(): BarsState {
+    const verdict = this.finding.verdict;
+    if (!this.trim) return "off";
+    if (!verdict) return "looking";
+    return verdict === "none" ? "none" : "trimmed";
   }
 
   get currentTime() {
@@ -189,6 +239,14 @@ export class MpvVideo extends EventTarget {
     switch (m.event ?? m.name) {
       case "time-pos":
         this.emit("timeupdate");
+        this.lookForBars();
+        break;
+      case "width":
+      case "height":
+        if (typeof m.value === "number") {
+          this.size = { ...this.size, [m.name!]: m.value };
+          this.showBars();
+        }
         break;
       case "pause": {
         const paused = m.value === true;
@@ -254,6 +312,8 @@ export class MpvVideo extends EventTarget {
         this.readyState = HAVE_METADATA;
         this.emit("loadedmetadata");
         this.emit("durationchange");
+        // The same film loaded again (a fresh link) is trimmed again from its first picture.
+        this.showBars();
         break;
       case "seek":
         if (!this.seeking) {
@@ -297,6 +357,45 @@ export class MpvVideo extends EventTarget {
     this.positionAt = this.now();
   }
 
+  /** Every few seconds of film while it plays, until the bars settle, asks mpv how lit the frame showing is. */
+  private lookForBars() {
+    if (!this.trim || this.finding.verdict || this.looking || !this.advancing()) return;
+    const at = this.currentTime;
+    if (Math.abs(at - this.lookedAt) < LOOK_EVERY) return;
+    this.lookedAt = at;
+    this.looking = true;
+    const load = this.loads;
+    this.app.core
+      .invoke<FrameLight>("mpv_frame_light", { level: LIT_LEVEL })
+      .then((frame) => {
+        // A frame from the file before a load says nothing about this one.
+        if (load !== this.loads) return;
+        this.failures = 0;
+        this.finding = look(this.finding, frame);
+        if (!this.finding.verdict) return;
+        this.showBars();
+        this.emit("barschange");
+      })
+      .catch(() => {
+        if (load !== this.loads || ++this.failures < MAX_FAILURES) return;
+        this.finding = { ...this.finding, verdict: "none" };
+        this.emit("barschange");
+      })
+      .finally(() => (this.looking = false));
+  }
+
+  /** Gives mpv the crop for the file playing now: the bars found, if they're to be trimmed, or none. */
+  private showBars() {
+    const verdict = this.finding.verdict;
+    const { width, height } = this.size;
+    // Before mpv has loaded the file, a crop would go to the one before it.
+    if (this.readyState === 0) return;
+    const crop = this.trim && verdict && verdict !== "none" && width && height ? cropOf(verdict, width, height) : "";
+    if (crop === this.cropped) return;
+    this.cropped = crop;
+    this.set("file-local-options/video-crop", crop);
+  }
+
   private set(name: string, value: unknown) {
     void this.app.core.invoke("mpv_set", { name, value }).catch(() => {});
   }
@@ -308,6 +407,33 @@ export class MpvVideo extends EventTarget {
 
 /** The app lets the page set the picture's fit from 0.1.1; an older one would refuse it, so it gets no Picture menu. */
 export const mpvFits = () => desktopAtLeast("0.1.1");
+/** The app can look at the picture and crop it from 0.1.2, so trimming black bars starts there. */
+export const mpvTrims = () => desktopAtLeast("0.1.2");
+
+const TRIM_KEY = "krida.trimBars";
+/** Whether to trim black bars built into films: on unless switched off, remembered on this computer. */
+export function useTrimBars() {
+  const [on, setOn] = useState(() => localStorage.getItem(TRIM_KEY) !== "off");
+  const set = useCallback((to: boolean) => {
+    localStorage.setItem(TRIM_KEY, to ? "on" : "off");
+    setOn(to);
+  }, []);
+  return [on, set] as const;
+}
+
+/** Where trimming black bars stands in this player's mpv. */
+export function useBarsState(video: MpvVideo | null): BarsState {
+  return useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => {
+        video?.addEventListener("barschange", changed);
+        return () => video?.removeEventListener("barschange", changed);
+      },
+      [video],
+    ),
+    () => video?.bars ?? "off",
+  );
+}
 
 /** mpv for this player in the app, listening while the player is open; null in a browser. */
 export function useMpvVideo() {
@@ -363,7 +489,7 @@ export function useDesktopStream({
       const url = await fileLink({ token, streamId });
       if (!alive) return;
       if (!url) return setFatal("This stream isn’t available anymore.");
-      await video.load(url, { start, aid: audioRef.current + 1, title: titleRef.current });
+      await video.load(url, { start, aid: audioRef.current + 1, title: titleRef.current, film: streamId });
     };
     const fail = () => alive && setFatal("The stream stopped loading.");
     play(startAtRef.current()).catch(fail);
