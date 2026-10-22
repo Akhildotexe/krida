@@ -47,7 +47,7 @@ self.addEventListener("fetch", (event) => {
       caches.match(request, { cacheName: ASSETS }).then(
         (cached) =>
           cached ??
-          fetch(request).then((response) => {
+          fetchAsset(request).then((response) => {
             if (response.ok) {
               const copy = response.clone();
               event.waitUntil(caches.open(ASSETS).then((cache) => cache.put(request, copy).then(() => trim(cache))));
@@ -58,6 +58,13 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// A built file that fails is asked for again past the browser's own cache. vercel.json gives every /assets/ answer a
+// year-long cache header, a 404 too: one caught mid-deploy stayed in the desktop app's cache and blanked it on every
+// launch, since a reload reads the same cache.
+function fetchAsset(request) {
+  return fetch(request).then((response) => (response.ok ? response : fetch(request, { cache: "reload" })));
+}
 
 async function trim(cache) {
   const keys = await cache.keys();
