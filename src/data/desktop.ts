@@ -17,3 +17,15 @@ declare global {
 
 /** The app's calls, or null in a browser. */
 export const desktopApp = (): DesktopApp | null => (window.kridaDesktop && window.__TAURI__) || null;
+
+/** Whether the app's version, as "major.minor.patch", is `version` or later. False in a browser. */
+export function desktopAtLeast(version: string) {
+  const have = window.kridaDesktop?.version.split(".").map(Number);
+  if (!have) return false;
+  const want = version.split(".").map(Number);
+  for (let i = 0; i < want.length; i++) {
+    const a = have[i] ?? 0;
+    if (a !== want[i]) return a > want[i]!;
+  }
+  return true;
+}

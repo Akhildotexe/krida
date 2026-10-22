@@ -1,11 +1,12 @@
 // Krida for Windows on the QA app: the app plays the stand-in's test file in mpv under a see-through page (no HLS),
-// the controls drive mpv, leaving the player stops it, and in a party with someone on the web (headless Chrome) the
+// the controls drive mpv, the Picture menu sets how mpv fits the picture, leaving the player stops it, and in a party with someone on the web (headless Chrome) the
 // two start in step, a pause, a seek and a resume from either side reach the other.
 // Quiet and out of the way: mpv has no sound device (KRIDA_SILENT), the window sits off-screen and never takes focus,
 // and Chrome is headless and muted. Pictures of the app's window come from desktop/scripts/capture.ps1.
 // Usage: npm run qa -- up; cd desktop/src-tauri && cargo build; node scripts/e2e-desktop.ts [app.exe]
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { ConvexHttpClient } from "convex/browser";
@@ -62,6 +63,36 @@ const mpv = (page: Page) =>
     const now = t === null ? null : paused ? t : t + (Date.now() - at) / 1000;
     return { t: now === null ? null : Math.round(now * 100) / 100, paused, stopped, count: log.length };
   });
+/** Asks the app's mpv itself, over the pipe the app talks to it on (desktop/src-tauri/src/mpv.rs); mpv's answers in order. */
+const askMpv = (commands: unknown[][]) =>
+  new Promise<unknown[]>((done, fail) => {
+    // The newest mpv: the app numbers each one it starts.
+    const pipe = readdirSync("\\\\.\\pipe\\")
+      .filter((p) => p.startsWith(`krida-mpv-${app.pid}-`))
+      .sort((x, y) => Number(x.split("-").at(-1)) - Number(y.split("-").at(-1)))
+      .at(-1);
+    if (!pipe) return fail(new Error("mpv's pipe isn't there"));
+    const socket = connect(`\\\\.\\pipe\\${pipe}`);
+    const got = new Map<number, unknown>();
+    let rest = "";
+    socket.on("connect", () => commands.forEach((command, i) => socket.write(`${JSON.stringify({ command, request_id: 9000 + i })}\n`)));
+    socket.on("data", (chunk) => {
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) {
+        const m = JSON.parse(line) as { request_id?: number; data?: unknown };
+        if (m.request_id !== undefined && m.request_id >= 9000) got.set(m.request_id - 9000, m.data);
+      }
+      if (got.size === commands.length) {
+        socket.end();
+        done(commands.map((_, i) => got.get(i)));
+      }
+    });
+    socket.on("error", fail);
+    socket.on("close", () => got.size < commands.length && fail(new Error("mpv's pipe closed before it answered")));
+  });
+const mpvProps = async (names: string[]) =>
+  Object.fromEntries((await askMpv(names.map((n) => ["get_property", n]))).map((v, i) => [names[i], v]));
 /** mpv's last few reports apart from time, for a failure's detail. */
 const trail = (page: Page) =>
   page.evaluate(() =>
@@ -179,6 +210,24 @@ try {
   await press(a, /^Play \(/);
   check("Play plays mpv again", await until(async () => (await mpv(a)).paused === false), await trail(a));
   capture("solo-seeked.png");
+
+  // The Picture menu sets how mpv fits the picture, read back from mpv itself (it answers video-unscaled's yes and no
+  // as true and false), with mpv's own picture of its window for each.
+  const fitIs = (want: Record<string, unknown>) => until(async () => JSON.stringify(await mpvProps(Object.keys(want))) === JSON.stringify(want), 5000);
+  for (const [row, want] of [
+    [/^Crop/, { panscan: 1, keepaspect: true, "video-unscaled": false }],
+    [/^Stretch/, { panscan: 0, keepaspect: false, "video-unscaled": false }],
+    [/^Original/, { panscan: 0, keepaspect: true, "video-unscaled": true }],
+    [/^Fit/, { panscan: 0, keepaspect: true, "video-unscaled": false }],
+  ] as const) {
+    await press(a, "Picture (V)");
+    await a.getByRole("button", { name: row }).click();
+    const name = String(row).slice(2, -1).toLowerCase();
+    check(`Picture: ${name} sets mpv's fit`, await fitIs(want), JSON.stringify(await mpvProps(Object.keys(want))));
+    await a.keyboard.press("Escape");
+    await sleep(300);
+    await askMpv([["screenshot-to-file", resolve(out, `fit-${name}.png`), "window"]]);
+  }
 
   // Three quick skips back (skipping.ts): the first lands at once, the other two gather into one seek after the last,
   // the timeline goes straight to where they aim, the shown time never runs forward again on the way (the room's

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { desktopApp, type DesktopApp } from "../../data/desktop";
+import { desktopApp, desktopAtLeast, type DesktopApp } from "../../data/desktop";
+import type { Fit } from "./touch";
 
 /** What the app reports from mpv (desktop/src-tauri/src/mpv.rs): a property that changed, or an event. */
 export type MpvMessage = {
@@ -43,6 +44,7 @@ export class MpvVideo extends EventTarget {
   private mute = false;
   private stalled = false;
   private cachedTo = 0;
+  private fit: Fit = "fit";
   private app: DesktopApp;
   private now: () => number;
 
@@ -71,7 +73,10 @@ export class MpvVideo extends EventTarget {
     Object.assign(this, { paused: true, ended: false, seeking: false, stalled: false, readyState: 0, duration: NaN, cachedTo: 0 });
     this.position = Math.max(0, start);
     this.positionAt = this.now();
-    return this.app.core.invoke("mpv_load", { url, start: this.position, paused: true, aid, title });
+    // An mpv started afresh (the first title, or after it closed) begins at fit.
+    return this.app.core.invoke("mpv_load", { url, start: this.position, paused: true, aid, title }).then(() => {
+      if (this.fit !== "fit") this.setFit(this.fit);
+    });
   }
 
   stop() {
@@ -87,6 +92,18 @@ export class MpvVideo extends EventTarget {
   setSubtitles(sid: number | null, delay: number) {
     this.set("sid", sid ?? "no");
     this.set("sub-delay", delay);
+  }
+
+  /**
+   * Sets the picture in the window the way the Picture menu asks, as Nuvio and Stremio Kai do with mpv: crop zooms
+   * until no bars are left (panscan), stretch lets go of the film's shape, original shows one file pixel per screen
+   * pixel. mpv keeps them from one file to the next.
+   */
+  setFit(fit: Fit) {
+    this.fit = fit;
+    this.set("panscan", fit === "crop" ? 1 : 0);
+    this.set("keepaspect", fit !== "stretch");
+    this.set("video-unscaled", fit === "original" ? "yes" : "no");
   }
 
   get currentTime() {
@@ -288,6 +305,9 @@ export class MpvVideo extends EventTarget {
     this.dispatchEvent(new Event(type));
   }
 }
+
+/** The app lets the page set the picture's fit from 0.1.1; an older one would refuse it, so it gets no Picture menu. */
+export const mpvFits = () => desktopAtLeast("0.1.1");
 
 /** mpv for this player in the app, listening while the player is open; null in a browser. */
 export function useMpvVideo() {

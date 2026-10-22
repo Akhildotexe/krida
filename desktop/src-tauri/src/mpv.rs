@@ -51,8 +51,20 @@ const OBSERVED: &[&str] = &[
     "decoder-frame-drop-count",
 ];
 const TIME_STEP: Duration = Duration::from_millis(250);
-/// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach.
-const SETTABLE: &[&str] = &["pause", "speed", "volume", "mute", "aid", "sid", "sub-delay"];
+/// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. The last three
+/// are the player's Picture menu: crop, stretch and original size.
+const SETTABLE: &[&str] = &[
+    "pause",
+    "speed",
+    "volume",
+    "mute",
+    "aid",
+    "sid",
+    "sub-delay",
+    "panscan",
+    "keepaspect",
+    "video-unscaled",
+];
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 static GENERATION: AtomicU32 = AtomicU32::new(0);

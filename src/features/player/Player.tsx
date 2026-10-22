@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowClockwiseIcon, ArrowLeftIcon, CornersOutIcon, FastForwardIcon, FilmStripIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
@@ -28,7 +28,7 @@ import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
-import { useDesktopStream, useMpvVideo } from "./desktop";
+import { mpvFits, useDesktopStream, useMpvVideo } from "./desktop";
 import { episodeLabel } from "../../ui/format";
 
 /**
@@ -239,9 +239,12 @@ export function Player({
     onHold: speed ? setHeld : null,
   });
   useAndroidVolumeKeys(touch.showLevel);
-  // Measured on the page's own element. In the app it has no picture: mpv draws it, and the page can't scale that yet.
+  // Measured on the page's own element. In the app it has no picture: mpv draws it, and sets the fit itself.
   const fitScale = useFitScale(element, touch.fit);
-  const fit = mpv ? null : { fit: touch.fit, setFit: touch.setFit };
+  const fit = !mpv || mpvFits() ? { fit: touch.fit, setFit: touch.setFit } : null;
+  useEffect(() => {
+    if (mpv && mpvFits()) mpv.setFit(touch.fit);
+  }, [mpv, touch.fit]);
   const cycleFit = fit
     ? () => {
         const to = FITS[(FITS.findIndex((x) => x.fit === fit.fit) + 1) % FITS.length]!;

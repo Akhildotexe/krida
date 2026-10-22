@@ -38,6 +38,11 @@ stream's `subtitles`) above OpenSubtitles. mpv draws a file track, set through `
 OpenSubtitles over the picture as on the web. The web can't show file tracks: TorBox's browser stream carries only
 H.264 and AAC, with or without a subtitle index in its URL (checked October 2026).
 
+Picture (fit, crop, stretch, original): the web scales its `<video>`, which can't reach mpv's picture, so in the app
+`MpvVideo.setFit` sets mpv's own `panscan` (crop), `keepaspect` (stretch) and `video-unscaled` (original), as Nuvio
+and Stremio Kai do. The app allows those from 0.1.1; an older install gets no Picture menu (`mpvFits`), since its
+mpv would refuse them.
+
 ## Build and release
 
 ```sh

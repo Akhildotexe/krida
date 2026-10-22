@@ -4,8 +4,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import type { DesktopApp } from "../src/data/desktop";
-import { MpvVideo, type MpvMessage } from "../src/features/player/desktop";
+import { desktopAtLeast, type DesktopApp } from "../src/data/desktop";
+import { MpvVideo, mpvFits, type MpvMessage } from "../src/features/player/desktop";
+import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 
@@ -234,5 +235,48 @@ describe("mpv as a <video>", () => {
       ["mpv_set", { name: "sid", value: "no" }],
       ["mpv_set", { name: "sub-delay", value: 0 }],
     ]);
+  });
+
+  test("each way of fitting the picture sets mpv's zoom, shape and scaling", async () => {
+    const p = await loaded(0);
+    const asked = (fit: Fit) => {
+      p.calls.length = 0;
+      p.video.setFit(fit);
+      return p.calls.map(([, args]) => [args!.name, args!.value]);
+    };
+    expect(asked("crop")).toEqual([["panscan", 1], ["keepaspect", true], ["video-unscaled", "no"]]);
+    expect(asked("stretch")).toEqual([["panscan", 0], ["keepaspect", false], ["video-unscaled", "no"]]);
+    expect(asked("original")).toEqual([["panscan", 0], ["keepaspect", true], ["video-unscaled", "yes"]]);
+    expect(asked("fit")).toEqual([["panscan", 0], ["keepaspect", true], ["video-unscaled", "no"]]);
+  });
+
+  test("a file loaded into an mpv started afresh gets the chosen fit again", async () => {
+    const p = await loaded(0);
+    p.video.setFit("crop");
+    p.calls.length = 0;
+    await p.video.load("https://cdn.test/film.mkv", { start: 30, aid: 2, title: "Film" });
+    expect(p.calls).toEqual([
+      ["mpv_load", { url: "https://cdn.test/film.mkv", start: 30, paused: true, aid: 2, title: "Film" }],
+      ["mpv_set", { name: "panscan", value: 1 }],
+      ["mpv_set", { name: "keepaspect", value: true }],
+      ["mpv_set", { name: "video-unscaled", value: "no" }],
+    ]);
+  });
+});
+
+describe("the app's version", () => {
+  const at = (version: string | null) => vi.stubGlobal("window", version ? { kridaDesktop: { version } } : {});
+
+  test("gives the Picture menu to 0.1.1 and later, whose mpv takes the fit", () => {
+    const fits = (version: string | null) => {
+      at(version);
+      return mpvFits();
+    };
+    expect([fits("0.1.0"), fits("0.1.1"), fits("0.1.10"), fits("0.2.0"), fits("1.0.0"), fits(null)]).toEqual([false, true, true, true, true, false]);
+  });
+
+  test("compares part by part, so 0.10 is after 0.9", () => {
+    at("0.10.0");
+    expect([desktopAtLeast("0.9.9"), desktopAtLeast("0.10.0"), desktopAtLeast("0.10.1")]).toEqual([true, true, false]);
   });
 });
