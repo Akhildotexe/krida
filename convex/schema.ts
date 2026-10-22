@@ -145,6 +145,13 @@ export const switchRequestValidator = v.object({
 export const outboxOpValidator = v.union(v.literal("watched"), v.literal("plan"), v.literal("unplan"), v.literal("rate"),
   v.literal("status"), v.literal("unwatch"));
 
+/** One of a file's own subtitle tracks, as TorBox lists it. */
+export const subtitleTrackValidator = v.object({
+  language: v.optional(v.string()),
+  title: v.optional(v.string()),
+  codec: v.optional(v.string()),
+});
+
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
 export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
 
@@ -502,6 +509,8 @@ export default defineSchema({
         channels: v.optional(v.number()),
       }),
     ),
+    // The file's own subtitle tracks (`createStream`). Unset on streams prepared before they were kept.
+    subtitles: v.optional(v.array(subtitleTrackValidator)),
     // When its TorBox session was last started (see `restarted` in engine.ts).
     createdAt: v.number(),
   }).index("by_videoId", ["videoId", "createdAt"]).index("by_createdAt", ["createdAt"]),
