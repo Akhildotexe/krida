@@ -25,8 +25,10 @@ measures both.
   `src/features/player/desktop.ts` has `MpvVideo`, which stands in for the `<video>` element with the properties and
   events party sync, skips and the controls use, and `useDesktopStream`, which gets the file's link from
   `desktop:fileLink` and makes the page see-through while mpv plays (`html[data-desktop-video]` in `src/styles.css`,
-  outside the CSS layers so it beats `<html class="bg-page">`). In the app, `currentScreen()` says `hdr`, since mpv
-  maps HDR to any screen properly.
+  outside the CSS layers so it beats `<html class="bg-page">`). In the app, `currentScreen()` says `app`, and Krida's
+  pick goes for the best file rather than the one that survives TorBox's conversion: HDR and Dolby Vision, remuxes
+  up to 60 Mbps, lossless audio (`scoreOf` in `convex/lib/rank.ts`). A party gets that pick only when everyone in it
+  is in the app.
 
 A change to the site reaches the app with the next deploy. A change under `desktop/` needs a new installer: bump the
 version in `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `tauri.conf.json` together.
@@ -62,8 +64,8 @@ The owner keeps working while tests run, so every run is silent and out of sight
 ## Things learned the hard way
 
 - TorBox answers 429 to a file's links for a while after many reads of the same file in a row. Space out runs.
-- A source plays only as fast as the connection: a 74 Mbps remux buffers on a 70 Mbps line in any player. Krida's
-  ranking already marks those as buffering and picks a lighter 4K file.
+- A source plays only as fast as the connection: a 74 Mbps remux buffers on a 70 Mbps line in any player. In the
+  app, Krida's ranking marks files over 60 Mbps as buffering and picks a lighter 4K file.
 - Node gives each of a host's addresses 250 ms to connect. On a busy Windows machine with no IPv6 that fails against
   Convex; scripts that call it raise the limit with `setDefaultAutoSelectFamilyAttemptTimeout`.
 - mpv's own Windows media controls are off: a pause from them would happen behind the party's back.

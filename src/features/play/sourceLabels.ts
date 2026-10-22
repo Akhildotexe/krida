@@ -69,10 +69,18 @@ export const SPEED: Record<SourceOption["speed"], { bars: number; word: string; 
   unknown: { bars: 0, word: "Unknown", note: "Speed unknown", text: "Unknown: only the season pack’s size is listed." },
 };
 
+/** The same, in Krida for Windows: nothing converts there, so a file is only as fast as the connection. */
+export const SPEED_IN_APP: Record<SourceOption["speed"], string> = {
+  smooth: "Light enough for most connections.",
+  slow: "Light enough for most connections.",
+  buffer: "Over 60 Mbps, more than many connections carry, so expect pauses.",
+  unknown: SPEED.unknown.text,
+};
+
 /** One line on why the pick is the pick, from the same facts the list shows. */
-export function pickReason(pick: SourceOption, options: SourceOption[]) {
+export function pickReason(pick: SourceOption, options: SourceOption[], inApp = false) {
   if (pick.speed === "slow") return "The best file found, though the first seconds can stall.";
-  if (pick.speed === "buffer") return "The best file found, though it may pause while it converts.";
+  if (pick.speed === "buffer") return `The best file found, though it may pause while it ${inApp ? "loads" : "converts"}.`;
   if (pick.speed === "unknown") return "The best file found.";
   const sharper = options.filter((o) => !o.mismatch && resRank(o) < resRank(pick));
   if (sharper.length === 0) return "The sharpest file that plays without stalling.";

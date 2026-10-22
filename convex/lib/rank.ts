@@ -15,11 +15,17 @@ export type RankContext = {
   /** Profile preferences as ISO 639-2 codes ("eng", "jpn"). */
   audioLang?: string;
   subLang?: string;
-  /** Whether the screen it plays on is showing HDR right now; unknown for older clients. */
+  /** Whether the screen it plays on is showing HDR right now, or that Krida for Windows plays the file itself;
+   * unknown for older clients. */
   screen?: Screen;
 };
 
-export type Screen = "sdr" | "hdr";
+/**
+ * Where the picture goes. "sdr" and "hdr" are a browser playing TorBox's conversion on that kind of screen. "app" is
+ * Krida for Windows, where mpv plays the original file (HEVC 10-bit, HDR and Dolby Vision, lossless audio) and
+ * tone-maps it for any screen, so nothing is lost to the conversion and only the connection limits a file.
+ */
+export type Screen = "sdr" | "hdr" | "app";
 
 export type SourceOption = Omit<SourceInfo, "path"> & {
   /** Position in the stored list of the copy to play (a cached one when there is one). It shifts when the list is
@@ -70,7 +76,17 @@ export function sourceKey(item: Listing) {
 /** Labels AIOStreams uses for a mix of languages rather than one. */
 export const LANGUAGE_GROUPS = ["Multi", "Dual Audio", "Dubbed"];
 
-export function speedOf(info: Pick<SourceInfo, "resolution" | "bitrate" | "size" | "packSize">): Speed {
+/** The original file streams at its own bitrate: above this, many home connections can't keep up. */
+const APP_MAX_MBPS = 60;
+/** Without a bitrate, a file this big is about 60 Mbps over a long film. */
+const APP_MAX_BYTES = 60e9;
+
+export function speedOf(info: Pick<SourceInfo, "resolution" | "bitrate" | "size" | "packSize">, screen?: Screen): Speed {
+  if (screen === "app") {
+    if (info.bitrate) return info.bitrate > APP_MAX_MBPS ? "buffer" : "smooth";
+    if (!info.size) return "unknown";
+    return info.size > APP_MAX_BYTES ? "buffer" : "smooth";
+  }
   const fourK = info.resolution === "2160p";
   if (info.bitrate) {
     if (fourK) return info.bitrate > 45 ? "buffer" : info.bitrate > 30 ? "slow" : "smooth";
@@ -146,11 +162,16 @@ const QUALITY_POINTS: Record<string, number> = {
 };
 const HDR_ON_SDR = 14;
 const BITRATE_CAP: Record<string, number> = { "2160p": 30, "1440p": 35, "1080p": 40, "720p": 15, SD: 6 };
+/** In the app a 4K file keeps every bit, so a remux counts for more than a lighter encode. */
+const APP_BITRATE_CAP: Record<string, number> = { ...BITRATE_CAP, "2160p": APP_MAX_MBPS };
+/** Audio the browser turns into stereo AAC and the app passes on as it is. */
+const LOSSLESS_AUDIO = /truehd|atmos|dts-?hd|dts:?x|flac/i;
 
 function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number, ctx: RankContext) {
+  const app = ctx.screen === "app";
   let score = RES_POINTS[o.resolution ?? ""] ?? 12;
   score += QUALITY_POINTS[o.quality ?? ""] ?? 2;
-  const cap = BITRATE_CAP[o.resolution ?? ""] ?? 30;
+  const cap = (app ? APP_BITRATE_CAP : BITRATE_CAP)[o.resolution ?? ""] ?? 30;
   if (o.bitrate) score += (Math.min(o.bitrate, cap) / cap) * 6;
   // Your AIOStreams sort order still counts, a little.
   score += 4 * (1 - position / Math.max(total, 1));
@@ -159,16 +180,24 @@ function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number
   else if (o.speed === "slow") score -= 6;
   else if (o.speed === "unknown") score -= 8;
   if (o.upscale) score -= 10;
-  if (o.dvOnly) score -= 6;
-  // TorBox keeps HDR as HDR (in 8 bits). A screen showing HDR gets its light; on any other the browser squeezes
-  // it into SDR, darker and duller than an SDR copy, so one a step lower in resolution is still the better picture.
-  if (o.hdr.length > 0 && ctx.screen === "sdr") score -= HDR_ON_SDR;
-  else if (o.hdr.length > 0 && ctx.screen === "hdr" && !o.dvOnly) score += 3;
+  if (app) {
+    // mpv reads Dolby Vision's own color data and maps HDR to whatever screen it's on, so more of it is better.
+    if (o.hdr.length > 0) score += 4;
+    if (o.hdr.includes("DV")) score += 2;
+    if (o.audio.some((a) => LOSSLESS_AUDIO.test(a))) score += 3;
+  } else {
+    if (o.dvOnly) score -= 6;
+    // TorBox keeps HDR as HDR (in 8 bits). A screen showing HDR gets its light; on any other the browser squeezes
+    // it into SDR, darker and duller than an SDR copy, so one a step lower in resolution is still the better picture.
+    if (o.hdr.length > 0 && ctx.screen === "sdr") score -= HDR_ON_SDR;
+    else if (o.hdr.length > 0 && ctx.screen === "hdr" && !o.dvOnly) score += 3;
+  }
   if (o.mismatch) score -= 40;
   const audio = languageFor(ctx.audioLang);
   if (audio && o.languages.length) {
     if (hasLanguage(o.languages, audio)) score += 3;
-    else if (!o.languages.some((l) => LANGUAGE_GROUPS.includes(l))) score -= 10;
+    // Outweighs every picture and sound bonus: a 4K remux is no use in a language you didn't ask for.
+    else if (!o.languages.some((l) => LANGUAGE_GROUPS.includes(l))) score -= 20;
   }
   const subs = languageFor(ctx.subLang);
   if (subs && o.subtitles.includes(subs)) score += 2;
@@ -214,7 +243,7 @@ export function rankSources(items: Listing[], ctx: RankContext) {
       same.indexer ??= info.indexer;
       if (info.languages.length > same.languages.length) same.languages = info.languages;
       if (info.subtitles.length > same.subtitles.length) same.subtitles = info.subtitles;
-      same.speed = speedOf(same);
+      same.speed = speedOf(same, ctx.screen);
       return;
     }
     const option = {
@@ -224,7 +253,7 @@ export function rankSources(items: Listing[], ctx: RankContext) {
       key: listing,
       keys: [listing],
       foundOn: [found],
-      speed: speedOf(info),
+      speed: speedOf(info, ctx.screen),
       mismatch: mismatchOf(info.filename, ctx),
       dvOnly: info.hdr.includes("DV") && info.hdr.length === 1,
     };

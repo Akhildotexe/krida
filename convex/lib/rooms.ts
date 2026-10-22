@@ -193,7 +193,8 @@ export async function pauseIfNobodyWatching(ctx: MutationCtx, room: Doc<"rooms">
 
 /**
  * The screen to pick a stream for: SDR if anyone here, or whoever asked, is on one. An SDR picture looks right on
- * an HDR screen; an HDR one comes out dark on SDR. Unknown when nobody has said (older tabs).
+ * an HDR screen; an HDR one comes out dark on SDR. The app's pick only when everyone is in Krida for Windows, since
+ * a browser plays the same file through TorBox's conversion. Unknown when nobody has said (older tabs).
  */
 export async function screenFor(ctx: MutationCtx, roomId: Id<"rooms">, by?: Id<"profiles">): Promise<Screen | undefined> {
   const now = Date.now();
@@ -204,7 +205,9 @@ export async function screenFor(ctx: MutationCtx, roomId: Id<"rooms">, by?: Id<"
   const screens = rows
     .filter((m) => m.profileId === by || (!m.left && (m.watching ?? true) && now - m.lastSeenAt < PRESENT_MS))
     .map((m) => m.screen);
-  return screens.includes("sdr") ? "sdr" : screens.includes("hdr") ? "hdr" : undefined;
+  if (screens.includes("sdr")) return "sdr";
+  if (screens.includes("hdr")) return "hdr";
+  return screens.length > 0 && screens.every((s) => s === "app") ? "app" : undefined;
 }
 
 /** End a room: everyone out, pending invites cancelled. */

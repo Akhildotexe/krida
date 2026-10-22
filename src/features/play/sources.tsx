@@ -220,7 +220,7 @@ function SourceList({
         <PickCard
           option={pick}
           art={art}
-          reason={pickReason(pick, options)}
+          reason={pickReason(pick, options, currentScreen() === "app")}
           current={isCurrent(pick)}
           onPick={() => onPick(pick.index, pick.key)}
         />

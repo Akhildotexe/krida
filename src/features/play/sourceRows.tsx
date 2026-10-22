@@ -12,7 +12,7 @@ import {
 import { currentScreen } from "../../ui/screen";
 import { formatSize, plural } from "../../ui/format";
 import { Button, cx, Spinner } from "../../ui/ui";
-import { ANY, COLS, ORDER_TEXT, SPEED, SUBS_SHOWN, type Sort, type SortKey, audioLabel, hdrName, hdrTag, mbps, mismatchLabel, nextSort, realLanguages, resLabel, subsLabel, widestChannels } from "./sourceLabels";
+import { ANY, COLS, ORDER_TEXT, SPEED, SPEED_IN_APP, SUBS_SHOWN, type Sort, type SortKey, audioLabel, hdrName, hdrTag, mbps, mismatchLabel, nextSort, realLanguages, resLabel, subsLabel, widestChannels } from "./sourceLabels";
 import type { SourceOption } from "./sources";
 
 // ---------- pieces
@@ -351,17 +351,19 @@ function SourceDetails({
         </>
       ),
     ],
-    [
-      "In the browser",
-      <>
-        H.264 with stereo sound. {SPEED[o.speed].text}
-        {o.dvOnly && " Dolby Vision without HDR10, so colors can look off."}
-        {!o.dvOnly && o.hdr.length > 0 &&
-          (currentScreen() === "hdr"
-            ? " HDR is kept in 8-bit, so dark scenes can band."
-            : " This screen isn’t showing HDR, so it plays darker than an SDR copy.")}
-      </>,
-    ],
+    currentScreen() === "app"
+      ? ["In the app", <>The original file, picture and sound as they are. {SPEED_IN_APP[o.speed]}</>]
+      : [
+          "In the browser",
+          <>
+            H.264 with stereo sound. {SPEED[o.speed].text}
+            {o.dvOnly && " Dolby Vision without HDR10, so colors can look off."}
+            {!o.dvOnly && o.hdr.length > 0 &&
+              (currentScreen() === "hdr"
+                ? " HDR is kept in 8-bit, so dark scenes can band."
+                : " This screen isn’t showing HDR, so it plays darker than an SDR copy.")}
+          </>,
+        ],
     [
       "Size",
       <span key="size" className="tabular-nums">

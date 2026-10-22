@@ -103,3 +103,42 @@ describe("the screen it plays on", () => {
     expect(hlg.hdr).toEqual(["HLG"]);
   });
 });
+
+describe("Krida for Windows, which plays the original file", () => {
+  const file = (filename: string, description: string) => ({ name: "⚡Addon 2160p", description, filename, size: undefined });
+  const remux = file("Movie.2021.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.Atmos.mkv", "📦 58 GB (55 Mbps)");
+  const encode = file("Movie.2021.2160p.WEB-DL.DDP5.1.HDR.x265.mkv", "📦 16 GB (18 Mbps)");
+  const heavy = file("Movie.2021.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.Atmos.HEAVY.mkv", "📦 80 GB (75 Mbps)");
+  const movie = { type: "movie" as const };
+  const picked = (screen: "sdr" | "hdr" | "app", items = [encode, remux]) => rankSources(items, { ...movie, screen }).pick?.filename;
+
+  test("the app gets the Dolby Vision remux the browser would struggle to convert", () => {
+    expect(picked("app")).toBe(remux.filename);
+    expect(picked("hdr")).toBe(encode.filename);
+    expect(picked("sdr")).toBe(encode.filename);
+  });
+
+  test("in the app a file is as fast as the connection, not the conversion", () => {
+    const [r, e] = rankSources([remux, encode], { ...movie, screen: "app" }).options;
+    expect([r.speed, e.speed]).toEqual(["smooth", "smooth"]);
+    expect(rankSources([remux], { ...movie, screen: "hdr" }).options[0].speed).toBe("buffer");
+  });
+
+  test("a file over 60 Mbps may buffer in the app, so a lighter remux wins", () => {
+    expect(rankSources([heavy], { ...movie, screen: "app" }).options[0].speed).toBe("buffer");
+    expect(picked("app", [heavy, remux])).toBe(remux.filename);
+  });
+
+  test("Dolby Vision alone costs nothing in the app, which reads its color data", () => {
+    const dvOnly = file("Movie.2021.2160p.WEB-DL.DV.HEVC.mkv", "📦 16 GB (18 Mbps)");
+    const hdr10 = file("Movie.2021.2160p.WEB-DL.HDR.HEVC.mkv", "📦 16 GB (18 Mbps)");
+    expect(picked("app", [dvOnly, hdr10])).toBe(dvOnly.filename);
+    expect(picked("hdr", [dvOnly, hdr10])).toBe(hdr10.filename);
+  });
+
+  test("your audio language still comes before picture", () => {
+    const italian = file("Movie.2021.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.Atmos.ITA.mkv", "🌎 Italian\n📦 58 GB (55 Mbps)");
+    const english = file("Movie.2021.2160p.WEB-DL.DDP5.1.HDR.x265.ENG.mkv", "🌎 English\n📦 16 GB (18 Mbps)");
+    expect(rankSources([italian, english], { ...movie, screen: "app", audioLang: "eng" }).pick?.filename).toBe(english.filename);
+  });
+});

@@ -194,4 +194,17 @@ describe("screens in the party", () => {
     await t.mutation(api.rooms.playNow, { token: "host", roomId, media: dune });
     expect(await prepared(t)).toEqual(["hdr"]);
   });
+
+  test("everyone in Krida for Windows gets the app's pick; one browser among them gets its own", async () => {
+    const both = await party();
+    await both.t.mutation(api.rooms.heartbeat, { token: "host", roomId: both.roomId, watching: true, screen: "app" });
+    await both.t.mutation(api.rooms.heartbeat, { token: "friend", roomId: both.roomId, watching: true, screen: "app" });
+    await both.t.mutation(api.rooms.playNow, { token: "host", roomId: both.roomId, media: dune });
+    expect(await prepared(both.t)).toEqual(["app"]);
+    const mixed = await party();
+    await mixed.t.mutation(api.rooms.heartbeat, { token: "host", roomId: mixed.roomId, watching: true, screen: "app" });
+    await mixed.t.mutation(api.rooms.heartbeat, { token: "friend", roomId: mixed.roomId, watching: true, screen: "hdr" });
+    await mixed.t.mutation(api.rooms.playNow, { token: "host", roomId: mixed.roomId, media: dune });
+    expect(await prepared(mixed.t)).toEqual(["hdr"]);
+  });
 });

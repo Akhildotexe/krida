@@ -148,8 +148,8 @@ export const outboxOpValidator = v.union(v.literal("watched"), v.literal("plan")
 export const introValidator = v.object({ start: v.number(), end: v.number(), source: v.string() });
 export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("rewatching"));
 
-/** Whether a device's screen is showing HDR right now (CSS `dynamic-range`). */
-export const screenValidator = v.union(v.literal("sdr"), v.literal("hdr"));
+/** Whether a device's screen is showing HDR right now (CSS `dynamic-range`), or it's Krida for Windows (`Screen`). */
+export const screenValidator = v.union(v.literal("sdr"), v.literal("hdr"), v.literal("app"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),

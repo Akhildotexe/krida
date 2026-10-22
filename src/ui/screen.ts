@@ -7,5 +7,5 @@ import { desktopApp } from "../data/desktop";
  * an SDR copy for these. Read at each call, since a window can move to another screen.
  */
 export const currentScreen = (): Screen =>
-  // Krida for Windows plays HDR files in mpv, which maps them to an SDR screen properly: it takes them as they are.
-  desktopApp() || matchMedia("(dynamic-range: high)").matches ? "hdr" : "sdr";
+  // Krida for Windows plays the original file in mpv, which maps HDR to any screen properly: it gets the best file.
+  desktopApp() ? "app" : matchMedia("(dynamic-range: high)").matches ? "hdr" : "sdr";
