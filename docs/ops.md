@@ -17,7 +17,12 @@ npx convex run --prod profiles:resetPassword '{"name":"…","password":"…","co
 npx convex run --prod simkl:resetImport '{"profileId":"…"}'   # next Simkl sync re-imports everything
 npx convex run --prod simkl:queue '{"profileId":"…","op":"plan","item":{…}}'   # queue a change as if made in Krida
 npx convex run --prod simkl:inspect '{"profileId":"…","path":"/sync/activities"}'   # raw Simkl rows, no tokens
+node scripts/logs.mjs --prod         # what failed in people's browsers and apps, last 24 h (--hours, --kind, --json)
 ```
+
+`scripts/logs.mjs --prod` is the one exception to the rule above: it only reads the `clientLogs` table, and the owner
+gave a standing go (2026-10-23) to run it whenever a bug someone saw needs looking into. Rows are written by
+`src/data/log.ts` when something fails (Cinemeta, `/api`, Play, the player, uncaught errors) and kept 14 days.
 
 ## Secrets
 

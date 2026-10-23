@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { Me } from "../../data/session";
+import { logProblem } from "../../data/log";
 import { android } from "../../ui/android";
 import type { Member, RoomData } from "../party";
 import type { useRoomSync } from "./playbackSync";
@@ -38,6 +39,8 @@ export function useHlsStream(video: HTMLVideoElement | null, src: string, sync: 
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           hls.recoverMediaError();
         } else {
+          // Not the URL: the stream's carries the session token.
+          logProblem("hls", `${data.type} ${data.details}`, { status: data.response?.code, retries: networkRetries });
           setFatal("The stream stopped loading.");
         }
       });

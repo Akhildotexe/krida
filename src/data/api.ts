@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { ImdbTrailer } from "../../shared/imdb";
 import { CONVEX_URL } from "./backend";
 import { SESSION_KEY } from "./session";
+import { logProblem } from "./log";
 import type { ShownRow } from "../../server/catalogs";
 import type { RecItem } from "../../server/meta";
 import type { KeyframeIndex } from "../../server/mkv";
@@ -38,15 +39,25 @@ function sessionHeaders(): Record<string, string> {
 async function get<T>(path: string, params: Params = {}, { signed = false } = {}): Promise<T> {
   const url = new URL(`/api/${path}`, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
-  const res = await fetch(url, { headers: signed ? sessionHeaders() : {} });
+  const started = Date.now();
+  const note = (message: string, status?: number) =>
+    logProblem("api", `/api/${path}: ${message}`, { url: url.pathname + url.search, status, ms: Date.now() - started });
+  const fail = (message: string, status: number) => {
+    note(message, status);
+    return new ApiError(message);
+  };
+  const res = await fetch(url, { headers: signed ? sessionHeaders() : {} }).catch((error: unknown) => {
+    note(`couldn't reach it: ${String(error)}`);
+    throw error;
+  });
   const text = await res.text();
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
-    throw new ApiError(`Krida's server answered ${res.status} without data`);
+    throw fail(`Krida's server answered ${res.status} without data`, res.status);
   }
-  if (!res.ok) throw new ApiError((body as { error?: string } | null)?.error ?? `Krida's server answered ${res.status}`);
+  if (!res.ok) throw fail((body as { error?: string } | null)?.error ?? `Krida's server answered ${res.status}`, res.status);
   return body as T;
 }
 

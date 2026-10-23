@@ -41,6 +41,7 @@ import type * as lib_titleIds from "../lib/titleIds.js";
 import type * as lib_unwatched from "../lib/unwatched.js";
 import type * as lib_watchStatus from "../lib/watchStatus.js";
 import type * as library from "../library.js";
+import type * as logs from "../logs.js";
 import type * as messages from "../messages.js";
 import type * as preview from "../preview.js";
 import type * as profiles from "../profiles.js";
@@ -95,6 +96,7 @@ declare const fullApi: ApiFromModules<{
   "lib/unwatched": typeof lib_unwatched;
   "lib/watchStatus": typeof lib_watchStatus;
   library: typeof library;
+  logs: typeof logs;
   messages: typeof messages;
   preview: typeof preview;
   profiles: typeof profiles;

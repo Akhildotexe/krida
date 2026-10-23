@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
+import { logProblem } from "../../data/log";
 import { useParty } from "../party";
 import type { Meta, Video } from "../../data/cinemeta";
 import { episodeTitle, nextEpisode } from "../../data/cinemeta";
@@ -80,6 +81,7 @@ export function usePlay() {
           navigate(`/watch/${roomId}`);
         }
       } catch (error) {
+        logProblem("play", `Couldn't start ${media.videoId}: ${String(error)}`, { party: !!party, sourceIndex });
         toast.error(errorMessage(error, "Couldn't start playback. Try again."));
       }
     },

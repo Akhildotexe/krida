@@ -98,6 +98,9 @@ rerun it if you're unsure.
 - Full check: `npm run check`. It runs the same steps as CI (`npm ci`, then `check:ci`: build, typecheck, lint,
   tests). It reinstalls dependencies and is slow. Run it before you merge.
 - Git Bash: set `MSYS_NO_PATHCONV=1` when passing `/title/...` paths. `npx convex logs` never exits; give it a timeout.
+- What failed for a user: `node scripts/logs.mjs --prod` (failures browsers reported, last 24 h; `--qa`, `--dev`,
+  `--hours`, `--kind meta`). Start here when I report a bug I saw once. To log a new failure, call `logProblem` from
+  `src/data/log.ts`.
 
 ## Proving a change works
 

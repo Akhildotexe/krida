@@ -955,6 +955,53 @@
       }
     }
   },
+  "logs:report": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "kind": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "message": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "detail": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "page": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "platform": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "build": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      }
+    }
+  },
   "messages:list": {
     "kind": "query",
     "args": {

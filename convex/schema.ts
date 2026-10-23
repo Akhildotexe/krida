@@ -631,6 +631,20 @@ export default defineSchema({
     viewedAt: v.optional(v.number()),
   }).index("by_profile", ["profileId"]),
 
+  // What failed in someone's browser or app, for debugging (convex/logs.ts). Kept 14 days.
+  clientLogs: defineTable({
+    at: v.number(),
+    profileId: v.optional(v.id("profiles")),
+    // Short and stable, to filter by: "meta", "api", "error", "player"…
+    kind: v.string(),
+    message: v.string(),
+    detail: v.optional(v.string()),
+    // The path it happened on, the platform ("web", "android", "windows 0.1.2") and the build's commit.
+    page: v.string(),
+    platform: v.string(),
+    build: v.optional(v.string()),
+  }).index("by_at", ["at"]),
+
   messages: defineTable({
     roomId: v.id("rooms"),
     profileId: v.id("profiles"),

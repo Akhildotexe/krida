@@ -18,4 +18,7 @@ crons.daily("drop old streams", { hourUTC: 10, minuteUTC: 5 }, internal.engine.s
 // Changes browsers have long since fetched.
 crons.daily("forget old changes", { hourUTC: 10, minuteUTC: 10 }, internal.sync.prune, {});
 
+// Failures browsers reported, after two weeks.
+crons.daily("forget old logs", { hourUTC: 10, minuteUTC: 15 }, internal.logs.prune, {});
+
 export default crons;

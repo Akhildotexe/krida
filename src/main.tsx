@@ -30,6 +30,7 @@ import { SHORT, useMedia } from "./ui/media";
 import { Spinner } from "./ui/ui";
 import { reloadOntoNewBuild } from "./ui/lazyPage";
 import { CONVEX_URL } from "./data/backend";
+import { startLogs } from "./data/log";
 import { warmPlace } from "./data/prefetch";
 import { keptPlace } from "./app/places";
 import { Pages } from "./app/Pages";
@@ -38,6 +39,7 @@ import { Pages } from "./app/Pages";
 const Watch = lazy(() => import("./features/player").then((m) => ({ default: m.Watch }), reloadOntoNewBuild));
 
 const convex = new ConvexReactClient(CONVEX_URL);
+startLogs(convex);
 unlockAudioOnFirstGesture();
 applySurfaces();
 startRefraction();

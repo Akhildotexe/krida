@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowClockwiseIcon, ArrowLeftIcon, CornersOutIcon, FastForwardIcon, FilmStripIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
+import { logProblem } from "../../data/log";
 import { android } from "../../ui/android";
 import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { Button, cx, IconButton, Spinner } from "../../ui/ui";
@@ -144,6 +145,10 @@ export function Player({
     startAt: sync.expected,
     setFatal,
   });
+  useEffect(() => {
+    if (fatal) logProblem("player", `${fatal} ${m.videoId}`, { stream: stream._id, mpv: !!mpv });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fatal]);
   const { paused, time, setTime, duration, waiting, canPlay, volume, setVolume, muted, ended } = useVideoState(video, stream.duration ?? 0, setBlocked);
   useAutoStart(video, room, online, me, sync, setBlocked);
 

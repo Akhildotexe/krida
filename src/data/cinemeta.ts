@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CINEMETA, KITSU } from "../../shared/addons";
+import { logProblem } from "./log";
 
 /** Anime from the AniList rows uses Kitsu ids; this public addon has their details and episodes. */
 
@@ -62,8 +63,16 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Cinemeta answered ${res.status}`);
+  const started = Date.now();
+  const note = (message: string, status?: number) => logProblem("meta", `${message}: ${url}`, { status, ms: Date.now() - started });
+  const res = await fetch(url).catch((error: unknown) => {
+    note(`Couldn't reach it: ${String(error)}`);
+    throw error;
+  });
+  if (!res.ok) {
+    note(`Answered ${res.status}`, res.status);
+    throw new Error(`Cinemeta answered ${res.status}`);
+  }
   return (await res.json()) as T;
 }
 
@@ -92,7 +101,10 @@ export function getMeta(type: MediaType, id: string) {
   return cached(`meta:${type}:${id}`, async () => {
     const base = id.startsWith("kitsu:") ? KITSU : CINEMETA;
     const body = await getJson<{ meta?: Meta }>(`${base}/meta/${type}/${encodeURIComponent(id)}.json`);
-    if (!body.meta) throw new Error("Not found");
+    if (!body.meta) {
+      logProblem("meta", `No details for ${type} ${id}`);
+      throw new Error("Not found");
+    }
     const meta = { ...body.meta, type };
     meta.videos = (meta.videos ?? [])
       .filter((v) => typeof v.season === "number" && typeof v.episode === "number")
