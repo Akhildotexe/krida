@@ -62,18 +62,38 @@ function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   return hit;
 }
 
+// Cinemeta now and then fails a request it answers a second later, more often for a title it hasn't stored yet (it
+// builds those on the spot). Before trying again, wait this long; after the last, the error shows.
+const RETRY_AFTER_MS = [700, 2000];
+// A request that hangs this long is given up on, so the page doesn't wait on a skeleton forever.
+const TIMEOUT_MS = 15_000;
+
 async function getJson<T>(url: string): Promise<T> {
   const started = Date.now();
-  const note = (message: string, status?: number) => logProblem("meta", `${message}: ${url}`, { status, ms: Date.now() - started });
-  const res = await fetch(url).catch((error: unknown) => {
-    note(`Couldn't reach it: ${String(error)}`);
-    throw error;
-  });
-  if (!res.ok) {
-    note(`Answered ${res.status}`, res.status);
-    throw new Error(`Cinemeta answered ${res.status}`);
+  const failures: string[] = [];
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((error: unknown) =>
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    if (res instanceof Response && res.ok) {
+      const body = (await res.json()) as T;
+      if (failures.length) logProblem("meta", `Loaded on try ${attempt + 1}: ${url}`, { failures, ms: Date.now() - started });
+      return body;
+    }
+    const failure = res instanceof Response ? new Error(`Cinemeta answered ${res.status}`) : res;
+    // A 404 or 400 says the same thing every time.
+    if (res instanceof Response && res.status < 500 && res.status !== 429) {
+      logProblem("meta", `Answered ${res.status}: ${url}`, { ms: Date.now() - started });
+      throw failure;
+    }
+    failures.push(failure.message);
+    const wait = RETRY_AFTER_MS[attempt];
+    if (wait === undefined) {
+      logProblem("meta", `Failed ${failures.length} times: ${url}`, { failures, ms: Date.now() - started });
+      throw failure;
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
-  return (await res.json()) as T;
 }
 
 export function searchType(type: MediaType, query: string) {
