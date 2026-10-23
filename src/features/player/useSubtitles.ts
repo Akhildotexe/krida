@@ -1,9 +1,11 @@
-// Subtitles: the options for this file, the one picked (or the profile's language), its cues, and the line on screen.
+// Subtitles: the options for this file, the one picked (or the title's last choice, or the profile's language), its
+// cues, and the line on screen.
 // Two kinds: the file's own tracks, which mpv draws in Krida for Windows, and OpenSubtitles, which Krida draws itself.
 import { useEffect, useMemo, useState } from "react";
 import type { Me } from "../../data/session";
 import type { RoomData } from "../party";
 import type { MpvVideo } from "./desktop";
+import { choiceFor, recallSubtitles, rememberSubtitles, startingSubtitles } from "./subtitleMemory";
 import { bestSubtitles, cuesAt, loadCues, useSubtitleOptions, type Cue, type FileSubtitle } from "./subtitles";
 
 export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me: Me, mpv: MpvVideo | null) {
@@ -25,8 +27,16 @@ export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me:
   const [subPick, setSubPick] = useState<string | null | undefined>(undefined); // undefined = automatic
   const [subOffset, setSubOffset] = useState(0);
   const bestIn = (lang: string) => bestSubtitles(lang, filePlayable ? fileSubs : [], subs);
-  const autoSub = me.prefs.subLang ? bestIn(me.prefs.subLang) : null;
+  // Read once per episode (the player remounts for each stream), so a pick here doesn't change what it starts with.
+  const [remembered] = useState(() => recallSubtitles(me._id, m.imdbId));
+  const autoSub = startingSubtitles(remembered, me.prefs.subLang, filePlayable ? fileSubs : [], subs);
   const subId = subPick === undefined ? autoSub : subPick;
+  /** A pick from the menu or the keyboard, kept for this title's next episode. */
+  const pick = (id: string | null) => {
+    setSubPick(id);
+    const choice = choiceFor(id, fileSubs, subs);
+    if (choice) rememberSubtitles(me._id, m.imdbId, choice);
+  };
   const subOption = subs?.find((s) => s.id === subId);
   const fileTrack = filePlayable && subId?.startsWith("file:") ? Number(subId.slice(5)) : null;
   // mpv keeps its subtitle track from one file to the next, so each file loaded gets this player's choice again.
@@ -73,7 +83,8 @@ export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me:
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [video, cues, subOffset]);
-  /** C on the keyboard: off, or back on in your language (English when none is set). */
-  const toggle = () => setSubPick(subId ? null : bestIn(me.prefs.subLang ?? "eng"));
-  return { subs, fileSubs, filePlayable, subId, setSubPick, toggle, subOffset, setSubOffset, subError, cueHtml };
+  /** C on the keyboard: off, or back on in this title's language, else yours (English when none is set). */
+  const onLang = (remembered && "lang" in remembered ? remembered.lang : undefined) ?? me.prefs.subLang ?? "eng";
+  const toggle = () => pick(subId ? null : bestIn(onLang));
+  return { subs, fileSubs, filePlayable, subId, setSubPick: pick, toggle, subOffset, setSubOffset, subError, cueHtml };
 }

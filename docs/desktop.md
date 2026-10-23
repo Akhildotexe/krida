@@ -36,7 +36,9 @@ version in `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `tauri.con
 Subtitles: the player's menu offers the file's own tracks (TorBox lists them when a stream starts, kept as the
 stream's `subtitles`) above OpenSubtitles. mpv draws a file track, set through `sid` and `sub-delay`; Krida draws
 OpenSubtitles over the picture as on the web. The web can't show file tracks: TorBox's browser stream carries only
-H.264 and AAC, with or without a subtitle index in its URL (checked October 2026).
+H.264 and AAC, with or without a subtitle index in its URL (checked October 2026). A pick is kept per title on the
+device as its language, or off (`subtitleMemory.ts`), so the next episode starts in that language: its own track in
+the app, OpenSubtitles on the web.
 
 Picture (fit, crop, stretch, original): the web scales its `<video>`, which can't reach mpv's picture, so in the app
 `MpvVideo.setFit` sets mpv's own `panscan` (crop), `keepaspect` (stretch) and `video-unscaled` (original), as Nuvio
