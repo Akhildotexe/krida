@@ -1,7 +1,7 @@
 {
   "name": "krida-desktop",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "scripts": {
     "mpv": "node scripts/fetch-mpv.mjs",
