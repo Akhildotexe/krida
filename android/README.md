@@ -39,3 +39,28 @@ key's fingerprint is in `public/.well-known/assetlinks.json`, which lets Android
   then `http://127.0.0.1:9339/json` lists the page to drive over CDP.
 - Playback needs `npm run dev -- --shared` and a disposable QA profile on dev (AGENTS.md, Proving a change works).
 - Release and debug builds are signed differently: `adb uninstall tv.krida.app` before switching.
+
+### On the QA app, with the Mac mini's emulator
+
+The Mac mini has a Pixel 9 Pro emulator, `krida-pixel-9-pro` (Android 15, Google APIs, arm64). Remake it with the
+SDK's own avdmanager (Homebrew's looks at another SDK and finds no images):
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=~/Library/Android/sdk
+$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n krida-pixel-9-pro -d pixel_9_pro \
+  -k "system-images;android-35;google_apis;arm64-v8a"
+$ANDROID_HOME/emulator/emulator -avd krida-pixel-9-pro -no-window -no-audio -no-boot-anim -port 5584 &
+```
+
+Then, with `npm run qa -- up` running:
+
+```sh
+cd android && bash gradlew assembleDebug -PkridaUrl=http://localhost:<QA app port>   # bash: gradlew has no exec bit
+adb -s emulator-5584 install -r app/build/outputs/apk/debug/app-debug.apk
+cd .. && node scripts/e2e-android.ts emulator-5584
+```
+
+`e2e-android.ts` carries the QA app, its backend (3210, 3211) and the stand-in providers into the phone with
+`adb reverse`, wipes the app's data, and drives the WebView through Playwright's `_android`. Plain
+`connectOverCDP` to the WebView fails ("Browser context management is not supported"). Other agents' emulators may
+be running on the same Mac (`adb devices`): pass the serial, and leave theirs alone.
