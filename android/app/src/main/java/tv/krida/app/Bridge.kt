@@ -13,6 +13,18 @@ class Bridge(private val app: MainActivity) {
     @JavascriptInterface
     fun version(): String = BuildConfig.VERSION_NAME
 
+    /** What's new in this version, shown once after an update (empty before 1.2). */
+    @JavascriptInterface
+    fun notes(): String = BuildConfig.RELEASE_NOTES
+
+    /** Where the app's own updates stand, as JSON `{state, version, notes}` (Updates.kt); changes come as events. */
+    @JavascriptInterface
+    fun updateStatus(): String = app.updates.status.toString()
+
+    /** Android's install screen for the version that has downloaded. */
+    @JavascriptInterface
+    fun installUpdate() = onUi { app.updates.install() }
+
     /** The status bar, navigation bar and cutout as `{top, right, bottom, left}` in CSS pixels; changes come as events. */
     @JavascriptInterface
     fun insets(): String = app.pageInsets.toString()

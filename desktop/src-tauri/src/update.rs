@@ -1,8 +1,8 @@
-// Krida for Windows keeps itself up to date. It looks for a newer version as it opens and every 6 hours after, in the
+// Krida for Windows and for Mac keep themselves up to date. It looks for a newer version as it opens and every 6 hours after, in the
 // public krida-releases repo (the code's own repo is private, so the app couldn't read its releases), downloads it in
 // the background, and installs it when that can't stop a film: at once if it turned up as the app opened, before
-// anything played; otherwise when the site's Restart asks, or as the app closes. The installer is signed with the key
-// in ~/.krida, and the app refuses one that isn't.
+// anything played; otherwise when the site's Restart asks, or as the app closes. Windows gets the installer, a Mac a new
+// Krida.app. Each is signed with the key in ~/.krida, and the app refuses one that isn't.
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -29,11 +29,18 @@ struct Inner {
     ready: Option<(Update, Vec<u8>)>,
 }
 
-/// Updates run in an installed app on Windows; Krida for Mac isn't released, so it has none. A debug build (tests,
-/// development) only looks where KRIDA_UPDATE_URL says, and a run with its own data folder (a test) never installs,
-/// since the installer would replace the Krida in use.
+/// Updates run in an installed app. A debug build (tests, development) only looks where KRIDA_UPDATE_URL says, and a
+/// run with its own data folder (a test) never installs, since the installer would replace the Krida in use.
 pub fn enabled() -> bool {
-    (cfg!(windows) && !cfg!(debug_assertions)) || std::env::var("KRIDA_UPDATE_URL").is_ok()
+    !cfg!(debug_assertions) || std::env::var("KRIDA_UPDATE_URL").is_ok()
+}
+
+/// The new version is in place. Windows' installer has closed the app and opens it again itself; a Mac's new Krida.app
+/// needs opening.
+fn reopen(app: &AppHandle) {
+    if !cfg!(windows) {
+        app.restart();
+    }
 }
 
 fn may_install() -> bool {
@@ -77,8 +84,8 @@ async fn look(app: &AppHandle, opening: bool) {
             match update.download(|_, _| {}, || {}).await {
                 Ok(bytes) => {
                     // Found as the app opened and nothing has played yet: nothing to interrupt, so it updates now.
-                    if opening && !crate::mpv::started() && may_install() {
-                        let _ = update.install(&bytes);
+                    if opening && !crate::mpv::started() && may_install() && update.install(&bytes).is_ok() {
+                        reopen(app);
                     }
                     updates.0.lock().unwrap().ready = Some((update, bytes));
                     ("ready", Some(version))
@@ -134,8 +141,12 @@ pub fn update_restart(app: AppHandle, updates: State<Updates>) -> Result<(), Str
     }
     let (update, bytes) = updates.0.lock().unwrap().ready.take().ok_or("no update is waiting")?;
     app.state::<crate::mpv::Mpv>().kill();
-    // Installing closes the app, so it returns only when the installer didn't start; the update waits for the next try.
+    // The app closes as it installs (Windows) or opens again on the new version (a Mac), so this returns only when
+    // installing failed, and the update waits for the next try.
     let failed = update.install(&bytes).map_err(|e| e.to_string());
+    if failed.is_ok() {
+        reopen(&app);
+    }
     updates.0.lock().unwrap().ready = Some((update, bytes));
     failed
 }

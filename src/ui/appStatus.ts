@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { desktopName, RELEASES_PAGE, useDesktopUpdate } from "../data/desktop";
+import { useAppUpdate } from "./appUpdate";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer
 // Krida is out.
@@ -67,27 +67,31 @@ export function useNewBuildNotice(paused: boolean) {
 const MANUAL_SEEN = "krida.appUpdateSeen";
 
 /**
- * Krida for Windows updates itself (useDesktopUpdate): once a new version has downloaded, a toast offers the restart
- * that installs it, which closing the app does too. An app too old to update itself is told, once, where the new one
- * is. Never in the player (`paused`).
+ * Krida's apps update themselves (appUpdate.ts): once a new version has downloaded, a toast offers to install it, a
+ * restart in the desktop app and Android's own prompt on a phone. An app too old to update itself is told, once, where
+ * the new one is. Never in the player (`paused`).
  */
 export function useAppUpdateNotice(paused: boolean) {
-  const update = useDesktopUpdate();
+  const update = useAppUpdate();
   const state = update?.status.state;
   const version = update?.status.version;
-  const restart = update?.restart;
+  const name = update?.name;
+  const install = update?.install;
+  const installShort = update?.installShort;
+  const installHint = update?.installHint;
+  const manualUrl = update?.manualUrl;
   useEffect(() => {
-    if (paused || !restart) return;
+    if (paused || !name || !install) return;
     if (state === "ready") {
-      toast(version ? `${desktopName()} ${version} is ready` : `A new ${desktopName()} is ready`, {
+      toast(version ? `${name} ${version} is ready` : `A new ${name} is ready`, {
         id: "app-update",
-        description: "Restart to update now, or it updates when you close Krida.",
+        description: installHint,
         duration: Infinity,
-        action: { label: "Restart", onClick: () => void restart() },
+        action: { label: installShort ?? "Install", onClick: install },
       });
-    } else if (state === "manual" && !localStorage.getItem(MANUAL_SEEN)) {
+    } else if (state === "manual" && manualUrl && !localStorage.getItem(MANUAL_SEEN)) {
       const seen = () => localStorage.setItem(MANUAL_SEEN, "1");
-      toast(`A new ${desktopName()} is out`, {
+      toast(`A new ${name} is out`, {
         id: "app-update",
         description: "It keeps itself up to date from now on. Install it once.",
         duration: Infinity,
@@ -96,11 +100,30 @@ export function useAppUpdateNotice(paused: boolean) {
           label: "Download",
           onClick: () => {
             seen();
-            window.open(RELEASES_PAGE, "_blank");
+            window.open(manualUrl, "_blank");
           },
         },
       });
     } else return;
     return () => void toast.dismiss("app-update");
-  }, [paused, state, version, restart]);
+  }, [paused, state, version, name, install, installShort, installHint, manualUrl]);
+}
+
+const VERSION_SEEN = "krida.appVersionSeen";
+
+/**
+ * The first time an app opens on a new version, what's new in it (its release notes), once. Not on the first open
+ * ever, and never over the player (`paused`): it waits for the player to close.
+ */
+export function useWhatsNew(paused: boolean) {
+  const update = useAppUpdate();
+  const name = update?.name;
+  const version = update?.version;
+  const notes = update?.notes;
+  useEffect(() => {
+    if (paused || !name || !version) return;
+    const seen = localStorage.getItem(VERSION_SEEN);
+    localStorage.setItem(VERSION_SEEN, version);
+    if (seen && seen !== version && notes) toast(`What's new in ${name} ${version}`, { id: "whats-new", description: notes, duration: 12_000 });
+  }, [paused, name, version, notes]);
 }

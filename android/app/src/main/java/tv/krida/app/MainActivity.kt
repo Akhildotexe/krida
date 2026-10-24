@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         private set
 
     private val audio by lazy { getSystemService(AudioManager::class.java) }
+    val updates by lazy { Updates(this) }
     private val origin by lazy { Uri.parse(BuildConfig.START_URL) }
 
     private val mediaButton = object : BroadcastReceiver() {
@@ -313,6 +314,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         web.onResume()
+        updates.onStart()
     }
 
     override fun onStop() {
@@ -471,12 +473,18 @@ class MainActivity : ComponentActivity() {
         if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) emit("media", "action" to "pause")
     }
 
+    /** Tells the page where the app's updates stand. */
+    fun emitUpdate(status: JSONObject) = dispatch(JSONObject(status.toString()).put("type", "update"))
+
     /** Tells the page something happened on the phone, as a `krida-android` event on `window`. */
     private fun emit(type: String, vararg fields: Pair<String, Any>) {
         val detail = JSONObject().put("type", type)
         for ((k, v) in fields) detail.put(k, v)
-        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('krida-android',{detail:$detail}))", null)
+        dispatch(detail)
     }
+
+    private fun dispatch(detail: JSONObject) =
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('krida-android',{detail:$detail}))", null)
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 

@@ -22,6 +22,8 @@ const BRIDGE: &str = r#"
     version: "__VERSION__",
     // windows or macos: the site names the app after it.
     platform: "__PLATFORM__",
+    // What's new in this version (scripts/release.ts), shown once after an update.
+    notes: __NOTES__,
     home: __HOME__,
     // The window's full screen. Tests replace this, so checking full screen never takes over the screen.
     fullscreen: (on) => window.__TAURI__?.window.getCurrentWindow().setFullscreen(on).catch(() => {}),
@@ -113,6 +115,7 @@ fn main() {
                     BRIDGE
                         .replace("__VERSION__", env!("CARGO_PKG_VERSION"))
                         .replace("__PLATFORM__", std::env::consts::OS)
+                        .replace("__NOTES__", &serde_json::to_string(option_env!("KRIDA_RELEASE_NOTES").unwrap_or("")).unwrap())
                         .replace("__HOME__", &serde_json::to_string(home.as_str()).unwrap()),
                 )
                 .on_navigation(move |url| {

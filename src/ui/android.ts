@@ -8,6 +8,14 @@ export type Haptic = "tick" | "detent" | "press" | "confirm" | "reject";
 type Insets = { top: number; right: number; bottom: number; left: number };
 
 type Bridge = {
+  /** The app's version name, such as 1.2. */
+  version?(): string;
+  /** What's new in this version. Missing before 1.2, as are updates. */
+  notes?(): string;
+  /** JSON `{state, version, notes}`: where the app's own updates stand (appUpdate.ts). */
+  updateStatus?(): string;
+  /** Android's install screen for the version that has downloaded. */
+  installUpdate?(): void;
   /** JSON Insets, in CSS pixels. Missing in app 1.0, which kept the page clear of the bars with margins instead. */
   insets?(): string;
   haptic(kind: Haptic): void;
@@ -32,7 +40,8 @@ export type AndroidEvent =
   | ({ type: "insets" } & Insets)
   | { type: "volume"; value: number }
   | { type: "pip"; on: boolean }
-  | { type: "media"; action: "toggle" | "pause" };
+  | { type: "media"; action: "toggle" | "pause" }
+  | { type: "update"; state: "idle" | "checking" | "current" | "downloading" | "ready" | "failed"; version: string | null };
 
 export function onAndroid(listener: (event: AndroidEvent) => void) {
   const handle = (e: Event) => listener((e as CustomEvent<AndroidEvent>).detail);

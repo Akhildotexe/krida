@@ -14,7 +14,7 @@ export type DesktopApp = {
 declare global {
   interface Window {
     /** platform from the Mac build on; an app without it is Krida for Windows. */
-    kridaDesktop?: { version: string; platform?: string };
+    kridaDesktop?: { version: string; platform?: string; notes?: string };
     __TAURI__?: DesktopApp;
   }
 }

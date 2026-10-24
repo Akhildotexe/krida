@@ -30,18 +30,19 @@ measures both.
   up to 60 Mbps, lossless audio (`scoreOf` in `convex/lib/rank.ts`). A party gets that pick only when everyone in it
   is in the app.
 
-- **Updates** (`desktop/src-tauri/src/update.rs`, from 0.1.3): the app looks for a newer version as it opens and every
+- **Updates** (`desktop/src-tauri/src/update.rs`, Windows from 0.1.3, Mac from 0.1.4): the app looks for a newer version as it opens and every
   6 hours, in the public `kausthubh-coder/krida-releases` repo (`latest.json` of its latest release; the code's repo is
   private, so the app couldn't read its releases). It downloads it in the background and checks it against the
   public key in `tauri.conf.json`. Then it installs when that can't stop a film: at once if it was found as the app
   opened, before anything played, or when the site's Restart is pressed (a toast outside the player, and Settings),
-  or as the app closes, without opening it again. The site hears where it stands through `update_status` and the
-  `update` event (`useDesktopUpdate` in `src/data/desktop.ts`). An app older than 0.1.3 can't update itself, so the
-  site offers its users the releases page, once.
+  or as the app closes, without opening it again. Windows gets the installer; a Mac a new `Krida.app`, after which
+  the app opens itself again. The site hears where it stands through `update_status` and the `update` event
+  (`useDesktopUpdate` in `src/data/desktop.ts`, shared with Android's in `src/ui/appUpdate.ts`). An app older than
+  0.1.3 can't update itself, so the site offers its users the releases page, once. After an update, the site shows
+  the release's notes once ("What's new", `useWhatsNew`), which the build carries (`KRIDA_RELEASE_NOTES`).
 
-A change to the site reaches the app with the next deploy. A change under `desktop/` needs a new installer: bump the
-version in `desktop/package.json`, `desktop/package-lock.json`, `desktop/src-tauri/Cargo.toml` and `tauri.conf.json`
-together, then release it (below).
+A change to the site reaches the app with the next deploy. A change under `desktop/` needs a release (below), which
+bumps the version itself.
 
 Subtitles: the player's menu offers the file's own tracks (TorBox lists them when a stream starts, kept as the
 stream's `subtitles`) above OpenSubtitles. mpv draws a file track, set through `sid` and `sub-delay`; Krida draws
@@ -82,13 +83,14 @@ untrimmed.
 
 ## Krida for Mac
 
-The same app builds on a Mac, so desktop work can be run and checked on the Mac mini. It isn't released: there's no
-installer and no updates (`update::enabled` is off unless `KRIDA_UPDATE_URL` is set). The site calls it Krida for Mac
-(`platform` in the bridge, `desktopName` in `src/data/desktop.ts`).
+The same app builds on a Mac and is released beside Windows, for Apple Silicon. It isn't signed with an Apple
+Developer ID, so a first install by hand asks: open it, then System Settings, Privacy & Security, Open Anyway.
+Updates don't ask. The site calls it Krida for Mac (`platform` in the bridge, `desktopName` in `src/data/desktop.ts`).
 
 - **mpv** (`desktop/src-tauri/src/mpv_mac.rs`): macOS can't put one process's window inside another's, and libmpv
-  there ignores `--wid`, so mpv runs inside the app as libmpv, loaded from Homebrew (`brew install mpv`) or
-  `KRIDA_LIBMPV`. It opens a window of its own, which the app makes a borderless child window under its own, the size
+  there ignores `--wid`, so mpv runs inside the app as libmpv. A release carries it in `Contents/Frameworks` with
+  every library it needs and MoltenVK, the Vulkan driver it draws through (`desktop/scripts/bundle-mac.mjs`, signed
+  ad hoc); a build without them uses Homebrew's (`brew install mpv`) or `KRIDA_LIBMPV`. It opens a window of its own, which the app makes a borderless child window under its own, the size
   of its content area, ignoring clicks; it moves with the app's window and is resized with it (`mpv::window_changed`).
   It takes the same options as on Windows and talks the same JSON IPC, over a Unix socket in `$TMPDIR`
   (`krida-mpv-<pid>-<n>.sock`). `mpv_windows.rs` is the Windows side.
@@ -96,8 +98,8 @@ installer and no updates (`update::enabled` is off unless `KRIDA_UPDATE_URL` is 
   `app.macOSPrivateApi` in `tauri.conf.json`), and even then it paints white under a see-through page until the
   window's background colour is cleared as well (`main.rs`). Neither changes anything on Windows.
 - **Build**: `cd desktop && npm ci && npx tauri build --debug --bundles app` makes
-  `src-tauri/target/debug/bundle/macos/Krida.app`. `tauri.macos.conf.json` drops the Windows mpv.exe and the
-  installer, and `fetch-mpv.mjs` skips itself.
+  `src-tauri/target/debug/bundle/macos/Krida.app`, on Homebrew's mpv. `tauri.macos.conf.json` drops the Windows
+  mpv.exe and the installer, and `fetch-mpv.mjs` skips itself.
 - **Run on the QA app**: `KRIDA_URL=<QA app URL> KRIDA_SILENT=1 Krida.app/Contents/MacOS/krida`. KRIDA_URL may be a
   `/watch/<room>` link, so the app opens straight on a film once signed in.
 - **Testing**: WKWebView has no CDP, so `scripts/e2e-desktop.ts` can't drive it. Computer use can (Codex on the Mac
@@ -110,22 +112,22 @@ installer and no updates (`update::enabled` is off unless `KRIDA_UPDATE_URL` is 
 ## Build and release
 
 ```sh
-cd desktop
-npm install
-node scripts/release.mjs "What changed, one line"
+npm run release -- "What changed, one line"     # from the repo, on main as it is on GitHub
 ```
 
-`release.mjs` builds the installer (`npm run build`: fetches mpv, needs 7z), signs it for updates with the key in
-`~/.krida/krida-updater.key`, writes `latest.json`, and publishes the installer, its `.sig` and `latest.json` as the
-`desktop-v<version>` release of `kausthubh-coder/krida-releases`. Installed apps from 0.1.3 take it within 6 hours or
-at their next start. Losing that key means no installed app takes another update: they'd need a new installer by
-hand. The public key in `tauri.conf.json` is its other half.
+`scripts/release.ts` releases every app whose own folder changed since its last release tag: `desktop/` for Krida for
+Windows and Mac, `android/` for Krida for Android (`android/README.md`). It bumps the version, builds each signed,
+and publishes them to `kausthubh-coder/krida-releases`: for the desktop, the Windows installer, the Mac app packed for
+the updater, a `.dmg` to install it from, their signatures and `latest.json`, as the `desktop-v<version>` release,
+the repo's latest. Then it commits the versions, tags them in this repo and pushes main. `--dry-run` says what would
+go out; `--only desktop` releases one app regardless. Installed apps take it within 6 hours or at their next start.
 
-The key lives on the Mac mini (made there for 0.1.3; the laptop's earlier key was never used), so release from the
-Mac: `release.mjs` cross-builds the Windows installer there with tauri's cargo-xwin runner. Its header lists the
-tools. To release from Windows instead, copy the key to the same path first.
+It runs on the Mac mini: it builds the Mac app there and cross-builds the Windows one with tauri's cargo-xwin
+runner (its header lists the tools). Updates are signed with `~/.krida/krida-updater.key` there (made for 0.1.3; the
+laptop's earlier key was never used). Losing that key means no installed app takes another update: they'd need a
+new installer by hand. The public key in `tauri.conf.json` is its other half.
 
-The installer isn't code-signed: Windows SmartScreen asks on a first install by hand (More info, then Run anyway).
+The Windows installer isn't code-signed: SmartScreen asks on a first install by hand (More info, then Run anyway).
 Updates don't ask. It installs per user and needs no admin rights.
 
 ## Testing it quietly

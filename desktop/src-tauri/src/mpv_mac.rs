@@ -1,4 +1,5 @@
-//! mpv on a Mac: libmpv inside the app (Homebrew's, `brew install mpv`, or KRIDA_LIBMPV), in a window of its own held
+//! mpv on a Mac: libmpv inside the app (the copy a release bundles, desktop/scripts/bundle-mac.mjs; else Homebrew's,
+//! `brew install mpv`, or KRIDA_LIBMPV), in a window of its own held
 //! under the app's (`sink`). It takes the same options as mpv.exe on Windows and is spoken to the same way, over JSON
 //! IPC on a Unix socket.
 
@@ -120,13 +121,26 @@ const MPV_EVENT_SHUTDOWN: c_int = 1;
 fn lib() -> Result<&'static Lib, String> {
     static LIB: OnceLock<Result<Lib, String>> = OnceLock::new();
     LIB.get_or_init(|| {
-        let paths = std::env::var("KRIDA_LIBMPV").into_iter().chain(
-            ["/opt/homebrew/lib/libmpv.2.dylib", "/usr/local/lib/libmpv.2.dylib"].map(String::from),
-        );
-        let lib = paths
-            .filter(|p| std::path::Path::new(p).exists())
-            .find_map(|p| unsafe { libloading::Library::new(p) }.ok())
-            .ok_or("mpv isn't installed: brew install mpv")?;
+        // A release carries libmpv in Contents/Frameworks, with MoltenVK, the Vulkan driver its picture is drawn
+        // through, which the Vulkan loader finds by the file named here.
+        let frameworks = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Frameworks")));
+        let bundled = frameworks.as_ref().map(|dir| dir.join("libmpv.2.dylib")).filter(|lib| lib.exists());
+        if let (Some(dir), Some(_)) = (&frameworks, &bundled) {
+            let icd = dir.join("vulkan/MoltenVK_icd.json");
+            std::env::set_var("VK_DRIVER_FILES", &icd);
+            std::env::set_var("VK_ICD_FILENAMES", &icd);
+        }
+        // A release only ever plays through its own copy: one it can't load says why, rather than quietly using
+        // whatever else is on the Mac.
+        let lib = match (std::env::var("KRIDA_LIBMPV").ok(), bundled) {
+            (Some(path), _) => unsafe { libloading::Library::new(path) }.map_err(|e| e.to_string())?,
+            (None, Some(path)) => unsafe { libloading::Library::new(path) }.map_err(|e| format!("Krida's own mpv didn't load: {e}"))?,
+            (None, None) => ["/opt/homebrew/lib/libmpv.2.dylib", "/usr/local/lib/libmpv.2.dylib"]
+                .into_iter()
+                .filter(|p| std::path::Path::new(p).exists())
+                .find_map(|p| unsafe { libloading::Library::new(p) }.ok())
+                .ok_or("mpv isn't installed: brew install mpv")?,
+        };
         unsafe {
             macro_rules! get {
                 ($name:literal) => {

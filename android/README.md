@@ -30,6 +30,21 @@ Release builds are signed with `~/.krida/krida-release.jks`; its passwords are i
 Both stay out of the repo. Back them up: an APK signed with any other key can't update an installed Krida, and the
 key's fingerprint is in `public/.well-known/assetlinks.json`, which lets Android open Krida links in the app.
 
+## Releases and updates
+
+`npm run release -- "What changed"` (`scripts/release.ts`, on the Mac mini) releases the app when `android/` changed
+since its last `android-v*` tag: it raises `versionCode` and `versionName`, builds the release APK signed with the key
+above (so both must be in the Mac's `~/.krida`, with `storeFile` naming the Mac's path), publishes it as the
+`android-v<name>` release of `kausthubh-coder/krida-releases` (never the repo's latest, which the desktop apps read),
+and writes `android.json` on that repo's main branch.
+
+From 1.2 the app updates itself (`Updates.kt`): as it comes to the front, at most every 6 hours, it reads
+`android.json`, downloads a newer APK in the background and checks its checksum. The page then offers it (a toast,
+and Settings, `src/ui/appUpdate.ts`); Install sends the phone once to "allow installs from Krida", then Android's own
+installer asks. Android won't install over the app without asking, and only takes an APK signed with the same key.
+After the update, the page shows the release's notes once. An APK from before 1.2 is pointed at the newest one by
+hand, once. `scripts/e2e-android-update.ts` walks all of it on the emulator.
+
 ## Testing on the emulator
 
 - `emulator -avd <name> -no-window -no-audio` runs it headless; `adb exec-out screencap -p > shot.png` shows it.
