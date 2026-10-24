@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One release command for every Krida app</title>
+<style>
+:root { color-scheme: light dark; --fg:#1c1c1e; --muted:#57575c; --bg:#fafaf9; --line:#dadad6; --accent:#0b57d0; --code:#efefec; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ebebe8; --muted:#a6a6a2; --bg:#161616; --line:#343432; --accent:#8ab4f8; --code:#242422; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 920px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 44px 0 12px; }
+p, li { max-width: 55ch; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+ol li { margin-bottom: 8px; }
+.wide { overflow-x: auto; }
+table { min-width: 560px; border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 1px 4px; border-radius: 4px; }
+td > code:first-child { margin-left: -4px; }
+.flow { font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 16px; border-radius: 6px; overflow-x: auto; white-space: pre; }
+details { margin-top: 16px; } summary { cursor: pointer; color: var(--accent); padding: 10px 0; }
+@media print { details > * { display: block; } }
+</style></head><body><main>
+<h1>One release command for every Krida app</h1>
+<p class="lede">A plan, nothing built yet. The web already ships on every push to main; this adds Android and Mac releases beside Windows, from one command on the Mac mini.</p>
+
+<ol>
+<li>Mac: who would install Krida for Mac? Without Apple's $99 a year Developer ID, the first open needs right-click, Open.</li>
+<li>Android key: send <code>krida-release.jks</code> and <code>android-signing.properties</code> from the laptop's <code>.krida</code> to the Mac (<code>tailscale file cp</code>). Another key can't update the installed app.</li>
+<li>Go: say go and I build it in the order below.</li>
+</ol>
+
+<h2>What each change releases</h2>
+<div class="wide"><table>
+<tr><th>Change touches</th><th>Web</th><th>Windows</th><th>Mac</th><th>Android</th></tr>
+<tr><td><code>src/</code>, <code>convex/</code>, <code>api/</code>, <code>shared/</code></td><td>Push to main</td><td>Nothing: it loads the site</td><td>Nothing</td><td>Nothing</td></tr>
+<tr><td><code>desktop/</code></td><td>Push</td><td>New version</td><td>New version</td><td>Nothing</td></tr>
+<tr><td><code>android/</code></td><td>Push</td><td>Nothing</td><td>Nothing</td><td>New version</td></tr>
+</table></div>
+<p><code>npm run release</code> reads what changed since each app's last release tag, bumps only those versions, and asks for one line of notes.</p>
+
+<h2>How an update reaches each app</h2>
+<div class="flow">npm run release "Smoother colour in dark scenes"
+  ├─ desktop/ changed → desktop-v0.1.4 in krida-releases
+  │     Windows .exe + Mac .app.tar.gz, signed, one latest.json
+  │     → apps download it, install on Restart or close
+  ├─ android/ changed → android-v1.2
+  │     signed APK + android.json
+  │     → app downloads it, Android asks "Install update?"
+  └─ always → push main → Vercel → every app's page</div>
+
+<h2>Built in this order</h2>
+<div class="wide"><table>
+<tr><th>Step</th><th>What changes</th><th>Proof</th></tr>
+<tr><td>1. Release command</td><td>Root <code>scripts/release.mjs</code>: change detection, version bumps, notes, publishing</td><td>Unit tests on which paths release what; a dry run</td></tr>
+<tr><td>2. Mac app you can install</td><td>libmpv and its libraries inside <code>Krida.app</code>; updates on</td><td>Install on the Mac mini without Homebrew's mpv; update 0.1.4 → 0.1.5 test copy</td></tr>
+<tr><td>3. Android updates itself</td><td>Kotlin update check, download, system install prompt; bridge tells the site</td><td>Emulator: install 1.2, serve 1.3, accept the prompt, read <code>versionCode</code></td></tr>
+<tr><td>4. "What's new"</td><td>After an update, each app shows the release's notes once</td><td>Screenshots on all three</td></tr>
+<tr><td>5. Ship skill</td><td><code>ship-krida</code> runs the release step when an app changed</td><td>A rehearsal of the skill</td></tr>
+</table></div>
+
+<details><summary>Why Android can't update silently, and what it does instead</summary>
+<p>A sideloaded app can't install over itself without asking. Krida downloads the APK in the background, then the site shows "Install update"; Android asks once to allow installs from Krida, then shows its own confirm. The installed app must have the same signing key, which is why the laptop's keystore matters.</p>
+</details>
+
+<details><summary>Not in this plan</summary>
+<p>Play Store or App Store listings, Apple notarization (needs the paid account, question 1), and web push notifications. Say if "push web" meant notifications rather than deploying.</p>
+</details>
+</main></body></html>

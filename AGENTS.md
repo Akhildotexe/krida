@@ -52,7 +52,8 @@ Feature notes and deep explanations go in `docs/` or code comments, not in this 
   `npm run doctor` whenever something looks off.
 - `npm run dev` runs this checkout on its own port and its own local Convex backend, with QA profiles. Use it
   instead of `npx convex dev`, which pushes to the shared dev.
-- Ship only with `ship-krida` (`.agents/skills/ship-krida/`), when I say so.
+- Ship only with `ship-krida` (`.agents/skills/ship-krida/`), when I say so. It releases the apps too
+  (`npm run release`, on the Mac mini) when `desktop/` or `android/` changed.
 
 ## Cloud sessions
 

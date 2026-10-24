@@ -87,7 +87,10 @@ needs the app it touches. Both run against the QA app on the Mac mini.
   from a folder under `~/box/jobs/` with `codex exec --dangerously-bypass-approvals-and-sandbox "<task>" < /dev/null`
   (without `< /dev/null` it waits on stdin forever). Read mpv's state from its socket. `docs/desktop.md`, "Krida for
   Mac", has the commands.
-- **Krida for Windows** itself (`scripts/e2e-desktop.ts`, installers, updates) runs only on the Windows laptop.
+- **Updates**: `node scripts/e2e-android-update.ts emulator-5584` (an older APK updates to a newer one through the
+  real install prompts) and `node scripts/e2e-desktop-mac-update.ts` (a Mac test app replaces itself and reopens).
+  Run the one for the app you touched whenever its updater, its version or `scripts/release.ts` changes.
+- **Krida for Windows** itself (`scripts/e2e-desktop.ts`, its installer) runs only on the Windows laptop.
 
 ## Evidence
 
