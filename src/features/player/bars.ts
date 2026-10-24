@@ -20,8 +20,11 @@ export type Finding = {
   thinnest: Bars | null;
   /** The thinnest bars when they last got thinner, the looks after that one, and how many of them all were bright. */
   since: { bars: Bars; looks: number; bright: number } | null;
-  /** The bars to trim, or none; undefined while still looking. */
-  verdict?: Bars | "none";
+  /**
+   * The bars to trim; none when the film has none; unsure when it gave up without knowing (bars in no film's shape, or
+   * a film too dark to tell), so the Picture menu can point at Crop; undefined while still looking.
+   */
+  verdict?: Bars | "none" | "unsure";
 };
 export const NOTHING_SEEN: Finding = { looked: 0, thinnest: null, since: null };
 
@@ -48,7 +51,7 @@ const SHAPE_TOLERANCE = 0.01;
  */
 const HOLD = 10;
 const AGREE = 4;
-/** A film this dark this long is left whole. */
+/** A film this dark this long, or with bars in no film's shape, is left whole. */
 const MAX_LOOKS = 120;
 
 /** A frame's bars, and whether it's bright enough to say where its picture ends. */
@@ -100,7 +103,7 @@ function verdictOf({ looked, thinnest, since }: Finding, frame: FrameLight): Fin
   const shape = (frame.width * (1 - 2 * bars.h)) / (frame.height * (1 - 2 * bars.v));
   const filmShape = FILM_SHAPES.some((s) => Math.abs(shape / s - 1) < SHAPE_TOLERANCE);
   if (filmShape && since.looks >= HOLD && since.bright >= AGREE) return bars;
-  return looked >= MAX_LOOKS ? "none" : undefined;
+  return looked >= MAX_LOOKS ? "unsure" : undefined;
 }
 
 /** mpv's video-crop that trims `bars` off a `width`x`height` film: even pixels, and never into the picture. */

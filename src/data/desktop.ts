@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useState } from "react";
+
 /**
  * Krida for Windows (desktop/ in this repo): this site in an app window, with mpv playing the picture under the page.
  * The app says it's there with `window.kridaDesktop` and lends Tauri's calls on `window.__TAURI__`; a browser has
@@ -28,4 +30,38 @@ export function desktopAtLeast(version: string) {
     if (a !== want[i]) return a > want[i]!;
   }
   return true;
+}
+
+/**
+ * Where the app's own updates stand (desktop/src-tauri/src/update.rs): from 0.1.3 it finds, downloads and installs
+ * new versions itself; `ready` waits for a restart. An older app can't, so it's `manual`: a new installer from the
+ * releases page, once.
+ */
+export type UpdateState = "off" | "idle" | "checking" | "current" | "downloading" | "ready" | "failed" | "manual";
+export type UpdateStatus = { state: UpdateState; version?: string | null };
+/** The public repo the app's installers are released to; the code's repo is private. */
+export const RELEASES_PAGE = "https://github.com/kausthubh-coder/krida-releases/releases/latest";
+const UPDATES_FROM = "0.1.3";
+
+/** The app's updates as they change, and the restart that installs one; null in a browser. */
+export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promise<void> } | null {
+  const app = desktopApp();
+  const updates = !!app && desktopAtLeast(UPDATES_FROM);
+  const [status, setStatus] = useState<UpdateStatus>({ state: updates ? "idle" : "manual" });
+  useEffect(() => {
+    if (!app || !updates) return;
+    let live = true;
+    let unlisten: (() => void) | null = null;
+    void app.event.listen<UpdateStatus>("update", (e) => live && setStatus(e.payload)).then((off) => {
+      if (live) unlisten = off;
+      else off();
+    });
+    void app.core.invoke<UpdateStatus>("update_status").then((s) => live && setStatus(s), () => {});
+    return () => {
+      live = false;
+      unlisten?.();
+    };
+  }, [app, updates]);
+  const restart = useCallback(() => app?.core.invoke("update_restart") ?? Promise.resolve(), [app]);
+  return app ? { status, restart } : null;
 }

@@ -1,0 +1,137 @@
+// Krida for Windows keeps itself up to date. It looks for a newer version as it opens and every 6 hours after, in the
+// public krida-releases repo (the code's own repo is private, so the app couldn't read its releases), downloads it in
+// the background, and installs it when that can't stop a film: at once if it turned up as the app opened, before
+// anything played; otherwise when the site's Restart asks, or as the app closes. The installer is signed with the key
+// in ~/.krida, and the app refuses one that isn't.
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Where updates stand, as the site shows it: `state` is idle, checking, current, downloading, ready or failed.
+#[derive(Clone, serde::Serialize)]
+pub struct Status {
+    state: &'static str,
+    /// The version found, while downloading and once ready.
+    version: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Updates(Mutex<Inner>);
+
+#[derive(Default)]
+struct Inner {
+    checking: bool,
+    status: Option<Status>,
+    ready: Option<(Update, Vec<u8>)>,
+}
+
+/// Updates run in an installed app. A debug build (tests, development) only looks where KRIDA_UPDATE_URL says, and a
+/// run with its own data folder (a test) never installs, since the installer would replace the Krida in use.
+pub fn enabled() -> bool {
+    !cfg!(debug_assertions) || std::env::var("KRIDA_UPDATE_URL").is_ok()
+}
+
+fn may_install() -> bool {
+    std::env::var("KRIDA_DATA_DIR").is_err()
+}
+
+/// Looks now and every 6 hours after, while the app is open.
+pub fn start(app: &AppHandle) {
+    if !enabled() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut first = true;
+        loop {
+            look(&app, first).await;
+            first = false;
+            tokio::time::sleep(EVERY).await;
+        }
+    });
+}
+
+async fn look(app: &AppHandle, opening: bool) {
+    let updates = app.state::<Updates>();
+    {
+        let mut inner = updates.0.lock().unwrap();
+        // A version already waiting stays the one to install.
+        if inner.checking || inner.ready.is_some() {
+            return;
+        }
+        inner.checking = true;
+    }
+    set(app, "checking", None);
+    let found = find(app).await;
+    let (state, version) = match found {
+        Ok(None) => ("current", None),
+        Err(_) => ("failed", None),
+        Ok(Some(update)) => {
+            let version = update.version.clone();
+            set(app, "downloading", Some(version.clone()));
+            match update.download(|_, _| {}, || {}).await {
+                Ok(bytes) => {
+                    // Found as the app opened and nothing has played yet: nothing to interrupt, so it updates now.
+                    if opening && !crate::mpv::started() && may_install() {
+                        let _ = update.install(&bytes);
+                    }
+                    updates.0.lock().unwrap().ready = Some((update, bytes));
+                    ("ready", Some(version))
+                }
+                Err(_) => ("failed", None),
+            }
+        }
+    };
+    updates.0.lock().unwrap().checking = false;
+    set(app, state, version);
+}
+
+async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
+    let mut builder = app.updater_builder().timeout(Duration::from_secs(60));
+    if let Ok(url) = std::env::var("KRIDA_UPDATE_URL") {
+        builder = builder.endpoints(vec![url.parse().map_err(|_| "KRIDA_UPDATE_URL isn't a link")?]).map_err(|e| e.to_string())?;
+    }
+    let updater = builder.build().map_err(|e| e.to_string())?;
+    updater.check().await.map_err(|e| e.to_string())
+}
+
+fn set(app: &AppHandle, state: &'static str, version: Option<String>) {
+    let status = Status { state, version };
+    app.state::<Updates>().0.lock().unwrap().status = Some(status.clone());
+    let _ = app.emit("update", status);
+}
+
+impl Updates {
+    /// Installs a waiting version as the app closes, without opening it again.
+    pub fn install_on_exit(&self) {
+        if !may_install() {
+            return;
+        }
+        if let Some((update, bytes)) = self.0.lock().unwrap().ready.take() {
+            let _ = update.restart_after_install(false).install(&bytes);
+        }
+    }
+}
+
+/// Where updates stand, for the site's Settings and its Restart notice.
+#[tauri::command]
+pub fn update_status(updates: State<Updates>) -> Status {
+    let inner = updates.0.lock().unwrap();
+    let idle = Status { state: if enabled() { "idle" } else { "off" }, version: None };
+    inner.status.clone().unwrap_or(idle)
+}
+
+/// Installs the waiting version and opens Krida again on it. The app closes, mpv with it.
+#[tauri::command]
+pub fn update_restart(app: AppHandle, updates: State<Updates>) -> Result<(), String> {
+    if !may_install() {
+        return Err("a test run doesn't install".into());
+    }
+    let ready = updates.0.lock().unwrap().ready.take().ok_or("no update is waiting")?;
+    app.state::<crate::mpv::Mpv>().kill();
+    ready.0.install(&ready.1).map_err(|e| e.to_string())
+}

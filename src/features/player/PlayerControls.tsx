@@ -19,7 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import { TitleArt } from "../../ui/artwork";
 import { episodeLabel, languageName } from "../../ui/format";
-import { cx, IconButton, Toggle } from "../../ui/ui";
+import { cx, IconButton, Kbd, Toggle } from "../../ui/ui";
 import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party";
 import { AUTO_ROWS, type AutoKey } from "./automatic";
 import { CAP, CAPSULE, capOpen, fade } from "./chrome";
@@ -37,6 +37,7 @@ const BARS_HINTS: Record<BarsState, string> = {
   off: "Built-in bars stay",
   looking: "Looking for bars…",
   none: "No bars built in",
+  unsure: "Couldn't tell. Try Crop",
   trimmed: "Trimmed the built-in bars",
 };
 
@@ -74,12 +75,14 @@ export function PlayerControls(props: {
   fit: { fit: Fit; setFit: (fit: Fit) => void } | null;
   /** Trimming black bars built into the film: only in the app, where mpv can. */
   bars: { state: BarsState; setTrim: (on: boolean) => void } | null;
+  /** Evening out colour banding: only in the app, where mpv can. */
+  deband: { on: boolean; set: (on: boolean) => void } | null;
   pip: { on: boolean; toggle: () => void } | null;
   onEpisodes: () => void;
   onSources: () => void;
   onReact: (emoji: string) => void;
 }) {
-  const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, bars, pip, onEpisodes, onSources, onReact } = props;
+  const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, bars, deband, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
   const stream = room.stream!;
   const isSeries = m.type === "series";
@@ -103,7 +106,8 @@ export function PlayerControls(props: {
       )}
     </>
   );
-  // The ways to fit the picture, trimming bars built into the film (the app), then picture in picture.
+  // The ways to fit the picture; in the app, trimming bars built into the film and evening out banding; then
+  // picture in picture, and the keys for the first two.
   const pictureRows = (
     <>
       {fit &&
@@ -112,15 +116,10 @@ export function PlayerControls(props: {
             {x.label}
           </MenuRow>
         ))}
-      {bars && (
+      {(bars || deband) && (
         <div className="mt-1 border-t border-line pt-1">
-          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
-            <span className="min-w-0 flex-1">
-              <span className="block text-body">Trim black bars</span>
-              <span className="block truncate text-caption text-fg-muted">{BARS_HINTS[bars.state]}</span>
-            </span>
-            <Toggle checked={bars.state !== "off"} onChange={bars.setTrim} />
-          </label>
+          {bars && <PictureSwitch label="Trim black bars" hint={BARS_HINTS[bars.state]} checked={bars.state !== "off"} onChange={bars.setTrim} />}
+          {deband && <PictureSwitch label="Smooth colour banding" hint="Skies and dark scenes" checked={deband.on} onChange={deband.set} />}
         </div>
       )}
       {pip && (
@@ -136,6 +135,19 @@ export function PlayerControls(props: {
             {pip.on ? "Back to the player" : "Picture in picture"}
           </button>
         </div>
+      )}
+      {fit && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint pointer-coarse:hidden">
+          <Kbd>V</Kbd> next fit
+          {bars && (
+            <>
+              <span aria-hidden className="px-0.5">
+                ·
+              </span>
+              <Kbd>B</Kbd> trim bars
+            </>
+          )}
+        </p>
       )}
     </>
   );
@@ -337,5 +349,18 @@ export function PlayerControls(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** A switch in the Picture menu, with what it's doing now beneath its name. */
+function PictureSwitch({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control px-3 py-2 hover:bg-white/8">
+      <span className="min-w-0 flex-1">
+        <span className="block text-body">{label}</span>
+        <span className="block truncate text-caption text-fg-muted">{hint}</span>
+      </span>
+      <Toggle checked={checked} onChange={onChange} />
+    </label>
   );
 }

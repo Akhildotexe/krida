@@ -57,7 +57,7 @@ export const chosenScreenBrightness = () => screenBrightness;
 /**
  * How the picture sits in the frame, as in Stremio and Nuvio: whole with bars (fit), filling it with the edges
  * trimmed (crop), filling it out of shape (stretch), or at the file's own size, one pixel to a pixel (original).
- * Lasts like brightness.
+ * Remembered on this device, so a wide screen that's always cropped stays cropped.
  */
 export type Fit = "fit" | "crop" | "stretch" | "original";
 export const FITS: { fit: Fit; label: string; hint: string; flash: string }[] = [
@@ -66,7 +66,23 @@ export const FITS: { fit: Fit; label: string; hint: string; flash: string }[] = 
   { fit: "stretch", label: "Stretch", hint: "Out of shape", flash: "Stretched to fill" },
   { fit: "original", label: "Original", hint: "1:1 pixels", flash: "Original size" },
 ];
-let chosenFit: Fit = "fit";
+const FIT_KEY = "krida.fit";
+// globalThis: the tests' runtime has no localStorage.
+let chosenFit: Fit = FITS.find((x) => x.fit === globalThis.localStorage?.getItem(FIT_KEY))?.fit ?? "fit";
+function saveFit(to: Fit) {
+  chosenFit = to;
+  localStorage.setItem(FIT_KEY, to);
+}
+
+/** The fit films open in, for Settings: the one last chosen, which the player then starts with. */
+export function useChosenFit() {
+  const [fit, setFitState] = useState(chosenFit);
+  const set = useCallback((to: Fit) => {
+    saveFit(to);
+    setFitState(to);
+  }, []);
+  return [fit, set] as const;
+}
 
 /** iPhones fix a page's volume at full and leave it to the phone's buttons. */
 let settableVolume: boolean | undefined;
@@ -215,7 +231,7 @@ export function useTouchGestures({
   };
 
   const setFit = useCallback((to: Fit) => {
-    chosenFit = to;
+    saveFit(to);
     setFitState(to);
   }, []);
 

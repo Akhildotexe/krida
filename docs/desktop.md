@@ -30,8 +30,18 @@ measures both.
   up to 60 Mbps, lossless audio (`scoreOf` in `convex/lib/rank.ts`). A party gets that pick only when everyone in it
   is in the app.
 
+- **Updates** (`desktop/src-tauri/src/update.rs`, from 0.1.3): the app looks for a newer version as it opens and every
+  6 hours, in the public `kausthubh-coder/krida-releases` repo (`latest.json` of its latest release; the code's repo is
+  private, so the app couldn't read its releases). It downloads it in the background and checks it against the
+  public key in `tauri.conf.json`. Then it installs when that can't stop a film: at once if it was found as the app
+  opened, before anything played, or when the site's Restart is pressed (a toast outside the player, and Settings),
+  or as the app closes, without opening it again. The site hears where it stands through `update_status` and the
+  `update` event (`useDesktopUpdate` in `src/data/desktop.ts`). An app older than 0.1.3 can't update itself, so the
+  site offers its users the releases page, once.
+
 A change to the site reaches the app with the next deploy. A change under `desktop/` needs a new installer: bump the
-version in `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `tauri.conf.json` together.
+version in `desktop/package.json`, `desktop/package-lock.json`, `desktop/src-tauri/Cargo.toml` and `tauri.conf.json`
+together, then release it (below).
 
 Subtitles: the player's menu offers the file's own tracks (TorBox lists them when a stream starts, kept as the
 stream's `subtitles`) above OpenSubtitles. mpv draws a file track, set through `sid` and `sub-delay`; Krida draws
@@ -43,7 +53,14 @@ the app, OpenSubtitles on the web.
 Picture (fit, crop, stretch, original): the web scales its `<video>`, which can't reach mpv's picture, so in the app
 `MpvVideo.setFit` sets mpv's own `panscan` (crop), `keepaspect` (stretch) and `video-unscaled` (original), as Nuvio
 and Stremio Kai do. The app allows those from 0.1.1; an older install gets no Picture menu (`mpvFits`), since its
-mpv would refuse them.
+mpv would refuse them. V steps through them in the player, and the one chosen is kept on the device (`krida.fit`).
+
+Picture quality: mpv scales with spline36 (sharper than its default for a 1080p film on a 1440p screen) and debands,
+evening out the stepped colour compression leaves in skies and dark scenes, as Nuvio's Windows app does on a
+discrete GPU. "Smooth colour banding" in the Picture menu and Settings turns deband off (`krida.deband`, from 0.1.3,
+`mpvDebands`). Not taken from Stremio Kai: its default colour grade (the film's colours, changed), SVP motion
+smoothing and Anime4K, which cost a laptop's integrated GPU more than they give. Settings has a Krida for Windows
+section with the version, where updates stand, and the same picture settings as the Picture menu.
 
 Black bars built into a film: many widescreen films are stored in a 16:9 frame with black bands above and below, so
 on a screen wider than 16:9 the picture is boxed in on all four sides. While a film plays, `MpvVideo` asks the app
@@ -54,8 +71,9 @@ a lit doorway) looks like bars while it lasts. So bars settle only once they've 
 bright frames among them, only one pair is trimmed (above and below, or the sides), and only if the picture left is
 within 1% of a shape films are made in. Anything else leaves the film whole, as does a frame lit to its edges. Then
 the file's own `video-crop` trims them once, and every Picture mode fits the film without them. The switch is in the
-Picture menu, on unless turned off, and remembered on this computer (`krida.trimBars`). The app can from 0.1.2
-(`mpvTrims`).
+Picture menu and Settings, on unless turned off, and remembered on this computer (`krida.trimBars`); B switches it in
+the player. When it gives up without knowing (bars in no film's shape, a film too dark to tell, mpv not answering),
+the menu says so and points at Crop, rather than saying the film has none. The app can from 0.1.2 (`mpvTrims`).
 
 What it can't tell: a shot holding the same film-shaped dark edges for over 20 seconds is trimmed to them. A trim
 stays for the whole film, so later IMAX scenes keep the first shape's trim, and burned-in subtitles that first show
@@ -67,13 +85,17 @@ untrimmed.
 ```sh
 cd desktop
 npm install
-npm run build   # fetches mpv (needs 7z), then the installer:
-                # src-tauri/target/release/bundle/nsis/Krida_<version>_x64-setup.exe
-gh release create desktop-v<version> src-tauri/target/release/bundle/nsis/Krida_<version>_x64-setup.exe
+node scripts/release.mjs "What changed, one line"
 ```
 
-The repo is private, so a release downloads only for its collaborators. The installer isn't signed: Windows
-SmartScreen asks once (More info, then Run anyway). It installs per user and needs no admin rights.
+`release.mjs` builds the installer (`npm run build`: fetches mpv, needs 7z), signs it for updates with the key in
+`~/.krida/krida-updater.key`, writes `latest.json`, and publishes the installer, its `.sig` and `latest.json` as the
+`desktop-v<version>` release of `kausthubh-coder/krida-releases`. Installed apps from 0.1.3 take it within 6 hours or
+at their next start. Losing that key means no installed app takes another update: they'd need a new installer by
+hand. The public key in `tauri.conf.json` is its other half.
+
+The installer isn't code-signed: Windows SmartScreen asks on a first install by hand (More info, then Run anyway).
+Updates don't ask. It installs per user and needs no admin rights.
 
 ## Testing it quietly
 
@@ -91,6 +113,11 @@ The owner keeps working while tests run, so every run is silent and out of sight
 - Real full screen would take over the screen. Replace `window.kridaDesktop.fullscreen` to record the calls instead;
   Tauri's own `__TAURI__` objects are frozen, so stubbing them silently does nothing.
 - `scripts/e2e-desktop.ts` (QA app) and `scripts/e2e-desktop-quality.ts` (dev, real TorBox) are the checks.
+- Updates: a debug build never looks for one unless `KRIDA_UPDATE_URL` names a `latest.json`, and a run with
+  `KRIDA_DATA_DIR` never installs, since the installer replaces the Krida in `%LOCALAPPDATA%\Krida`. To try a real
+  install, build a renamed copy twice, at two versions (`npx tauri build --config` with another `productName` and
+  `identifier`, and `plugins.updater.dangerousInsecureTransportProtocol` for a local server), install the older, and
+  start it with `KRIDA_UPDATE_URL` pointing at a `latest.json` for the newer. It installs into its own folder.
 
 ## Things learned the hard way
 

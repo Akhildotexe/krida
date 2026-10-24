@@ -6,6 +6,7 @@
 // Quiet and out of the way: mpv has no sound device (KRIDA_SILENT), the window sits off-screen and never takes focus,
 // and Chrome is headless and muted. Pictures of the app's window come from desktop/scripts/capture.ps1, and of mpv's
 // own window from mpv.
+// Picture quality (spline36, deband and its switch), V and B, the fit remembered, and the app's section in Settings too.
 // Usage: npm run qa -- up; cd desktop/src-tauri && cargo build; node scripts/e2e-desktop.ts [app.exe]
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -232,6 +233,24 @@ try {
     await sleep(300);
     await askMpv([["screenshot-to-file", resolve(out, `fit-${name}.png`), "window"]]);
   }
+  // V steps through the same fits, and the one chosen is remembered on this computer for the next film.
+  await showControls(a);
+  await a.keyboard.press("v");
+  check("V moves on to Crop", await fitIs({ panscan: 1, keepaspect: true }), JSON.stringify(await mpvProps(["panscan", "keepaspect"])));
+  check("and the fit is remembered", (await a.evaluate(() => localStorage.getItem("krida.fit"))) === "crop");
+  for (let i = 0; i < 3; i++) await a.keyboard.press("v");
+  check("three more presses come back round to Fit", await fitIs({ panscan: 0, keepaspect: true, "video-unscaled": false }), JSON.stringify(await mpvProps(["panscan", "keepaspect", "video-unscaled"])));
+
+  // mpv scales with spline36 and evens out banding unless the Picture menu's switch turns it off, which is remembered.
+  check("mpv scales the picture with spline36 and debands it", await fitIs({ scale: "spline36", cscale: "spline36", deband: true }), JSON.stringify(await mpvProps(["scale", "cscale", "deband"])));
+  await press(a, "Picture (V)");
+  check("the Picture menu names its keys", await a.getByText("next fit").isVisible());
+  await a.getByRole("switch", { name: /^Smooth colour banding/ }).click();
+  check("switching banding off turns mpv's deband off", await fitIs({ deband: false }), JSON.stringify(await mpvProps(["deband"])));
+  check("and is remembered", (await a.evaluate(() => localStorage.getItem("krida.deband"))) === "off");
+  await a.getByRole("switch", { name: /^Smooth colour banding/ }).click();
+  check("switching it on again debands", await fitIs({ deband: true }), JSON.stringify(await mpvProps(["deband"])));
+  await a.keyboard.press("Escape");
 
   // Three quick skips back (skipping.ts): the first lands at once, the other two gather into one seek after the last,
   // the timeline goes straight to where they aim, the shown time never runs forward again on the way (the room's
@@ -311,8 +330,23 @@ try {
   await a.getByRole("switch", { name: /^Trim black bars/ }).click();
   check("switching it on trims them again at once", await until(async () => (await crop()) === "1920x804+0+138", 5000), await crop());
   await a.keyboard.press("Escape");
+  // B does the same from the keyboard.
+  await showControls(a);
+  await a.keyboard.press("b");
+  check("B puts the bars back", await until(async () => (await crop()) === "", 5000), await crop());
+  await a.keyboard.press("b");
+  check("and B again trims them", await until(async () => (await crop()) === "1920x804+0+138", 5000), await crop());
   await press(a, "Back");
   await until(async () => (await mpv(a)).stopped);
+
+  // Settings has the app's own section: its version, where updates stand (a debug build has them off), and the same
+  // picture settings as the Picture menu, as they were left.
+  await a.goto(`${s.url}/settings`, { waitUntil: "domcontentloaded" });
+  const section = a.locator("section", { has: a.getByRole("heading", { name: "Krida for Windows" }) });
+  check("Settings shows the app's version and its updates", await section.getByText(/^Version \d+\.\d+\.\d+$/).waitFor({ timeout: 10_000 }).then(async () => (await section.getByText("Updates are off in this build.").isVisible())), await section.innerText().catch(() => "no section"));
+  check("and its picture settings as they were left", (await section.getByLabel("Picture").inputValue()) === "fit" && (await section.getByRole("switch", { name: /^Trim black bars/ }).isChecked()) && (await section.getByRole("switch", { name: /^Smooth colour banding/ }).isChecked()));
+  await section.scrollIntoViewIfNeeded();
+  capture("settings.png");
 
   // ----- a party with someone on the web
   const b = await (await browser.newContext({ viewport: { width: 1280, height: 760 } })).newPage();

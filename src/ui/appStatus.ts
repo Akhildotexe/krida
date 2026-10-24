@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { RELEASES_PAGE, useDesktopUpdate } from "../data/desktop";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer
 // Krida is out.
@@ -61,4 +62,45 @@ export function useNewBuildNotice(paused: boolean) {
       clearInterval(timer);
     };
   }, [paused]);
+}
+
+const MANUAL_SEEN = "krida.appUpdateSeen";
+
+/**
+ * Krida for Windows updates itself (useDesktopUpdate): once a new version has downloaded, a toast offers the restart
+ * that installs it, which closing the app does too. An app too old to update itself is told, once, where the new one
+ * is. Never in the player (`paused`).
+ */
+export function useAppUpdateNotice(paused: boolean) {
+  const update = useDesktopUpdate();
+  const state = update?.status.state;
+  const version = update?.status.version;
+  const restart = update?.restart;
+  useEffect(() => {
+    if (paused || !restart) return;
+    if (state === "ready") {
+      toast(version ? `Krida for Windows ${version} is ready` : "A new Krida for Windows is ready", {
+        id: "app-update",
+        description: "Restart to update now, or it updates when you close Krida.",
+        duration: Infinity,
+        action: { label: "Restart", onClick: () => void restart() },
+      });
+    } else if (state === "manual" && !localStorage.getItem(MANUAL_SEEN)) {
+      const seen = () => localStorage.setItem(MANUAL_SEEN, "1");
+      toast("A new Krida for Windows is out", {
+        id: "app-update",
+        description: "It keeps itself up to date from now on. Install it once.",
+        duration: Infinity,
+        onDismiss: seen,
+        action: {
+          label: "Download",
+          onClick: () => {
+            seen();
+            window.open(RELEASES_PAGE, "_blank");
+          },
+        },
+      });
+    } else return;
+    return () => void toast.dismiss("app-update");
+  }, [paused, state, version, restart]);
 }

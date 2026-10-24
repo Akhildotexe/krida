@@ -27,8 +27,8 @@ const LOOK_EVERY = 2;
 /** Looks in a row that can fail before the film is left whole, rather than asking every 2 seconds all film. */
 const MAX_FAILURES = 5;
 
-/** Trimming black bars built into the film: switched off, still looking, none found, or trimmed. */
-export type BarsState = "off" | "looking" | "none" | "trimmed";
+/** Trimming black bars built into the film: switched off, still looking, none found, couldn't tell, or trimmed. */
+export type BarsState = "off" | "looking" | "none" | "unsure" | "trimmed";
 
 /**
  * mpv, dressed as the <video> element the player drives: the properties, methods and events it uses, so party sync,
@@ -54,6 +54,7 @@ export class MpvVideo extends EventTarget {
   private stalled = false;
   private cachedTo = 0;
   private fit: Fit = "fit";
+  private deband = true;
   /**
    * Black bars built into the film (bars.ts): whether to trim them, which film (stream) the finding is about, the
    * film's size in pixels, where in it the picture was last looked at, the looks that failed in a row, and the crop
@@ -107,6 +108,7 @@ export class MpvVideo extends EventTarget {
     // An mpv started afresh (the first title, or after it closed) begins at fit.
     return this.app.core.invoke("mpv_load", { url, start: this.position, paused: true, aid, title }).then(() => {
       if (this.fit !== "fit") this.setFit(this.fit);
+      if (!this.deband) this.setDeband(false);
     });
   }
 
@@ -137,6 +139,12 @@ export class MpvVideo extends EventTarget {
     this.set("video-unscaled", fit === "original" ? "yes" : "no");
   }
 
+  /** Evens out the stepped colour compression leaves in skies and dark scenes (mpv's deband, on as mpv starts). */
+  setDeband(on: boolean) {
+    this.deband = on;
+    this.set("deband", on);
+  }
+
   /**
    * Trims black bars built into the film, or leaves the picture whole. They're found as the film plays (bars.ts), so a
    * dark opening or a fade can't trim the picture; once they settle they stay, and every way of fitting the picture
@@ -153,7 +161,7 @@ export class MpvVideo extends EventTarget {
     const verdict = this.finding.verdict;
     if (!this.trim) return "off";
     if (!verdict) return "looking";
-    return verdict === "none" ? "none" : "trimmed";
+    return verdict === "none" || verdict === "unsure" ? verdict : "trimmed";
   }
 
   get currentTime() {
@@ -378,7 +386,7 @@ export class MpvVideo extends EventTarget {
       })
       .catch(() => {
         if (load !== this.loads || ++this.failures < MAX_FAILURES) return;
-        this.finding = { ...this.finding, verdict: "none" };
+        this.finding = { ...this.finding, verdict: "unsure" };
         this.emit("barschange");
       })
       .finally(() => (this.looking = false));
@@ -390,7 +398,7 @@ export class MpvVideo extends EventTarget {
     const { width, height } = this.size;
     // Before mpv has loaded the file, a crop would go to the one before it.
     if (this.readyState === 0) return;
-    const crop = this.trim && verdict && verdict !== "none" && width && height ? cropOf(verdict, width, height) : "";
+    const crop = this.trim && typeof verdict === "object" && width && height ? cropOf(verdict, width, height) : "";
     if (crop === this.cropped) return;
     this.cropped = crop;
     this.set("file-local-options/video-crop", crop);
@@ -409,17 +417,25 @@ export class MpvVideo extends EventTarget {
 export const mpvFits = () => desktopAtLeast("0.1.1");
 /** The app can look at the picture and crop it from 0.1.2, so trimming black bars starts there. */
 export const mpvTrims = () => desktopAtLeast("0.1.2");
+/** The app debands from 0.1.3; an older one would refuse the switch. */
+export const mpvDebands = () => desktopAtLeast("0.1.3");
 
-const TRIM_KEY = "krida.trimBars";
-/** Whether to trim black bars built into films: on unless switched off, remembered on this computer. */
-export function useTrimBars() {
-  const [on, setOn] = useState(() => localStorage.getItem(TRIM_KEY) !== "off");
-  const set = useCallback((to: boolean) => {
-    localStorage.setItem(TRIM_KEY, to ? "on" : "off");
-    setOn(to);
-  }, []);
+/** A switch for the picture, on unless switched off, remembered on this computer. */
+function useDeviceSwitch(key: string) {
+  const [on, setOn] = useState(() => localStorage.getItem(key) !== "off");
+  const set = useCallback(
+    (to: boolean) => {
+      localStorage.setItem(key, to ? "on" : "off");
+      setOn(to);
+    },
+    [key],
+  );
   return [on, set] as const;
 }
+/** Whether to trim black bars built into films. */
+export const useTrimBars = () => useDeviceSwitch("krida.trimBars");
+/** Whether mpv evens out colour banding. */
+export const useDeband = () => useDeviceSwitch("krida.deband");
 
 /** Where trimming black bars stands in this player's mpv. */
 export function useBarsState(video: MpvVideo | null): BarsState {

@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod mpv;
+mod update;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -77,13 +78,17 @@ fn main() {
     }
     let app = builder
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mpv::Mpv::default())
+        .manage(update::Updates::default())
         .invoke_handler(tauri::generate_handler![
             mpv::mpv_load,
             mpv::mpv_seek,
             mpv::mpv_set,
             mpv::mpv_stop,
-            mpv::mpv_frame_light
+            mpv::mpv_frame_light,
+            update::update_status,
+            update::update_restart
         ])
         .setup(move |app| {
             let nav_home = home.clone();
@@ -125,6 +130,7 @@ fn main() {
                 window = window.center();
             }
             window.build()?;
+            update::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -133,6 +139,7 @@ fn main() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             app.state::<mpv::Mpv>().kill();
+            app.state::<update::Updates>().install_on_exit();
         }
     });
 }

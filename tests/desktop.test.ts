@@ -6,7 +6,7 @@ import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { desktopAtLeast, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
-import { MpvVideo, mpvFits, mpvTrims, type MpvMessage } from "../src/features/player/desktop";
+import { MpvVideo, mpvDebands, mpvFits, mpvTrims, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -267,6 +267,18 @@ describe("mpv as a <video>", () => {
     ]);
   });
 
+  test("banding is evened out unless switched off, and a file loaded after that keeps it off", async () => {
+    const p = await loaded(0);
+    p.video.setDeband(false);
+    expect(p.calls.at(-1)).toEqual(["mpv_set", { name: "deband", value: false }]);
+    p.calls.length = 0;
+    await p.video.load("https://cdn.test/film.mkv", { start: 0, aid: 1, title: "Film" });
+    expect(p.calls).toEqual([
+      ["mpv_load", { url: "https://cdn.test/film.mkv", start: 0, paused: true, aid: 1, title: "Film" }],
+      ["mpv_set", { name: "deband", value: false }],
+    ]);
+  });
+
   describe("black bars built into the film", () => {
     /** How mpv reads a frame of a 2.39:1 film in a 1080p frame, 69 of its 540 rows black above and below. */
     const widescreen = (lit: number): FrameLight => ({
@@ -343,10 +355,10 @@ describe("mpv as a <video>", () => {
       expect([reads(p).length, crops(p), p.video.bars]).toEqual([1, [], "none"]);
     });
 
-    test("after five reads fail in a row it stops asking and leaves the film whole", async () => {
+    test("after five reads fail in a row it stops asking and leaves the film whole, unsure", async () => {
       const p = await trimming(() => Promise.reject(new Error("mpv's pipe didn't answer")));
       await plays(p, 0, 20);
-      expect([reads(p).length, crops(p), p.video.bars]).toEqual([5, [], "none"]);
+      expect([reads(p).length, crops(p), p.video.bars]).toEqual([5, [], "unsure"]);
     });
 
     test("reads that fail and then succeed go on to trim", async () => {
@@ -430,6 +442,14 @@ describe("the app's version", () => {
       return mpvTrims();
     };
     expect([trims("0.1.1"), trims("0.1.2"), trims("0.2.0"), trims(null)]).toEqual([false, true, true, false]);
+  });
+
+  test("debands from 0.1.3, whose mpv takes the switch", () => {
+    const debands = (version: string | null) => {
+      at(version);
+      return mpvDebands();
+    };
+    expect([debands("0.1.2"), debands("0.1.3"), debands("0.2.0"), debands(null)]).toEqual([false, true, true, false]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {

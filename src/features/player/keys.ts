@@ -49,10 +49,12 @@ type Keys = {
   pictureInPicture: (() => void) | null;
   /** V: the next way to fit the picture, as in Stremio. Null where the page can't scale the picture. */
   cycleFit: (() => void) | null;
+  /** B: trimming black bars built into the film on or off. Only in the app, where mpv can. */
+  toggleBars: (() => void) | null;
 };
 
 export function usePlayerKeys(keys: Keys) {
-  const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit } = keys;
+  const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -105,6 +107,7 @@ export function usePlayerKeys(keys: Keys) {
       else if (key === "c") toggleSubtitles();
       else if (key === "p" && pictureInPicture) pictureInPicture();
       else if (key === "v" && cycleFit) cycleFit();
+      else if (key === "b" && toggleBars) toggleBars();
       else if (key === "s" && skip) skip();
       else if (key === "a") setMenu(menu === "auto" ? null : "auto");
       else if (key === "e" && episodes) {
@@ -118,5 +121,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit]);
+  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars]);
 }

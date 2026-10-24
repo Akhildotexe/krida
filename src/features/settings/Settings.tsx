@@ -14,6 +14,7 @@ import { NameField, PasswordForm } from "./profileFields";
 import { SimklConnection } from "./simklSettings";
 import { Ratings } from "./ratingsSettings";
 import { HomeRows } from "./homeRowsSettings";
+import { DesktopSettings } from "./desktopSettings";
 
 const HUES: { hue: number; name: string }[] = [
   { hue: 28, name: "Orange" },
@@ -153,6 +154,8 @@ export function SettingsPage() {
           onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
         />
       </Section>
+
+      <DesktopSettings />
 
       <Section title="Display">
         <InstallApp />

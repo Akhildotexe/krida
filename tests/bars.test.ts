@@ -26,7 +26,7 @@ function lookAt(frames: FrameLight[], from: Finding = NOTHING_SEEN) {
   let finding = from;
   for (const f of frames) {
     finding = look(finding, f);
-    verdicts.push(finding.verdict === undefined ? undefined : finding.verdict === "none" ? "none" : "bars");
+    verdicts.push(typeof finding.verdict === "object" ? "bars" : finding.verdict);
   }
   return { finding, verdicts };
 }
@@ -111,11 +111,11 @@ describe("settling on a film's bars", () => {
     expect(finding.verdict).toEqual(BARS);
   });
 
-  test("bars that leave a shape no film is made in are never trimmed, and after 120 looks the film is left whole", () => {
+  test("bars that leave a shape no film is made in are never trimmed, and after 120 looks the film is left whole, unsure", () => {
     // 3.4:1, and 2.31:1, 2% short of 2.35:1: real bars come within half a percent of a film's shape.
     for (const top of [130, 62]) {
       const { verdicts } = lookAt(times(120, frame({ top })));
-      expect([top, verdicts]).toEqual([top, [...Array(119).fill(undefined), "none"]]);
+      expect([top, verdicts]).toEqual([top, [...Array(119).fill(undefined), "unsure"]]);
     }
   });
 
@@ -139,10 +139,10 @@ describe("settling on a film's bars", () => {
     expect(look(settled, frame())).toBe(settled);
   });
 
-  test("a film too dark to tell is left whole after 120 frames", () => {
+  test("a film too dark to tell is left whole after 120 frames, unsure", () => {
     const { verdicts } = lookAt(times(120, frame({ ...FILM, lit: 0.1 })));
     expect(verdicts.at(-2)).toBe(undefined);
-    expect(verdicts.at(-1)).toBe("none");
+    expect(verdicts.at(-1)).toBe("unsure");
   });
 
   test("pillarboxed films settle on their side bars", () => {

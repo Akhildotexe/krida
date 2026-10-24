@@ -53,7 +53,7 @@ const OBSERVED: &[&str] = &[
 const TIME_STEP: Duration = Duration::from_millis(250);
 /// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. panscan,
 /// keepaspect and video-unscaled are the player's Picture menu: crop, stretch and original size. The file's own
-/// video-crop trims black bars built into the film, and mpv drops it when the file ends.
+/// video-crop trims black bars built into the film, and mpv drops it when the file ends. deband is the Picture setting.
 const SETTABLE: &[&str] = &[
     "pause",
     "speed",
@@ -66,6 +66,7 @@ const SETTABLE: &[&str] = &[
     "keepaspect",
     "video-unscaled",
     "file-local-options/video-crop",
+    "deband",
 ];
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -155,6 +156,11 @@ impl Mpv {
     }
 }
 
+/// Whether mpv has started since the app opened: something has played (update.rs waits for nothing to have).
+pub fn started() -> bool {
+    GENERATION.load(Ordering::SeqCst) > 0
+}
+
 fn mpv_exe(app: &AppHandle) -> Result<PathBuf, String> {
     let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join("mpv").join("mpv.exe");
     if bundled.exists() {
@@ -199,6 +205,12 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
             "--vo=gpu-next".into(),
             "--hwdec=auto-safe".into(),
             "--target-colorspace-hint=auto".into(),
+            // Sharper than mpv's default when a film is smaller than the screen (1080p on a 1440p one), as Nuvio and
+            // Stremio Kai scale, and deband evens out the stepped colour compression leaves in skies and dark scenes.
+            // The page turns deband off when the Picture setting is off.
+            "--scale=spline36".into(),
+            "--cscale=spline36".into(),
+            "--deband=yes".into(),
             // Subtitles start off: the page turns on one of the file's own tracks (`sid`), or draws OpenSubtitles itself.
             "--sid=no".into(),
             "--sub-auto=no".into(),

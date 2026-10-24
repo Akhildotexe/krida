@@ -29,7 +29,7 @@ import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
-import { mpvFits, mpvTrims, useBarsState, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
+import { mpvDebands, mpvFits, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { episodeLabel } from "../../ui/format";
 
 /**
@@ -258,6 +258,19 @@ export function Player({
   }, [mpv, trims, trimBars]);
   const barsState = useBarsState(trims ? mpv : null);
   const bars = trims ? { state: barsState, setTrim: setTrimBars } : null;
+  const toggleBars = trims
+    ? () => {
+        setTrimBars(!trimBars);
+        touch.showFlash("zoom", trimBars ? "Keeping black bars" : "Trimming black bars");
+      }
+    : null;
+  // And evens out colour banding, unless that's switched off.
+  const [deband, setDeband] = useDeband();
+  const debands = !!mpv && mpvDebands();
+  useEffect(() => {
+    if (mpv && debands) mpv.setDeband(deband);
+  }, [mpv, debands, deband]);
+  const smooth = debands ? { on: deband, set: setDeband } : null;
   const cycleFit = fit
     ? () => {
         const to = FITS[(FITS.findIndex((x) => x.fit === fit.fit) + 1) % FITS.length]!;
@@ -281,6 +294,7 @@ export function Player({
     speed: speed && ((by) => touch.showFlash("speed", `Speed ${speedLabel(speed.step(by))}`)),
     pictureInPicture: pip?.toggle ?? null,
     cycleFit,
+    toggleBars,
   });
 
   useMediaSession({ media: m, video, togglePlay, seekTo, skipBy, playNext: nextUp ? next.playNext : null });
@@ -566,6 +580,7 @@ export function Player({
         playNext={next.playNext}
         fit={fit}
         bars={bars}
+        deband={smooth}
         pip={pip}
         onEpisodes={onEpisodes}
         onSources={onSources}

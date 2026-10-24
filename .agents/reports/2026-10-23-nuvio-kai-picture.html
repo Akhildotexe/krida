@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Neither Nuvio nor Kai trims bars while playing</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f6; --text: #1c1c1e; --muted: #5a5a60; --line: #dcdcd8; --raise: #ededeb;
+  --accent: #1f5fbf; --good: #1d6b3a; --bad: #9b2c22; --mixed: #7a5a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151517; --text: #e8e8ea; --muted: #a2a2aa; --line: #34343a; --raise: #1f1f23;
+    --accent: #8ab4f0; --good: #7fcf98; --bad: #f0958a; --mixed: #e2c26a;
+  }
+}
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 .5rem; text-wrap: balance; }
+h2 { font-size: 1.35rem; margin: 2.75rem 0 .6rem; text-wrap: balance; }
+p, li { max-width: 62ch; text-wrap: pretty; }
+.lede { font-size: 1.35rem; color: var(--muted); margin: 0 0 1.5rem; }
+code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; margin: .75rem 0; }
+table { border-collapse: collapse; width: 100%; min-width: 40rem; font-size: .9rem; }
+th, td { text-align: start; vertical-align: top; padding: .55rem .7rem; border-bottom: 1px solid var(--line); }
+th[scope="col"] { font-weight: 500; color: var(--muted); }
+th[scope="row"] { font-weight: 500; white-space: nowrap; }
+tr.krida th, tr.krida td { background: var(--raise); }
+.good { color: var(--good); } .bad { color: var(--bad); } .mixed { color: var(--mixed); }
+ol.ask li { margin-bottom: .45rem; }
+ol.ask b { font-weight: 600; }
+details { border-top: 1px solid var(--line); margin-top: 1rem; }
+summary { padding-block: .7rem; cursor: pointer; color: var(--accent); }
+details > :not(summary) { margin-left: .2rem; }
+pre { background: var(--raise); padding: .8rem 1rem; overflow-x: auto; font-size: .9rem; line-height: 1.45; border-radius: 6px; }
+.src { color: var(--muted); font-size: .9rem; }
+a { color: var(--accent); }
+::selection { background: var(--accent); color: var(--bg); }
+@media print {
+  :root { color-scheme: light; --bg: #fff; --text: #000; --muted: #444; --raise: #f2f2f2; }
+  h2 { break-after: avoid; } table, pre { break-inside: avoid; }
+  a[href^="http"]::after { content: " (" attr(href) ")"; font-size: .85em; }
+}
+</style>
+</head>
+<body><main>
+
+<h1>Neither app trims black bars while playing</h1>
+<p class="lede">Krida's bar trim is already ahead. Worth taking: their picture settings.</p>
+
+<ol class="ask">
+  <li><b>Deband on, spline36 scalers</b>: Nuvio for Windows on discrete GPUs, Kai on every file. Krida sets neither.</li>
+  <li><b>An anime profile</b>: Kai swaps scalers and deband when a title has a Kitsu id. Krida knows that id.</li>
+  <li><b>Skip</b> Kai's default colour grade, SVP smoothing and default Anime4K: high cost, little gain.</li>
+</ol>
+
+<h2>Cropping: one manual zoom each</h2>
+<div class="scroll">
+<table>
+  <caption class="src" style="caption-side:bottom;text-align:start;padding-top:.5rem">Read from source on 23 Oct 2026. Kai v4.8.0; Nuvio's four repos at their current main.</caption>
+  <thead><tr><th scope="col">Player</th><th scope="col">Finds bars in the film</th><th scope="col">Modes</th><th scope="col">How a mode is applied</th></tr></thead>
+  <tbody>
+    <tr class="krida"><th scope="row">Krida for Windows</th><td class="good">Yes: frame light every 2 s, settles after 20 s, trims once</td><td>Fit, crop, stretch, original</td><td><code>video-crop</code>, then <code>panscan</code>, <code>keepaspect</code>, <code>video-unscaled</code></td></tr>
+    <tr><th scope="row">Stremio Kai</th><td class="bad">No, declined on purpose (issues #57, #79)</td><td>“Ultrawide Zoom” switch; <code>u</code> cycles 0, 0.5, 1</td><td><code>panscan</code> 1.0 on every file when the switch is on, so 16:9 films get cut</td></tr>
+    <tr><th scope="row">Nuvio Windows</th><td class="bad">No</td><td>Fit, zoom, stretch</td><td><code>panscan</code> and <code>keepaspect</code>, the same as Krida</td></tr>
+    <tr><th scope="row">Nuvio phone</th><td class="mixed">Only on title-page trailers, Android</td><td>Fit, fill, zoom</td><td>ExoPlayer resize modes or mpv <code>panscan</code>; “Fill” stretches on one and crops on the other</td></tr>
+    <tr><th scope="row">Nuvio TV</th><td class="bad">No</td><td>Seven, incl. 1.15× and 1.33× zoom</td><td>Scales the video surface; no mpv properties</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Kai declined auto-crop because those scripts turn GPU decoding off, the wall Krida avoided with mpv screenshots.</p>
+
+<details><summary>Nuvio's trailer bar detector, in numbers</summary>
+<p>It runs on the trailer that plays on a title page, for its first 20%. Every 400&nbsp;ms it grabs a 64×120 bitmap of the view. A row is dark when its luma is at most 40 and at most 3% of its pixels are brighter. It takes the smaller of the top and bottom bars, ignores anything under 3% or over 20% of the height, and acts after 4 samples agree within 1.5%. Then it zooms by <code>1/(1−2×bar)</code> with an animated scale.</p>
+<p>Krida's banner trailers are YouTube frames, which the page can't read pixels from, so this doesn't carry over as is.</p>
+<p class="src"><code>NuvioMobile: commonMain/…/trailer/LetterboxDetector.kt</code>, <code>androidFull/…/LetterboxSampler.kt</code>, tests in <code>LetterboxDetectorTest.kt</code>.</p>
+</details>
+
+<h2>Picture: what each one turns on</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Setting</th><th scope="col">Krida now</th><th scope="col">Nuvio Windows</th><th scope="col">Stremio Kai</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Deband</th><td>Off</td><td>On (discrete GPU)</td><td>On; stronger for anime, with grain</td></tr>
+    <tr><th scope="row">Upscaler</th><td>mpv default</td><td>spline36</td><td>spline36; <code>ewa_lanczos</code> for anime</td></tr>
+    <tr><th scope="row">HDR on an SDR screen</th><td>mpv default</td><td><code>bt.2390</code></td><td><code>bt.2446a</code>, peak detection, contrast recovery 0.3</td></tr>
+    <tr><th scope="row">HDR to an HDR screen</th><td>Colour hint auto</td><td>Colour hint on</td><td>Off unless “HDR Passthrough” is switched on</td></tr>
+    <tr><th scope="row">Colour grade</th><td>None</td><td>None</td><td class="bad">Default “kai”: contrast +2, brightness −6, saturation +2, gamma +2</td></tr>
+    <tr><th scope="row">AI upscaling</th><td>None</td><td>RTX Video Super Resolution switch, off by default</td><td>Anime4K on for anime (“optimized” preset)</td></tr>
+    <tr><th scope="row">Motion smoothing</th><td>None</td><td>None</td><td>SVP on for anime: 24 to 48 fps, needs GPU decode copied back</td></tr>
+  </tbody>
+</table>
+</div>
+<p>On integrated GPUs Nuvio uses mpv's fast profile instead. Krida should too, and check 4K frame drops.</p>
+
+<details><summary>The exact mpv options, quoted from source</summary>
+<p><b>Nuvio Windows</b>, <code>desktopMain/native/windows/player_bridge.cpp</code> (<code>startMpv</code>):</p>
+<pre>vo="gpu-next,gpu," gpu-api=auto hwdec=auto hwdec-codecs=all
+target-colorspace-hint=yes tone-mapping=bt.2390 dither-depth=auto
+if unified-memory GPU: profile=fast
+else:                  deband=yes scale=spline36 cscale=spline36
+RTX VSR on: gpu-api=d3d11 hwdec=d3d11va d3d11-adapter=NVIDIA
+            vf=d3d11vpp=scale=2:scaling-mode=nvidia</pre>
+<p><b>Stremio Kai</b>, <code>portable_config/mpv.conf</code> and <code>scripts/profile-manager.lua</code>:</p>
+<pre>vo=gpu-next profile=high-quality
+deband=yes deband-iterations=2 deband-threshold=35 deband-range=16 deband-grain=0
+dither=fruit dither-depth=10 temporal-dither=yes
+scale=spline36 cscale=lanczos dscale=mitchell (antiring 0.7) sigmoid-upscaling=yes
+
+[anime-sdr] scale=ewa_lanczos cscale=ewa_lanczos scale-radius=3.2384 scale-blur=1.05
+            deband-threshold=45 deband-grain=20
+            + hqdn3d denoise, Anime4K chain, SVP (hwdec=auto-copy while on)
+
+HDR on SDR screen: tone-mapping=bt.2446a tone-mapping-param=0.5 tone-mapping-mode=hybrid
+                   gamut-mapping-mode=perceptual hdr-compute-peak=yes
+                   hdr-peak-percentile=99.8 hdr-contrast-recovery=0.3</pre>
+<p><b>Krida</b>, <code>desktop/src-tauri/src/mpv.rs:199</code>: <code>vo=gpu-next hwdec=auto-safe target-colorspace-hint=auto</code>, <code>config=no</code>, nothing else for the picture.</p>
+</details>
+
+<details><summary>How Kai decides a title is anime</summary>
+<p>The Stremio page says anime if the title has a Kitsu, MAL or AniList id, an anime demographic tag, or Japan plus the Animation genre. Failing that, a Lua script matches the file name against about 300 anime release groups. Krida's <code>convex/lib/titleIds.ts</code> already gives an anime its Kitsu id, so the first test is free.</p>
+</details>
+
+<details><summary>What wasn't checked</summary>
+<ul>
+  <li>Nothing was run. GPU costs are the authors' notes, not measurements on this laptop.</li>
+  <li>Whether this laptop's GPU counts as integrated, which decides if deband is cheap enough.</li>
+  <li>Kai's defaults for Ultrawide Zoom and HDR Passthrough are read from the script's fallbacks, not its settings page.</li>
+  <li>Nuvio's old React Native player wasn't read; the current apps are Kotlin Multiplatform.</li>
+</ul>
+</details>
+
+<p class="src">Sources, read 23 Oct 2026: <a href="https://github.com/allecsc/Stremio-Kai">allecsc/Stremio-Kai</a> at <code>a5a2a37</code> (v4.8.0), issues <a href="https://github.com/allecsc/Stremio-Kai/issues/79">#79</a> and <a href="https://github.com/allecsc/Stremio-Kai/issues/57">#57</a>; <a href="https://github.com/NuvioMedia/NuvioDesktop">NuvioDesktop</a> <code>da6910d</code>, <a href="https://github.com/NuvioMedia/NuvioMobile">NuvioMobile</a> <code>bcd62a2</code>, <a href="https://github.com/NuvioMedia/NuvioTV">NuvioTV</a> <code>0f29b37</code>.</p>
+
+</main>
+<script>
+addEventListener("beforeprint", () => document.querySelectorAll("details").forEach((d) => { d.dataset.wasOpen = d.open; d.open = true; }));
+addEventListener("afterprint", () => document.querySelectorAll("details").forEach((d) => (d.open = d.dataset.wasOpen === "true")));
+</script>
+</body>
+</html>

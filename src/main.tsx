@@ -18,7 +18,7 @@ import { applySurfaces } from "./ui/surfaces";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
-import { useNewBuildNotice, useOfflineNotice, useOnline } from "./ui/appStatus";
+import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
 import { Search, SearchDraftProvider, useSearchShortcut } from "./features/search";
@@ -53,7 +53,9 @@ function Gate() {
   const { token, me, setToken } = useSession();
   const online = useOnline();
   useOfflineNotice();
-  useNewBuildNotice(useLocation().pathname.startsWith("/watch/"));
+  const watching = useLocation().pathname.startsWith("/watch/");
+  useNewBuildNotice(watching);
+  useAppUpdateNotice(watching);
   // Opening on Home or the Library, its first queries go out with the session check rather than after it.
   const convex = useConvex();
   useEffect(() => {
