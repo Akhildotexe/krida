@@ -19,7 +19,10 @@ measures both.
 - **mpv** (`desktop/src-tauri/src/mpv.rs`): `mpv.exe` (fetched by `desktop/scripts/fetch-mpv.mjs`, pinned) runs as
   its own process, draws into the app's window under the page, and talks JSON IPC over a named pipe. The page calls
   `mpv_load`, `mpv_seek`, `mpv_set` (an allowlist of properties) and `mpv_stop`, and hears `mpv` events. A job object
-  ends mpv with the app. The site is remote, so `capabilities/default.json` lists the origins allowed to call these and
+  ends mpv with the app. mpv starts when the player opens (`mpv_warm`, from 0.1.5), while the file's link is fetched,
+  and stays idle between titles. Its compiled shaders are kept in the app's cache folder (`mpv-shaders`): without
+  them, every new mpv spent about half a second compiling before the first picture (0.6 s to 0.1 s from the file
+  opening, measured on the owner's Windows laptop; more for HDR). The site is remote, so `capabilities/default.json` lists the origins allowed to call these and
   `build.rs` declares them.
 - **The site's side**: `src/data/desktop.ts` tells the app from a browser. In the player,
   `src/features/player/desktop.ts` has `MpvVideo`, which stands in for the `<video>` element with the properties and

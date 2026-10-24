@@ -135,9 +135,13 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
     let pipe = player::ipc_path(generation);
     // KRIDA_SILENT=1 (tests) plays with no sound device at all, so a test run never makes a noise.
     let silent = std::env::var("KRIDA_SILENT").is_ok_and(|v| v == "1");
+    // libplacebo compiles its shaders for each new mpv, about half a second before the first picture (more for HDR).
+    // Kept on disk, a later start reads them back; without --config, mpv has no folder of its own to keep them in.
+    let shaders = app.path().app_cache_dir().map(|dir| dir.join("mpv-shaders")).ok().filter(|dir| std::fs::create_dir_all(dir).is_ok());
     let args = silent
         .then(|| "--ao=null".to_string())
         .into_iter()
+        .chain(shaders.map(|dir| format!("--gpu-shader-cache-dir={}", dir.display())))
         .chain([
             format!("--input-ipc-server={pipe}"),
             // Only what the app asks for: no mpv.conf, scripts, on-screen controller or key bindings of its own.
@@ -294,6 +298,13 @@ pub fn mpv_load(
     send(json!(["set_property", "pause", paused]))?;
     let aid = aid.map_or("auto".to_string(), |a| a.to_string());
     send(json!(["loadfile", url, "replace", -1, format!("start={:.3},aid={aid}", start.max(0.0))]))
+}
+
+/// Starts mpv, idle under the page, if it isn't running: the player asks as it opens, so mpv is ready by the time the
+/// file's link arrives instead of starting after it.
+#[tauri::command]
+pub fn mpv_warm(app: AppHandle, mpv: State<Mpv>) -> Result<(), String> {
+    mpv.ensure(&app).map(|_| ())
 }
 
 #[tauri::command]

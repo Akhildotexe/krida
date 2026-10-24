@@ -112,6 +112,11 @@ export class MpvVideo extends EventTarget {
     });
   }
 
+  /** Starts mpv idle, if it isn't running, so it's ready when the file's link arrives. */
+  warm() {
+    void this.app.core.invoke("mpv_warm").catch(() => {});
+  }
+
   stop() {
     void this.app.core.invoke("mpv_stop").catch(() => {});
   }
@@ -419,6 +424,8 @@ export const mpvFits = () => desktopAtLeast("0.1.1");
 export const mpvTrims = () => desktopAtLeast("0.1.2");
 /** The app debands from 0.1.3; an older one would refuse the switch. */
 export const mpvDebands = () => desktopAtLeast("0.1.3");
+/** The app can start mpv before the file's link is known from 0.1.5. */
+export const mpvWarms = () => desktopAtLeast("0.1.5");
 
 /** A switch for the picture, on unless switched off, remembered on this computer. */
 function useDeviceSwitch(key: string) {
@@ -508,6 +515,8 @@ export function useDesktopStream({
       await video.load(url, { start, aid: audioRef.current + 1, title: titleRef.current, film: streamId });
     };
     const fail = () => alive && setFatal("The stream stopped loading.");
+    // mpv takes a moment to start; it starts while the link is fetched rather than after.
+    if (mpvWarms()) video.warm();
     play(startAtRef.current()).catch(fail);
     const onError = () => {
       if (Date.now() - lastLoad < RELOAD_GAP_MS) return fail();

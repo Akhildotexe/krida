@@ -11,6 +11,7 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
     "allow-mpv-load",
+    "allow-mpv-warm",
     "allow-mpv-seek",
     "allow-mpv-set",
     "allow-mpv-stop",

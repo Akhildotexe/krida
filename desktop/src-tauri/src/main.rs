@@ -87,6 +87,7 @@ fn main() {
         .manage(update::Updates::default())
         .invoke_handler(tauri::generate_handler![
             mpv::mpv_load,
+            mpv::mpv_warm,
             mpv::mpv_seek,
             mpv::mpv_set,
             mpv::mpv_stop,

@@ -6,7 +6,7 @@ import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { desktopAtLeast, desktopName, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
-import { MpvVideo, mpvDebands, mpvFits, mpvTrims, type MpvMessage } from "../src/features/player/desktop";
+import { MpvVideo, mpvDebands, mpvFits, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -458,6 +458,14 @@ describe("the app's version", () => {
       return desktopName();
     };
     expect([named("macos"), named("windows"), named(undefined)]).toEqual(["Krida for Mac", "Krida for Windows", "Krida for Windows"]);
+  });
+
+  test("starts mpv as the player opens from 0.1.5, the first app with the call for it", () => {
+    const warms = (version: string | null) => {
+      at(version);
+      return mpvWarms();
+    };
+    expect([warms("0.1.4"), warms("0.1.5"), warms("0.2.0"), warms(null)]).toEqual([false, true, true, false]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {
