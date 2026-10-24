@@ -69,4 +69,21 @@ function iconWeights(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), vercelFunctions(), iconWeights()],
   server: { port: Number(process.env.PORT) || 5173, strictPort: true },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries change far less often than Krida, so each family gets a chunk of its own that a returning visitor
+        // keeps across deploys, instead of fetching them again inside Krida's own chunks. One per family, so updating
+        // one leaves the rest cached.
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/ },
+            { name: "convex", test: /node_modules[\\/](convex|convex-helpers)[\\/]/ },
+            { name: "motion", test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/ },
+            { name: "hls", test: /node_modules[\\/]hls\.js[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 });

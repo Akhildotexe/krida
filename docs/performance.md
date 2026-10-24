@@ -85,3 +85,8 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
 ## Liquid glass
 
 To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way. The glass classes, tokens and files are in the Liquid glass row of the map in `docs/architecture.md`.
+- Libraries sit in chunks of their own (`codeSplitting` in `vite.config.ts`: react, convex, motion, hls), so a deploy
+  that changes only Krida leaves them cached. Measured as bytes for one visit (sign in, Home, a title, a film
+  playing): 541 KB gzipped on a first visit either way; after a one-string change to Home, 383 KB to fetch again with
+  one bundle, 140 KB split. Most of Krida's own chunks still change hash with any edit (rolldown carries hashes
+  through imports), which is the next thing to look at.
