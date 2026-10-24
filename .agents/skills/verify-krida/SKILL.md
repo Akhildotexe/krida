@@ -74,6 +74,21 @@ Run a script like this with `node scripts/<name>.ts`. Stable handles, from the a
 The feature map in `features/` lists each feature's entry points and end states. Read the file for the feature you
 changed before driving it.
 
+## The apps
+
+A change to the player, `src/data/desktop.ts`, `src/ui/android.ts` or anything under `desktop/` or `android/` also
+needs the app it touches. Both run against the QA app on the Mac mini.
+
+- **Krida for Android**: the `krida-pixel-9-pro` emulator, a debug APK pointed at the QA app, then
+  `node scripts/e2e-android.ts emulator-5584`. Steps and setup: `android/README.md`, "On the QA app".
+- **Krida for Mac** (the Windows app's Mac build): `cd desktop && npx tauri build --debug --bundles app`, then start
+  `src-tauri/target/debug/bundle/macos/Krida.app/Contents/MacOS/krida` with `KRIDA_URL=<QA app URL>/watch/<room>`
+  and `KRIDA_SILENT=1`. No script can drive its page (no CDP in WKWebView). Drive it with computer use: Codex, run
+  from a folder under `~/box/jobs/` with `codex exec --dangerously-bypass-approvals-and-sandbox "<task>" < /dev/null`
+  (without `< /dev/null` it waits on stdin forever). Read mpv's state from its socket. `docs/desktop.md`, "Krida for
+  Mac", has the commands.
+- **Krida for Windows** itself (`scripts/e2e-desktop.ts`, installers, updates) runs only on the Windows laptop.
+
 ## Evidence
 
 - Put screenshots and snapshots in `.artifacts/<task>/` (ignored by git), named after what they show.
