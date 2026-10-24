@@ -91,7 +91,7 @@ check("it read the manifest, then the APK", asked.join(",") === `/android.json,/
 check("a toast offers the update", await until(() => page.getByText(`Krida for Android ${NEW.name} is ready`).isVisible(), 10_000));
 shot("ready-toast.png");
 
-await page.goto(`${url}/settings`, { waitUntil: "domcontentloaded" });
+await page.goto(`${url}/settings/app`, { waitUntil: "domcontentloaded" });
 const install = page.getByRole("button", { name: "Install update" });
 check("Settings shows the version and the update waiting", await until(async () => (await page.getByText(`Version ${OLD.name}`).isVisible()) && (await install.isVisible()), 10_000));
 await page.getByRole("heading", { name: "Krida for Android" }).scrollIntoViewIfNeeded();

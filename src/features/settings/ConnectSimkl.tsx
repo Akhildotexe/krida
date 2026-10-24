@@ -36,7 +36,7 @@ export function ConnectSimkl() {
     finish({ token, code, state, iss: params.get("iss") ?? undefined }).then(
       ({ name }) => {
         toast(`Simkl connected as ${name}. Bringing in your history…`);
-        navigate("/settings#connections", { replace: true });
+        navigate("/settings/taste", { replace: true });
       },
       (err) => setError(errorMessage(err, "Couldn’t finish connecting Simkl. Try again.")),
     );
@@ -52,7 +52,7 @@ export function ConnectSimkl() {
             ? "You chose not to allow Krida on Simkl. You can connect it any time from Settings."
             : "Start again from Settings to connect Simkl."
         }
-        action={<ButtonLink to="/settings#connections">Back to Settings</ButtonLink>}
+        action={<ButtonLink to="/settings/taste">Back to Settings</ButtonLink>}
       />
     );
   if (error)
@@ -61,7 +61,7 @@ export function ConnectSimkl() {
         className="min-h-[70dvh] pt-24"
         title="Simkl wasn’t connected"
         description={error}
-        action={<ButtonLink to="/settings#connections">Back to Settings</ButtonLink>}
+        action={<ButtonLink to="/settings/taste">Back to Settings</ButtonLink>}
       />
     );
   return (

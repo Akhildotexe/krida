@@ -75,8 +75,8 @@ shot("playing.png");
 await page.goto(`${url}/settings`, { waitUntil: "domcontentloaded" });
 await sleep(2500);
 shot("settings.png");
-// Display is there on every device, so the headings were read.
-const sections = { display: await page.getByRole("heading", { name: "Display", exact: true }).count(), desktop: await page.getByRole("heading", { name: /^Krida for (Windows|Mac)$/ }).count() };
+// Display and sound is in the list on every device, so the list was read.
+const sections = { display: await page.getByRole("link", { name: /^Display and sound/ }).count(), desktop: await page.getByRole("link", { name: /^Krida for (Windows|Mac)/ }).count() };
 check("Settings has no desktop app section", sections.display === 1 && sections.desktop === 0, JSON.stringify(sections));
 finish();
 // Closing the device connection waits on adb indefinitely; the run is over.

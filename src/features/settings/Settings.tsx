@@ -1,15 +1,31 @@
-import { useEffect } from "react";
+import { Link, Navigate, useParams } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { ExportIcon, SignOutIcon } from "@phosphor-icons/react";
+import {
+  CaretLeftIcon,
+  CaretRightIcon,
+  DesktopIcon,
+  DeviceMobileIcon,
+  ExportIcon,
+  EyeSlashIcon,
+  FilmStripIcon,
+  HeartIcon,
+  HouseIcon,
+  LockIcon,
+  MonitorIcon,
+  SignOutIcon,
+  UserIcon,
+} from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed, useSession } from "../../data/session";
 import { useUpdateProfile } from "../../data/profile";
 import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
+import { useMedia } from "../../ui/media";
 import { useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
-import { Field, Section, Select, Switch } from "./settingsParts";
+import { useAppUpdate } from "../../ui/appUpdate";
+import { Field, Group, SelectRow, Switch } from "./settingsParts";
 import { NameField, PasswordForm } from "./profileFields";
 import { SimklConnection } from "./simklSettings";
 import { Ratings } from "./ratingsSettings";
@@ -34,7 +50,7 @@ function InstallApp() {
     <div className="flex min-h-12 items-center justify-between gap-4">
       <span>
         <span className="block text-body font-medium">Install Krida</span>
-        <span className="block text-body text-fg-muted">
+        <span className="block text-body text-fg-faint">
           {state === "ios" ? (
             <>
               In Safari, tap Share <ExportIcon aria-label="(the square with an arrow)" className="inline -translate-y-px" />, then
@@ -60,141 +76,300 @@ const AUTO_SETTINGS = [
   { key: "autoNext", label: "Play next episode", hint: "Starts the next one 10 seconds into the credits." },
 ] as const;
 
-export function SettingsPage() {
+function ProfileSection() {
   const { token, me } = useAuthed();
-  const { signOut } = useSession();
   const update = useUpdateProfile();
-  const [solid, setSolid] = useSolidSurfaces();
-  const fullscreen = useFullscreen();
-  const others = (useQuery(api.profiles.list) ?? []).filter((p) => !p.temporary && p._id !== me._id);
-  const friend = others.length === 1 ? others[0].name : "Others";
-  // Back from Simkl: land on the connection, not the top of the page.
-  useEffect(() => {
-    if (location.hash !== "#connections") return;
-    const t = setTimeout(() => document.getElementById("connections")?.scrollIntoView({ block: "start" }), 50);
-    return () => clearTimeout(t);
-  }, []);
-
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-12 px-4 pt-20 pb-16 md:pt-24">
-      <div className="flex items-center gap-4">
-        <Avatar name={me.name} hue={me.hue} size={64} />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-display font-semibold md:text-hero">{me.name}</h1>
-          <p className="text-body text-fg-muted">Your profile, taste, playback and home screen</p>
+    <Group>
+      <NameField key={me.name} />
+      <Field label="Colour">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profile colour">
+          {HUES.map(({ hue: h, name }) => (
+            <button
+              key={h}
+              role="radio"
+              aria-checked={me.hue === h}
+              aria-label={name}
+              onClick={() => void update({ token, hue: h })}
+              className={cx(
+                "press size-9 rounded-full ring-offset-2 ring-offset-surface",
+                me.hue === h ? "ring-2 ring-fg" : "hover:ring-2 hover:ring-fg-faint",
+              )}
+              style={{ background: `linear-gradient(140deg in oklch, oklch(0.72 0.13 ${h}), oklch(0.5 0.14 ${h + 30}))` }}
+            />
+          ))}
         </div>
-      </div>
+      </Field>
+    </Group>
+  );
+}
 
-      <Section title="Profile">
-        <NameField key={me.name} />
-        <Field label="Color">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profile color">
-            {HUES.map(({ hue: h, name }) => (
-              <button
-                key={h}
-                role="radio"
-                aria-checked={me.hue === h}
-                aria-label={name}
-                onClick={() => void update({ token, hue: h })}
-                className={cx(
-                  "press size-9 rounded-full ring-offset-2 ring-offset-page",
-                  me.hue === h ? "ring-2 ring-fg" : "hover:ring-2 hover:ring-fg-faint",
-                )}
-                style={{ background: `linear-gradient(140deg in oklch, oklch(0.72 0.13 ${h}), oklch(0.5 0.14 ${h + 30}))` }}
-              />
-            ))}
-          </div>
-        </Field>
-      </Section>
-
-      <Section id="connections" title="Your taste">
-        <SimklConnection />
-        <Ratings />
-      </Section>
-
-      <Section title="Privacy">
+function PlaybackSection() {
+  const { token, me } = useAuthed();
+  const update = useUpdateProfile();
+  return (
+    <Group>
+      <SelectRow
+        id="audioLang"
+        label="Audio language"
+        hint="Picked automatically when a file has it."
+        value={me.prefs.audioLang}
+        onChange={(v) => void update({ token, prefsPatch: { audioLang: v } })}
+        options={LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))}
+      />
+      <SelectRow
+        id="subLang"
+        label="Subtitles"
+        hint="Turned on automatically in this language."
+        value={me.prefs.subLang ?? ""}
+        onChange={(v) => void update({ token, prefsPatch: { subLang: v || null } })}
+        options={[{ value: "", label: "Off" }, ...LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))]}
+      />
+      {AUTO_SETTINGS.map(({ key, label, hint }) => (
         <Switch
-          label="Private mode"
-          hint={`${friend} won’t see what you watch while it’s on: not on their Home, not under the party button. Parties you start still reach them.`}
-          checked={!!me.prefs.private}
-          onChange={(on) => void update({ token, prefsPatch: { private: on } })}
+          key={key}
+          label={label}
+          hint={hint}
+          checked={me.prefs[key] !== false}
+          onChange={(on) => void update({ token, prefsPatch: { [key]: on } })}
         />
-      </Section>
+      ))}
+    </Group>
+  );
+}
 
-      <Section title="Playback">
-        <Field label="Audio language" htmlFor="audioLang" hint="Picked automatically when a file has it.">
-          <Select
-            id="audioLang"
-            value={me.prefs.audioLang}
-            onChange={(v) => void update({ token, prefsPatch: { audioLang: v } })}
-            options={LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))}
-          />
-        </Field>
-        <Field label="Subtitles" htmlFor="subLang" hint="Turned on automatically in this language.">
-          <Select
-            id="subLang"
-            value={me.prefs.subLang ?? ""}
-            onChange={(v) => void update({ token, prefsPatch: { subLang: v || null } })}
-            options={[{ value: "", label: "Off" }, ...LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))]}
-          />
-        </Field>
-        {AUTO_SETTINGS.map(({ key, label, hint }) => (
-          <Switch
-            key={key}
-            label={label}
-            hint={hint}
-            checked={me.prefs[key] !== false}
-            onChange={(on) => void update({ token, prefsPatch: { [key]: on } })}
-          />
-        ))}
-        <Switch
-          label="Sounds"
-          hint="Quiet cues for invites, people joining, messages and Up next. Never during playback controls."
-          checked={me.prefs.sounds}
-          onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
-        />
-      </Section>
+function TasteSection() {
+  return (
+    <Group>
+      <SimklConnection />
+      <Ratings />
+    </Group>
+  );
+}
 
-      <AppSettings />
-
-      <Section title="Display">
-        <InstallApp />
+function HomeSection() {
+  const { token, me } = useAuthed();
+  const update = useUpdateProfile();
+  return (
+    <>
+      <Group>
         <Switch
           label="Play trailers on Home"
           hint="Muted, behind the banner and on a poster you rest on."
           checked={me.prefs.trailers !== false}
           onChange={(trailers) => void update({ token, prefsPatch: { trailers } })}
         />
-        {/* Kept on this device, not the profile: it's about the screen and the machine. */}
-        <Switch
-          label="Solid surfaces"
-          hint="Glass becomes solid, for easier reading and a lighter load on older machines. Just on this device."
-          checked={solid}
-          onChange={setSolid}
-        />
-        {canFullscreen() && (
-          <Switch
-            label="Full screen"
-            hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
-            checked={fullscreen}
-            onChange={() => toggleFullscreen()}
-          />
-        )}
-      </Section>
-
-      <Section title="Home rows">
+      </Group>
+      <h2 className="mt-10 mb-3 text-subhead font-semibold">Rows</h2>
+      <Group>
         <HomeRows />
-      </Section>
+      </Group>
+    </>
+  );
+}
 
-      <Section title="Password">
-        <PasswordForm />
-      </Section>
+function DisplaySection() {
+  const { token, me } = useAuthed();
+  const update = useUpdateProfile();
+  const [solid, setSolid] = useSolidSurfaces();
+  const fullscreen = useFullscreen();
+  return (
+    <Group>
+      <InstallApp />
+      <Switch
+        label="Sounds"
+        hint="Quiet cues for invites, people joining, messages and Up next. Never during playback controls."
+        checked={me.prefs.sounds}
+        onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
+      />
+      {/* Kept on this device, not the profile: it's about the screen and the machine. */}
+      <Switch
+        label="Solid surfaces"
+        hint="Glass becomes solid, for easier reading and a lighter load on older machines. Just on this device."
+        checked={solid}
+        onChange={setSolid}
+      />
+      {canFullscreen() && (
+        <Switch
+          label="Full screen"
+          hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
+          checked={fullscreen}
+          onChange={() => toggleFullscreen()}
+        />
+      )}
+    </Group>
+  );
+}
 
-      <div>
-        <Button variant="danger" icon={<SignOutIcon />} onClick={() => void signOut()}>
-          Sign out of {me.name}
-        </Button>
+function PrivacySection() {
+  const { token, me } = useAuthed();
+  const update = useUpdateProfile();
+  const others = (useQuery(api.profiles.list) ?? []).filter((p) => !p.temporary && p._id !== me._id);
+  const friend = others.length === 1 ? others[0].name : "Others";
+  return (
+    <Group>
+      <Switch
+        label="Private mode"
+        hint={`${friend} won’t see what you watch while it’s on: not on their Home, not under the party button. Parties you start still reach them.`}
+        checked={!!me.prefs.private}
+        onChange={(on) => void update({ token, prefsPatch: { private: on } })}
+      />
+    </Group>
+  );
+}
+
+function AccountSection() {
+  return (
+    <Group>
+      <PasswordForm />
+    </Group>
+  );
+}
+
+type SectionDef = { id: string; title: string; lede: string; icon: React.ReactNode; body: React.ReactNode; value?: string };
+
+/** The sections, in the order the list shows them. The app's own appears only in Krida's apps. */
+function useSections(): SectionDef[][] {
+  const { me } = useAuthed();
+  const app = useAppUpdate();
+  const appSection: SectionDef[] = app
+    ? [
+        {
+          id: "app",
+          title: app.name,
+          lede: "This app's version and updates, and how it shows the picture.",
+          icon: app.name === "Krida for Android" ? <DeviceMobileIcon /> : <DesktopIcon />,
+          body: <AppSettings />,
+          value: app.status.state === "ready" ? "Update ready" : app.version,
+        },
+      ]
+    : [];
+  return [
+    [
+      { id: "profile", title: "Profile", lede: "Your name and colour, as your friends see them.", icon: <UserIcon />, body: <ProfileSection /> },
+      { id: "playback", title: "Playback", lede: "How films and episodes start and what plays next.", icon: <FilmStripIcon />, body: <PlaybackSection /> },
+      { id: "taste", title: "Your taste", lede: "Where your picks come from: Simkl and your ratings.", icon: <HeartIcon />, body: <TasteSection /> },
+      { id: "home", title: "Home", lede: "What Home shows, and in what order.", icon: <HouseIcon />, body: <HomeSection /> },
+    ],
+    [
+      { id: "display", title: "Display and sound", lede: "How Krida looks and sounds on this device.", icon: <MonitorIcon />, body: <DisplaySection /> },
+      ...appSection,
+      {
+        id: "privacy",
+        title: "Privacy",
+        lede: "What your friends see of what you watch.",
+        icon: <EyeSlashIcon />,
+        body: <PrivacySection />,
+        value: me.prefs.private ? "On" : "Off",
+      },
+      { id: "account", title: "Account", lede: "The password for your profile. Changing it signs out your other devices.", icon: <LockIcon />, body: <AccountSection /> },
+    ],
+  ];
+}
+
+const DESKTOP = "(min-width: 48rem)";
+
+/**
+ * Settings as a list of sections, like a phone's Settings app. A computer keeps the list at the left and shows one
+ * section beside it; a phone shows the list, and a section on its own page with a way back to it.
+ */
+export function SettingsPage() {
+  const { me } = useAuthed();
+  const { signOut } = useSession();
+  const { section } = useParams();
+  const wide = useMedia(DESKTOP);
+  const groups = useSections();
+  const all = groups.flat();
+  // Simkl sends people back to #connections, from before Settings had sections.
+  if (!section && location.hash === "#connections") return <Navigate to="/settings/taste" replace />;
+  const open = all.find((s) => s.id === section) ?? (wide && !section ? all[0] : undefined);
+  if (section && !open) return <Navigate to="/settings" replace />;
+
+  const who = (
+    <div className="flex items-center gap-3">
+      <Avatar name={me.name} hue={me.hue} size={wide ? 40 : 52} />
+      <div className="min-w-0">
+        <p className={cx("truncate font-semibold", wide ? "text-subhead" : "font-display text-display")}>{me.name}</p>
+        <p className="text-body text-fg-faint">Settings</p>
       </div>
+    </div>
+  );
+
+  if (!wide && !open)
+    return (
+      <main className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pt-20 pb-32">
+        <h1 className="sr-only">Settings</h1>
+        {who}
+        {groups.map((g, i) => (
+          <nav key={i} aria-label={i === 0 ? "Your settings" : "This device and account"} className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">
+            {g.map((s) => (
+              <Link key={s.id} to={`/settings/${s.id}`} className="press flex min-h-14 items-center gap-4 px-5 text-subhead">
+                <span className="text-[20px] text-fg-muted">{s.icon}</span>
+                <span className="flex-1 font-medium">{s.title}</span>
+                {s.value && <span className="text-body text-fg-faint">{s.value}</span>}
+                <CaretRightIcon aria-hidden className="text-fg-faint" />
+              </Link>
+            ))}
+          </nav>
+        ))}
+        <button onClick={() => void signOut()} className="press flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead font-medium text-danger shadow-raised">
+          <SignOutIcon className="text-[20px]" />
+          Sign out
+        </button>
+      </main>
+    );
+
+  const body = open && (
+    <section aria-labelledby="settings-title" className="min-w-0">
+      {!wide && (
+        <Link to="/settings" className="-ml-2 mb-4 inline-flex h-11 items-center gap-1 rounded-full pr-3 pl-2 text-body font-medium text-fg-muted hover:text-fg">
+          <CaretLeftIcon />
+          Settings
+        </Link>
+      )}
+      <h1 id="settings-title" className="font-display text-display font-semibold">
+        {open.title}
+      </h1>
+      <p className="mt-1 mb-6 text-body text-fg-muted">{open.lede}</p>
+      {open.body}
+    </section>
+  );
+
+  if (!wide) return <main className="mx-auto w-full max-w-xl px-4 pt-18 pb-32">{body}</main>;
+
+  return (
+    <main className="mx-auto grid w-full max-w-5xl grid-cols-[15rem_minmax(0,1fr)] gap-14 px-8 pt-24 pb-32">
+      <nav aria-label="Settings" className="sticky top-24 flex flex-col gap-1 self-start">
+        <div className="px-3 pb-5">{who}</div>
+        {groups.map((g, i) => (
+          <div key={i} className={cx("flex flex-col gap-1", i > 0 && "mt-3 border-t border-line pt-3")}>
+            {g.map((s) => (
+              <Link
+                key={s.id}
+                to={`/settings/${s.id}`}
+                replace
+                aria-current={s === open ? "page" : undefined}
+                className={cx(
+                  "flex h-10 items-center gap-3 rounded-[12px] px-3 text-body font-medium",
+                  s === open ? "bg-white/8 text-fg" : "text-fg-muted hover:bg-white/5 hover:text-fg",
+                )}
+              >
+                <span className="text-[18px]">{s.icon}</span>
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+              </Link>
+            ))}
+          </div>
+        ))}
+        <div className="mt-3 border-t border-line pt-3" />
+        <button
+          onClick={() => void signOut()}
+          className="flex h-10 items-center gap-3 rounded-[12px] px-3 text-body font-medium text-danger hover:bg-danger/10"
+        >
+          <SignOutIcon className="text-[18px]" />
+          Sign out
+        </button>
+      </nav>
+      {body}
     </main>
   );
 }

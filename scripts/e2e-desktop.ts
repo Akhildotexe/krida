@@ -341,7 +341,7 @@ try {
 
   // Settings has the app's own section: its version, where updates stand (a debug build has them off), and the same
   // picture settings as the Picture menu, as they were left.
-  await a.goto(`${s.url}/settings`, { waitUntil: "domcontentloaded" });
+  await a.goto(`${s.url}/settings/app`, { waitUntil: "domcontentloaded" });
   const section = a.locator("section", { has: a.getByRole("heading", { name: "Krida for Windows" }) });
   check("Settings shows the app's version and its updates", await section.getByText(/^Version \d+\.\d+\.\d+$/).waitFor({ timeout: 10_000 }).then(async () => (await section.getByText("Updates are off in this build.").isVisible())), await section.innerText().catch(() => "no section"));
   check("and its picture settings as they were left", (await section.getByLabel("Picture").inputValue()) === "fit" && (await section.getByRole("switch", { name: /^Trim black bars/ }).isChecked()) && (await section.getByRole("switch", { name: /^Smooth colour banding/ }).isChecked()));

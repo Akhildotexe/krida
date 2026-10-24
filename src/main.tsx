@@ -174,7 +174,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="search" element={<Search />} />
                     <Route path="title/:type/:id" element={<Title />} />
                     <Route path="library" element={null} />
-                    <Route path="settings" element={<Settings />} />
+                    <Route path="settings/:section?" element={<Settings />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />
                     <Route path="*" element={<NotFound />} />
                   </Route>

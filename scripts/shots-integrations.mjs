@@ -41,7 +41,7 @@ await shot("title-ratings");
 await page.getByText("More like this").scrollIntoViewIfNeeded();
 await shot("title-more-like-this");
 
-await page.goto(`${base}/settings#connections`);
+await page.goto(`${base}/settings/taste`);
 await page.getByRole("button", { name: "Connect Simkl" }).waitFor({ timeout: 30000 });
 await shot("settings-connections");
 
@@ -52,7 +52,7 @@ await page.mouse.wheel(0, 700);
 await shot("home-rows");
 
 // The connect flow up to Simkl's consent page (no Simkl sign-in here).
-await page.goto(`${base}/settings#connections`);
+await page.goto(`${base}/settings/taste`);
 await page.getByRole("button", { name: "Connect Simkl" }).click();
 await page.waitForURL(/simkl\.com/, { timeout: 30000 });
 const url = new URL(page.url());

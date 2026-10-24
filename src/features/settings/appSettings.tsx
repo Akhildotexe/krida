@@ -5,7 +5,7 @@ import type { UpdateStatus } from "../../data/desktop";
 import { type AppUpdate, useAppUpdate } from "../../ui/appUpdate";
 import { Button } from "../../ui/ui";
 import { FITS, mpvDebands, mpvFits, mpvTrims, useChosenFit, useDeband, useTrimBars, type Fit } from "../player";
-import { Field, Section, Select, Switch } from "./settingsParts";
+import { Group, SelectRow, Switch } from "./settingsParts";
 
 const STATUS: Record<UpdateStatus["state"], (version: string | null | undefined, app: AppUpdate) => string> = {
   off: () => "Updates are off in this build.",
@@ -27,11 +27,11 @@ export function AppSettings() {
   const { state, version } = update.status;
   const manualUrl = update.manualUrl;
   return (
-    <Section title={update.name}>
+    <Group>
       <div className="flex min-h-12 items-center justify-between gap-4">
         <span>
           <span className="block text-body font-medium">Version {update.version}</span>
-          <span className="block text-body text-fg-muted" aria-live="polite">
+          <span className="block text-body text-fg-faint" aria-live="polite">
             {STATUS[state](version, update)}
           </span>
         </span>
@@ -50,14 +50,14 @@ export function AppSettings() {
         )}
       </div>
       {mpvFits() && (
-        <Field label="Picture" htmlFor="fit" hint="How films fill the window. Press V while one plays to switch.">
-          <Select
-            id="fit"
-            value={fit}
-            onChange={(v) => setFit(v as Fit)}
-            options={FITS.map((x) => ({ value: x.fit, label: `${x.label}: ${x.hint.toLowerCase()}` }))}
-          />
-        </Field>
+        <SelectRow
+          id="fit"
+          label="Picture"
+          hint="How films fill the window. Press V while one plays to switch."
+          value={fit}
+          onChange={(v) => setFit(v as Fit)}
+          options={FITS.map((x) => ({ value: x.fit, label: `${x.label}: ${x.hint.toLowerCase()}` }))}
+        />
       )}
       {mpvTrims() && (
         <Switch
@@ -75,6 +75,6 @@ export function AppSettings() {
           onChange={setDeband}
         />
       )}
-    </Section>
+    </Group>
   );
 }

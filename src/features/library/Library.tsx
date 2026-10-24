@@ -307,7 +307,7 @@ function FirstRun({ simkl }: { simkl: FunctionReturnType<typeof api.simkl.syncSt
       {simkl === null && " Already track what you watch on Simkl? Connect it to bring your whole history in."}</p>
     <div className="mt-2 flex flex-wrap justify-center gap-2">
       <ButtonLink to="/search" variant="primary" icon={<MagnifyingGlassIcon />}>Find something to watch</ButtonLink>
-      {simkl === null && <ButtonLink to="/settings" icon={<PlugsConnectedIcon />}>Connect Simkl</ButtonLink>}
+      {simkl === null && <ButtonLink to="/settings/taste" icon={<PlugsConnectedIcon />}>Connect Simkl</ButtonLink>}
     </div>
   </div>;
 }

@@ -87,6 +87,10 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await capture(desktop, "library-filter");
     await page.keyboard.press("Escape");
     await at("settings", "/settings", (p) => p.getByRole("main").waitFor());
+    // Settings' sections. A commit from before sections answers these paths with Not found.
+    const settingsReady = (p: Page) =>
+      p.getByRole("heading", { level: 1 }).or(p.getByText("There’s nothing at this address")).first().waitFor({ timeout: 30_000 });
+    for (const id of ["playback", "taste", "home", "display", "account"]) await at(`settings-${id}`, `/settings/${id}`, settingsReady);
 
     // Changing something: save a title to Plan to watch, then rate it.
     const fresh = movies[36];
@@ -198,6 +202,12 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await signIn(phone.page, base, profiles[0]);
     await phone.page.getByRole("heading", { level: 2 }).nth(2).waitFor({ timeout: 60_000 });
     await capture(phone, "phone-home");
+    // Settings on a phone is a list of sections, each on its own page.
+    for (const [step, path] of [["phone-settings", "/settings"], ["phone-settings-playback", "/settings/playback"]]) {
+      await phone.page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
+      await settingsReady(phone.page);
+      await capture(phone, step);
+    }
     await phone.context.close();
 
     // The same phone held sideways: the nav is a rail at the left, and Play is on the first screen.

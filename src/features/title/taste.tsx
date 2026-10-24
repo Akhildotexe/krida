@@ -414,6 +414,6 @@ export function MakeItYours({ onRate, onDismiss }: { onRate: () => void; onDismi
     <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg max-sm:hidden"><SparkleIcon weight="fill" /></span>
     <div className="min-w-[200px] flex-1 max-sm:pr-8"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
     <IconButton label="Not now" size="sm" onClick={onDismiss} className="absolute top-1 right-1 min-h-11 min-w-11 text-fg-muted sm:hidden"><XIcon /></IconButton>
-    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><Link to="/settings#connections" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
+    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><Link to="/settings/taste" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
   </div></section>;
 }

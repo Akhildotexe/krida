@@ -57,7 +57,7 @@ export function StatsView({ result, error, onRefresh, onWrapped }: {
     action={!result?.computing && <Button onClick={onRefresh}>Try again</Button>} /></>;
   if (!stats.coverage.titles && !stats.periods[0]?.minutes) return <>{heading}<EmptyState icon={<ChartBarIcon />} title="Your story starts with a watch"
     description="Finish something in Krida or connect Simkl in Settings to bring in your history. Your stats will grow from there."
-    action={<ButtonLink to="/settings">Connect Simkl</ButtonLink>} /></>;
+    action={<ButtonLink to="/settings/taste">Connect Simkl</ButtonLink>} /></>;
   // Years only when something was watched in them; most imported history has no dates and lives in All time.
   const periods = stats.periods.filter((p) => p.key === "all" || p.minutes > 0);
   const period = periods.find((p) => p.key === key) ?? periods[0];

@@ -19,8 +19,8 @@ export function Ratings() {
       ].filter(Boolean)
     : [];
   return (
-    // Laid out like the Simkl block above it: the name, what it does and where you stand, then the action.
-    <div className="flex flex-col items-start gap-4 border-t border-line pt-6 sm:flex-row">
+    // Laid out like the Simkl row above it: the name, what it does and where you stand, then the action.
+    <div className="flex flex-col items-start gap-4 sm:flex-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-body font-medium">Your ratings</p>
         <p className="max-w-[56ch] text-body text-fg-muted">

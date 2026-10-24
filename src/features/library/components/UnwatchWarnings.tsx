@@ -19,6 +19,6 @@ export function UnwatchWarnings() {
       setBusy(item.id);
       void retry({ token, item }).then(() => toast("Removal queued. Simkl write-back must be enabled."))
         .catch(() => toast.error("Couldn't retry. Try again.")).finally(() => setBusy(null));
-    }}>Retry Simkl removal</Button> : <ButtonLink to="/settings">Check Simkl connection</ButtonLink>}
+    }}>Retry Simkl removal</Button> : <ButtonLink to="/settings/taste">Check Simkl connection</ButtonLink>}
   </div>)}</div> : null;
 }

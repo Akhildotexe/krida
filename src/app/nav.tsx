@@ -39,8 +39,8 @@ const links = [
   { to: "/library", id: "library", label: "Library", icon: BooksIcon, end: false },
 ];
 
-/** The pages the nav goes to; every other page has a way back. */
-const isTopLevel = (pathname: string) => ["/", "/search", "/library", "/settings"].includes(pathname);
+/** The pages the nav goes to; every other page has a way back. Settings' sections have their own, back to its list. */
+const isTopLevel = (pathname: string) => ["/", "/search", "/library"].includes(pathname) || pathname.startsWith("/settings");
 
 /**
  * Pressing the tab you're already on takes its page back to the top, as every phone app's tab bar does. The page
@@ -57,7 +57,7 @@ function usePlace() {
   if (pathname === "/") return "home";
   if (pathname === "/search") return "search";
   if (pathname.startsWith("/library")) return "library";
-  if (pathname === "/settings") return "you";
+  if (pathname.startsWith("/settings")) return "you";
   return null;
 }
 

@@ -1,25 +1,52 @@
-// What every settings section is built from: sections, fields, switches and selects.
+// What every settings section is built from: groups of rows, fields, switches and selects.
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { cx, Toggle } from "../../ui/ui";
 
-export function Switch({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+/** A setting's name and what it does, at the left of its row. */
+function RowText({ label, hint, htmlFor }: { label: string; hint?: string; htmlFor?: string }) {
+  const Label = htmlFor ? "label" : "span";
+  return (
+    <span className="min-w-0 flex-1">
+      <Label htmlFor={htmlFor} className="block text-body font-medium">
+        {label}
+      </Label>
+      {hint && <span className="block max-w-[60ch] text-body text-fg-faint">{hint}</span>}
+    </span>
+  );
+}
+
+export function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
-      <span>
-        <span className="block text-body font-medium">{label}</span>
-        <span className="block text-body text-fg-muted">{hint}</span>
-      </span>
+      <RowText label={label} hint={hint} />
       <Toggle checked={checked} onChange={onChange} />
     </label>
   );
 }
 
-export function Section({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
+/** A choice from a list, at the right of its row; under the name on a phone. */
+export function SelectRow({
+  id,
+  label,
+  hint,
+  ...select
+}: { id: string; label: string; hint?: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
-    <section id={id} className="flex scroll-mt-24 flex-col gap-4">
-      <h2 className="text-caption font-semibold tracking-[0.08em] text-fg-faint uppercase">{title}</h2>
-      <div className="flex flex-col gap-6 rounded-sheet bg-surface p-6 shadow-raised">{children}</div>
-    </section>
+    <div className="flex min-h-12 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <RowText label={label} hint={hint} htmlFor={id} />
+      <span className="sm:w-56">
+        <Select id={id} {...select} />
+      </span>
+    </div>
+  );
+}
+
+/** Settings that belong together: one surface, a hairline between each row. */
+export function Group({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised *:px-5 *:py-4 [&:empty]:hidden">
+      {children}
+    </div>
   );
 }
 
