@@ -1,6 +1,6 @@
 [package]
 name = "krida"
-version = "0.1.3"
+version = "0.1.4"
 description = "Krida for Windows"
 edition = "2021"
 
