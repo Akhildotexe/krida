@@ -43,7 +43,7 @@ if (!notes) throw new Error('Say what changed, in a line people will see: node s
 if (only && !APPS.includes(only)) throw new Error(`--only takes ${APPS.join(" or ")}`);
 if (process.platform !== "darwin") throw new Error("Release from the Mac mini: it builds the Mac app and cross-builds Windows.");
 
-const text = (cmd: string, cmdArgs: string[], cwd = repo) => execFileSync(cmd, cmdArgs, { cwd, encoding: "utf8" }).trim();
+const text = (cmd: string, cmdArgs: string[], cwd = repo, env: Record<string, string> = {}) => execFileSync(cmd, cmdArgs, { cwd, encoding: "utf8", env: { ...process.env, ...env } }).trim();
 const run = (cmd: string, cmdArgs: string[], o: { cwd?: string; env?: Record<string, string> } = {}) =>
   execFileSync(cmd, cmdArgs, { cwd: o.cwd ?? repo, stdio: "inherit", env: { ...process.env, ...o.env } });
 
@@ -158,14 +158,14 @@ if (plan.includes("desktop")) {
 if (plan.includes("android")) {
   const next = nextAndroidVersion(androidVersion);
   writeFileSync(gradleFile, writeAndroidVersion(readFileSync(gradleFile, "utf8"), next));
-  run("bash", ["gradlew", "--quiet", "assembleRelease", `-PkridaNotes=${notes}`], {
-    cwd: join(repo, "android"),
-    env: { JAVA_HOME: "/opt/homebrew/opt/openjdk@17", ANDROID_HOME: process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk") },
-  });
+  // Gradle and apksigner both run on Java, which macOS doesn't have unless it's named.
+  const sdk = process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk");
+  const java = { JAVA_HOME: "/opt/homebrew/opt/openjdk@17", ANDROID_HOME: sdk, PATH: `/opt/homebrew/opt/openjdk@17/bin:${process.env.PATH}` };
+  run("bash", ["gradlew", "--quiet", "assembleRelease", `-PkridaNotes=${notes}`], { cwd: join(repo, "android"), env: java });
   const apk = `Krida-${next.name}.apk`;
   copyFileSync(join(repo, "android/app/build/outputs/apk/release/app-release.apk"), join(out, apk));
   // Only a release signed with the key installed apps carry can update them.
-  const signer = text(join(process.env.ANDROID_HOME ?? join(homedir(), "Library/Android/sdk"), "build-tools/36.0.0/apksigner"), ["verify", "--print-certs", join(out, apk)]);
+  const signer = text(join(sdk, "build-tools/36.0.0/apksigner"), ["verify", "--print-certs", join(out, apk)], repo, java);
   if (!signer.includes("Signer #1 certificate SHA-256 digest")) throw new Error(`The APK isn't signed:\n${signer}`);
   // Not the repo's latest: that stays the desktop release installed desktop apps read.
   run("gh", ["release", "create", tagOf("android", next.name), join(out, apk), "--repo", RELEASES_REPO, "--title", `Krida for Android ${next.name}`, "--notes", notes, "--latest=false"]);
