@@ -2000,7 +2000,7 @@ dependencies = [
 
 [[package]]
 name = "krida"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "jpeg-decoder",
  "libloading 0.8.9",
