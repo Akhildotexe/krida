@@ -90,16 +90,35 @@ export function ranInto(seg: { start: number; end: number }, prev: number | null
   return (prev === null ? openedHere : prev < seg.start) && inside(seg, time);
 }
 
+/**
+ * How many of `marks` the time has reached. The player's time changes only when this does (useVideoState): the skip
+ * buttons, Up next and the next episode's warm-up compare the time with these marks alone, so between two of them a
+ * playing film has nothing to redraw.
+ */
+export function stageOf(marks: number[], time: number) {
+  let reached = 0;
+  for (const mark of marks) if (time >= mark) reached++;
+  return reached;
+}
+
+/**
+ * What reads the player's time compares it with these alone: each skippable part's start and last second (the skip
+ * button), the minute the next episode warms at, and Up next's last 40 seconds, just past the line, as that's "under
+ * 40 left".
+ */
+export function playerMarks(parts: ({ start: number; end: number } | undefined)[], duration: number) {
+  return parts.flatMap((seg) => (seg ? [seg.start, seg.end - 1] : [])).concat(60, duration - 40 + 0.001);
+}
+
 export type Receipt = { parts: SkipPart[]; seq: number };
 
 /**
  * Only playback running into an intro or recap skips it (opening an episode inside one counts); a seek into one
  * never does. The leader seeks once, for everyone, and everyone sees what was skipped, with a moment to bring it back.
  */
-export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow }: {
+export function useAutoSkip({ video, room, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow }: {
   video: HTMLVideoElement | null;
   room: RoomData;
-  time: number;
   iLead: boolean;
   waitingForOthers: boolean;
   autoParts: Part<SkipPart>[];
@@ -111,23 +130,35 @@ export function useAutoSkip({ video, room, time, iLead, waitingForOthers, autoPa
   const lastTick = useRef<number | null>(null);
   // The title was ready but not yet started when this screen opened it.
   const openedHere = useRef(room.playback.action === "ready");
+  // Watched from the video's own time, not the player's: that changes only at a few marks (stageOf).
+  const latest = useRef({ iLead, waitingForOthers, autoParts, seekTo });
   useEffect(() => {
-    if (!video || video.paused) return;
-    const prev = lastTick.current;
-    lastTick.current = time;
-    if (prev !== null && Math.abs(time - prev) > 2) return;
-    if (!iLead || waitingForOthers) return;
-    for (const seg of autoParts) {
-      if (ranInto(seg, prev, time, openedHere.current)) {
-        // One seek past this part and any it overlaps or nearly touches (a recap running into the intro).
-        const to = landing(autoParts, seg.end);
-        // Just before the end, so a part that starts later is run into, not jumped to.
-        lastTick.current = to - 0.01;
-        seekTo(to, "skip");
-        return;
+    latest.current = { iLead, waitingForOthers, autoParts, seekTo };
+  });
+  useEffect(() => {
+    if (!video) return;
+    const onTime = () => {
+      if (video.paused) return;
+      const time = video.currentTime;
+      const prev = lastTick.current;
+      lastTick.current = time;
+      if (prev !== null && Math.abs(time - prev) > 2) return;
+      const { iLead, waitingForOthers, autoParts, seekTo } = latest.current;
+      if (!iLead || waitingForOthers) return;
+      for (const seg of autoParts) {
+        if (ranInto(seg, prev, time, openedHere.current)) {
+          // One seek past this part and any it overlaps or nearly touches (a recap running into the intro).
+          const to = landing(autoParts, seg.end);
+          // Just before the end, so a part that starts later is run into, not jumped to.
+          lastTick.current = to - 0.01;
+          seekTo(to, "skip");
+          return;
+        }
       }
-    }
-  }, [time]); // eslint-disable-line react-hooks/exhaustive-deps
+    };
+    video.addEventListener("timeupdate", onTime);
+    return () => video.removeEventListener("timeupdate", onTime);
+  }, [video]);
 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   // Hovering or focusing it holds the timer. Keyed to one receipt, so a hover that never got its pointerleave

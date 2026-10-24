@@ -12,10 +12,12 @@ import type { FramePreview, PreviewState } from "./framePreview";
 
 /**
  * The time at each end and the timeline between them. It follows the video on its own, so the player around it
- * doesn't re-render with every tick.
+ * doesn't re-render with every tick, and only while it's on screen (`shown`): hidden under a playing film, it would
+ * redraw four times a second for no one. It catches up as it shows.
  */
 export function Timeline({
   video,
+  shown,
   duration,
   aim,
   marks,
@@ -25,6 +27,7 @@ export function Timeline({
   className,
 }: {
   video: HTMLVideoElement | null;
+  shown: boolean;
   duration: number;
   /** Where quick skips are headed, shown before the picture goes there. */
   aim: number | null;
@@ -39,7 +42,7 @@ export function Timeline({
   const time = aim ?? now;
   const [buffered, setBuffered] = useState(0);
   useEffect(() => {
-    if (!video) return;
+    if (!video || !shown) return;
     const update = () => {
       setTime(video.currentTime);
       const b = video.buffered;
@@ -54,7 +57,7 @@ export function Timeline({
       video.removeEventListener("timeupdate", update);
       video.removeEventListener("seeking", update);
     };
-  }, [video]);
+  }, [video, shown]);
   return (
     <div className={cx("flex items-center gap-3", className)}>
       <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>

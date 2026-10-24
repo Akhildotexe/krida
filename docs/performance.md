@@ -39,6 +39,13 @@
   drawing 60 times a second. Clocks tick only while something counts down (floating chat, a switch request). Measured
   on a production build in headless Chrome, controls hidden: main-thread work fell from about 46 to 20 ms a second
   with subtitles on, and 30 to 21 without (`useVideoState`'s half-second time is what's left).
+- The player's own time changes only as playback crosses a mark something compares it with (`playerMarks` in
+  `together.ts`: each skip's start and last second, a minute in, Up next's last 40 s), not every half second; the
+  auto-skip watches the video's `timeupdate` itself. The timeline follows the film only while the controls show and
+  catches up as they come back. Measured on the Mac mini, production build, headless Chrome, controls hidden,
+  subtitles off, 5 interleaved runs: main-thread work 13.0 to 5.7 ms a second (ranges 11.5–13.9 and 3.7–6.3),
+  layouts 4 to 0 a second. The player still renders about once a second for a reason not yet found (no state,
+  prop or context of its own changes); how much of the 5.7 ms that is wasn't measured.
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
 - Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new

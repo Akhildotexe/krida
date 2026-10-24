@@ -1,7 +1,7 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { Member } from "../src/features/party";
 import type { Playback } from "../src/features/player/playbackSync";
-import { bufferingHold, holdStep, ranInto } from "../src/features/player/together";
+import { bufferingHold, holdStep, playerMarks, ranInto, stageOf } from "../src/features/player/together";
 
 const member = (id: string, fields: Partial<Member> = {}) =>
   ({ _id: id, name: id, isMe: false, watching: true, buffering: false, ...fields }) as Member;
@@ -83,4 +83,39 @@ test("a reload or a join in the middle of the intro doesn't skip it for everyone
 
 test("playing on inside the intro, once it's started, doesn't skip it", () => {
   expect(ranInto(intro, 5.5, 6, false)).toBe(false);
+});
+
+describe("the player's time, held between marks", () => {
+  const intro = { start: 2, end: 12 };
+  const outro = { start: 1380, end: 1440 };
+  const duration = 1450;
+  const marks = playerMarks([intro, undefined, outro], duration);
+  /** Every check the player makes of its time: the skip buttons, the next episode's warm-up, Up next. */
+  const checks = (t: number) => [
+    t >= intro.start && t < intro.end - 1,
+    t >= outro.start && t < outro.end - 1,
+    t < 60,
+    t >= outro.start,
+    duration - t < 40,
+  ];
+
+  test("are the marks: each part's start and last second, a minute in, and 40 seconds before the end", () => {
+    expect(marks).toEqual([2, 11, 1380, 1439, 60, 1410.001]);
+  });
+
+  test("answer every check as the true time does, through a whole film played at 4 updates a second", () => {
+    let held = 0;
+    let changes = 0;
+    const wrong: number[] = [];
+    for (let i = 0; i <= duration * 4; i++) {
+      const t = i / 4;
+      if (stageOf(marks, held) !== stageOf(marks, t)) {
+        held = t;
+        changes++;
+      }
+      if (JSON.stringify(checks(held)) !== JSON.stringify(checks(t))) wrong.push(t);
+    }
+    // Six redraws in 24 minutes, where half-second steps made 2,900.
+    expect([wrong, changes]).toEqual([[], 6]);
+  });
 });

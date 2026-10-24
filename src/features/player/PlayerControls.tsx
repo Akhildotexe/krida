@@ -190,6 +190,7 @@ export function PlayerControls(props: {
       </div>
       <Timeline
         video={video}
+        shown={visible}
         duration={duration}
         marks={marks}
         preview={preview}

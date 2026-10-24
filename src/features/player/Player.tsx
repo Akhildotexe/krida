@@ -23,7 +23,7 @@ import { useRoomSync, type Playback } from "./playbackSync";
 import { PlayerControls } from "./PlayerControls";
 import { landing, type Part } from "./skips";
 import { useSeek } from "./skipping";
-import { useAutoSkip, useBufferingHold } from "./together";
+import { playerMarks, useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
@@ -149,7 +149,8 @@ export function Player({
     if (fatal) logProblem("player", `${fatal} ${m.videoId}`, { stream: stream._id, mpv: !!mpv });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fatal]);
-  const { paused, time, setTime, duration, waiting, canPlay, volume, setVolume, muted, ended } = useVideoState(video, stream.duration ?? 0, setBlocked);
+  const marksAt = (duration: number) => playerMarks([stream.intro, stream.recap, stream.outro], duration);
+  const { paused, time, setTime, duration, waiting, canPlay, volume, setVolume, muted, ended } = useVideoState(video, stream.duration ?? 0, setBlocked, marksAt);
   useAutoStart(video, room, online, me, sync, setBlocked);
 
   // ----- presence and progress
@@ -301,7 +302,7 @@ export function Player({
 
   const othersBuffering = online.filter((x) => !x.isMe && x.buffering);
   const { holdFor, iLead, waitingForOthers, together } = useBufferingHold({ video, room, online, me, buffering, sync, setBlocked });
-  const skipped = useAutoSkip({ video, room, time, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow: sync.serverNow });
+  const skipped = useAutoSkip({ video, room, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow: sync.serverNow });
 
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
@@ -324,6 +325,7 @@ export function Player({
   );
   const nextIsEpisode = !!nextUp && nextUp.media.type === "series" && nextUp.media.imdbId === m.imdbId;
   const closeMenu = useCallback(() => setMenu(null), []);
+
   const doneForTonight = () => {
     if (video && !video.paused) {
       video.pause();

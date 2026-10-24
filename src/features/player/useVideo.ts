@@ -6,6 +6,7 @@ import { logProblem } from "../../data/log";
 import { android } from "../../ui/android";
 import type { Member, RoomData } from "../party";
 import type { useRoomSync } from "./playbackSync";
+import { stageOf } from "./together";
 
 type Sync = ReturnType<typeof useRoomSync>;
 
@@ -68,9 +69,18 @@ export function useHlsStream(video: HTMLVideoElement | null, src: string, sync: 
 }
 
 /** The element's state, mirrored from its events. */
-export function useVideoState(video: HTMLVideoElement | null, initialDuration: number, setBlocked: (blocked: boolean) => void) {
+/**
+ * The video's state for the player. `time` changes only when playback crosses one of the marks `marksAt` gives for the
+ * duration (stageOf): what reads it compares it with those, so a playing film doesn't redraw the player. The timeline
+ * and subtitles keep their own time.
+ */
+export function useVideoState(
+  video: HTMLVideoElement | null,
+  initialDuration: number,
+  setBlocked: (blocked: boolean) => void,
+  marksAt: (duration: number) => number[],
+) {
   const [paused, setPaused] = useState(true);
-  // Half-second steps: enough for skips and Up next, and half the re-renders. The timeline keeps the exact time.
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(initialDuration);
   const [waiting, setWaiting] = useState(true);
@@ -80,6 +90,9 @@ export function useVideoState(video: HTMLVideoElement | null, initialDuration: n
   const [volume, setVolume] = useState(() => (android ? 1 : Number(localStorage.getItem("krida.volume") ?? 1)));
   const [muted, setMuted] = useState(false);
   const [ended, setEnded] = useState(false);
+  const marks = marksAt(duration);
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
 
   useEffect(() => {
     if (!video) return;
@@ -97,7 +110,7 @@ export function useVideoState(video: HTMLVideoElement | null, initialDuration: n
       on("pause", () => setPaused(true)),
       on("timeupdate", () => {
         const now = video.currentTime;
-        setTime((t) => (Math.floor(t * 2) === Math.floor(now * 2) ? t : now));
+        setTime((t) => (stageOf(marksRef.current, t) === stageOf(marksRef.current, now) ? t : now));
       }),
       on("durationchange", () => Number.isFinite(video.duration) && setDuration(video.duration)),
       on("waiting", () => setWaiting(true)),
@@ -118,6 +131,14 @@ export function useVideoState(video: HTMLVideoElement | null, initialDuration: n
     return () => offs.forEach((off) => off());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video]);
+
+  // New marks (the duration known, a skip found) may put the time in another stage.
+  const marksKey = marks.join(",");
+  useEffect(() => {
+    if (!video) return;
+    const now = video.currentTime;
+    setTime((t) => (stageOf(marksRef.current, t) === stageOf(marksRef.current, now) ? t : now));
+  }, [video, marksKey]);
 
   useEffect(() => {
     if (video) video.volume = volume;
