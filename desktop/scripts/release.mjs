@@ -18,7 +18,9 @@ const { version } = JSON.parse(readFileSync(resolve(desktop, "src-tauri/tauri.co
 const tag = `desktop-v${version}`;
 const run = (cmd, args, env = {}) => execFileSync(cmd, args, { cwd: desktop, stdio: "inherit", shell: process.platform === "win32", env: { ...process.env, ...env } });
 
-run("npm", ["run", "build"], { TAURI_SIGNING_PRIVATE_KEY: readFileSync(key, "utf8"), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
+// CI: tauri reads an unset password as "ask", and waits for an answer; in CI it takes an empty one. Windows shells
+// drop an empty variable, so CI is what keeps the build from hanging there.
+run("npm", ["run", "build"], { TAURI_SIGNING_PRIVATE_KEY: readFileSync(key, "utf8"), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "", CI: "true" });
 
 const installer = resolve(desktop, `src-tauri/target/release/bundle/nsis/Krida_${version}_x64-setup.exe`);
 const manifest = resolve(desktop, "src-tauri/target/release/bundle/nsis/latest.json");

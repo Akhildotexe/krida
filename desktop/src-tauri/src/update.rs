@@ -131,7 +131,10 @@ pub fn update_restart(app: AppHandle, updates: State<Updates>) -> Result<(), Str
     if !may_install() {
         return Err("a test run doesn't install".into());
     }
-    let ready = updates.0.lock().unwrap().ready.take().ok_or("no update is waiting")?;
+    let (update, bytes) = updates.0.lock().unwrap().ready.take().ok_or("no update is waiting")?;
     app.state::<crate::mpv::Mpv>().kill();
-    ready.0.install(&ready.1).map_err(|e| e.to_string())
+    // Installing closes the app, so it returns only when the installer didn't start; the update waits for the next try.
+    let failed = update.install(&bytes).map_err(|e| e.to_string());
+    updates.0.lock().unwrap().ready = Some((update, bytes));
+    failed
 }

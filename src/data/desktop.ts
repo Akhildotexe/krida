@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 /**
  * Krida for Windows (desktop/ in this repo): this site in an app window, with mpv playing the picture under the page.
@@ -62,6 +63,10 @@ export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promi
       unlisten?.();
     };
   }, [app, updates]);
-  const restart = useCallback(() => app?.core.invoke("update_restart") ?? Promise.resolve(), [app]);
+  // A restart that worked closes the app; one that didn't keeps the update for closing Krida or the next try.
+  const restart = useCallback(
+    () => app?.core.invoke("update_restart").catch(() => void toast.error("Couldn't install the update. It installs when you close Krida.")) ?? Promise.resolve(),
+    [app],
+  );
   return app ? { status, restart } : null;
 }
