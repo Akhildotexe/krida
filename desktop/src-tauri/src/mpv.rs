@@ -1,12 +1,10 @@
-//! mpv plays the picture. It runs as its own process and draws into the app's window, under the page, which is
-//! transparent over the video (src/features/player/desktop.ts in the site). The page drives it with the commands
-//! below and hears back from it through "mpv" events; this side speaks mpv's JSON IPC over a named pipe.
+//! mpv plays the picture. It draws into the app's window, under the page, which is transparent over the video
+//! (src/features/player/desktop.ts in the site). The page drives it with the commands below and hears back from it
+//! through "mpv" events; this side speaks mpv's JSON IPC. How mpv runs and where it draws differs by system: a process
+//! of its own on Windows (mpv_windows.rs), libmpv inside the app on a Mac (mpv_mac.rs).
 
 use serde_json::{json, Value};
 use std::{
-    os::windows::process::CommandExt,
-    path::PathBuf,
-    process::{Child, Command},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex,
@@ -16,17 +14,15 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::windows::named_pipe::ClientOptions,
     sync::mpsc,
 };
-use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, HWND},
-    System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    },
-    UI::WindowsAndMessaging::{FindWindowExW, SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE},
-};
+
+#[cfg(target_os = "macos")]
+#[path = "mpv_mac.rs"]
+mod player;
+#[cfg(windows)]
+#[path = "mpv_windows.rs"]
+mod player;
 
 /// What the page hears about. Time is sent at most every TIME_STEP and the page counts on between; everything else
 /// is sent as it changes.
@@ -69,7 +65,6 @@ const SETTABLE: &[&str] = &[
     "deband",
 ];
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 static GENERATION: AtomicU32 = AtomicU32::new(0);
 static LOOKING: AtomicBool = AtomicBool::new(false);
 
@@ -78,41 +73,9 @@ pub struct Mpv(Mutex<Option<Running>>);
 
 struct Running {
     generation: u32,
-    child: Child,
+    player: player::Player,
     tx: mpsc::UnboundedSender<Value>,
     pipe: String,
-    _job: Job,
-}
-
-/// Closing this ends mpv with it, so a crash of the app can't leave a player running.
-struct Job(HANDLE);
-unsafe impl Send for Job {}
-impl Drop for Job {
-    fn drop(&mut self) {
-        unsafe { CloseHandle(self.0) };
-    }
-}
-
-impl Job {
-    fn kill_on_close(child: &Child) -> Result<Job, String> {
-        use std::os::windows::io::AsRawHandle;
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return Err("couldn't create a job for mpv".into());
-            }
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            );
-            AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE);
-            Ok(Job(job))
-        }
-    }
 }
 
 impl Mpv {
@@ -120,7 +83,7 @@ impl Mpv {
     fn ensure(&self, app: &AppHandle) -> Result<mpsc::UnboundedSender<Value>, String> {
         let mut slot = self.0.lock().unwrap();
         if let Some(running) = slot.as_mut() {
-            if matches!(running.child.try_wait(), Ok(None)) {
+            if running.player.running() {
                 return Ok(running.tx.clone());
             }
         }
@@ -151,9 +114,14 @@ impl Mpv {
 
     pub fn kill(&self) {
         if let Some(mut running) = self.0.lock().unwrap().take() {
-            let _ = running.child.kill();
+            running.player.kill();
         }
     }
+}
+
+/// Keeps mpv's picture under the page as the app's window changes size.
+pub fn window_changed(app: &AppHandle) {
+    player::follow(app);
 }
 
 /// Whether mpv has started since the app opened: something has played (update.rs waits for nothing to have).
@@ -161,29 +129,16 @@ pub fn started() -> bool {
     GENERATION.load(Ordering::SeqCst) > 0
 }
 
-fn mpv_exe(app: &AppHandle) -> Result<PathBuf, String> {
-    let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join("mpv").join("mpv.exe");
-    if bundled.exists() {
-        return Ok(bundled);
-    }
-    let local = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("mpv").join("mpv.exe");
-    if local.exists() {
-        return Ok(local);
-    }
-    Err("mpv.exe is missing from the app".into())
-}
-
 fn spawn(app: &AppHandle) -> Result<Running, String> {
-    let window = app.get_webview_window("main").ok_or("the window is gone")?;
-    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    let window = player::window(app)?;
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let pipe = format!(r"\\.\pipe\krida-mpv-{}-{}", std::process::id(), generation);
+    let pipe = player::ipc_path(generation);
     // KRIDA_SILENT=1 (tests) plays with no sound device at all, so a test run never makes a noise.
     let silent = std::env::var("KRIDA_SILENT").is_ok_and(|v| v == "1");
-    let child = Command::new(mpv_exe(app)?)
-        .args(silent.then(|| "--ao=null".to_string()))
-        .args([
-            format!("--wid={hwnd}"),
+    let args = silent
+        .then(|| "--ao=null".to_string())
+        .into_iter()
+        .chain([
             format!("--input-ipc-server={pipe}"),
             // Only what the app asks for: no mpv.conf, scripts, on-screen controller or key bindings of its own.
             "--config=no".into(),
@@ -224,33 +179,19 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
             "--demuxer-max-back-bytes=64MiB".into(),
             "--demuxer-readahead-secs=120".into(),
             "--network-timeout=30".into(),
-        ])        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("couldn't start mpv: {e}"))?;
-    let job = Job::kill_on_close(&child)?;
+        ])
+        .collect();
+    let player = player::Player::start(app, window, args)?;
     let (tx, rx) = mpsc::unbounded_channel();
-    tauri::async_runtime::spawn(pump(app.clone(), pipe.clone(), rx, hwnd, generation));
-    Ok(Running { generation, child, tx, pipe, _job: job })
-}
-
-/// mpv makes its own window inside ours, on top of the page. It goes to the bottom, under the page.
-fn sink_window(parent: isize) -> bool {
-    let class: Vec<u16> = "mpv\0".encode_utf16().collect();
-    unsafe {
-        let child: HWND = FindWindowExW(parent as HWND, std::ptr::null_mut(), class.as_ptr(), std::ptr::null());
-        if child.is_null() {
-            return false;
-        }
-        SetWindowPos(child, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        true
-    }
+    tauri::async_runtime::spawn(pump(app.clone(), pipe.clone(), rx, window, generation));
+    Ok(Running { generation, player, tx, pipe })
 }
 
 /// Connects to mpv's pipe and passes messages both ways until mpv exits.
-async fn pump(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<Value>, hwnd: isize, generation: u32) {
+async fn pump(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<Value>, window: isize, generation: u32) {
     let mut client = None;
     for _ in 0..200 {
-        match ClientOptions::new().open(&pipe) {
+        match player::connect(&pipe).await {
             Ok(c) => {
                 client = Some(c);
                 break;
@@ -264,7 +205,7 @@ async fn pump(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<Valu
         return;
     };
     for _ in 0..80 {
-        if sink_window(hwnd) {
+        if player::sink(&app, window) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -413,7 +354,7 @@ impl Drop for Looking {
 async fn ask(pipe: &str, command: Value) -> Result<Value, String> {
     let mut client = None;
     for _ in 0..40 {
-        match ClientOptions::new().open(pipe) {
+        match player::connect(pipe).await {
             Ok(c) => {
                 client = Some(c);
                 break;

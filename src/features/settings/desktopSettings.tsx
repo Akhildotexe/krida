@@ -1,6 +1,6 @@
-// Settings that only Krida for Windows has: its version and updates, and how mpv shows the picture. Kept on this
+// Settings that only Krida for Windows (or for Mac) has: its version and updates, and how mpv shows the picture. Kept on this
 // computer, beside the player's Picture menu, which changes the same things while a film plays.
-import { useDesktopUpdate, type UpdateStatus, RELEASES_PAGE } from "../../data/desktop";
+import { desktopName, useDesktopUpdate, type UpdateStatus, RELEASES_PAGE } from "../../data/desktop";
 import { Button } from "../../ui/ui";
 import { FITS, mpvDebands, mpvFits, mpvTrims, useChosenFit, useDeband, useTrimBars, type Fit } from "../player";
 import { Field, Section, Select, Switch } from "./settingsParts";
@@ -24,7 +24,7 @@ export function DesktopSettings() {
   if (!update) return null;
   const { state, version } = update.status;
   return (
-    <Section title="Krida for Windows">
+    <Section title={desktopName()}>
       <div className="flex min-h-12 items-center justify-between gap-4">
         <span>
           <span className="block text-body font-medium">Version {window.kridaDesktop?.version}</span>

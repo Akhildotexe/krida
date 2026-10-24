@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { desktopAtLeast, type DesktopApp } from "../src/data/desktop";
+import { desktopAtLeast, desktopName, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
 import { MpvVideo, mpvDebands, mpvFits, mpvTrims, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
@@ -450,6 +450,14 @@ describe("the app's version", () => {
       return mpvDebands();
     };
     expect([debands("0.1.2"), debands("0.1.3"), debands("0.2.0"), debands(null)]).toEqual([false, true, true, false]);
+  });
+
+  test("is Krida for Mac on a Mac, and Krida for Windows otherwise, older apps that don't say included", () => {
+    const named = (platform?: string) => {
+      vi.stubGlobal("window", { kridaDesktop: { version: "0.1.3", platform } });
+      return desktopName();
+    };
+    expect([named("macos"), named("windows"), named(undefined)]).toEqual(["Krida for Mac", "Krida for Windows", "Krida for Windows"]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {

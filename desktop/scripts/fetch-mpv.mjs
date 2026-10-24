@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 const MPV_TAG = "20261018";
 const MPV_FILE = "mpv-x86_64-20261018-git-01e2533f31.7z";
 
+// A Mac plays through Homebrew's libmpv instead (src-tauri/src/mpv_mac.rs).
+if (process.platform === "darwin") process.exit(0);
+
 const dir = fileURLToPath(new URL("../src-tauri/mpv/", import.meta.url));
 const exe = join(dir, "mpv.exe");
 const stamp = join(dir, "VERSION");

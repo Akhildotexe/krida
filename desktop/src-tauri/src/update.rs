@@ -29,10 +29,11 @@ struct Inner {
     ready: Option<(Update, Vec<u8>)>,
 }
 
-/// Updates run in an installed app. A debug build (tests, development) only looks where KRIDA_UPDATE_URL says, and a
-/// run with its own data folder (a test) never installs, since the installer would replace the Krida in use.
+/// Updates run in an installed app on Windows; Krida for Mac isn't released, so it has none. A debug build (tests,
+/// development) only looks where KRIDA_UPDATE_URL says, and a run with its own data folder (a test) never installs,
+/// since the installer would replace the Krida in use.
 pub fn enabled() -> bool {
-    !cfg!(debug_assertions) || std::env::var("KRIDA_UPDATE_URL").is_ok()
+    (cfg!(windows) && !cfg!(debug_assertions)) || std::env::var("KRIDA_UPDATE_URL").is_ok()
 }
 
 fn may_install() -> bool {

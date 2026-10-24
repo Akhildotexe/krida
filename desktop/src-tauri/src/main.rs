@@ -1,5 +1,5 @@
-// Krida for Windows: the live site in a window, with mpv playing the picture under it (mpv.rs). Everything else is
-// the site itself, so the app has every feature the web has the moment it ships.
+// Krida for Windows (and for a Mac, mpv_mac.rs): the live site in a window, with mpv playing the picture under it
+// (mpv.rs). Everything else is the site itself, so the app has every feature the web has the moment it ships.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod mpv;
@@ -20,6 +20,8 @@ const BRIDGE: &str = r#"
   if (window.kridaDesktop) return;
   const desktop = (window.kridaDesktop = {
     version: "__VERSION__",
+    // windows or macos: the site names the app after it.
+    platform: "__PLATFORM__",
     home: __HOME__,
     // The window's full screen. Tests replace this, so checking full screen never takes over the screen.
     fullscreen: (on) => window.__TAURI__?.window.getCurrentWindow().setFullscreen(on).catch(() => {}),
@@ -90,6 +92,11 @@ fn main() {
             update::update_status,
             update::update_restart
         ])
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                mpv::window_changed(window.app_handle());
+            }
+        })
         .setup(move |app| {
             let nav_home = home.clone();
             let nav_app = app.handle().clone();
@@ -105,6 +112,7 @@ fn main() {
                 .initialization_script(
                     BRIDGE
                         .replace("__VERSION__", env!("CARGO_PKG_VERSION"))
+                        .replace("__PLATFORM__", std::env::consts::OS)
                         .replace("__HOME__", &serde_json::to_string(home.as_str()).unwrap()),
                 )
                 .on_navigation(move |url| {
@@ -129,7 +137,11 @@ fn main() {
             } else {
                 window = window.center();
             }
-            window.build()?;
+            #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+            let window = window.build()?;
+            // WKWebView paints white under a see-through page unless its own background is cleared too.
+            #[cfg(target_os = "macos")]
+            window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)))?;
             update::start(app.handle());
             Ok(())
         })

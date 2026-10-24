@@ -13,13 +13,17 @@ export type DesktopApp = {
 
 declare global {
   interface Window {
-    kridaDesktop?: { version: string };
+    /** platform from the Mac build on; an app without it is Krida for Windows. */
+    kridaDesktop?: { version: string; platform?: string };
     __TAURI__?: DesktopApp;
   }
 }
 
 /** The app's calls, or null in a browser. */
 export const desktopApp = (): DesktopApp | null => (window.kridaDesktop && window.__TAURI__) || null;
+
+/** The app's name: Krida for Windows, or Krida for Mac on a Mac (desktop/src-tauri/src/mpv_mac.rs). */
+export const desktopName = () => (window.kridaDesktop?.platform === "macos" ? "Krida for Mac" : "Krida for Windows");
 
 /** Whether the app's version, as "major.minor.patch", is `version` or later. False in a browser. */
 export function desktopAtLeast(version: string) {

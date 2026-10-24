@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { RELEASES_PAGE, useDesktopUpdate } from "../data/desktop";
+import { desktopName, RELEASES_PAGE, useDesktopUpdate } from "../data/desktop";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer
 // Krida is out.
@@ -79,7 +79,7 @@ export function useAppUpdateNotice(paused: boolean) {
   useEffect(() => {
     if (paused || !restart) return;
     if (state === "ready") {
-      toast(version ? `Krida for Windows ${version} is ready` : "A new Krida for Windows is ready", {
+      toast(version ? `${desktopName()} ${version} is ready` : `A new ${desktopName()} is ready`, {
         id: "app-update",
         description: "Restart to update now, or it updates when you close Krida.",
         duration: Infinity,
@@ -87,7 +87,7 @@ export function useAppUpdateNotice(paused: boolean) {
       });
     } else if (state === "manual" && !localStorage.getItem(MANUAL_SEEN)) {
       const seen = () => localStorage.setItem(MANUAL_SEEN, "1");
-      toast("A new Krida for Windows is out", {
+      toast(`A new ${desktopName()} is out`, {
         id: "app-update",
         description: "It keeps itself up to date from now on. Install it once.",
         duration: Infinity,

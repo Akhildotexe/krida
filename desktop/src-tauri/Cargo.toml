@@ -8,7 +8,8 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# macos-private-api: a see-through page on a Mac, so mpv shows under it. Nothing on Windows.
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -16,6 +17,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["net", "io-util", "sync", "time", "macros"] }
 url = "2"
 jpeg-decoder = { version = "0.3", default-features = false }
+tauri-plugin-updater = "2"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Security",
@@ -23,7 +27,11 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }
-tauri-plugin-updater = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libloading = "0.8"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSWindow", "NSGraphics", "objc2-core-foundation"] }
 
 [profile.release]
 codegen-units = 1

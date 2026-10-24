@@ -80,6 +80,33 @@ stays for the whole film, so later IMAX scenes keep the first shape's trim, and 
 in the bar after it are cut. A bright picture lit to the frame's edges (a full-frame studio logo) leaves the film
 untrimmed.
 
+## Krida for Mac
+
+The same app builds on a Mac, so desktop work can be run and checked on the Mac mini. It isn't released: there's no
+installer and no updates (`update::enabled` is off unless `KRIDA_UPDATE_URL` is set). The site calls it Krida for Mac
+(`platform` in the bridge, `desktopName` in `src/data/desktop.ts`).
+
+- **mpv** (`desktop/src-tauri/src/mpv_mac.rs`): macOS can't put one process's window inside another's, and libmpv
+  there ignores `--wid`, so mpv runs inside the app as libmpv, loaded from Homebrew (`brew install mpv`) or
+  `KRIDA_LIBMPV`. It opens a window of its own, which the app makes a borderless child window under its own, the size
+  of its content area, ignoring clicks; it moves with the app's window and is resized with it (`mpv::window_changed`).
+  It takes the same options as on Windows and talks the same JSON IPC, over a Unix socket in `$TMPDIR`
+  (`krida-mpv-<pid>-<n>.sock`). `mpv_windows.rs` is the Windows side.
+- **See-through page**: WKWebView draws no background only with Tauri's `macos-private-api` (`Cargo.toml`,
+  `app.macOSPrivateApi` in `tauri.conf.json`), and even then it paints white under a see-through page until the
+  window's background colour is cleared as well (`main.rs`). Neither changes anything on Windows.
+- **Build**: `cd desktop && npm ci && npx tauri build --debug --bundles app` makes
+  `src-tauri/target/debug/bundle/macos/Krida.app`. `tauri.macos.conf.json` drops the Windows mpv.exe and the
+  installer, and `fetch-mpv.mjs` skips itself.
+- **Run on the QA app**: `KRIDA_URL=<QA app URL> KRIDA_SILENT=1 Krida.app/Contents/MacOS/krida`. KRIDA_URL may be a
+  `/watch/<room>` link, so the app opens straight on a film once signed in.
+- **Testing**: WKWebView has no CDP, so `scripts/e2e-desktop.ts` can't drive it. Computer use can (Codex on the Mac
+  mini, `~/box/AGENTS.md`), but only for the `.app` bundle: it can't attach to the bare `target/debug/krida`. A
+  terminal agent has no Screen Recording permission, so `screencapture` fails there. mpv's own state comes from its
+  socket: `printf '{"command":["get_property","hwdec-current"]}\n' | nc -U -w 1 $TMPDIR/krida-mpv-<pid>-1.sock`.
+  `KRIDA_DATA_DIR` doesn't separate sign-ins here (WKWebView has no data folder to point at); it still keeps the run
+  from handing over to another open Krida.
+
 ## Build and release
 
 ```sh
