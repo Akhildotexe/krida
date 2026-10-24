@@ -4,7 +4,7 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "../../../convex/_generated/api";
 import type { Me } from "../../data/session";
 import { formatTime } from "../../ui/format";
-import { useChatOverlayPref, useServerNow, type Member, type RoomData } from "../party";
+import { serverNow, useChatOverlayPref, type Member, type RoomData } from "../party";
 
 export type Note = { key: number; who: Member | undefined; text: string };
 
@@ -54,20 +54,20 @@ export function useRoomNotes(room: RoomData, me: Me) {
 export function useFloatingChat(room: RoomData, me: Me, token: string) {
   const [overlayOn] = useChatOverlayPref();
   const messages = useQuery(api.messages.list, { token, roomId: room._id });
-  const serverNow = useServerNow(500);
-  const mountedAt = useRef<number | null>(null);
-  useEffect(() => {
-    mountedAt.current ??= serverNow;
-  }, [serverNow]);
+  // createdAt is the server's time. The clock ticks only while a message is up: ticking all the time redrew the whole
+  // player twice a second under the film.
+  const mountedAt = useRef(serverNow());
+  const [now, setNow] = useState(serverNow);
   const floating = (messages ?? [])
-    .filter(
-      (x) =>
-        x.kind === "chat" &&
-        x.profileId !== me._id &&
-        mountedAt.current !== null &&
-        x.createdAt > mountedAt.current &&
-        serverNow - x.createdAt < 6000,
-    )
+    .filter((x) => x.kind === "chat" && x.profileId !== me._id && x.createdAt > mountedAt.current && now - x.createdAt < 6000)
     .slice(-3);
+  useEffect(() => {
+    if (floating.length === 0) return;
+    const id = setInterval(() => setNow(serverNow()), 500);
+    return () => clearInterval(id);
+  }, [floating.length]);
+  useEffect(() => {
+    setNow(serverNow());
+  }, [messages]);
   return { overlayOn, floating };
 }

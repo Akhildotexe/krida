@@ -6,7 +6,7 @@ import type { Me } from "../../data/session";
 import type { RoomData } from "../party";
 import type { MpvVideo } from "./desktop";
 import { choiceFor, recallSubtitles, rememberSubtitles, startingSubtitles } from "./subtitleMemory";
-import { bestSubtitles, cuesAt, loadCues, useSubtitleOptions, type Cue, type FileSubtitle } from "./subtitles";
+import { bestSubtitles, cuesAt, loadCues, nextCueChange, useSubtitleOptions, type Cue, type FileSubtitle } from "./subtitles";
 
 export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me: Me, mpv: MpvVideo | null) {
   const m = room.media!;
@@ -68,20 +68,33 @@ export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me:
       setCueHtml("");
       return;
     }
-    let frame = 0;
+    // The line changes only where a cue starts or ends, so it's set then, not checked every frame: a loop on every
+    // frame kept the page drawing 60 times a second under a film. The video's own events catch seeks, pauses and
+    // speed changes, and a timer the next change.
+    let timer = 0;
     let last = "";
-    const tick = () => {
-      const html = cuesAt(cues, video.currentTime - subOffset)
+    const update = () => {
+      clearTimeout(timer);
+      const t = video.currentTime - subOffset;
+      const html = cuesAt(cues, t)
         .map((c) => c.html)
         .join("<br>");
       if (html !== last) {
         last = html;
         setCueHtml(html);
       }
-      frame = requestAnimationFrame(tick);
+      const next = video.paused ? null : nextCueChange(cues, t);
+      // Just past the change, since a cue shows until its end and from its start. A timer that fires a little early
+      // finds nothing changed and waits out the rest.
+      if (next !== null) timer = window.setTimeout(update, ((next - t) / (video.playbackRate || 1)) * 1000 + 5);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    update();
+    const events = ["timeupdate", "seeked", "play", "pause", "ratechange"];
+    for (const e of events) video.addEventListener(e, update);
+    return () => {
+      clearTimeout(timer);
+      for (const e of events) video.removeEventListener(e, update);
+    };
   }, [video, cues, subOffset]);
   /** C on the keyboard: off, or back on in this title's language, else yours (English when none is set). */
   const onLang = (remembered && "lang" in remembered ? remembered.lang : undefined) ?? me.prefs.subLang ?? "eng";

@@ -114,3 +114,18 @@ export function cuesAt(cues: Cue[], t: number) {
   }
   return out;
 }
+
+/** When after t the cues showing next change: the next one starts, or one showing ends. Null when none will. */
+export function nextCueChange(cues: Cue[], t: number) {
+  let next = Infinity;
+  for (const c of cuesAt(cues, t)) next = Math.min(next, c.end);
+  let lo = 0;
+  let hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].start <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo < cues.length) next = Math.min(next, cues[lo].start);
+  return Number.isFinite(next) ? next : null;
+}

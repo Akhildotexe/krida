@@ -1,5 +1,29 @@
 import { describe, expect, test } from "vitest";
-import { bestSubtitles } from "../src/features/player/subtitles";
+import { bestSubtitles, nextCueChange } from "../src/features/player/subtitles";
+
+describe("when the line on screen next changes", () => {
+  const cues = [
+    { start: 1, end: 3, html: "one" },
+    { start: 2, end: 4, html: "two" },
+    { start: 6, end: 8, html: "three" },
+  ];
+
+  test("before the first cue, at its start", () => {
+    expect(nextCueChange(cues, 0)).toBe(1);
+  });
+
+  test("while one shows, at its end, unless another starts first", () => {
+    expect([nextCueChange(cues, 1.5), nextCueChange(cues, 2.5), nextCueChange(cues, 3.5)]).toEqual([2, 3, 4]);
+  });
+
+  test("in a gap, at the next start", () => {
+    expect(nextCueChange(cues, 5)).toBe(6);
+  });
+
+  test("after the last cue ends, never", () => {
+    expect([nextCueChange(cues, 7), nextCueChange(cues, 9), nextCueChange([], 0)]).toEqual([8, null, null]);
+  });
+});
 
 describe("the subtitles picked for your language", () => {
   const file = [

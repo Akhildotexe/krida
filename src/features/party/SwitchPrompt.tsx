@@ -23,12 +23,14 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
   const answer = useMutation(api.rooms.answerSwitch);
   const cancel = useMutation(api.rooms.cancelSwitch);
   const playNow = useMutation(api.rooms.playNow);
-  const now = useServerNow(250);
   const request = room.switchRequest;
+  // The ring counts down only while there's a request; ticking without one redrew this 4 times a second all film.
+  const now = useServerNow(request ? 250 : null);
   const name = (id?: string) => profiles?.find((p) => p._id === id)?.name ?? "Someone";
 
   const mine = request?.by === me._id;
-  const left = request ? Math.max(0, SWITCH_TTL_MS - (now - request.createdAt)) : 0;
+  // At most the whole time: the clock catches up a moment after a request arrives.
+  const left = request ? Math.min(SWITCH_TTL_MS, Math.max(0, SWITCH_TTL_MS - (now - request.createdAt))) : 0;
   const expired = !!request && left === 0;
   // Someone else's request that timed out or was turned down is no longer theirs to answer.
   const show = !!request && (mine || (!expired && !request.declinedBy));

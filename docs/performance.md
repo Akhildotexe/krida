@@ -34,6 +34,11 @@
   - A mouse entering a row asks IMDb about its titles (`useWarmRow`); a rest of 100 ms starts the trailer hidden.
   - Measured on dev (Chrome, 1440 px): a poster opens about 470 ms after the pointer settles and its trailer shows
     about 80 ms later (median 0.55 s; 3.9 s with YouTube alone, which hid until its overlay faded).
+- Under a playing film the player redraws only when something on screen changes. Subtitles change the line when a
+  cue starts or ends (a timer to the next one, `nextCueChange`), not on every frame; a loop per frame kept the page
+  drawing 60 times a second. Clocks tick only while something counts down (floating chat, a switch request). Measured
+  on a production build in headless Chrome, controls hidden: main-thread work fell from about 46 to 20 ms a second
+  with subtitles on, and 30 to 21 without (`useVideoState`'s half-second time is what's left).
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
 - Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
