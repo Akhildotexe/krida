@@ -29,8 +29,11 @@ import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
-import { mpvDebands, mpvFits, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
+import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { episodeLabel } from "../../ui/format";
+
+/** How far subtitles rise while the controls show: the page's own (`-translate-y-36`) and mpv's alike. */
+const SUBTITLE_LIFT_PX = 144;
 
 /**
  * The player. Each part of what it does is a hook in this folder (the stream and the element, presence and
@@ -235,6 +238,10 @@ export function Player({
 
   const { active, wake, rest } = useAutoHide();
   const visible = active || paused || menu !== null || blocked || !!fatal;
+  // The file's own subtitles, which mpv draws, rise above the controls with them, as the page's own do below.
+  useEffect(() => {
+    if (mpv && mpvLiftsSubtitles()) mpv.liftSubtitles(visible ? SUBTITLE_LIFT_PX : 0);
+  }, [mpv, visible]);
   const touch = useTouchGestures({
     video, visible, duration, preview, seekTo, skipBy, volume, setVolume, fullscreen, toggleFullscreen,
     onTap: (wasVisible) => {

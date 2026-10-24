@@ -26,6 +26,8 @@ const HAVE_ENOUGH_DATA = 4;
 const LOOK_EVERY = 2;
 /** Looks in a row that can fail before the film is left whole, rather than asking every 2 seconds all film. */
 const MAX_FAILURES = 5;
+/** mpv's own margin under subtitles, in its 720-line units (its default). */
+const SUB_MARGIN = 22;
 
 /** Trimming black bars built into the film: switched off, still looking, none found, couldn't tell, or trimmed. */
 export type BarsState = "off" | "looking" | "none" | "unsure" | "trimmed";
@@ -55,6 +57,8 @@ export class MpvVideo extends EventTarget {
   private cachedTo = 0;
   private fit: Fit = "fit";
   private deband = true;
+  /** How far, in CSS pixels, the file's own subtitles sit above where mpv puts them: clear of the controls. */
+  private subLift = 0;
   /**
    * Black bars built into the film (bars.ts): whether to trim them, which film (stream) the finding is about, the
    * film's size in pixels, where in it the picture was last looked at, the looks that failed in a row, and the crop
@@ -109,6 +113,7 @@ export class MpvVideo extends EventTarget {
     return this.app.core.invoke("mpv_load", { url, start: this.position, paused: true, aid, title }).then(() => {
       if (this.fit !== "fit") this.setFit(this.fit);
       if (!this.deband) this.setDeband(false);
+      if (this.subLift) this.liftSubtitles(this.subLift);
     });
   }
 
@@ -145,6 +150,15 @@ export class MpvVideo extends EventTarget {
   }
 
   /** Evens out the stepped colour compression leaves in skies and dark scenes (mpv's deband, on as mpv starts). */
+  /**
+   * Lifts the file's own subtitles `px` CSS pixels, as the page lifts its own above the controls. mpv measures its
+   * margin in a 720-line window whatever the window's size, from 22 at the bottom.
+   */
+  liftSubtitles(px: number) {
+    this.subLift = px;
+    this.set("sub-margin-y", Math.round(SUB_MARGIN + (px * 720) / Math.max(1, window.innerHeight)));
+  }
+
   setDeband(on: boolean) {
     this.deband = on;
     this.set("deband", on);
@@ -422,6 +436,8 @@ export class MpvVideo extends EventTarget {
 export const mpvFits = () => desktopAtLeast("0.1.1");
 /** The app can look at the picture and crop it from 0.1.2, so trimming black bars starts there. */
 export const mpvTrims = () => desktopAtLeast("0.1.2");
+/** The app lifts the file's own subtitles above the controls from 0.1.6. */
+export const mpvLiftsSubtitles = () => desktopAtLeast("0.1.6");
 /** The app debands from 0.1.3; an older one would refuse the switch. */
 export const mpvDebands = () => desktopAtLeast("0.1.3");
 /** The app can start mpv before the file's link is known from 0.1.5. */

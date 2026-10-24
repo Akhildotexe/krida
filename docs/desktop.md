@@ -47,6 +47,15 @@ measures both.
 A change to the site reaches the app with the next deploy. A change under `desktop/` needs a release (below), which
 bumps the version itself.
 
+Subtitles drawn by mpv rise with the controls, as the page's own do: while they show, the page sets mpv's
+`sub-margin-y` to clear them (`liftSubtitles`, from 0.1.6), in mpv's 720-line units. A file that has ended and holds
+its last frame may not redraw at once on a Mac; mid-film it does.
+
+Dropped connections and TorBox's 429s: mpv alone retries a few times at once and then ends the film. From 0.1.6 it
+passes ffmpeg's reconnect options (`--stream-lavf-o`), which keep trying with growing waits for about a minute while
+the player shows it's buffering. Checked against a server that drops the first connection and answers 429 five times:
+without them the film ended at 2.7 s; with them it recovered and played on.
+
 Subtitles: the player's menu offers the file's own tracks (TorBox lists them when a stream starts, kept as the
 stream's `subtitles`) above OpenSubtitles. mpv draws a file track, set through `sid` and `sub-delay`; Krida draws
 OpenSubtitles over the picture as on the web. The web can't show file tracks: TorBox's browser stream carries only

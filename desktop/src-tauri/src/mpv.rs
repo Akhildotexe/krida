@@ -50,6 +50,7 @@ const TIME_STEP: Duration = Duration::from_millis(250);
 /// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. panscan,
 /// keepaspect and video-unscaled are the player's Picture menu: crop, stretch and original size. The file's own
 /// video-crop trims black bars built into the film, and mpv drops it when the file ends. deband is the Picture setting.
+/// sub-margin-y lifts the file's own subtitles above the controls while they show.
 const SETTABLE: &[&str] = &[
     "pause",
     "speed",
@@ -63,6 +64,7 @@ const SETTABLE: &[&str] = &[
     "video-unscaled",
     "file-local-options/video-crop",
     "deband",
+    "sub-margin-y",
 ];
 
 static GENERATION: AtomicU32 = AtomicU32::new(0);
@@ -183,6 +185,10 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
             "--demuxer-max-back-bytes=64MiB".into(),
             "--demuxer-readahead-secs=120".into(),
             "--network-timeout=30".into(),
+            // TorBox answers 429 for a while after many reads of one file, and drops a connection now and then. mpv
+            // alone tries a few times at once and then ends the film; ffmpeg's reconnect keeps trying, waiting longer
+            // each time, for about a minute (reconnect_delay_max), while the player shows it's buffering.
+            "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=60,reconnect_on_http_error=[429,5xx]".into(),
         ])
         .collect();
     let player = player::Player::start(app, window, args)?;

@@ -6,7 +6,7 @@ import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { desktopAtLeast, desktopName, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
-import { MpvVideo, mpvDebands, mpvFits, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
+import { MpvVideo, mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -267,6 +267,27 @@ describe("mpv as a <video>", () => {
     ]);
   });
 
+  test("the file's own subtitles rise with the controls, by the page's lift in mpv's 720-line units, and stay up on a new file", async () => {
+    const p = await loaded(0);
+    vi.stubGlobal("window", { innerHeight: 720 });
+    p.video.liftSubtitles(144);
+    vi.stubGlobal("window", { innerHeight: 1440 });
+    p.video.liftSubtitles(144);
+    p.video.liftSubtitles(0);
+    expect(p.calls.slice(-3)).toEqual([
+      ["mpv_set", { name: "sub-margin-y", value: 166 }],
+      ["mpv_set", { name: "sub-margin-y", value: 94 }],
+      ["mpv_set", { name: "sub-margin-y", value: 22 }],
+    ]);
+    p.video.liftSubtitles(144);
+    p.calls.length = 0;
+    await p.video.load("https://cdn.test/film.mkv", { start: 0, aid: 1, title: "Film" });
+    expect(p.calls).toEqual([
+      ["mpv_load", { url: "https://cdn.test/film.mkv", start: 0, paused: true, aid: 1, title: "Film" }],
+      ["mpv_set", { name: "sub-margin-y", value: 94 }],
+    ]);
+  });
+
   test("banding is evened out unless switched off, and a file loaded after that keeps it off", async () => {
     const p = await loaded(0);
     p.video.setDeband(false);
@@ -466,6 +487,14 @@ describe("the app's version", () => {
       return mpvWarms();
     };
     expect([warms("0.1.4"), warms("0.1.5"), warms("0.2.0"), warms(null)]).toEqual([false, true, true, false]);
+  });
+
+  test("lifts the file's own subtitles from 0.1.6, which lets the page set their margin", () => {
+    const lifts = (version: string | null) => {
+      at(version);
+      return mpvLiftsSubtitles();
+    };
+    expect([lifts("0.1.5"), lifts("0.1.6"), lifts("0.2.0"), lifts(null)]).toEqual([false, true, true, false]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {
