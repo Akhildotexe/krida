@@ -121,6 +121,10 @@ node scripts/release.mjs "What changed, one line"
 at their next start. Losing that key means no installed app takes another update: they'd need a new installer by
 hand. The public key in `tauri.conf.json` is its other half.
 
+The key lives on the Mac mini (made there for 0.1.3; the laptop's earlier key was never used), so release from the
+Mac: `release.mjs` cross-builds the Windows installer there with tauri's cargo-xwin runner. Its header lists the
+tools. To release from Windows instead, copy the key to the same path first.
+
 The installer isn't code-signed: Windows SmartScreen asks on a first install by hand (More info, then Run anyway).
 Updates don't ask. It installs per user and needs no admin rights.
 

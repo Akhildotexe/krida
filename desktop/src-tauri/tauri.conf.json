@@ -16,7 +16,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCMTFDOTYxNzgyRENEOTAKUldTUXpTMTRZY2tSQzEwYUxZdk8xNWd0MGROUUEvc2Z6RnVIa2o1NWF1TC85K3dMZFY5M2hZa0oK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgzNDUyMzVFMjgxRTQ5OUMKUldTY1NSNG9YaU5GZ3dLNzFGR3V6Z2N5NHFndytVWHdWTjF1R3ZYVHQwb2ROcXhlRndkM0J2WHAK",
       "endpoints": ["https://github.com/kausthubh-coder/krida-releases/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
