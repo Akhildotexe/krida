@@ -51,6 +51,12 @@ shot("home.png");
 check("Home shows after sign-in", await page.getByRole("navigation").first().isVisible(), page.url());
 check("the page hears the Android bridge", await page.evaluate(() => !!(window as { KridaAndroid?: unknown }).KridaAndroid));
 check("the page doesn't take itself for the desktop app", await page.evaluate(() => !(window as { kridaDesktop?: unknown }).kridaDesktop));
+// The WebView (Chrome 124 on this image) sized a caption in a card's button to its text, so a long title ran into
+// the next card. Every caption must fit its card, and the seeded row has long ones.
+const captions = await page.locator('[aria-label^="Resume "]').evaluateAll((cards) =>
+  cards.map((card) => ({ name: card.getAttribute("aria-label"), card: Math.round(card.getBoundingClientRect().width), caption: Math.round(card.querySelector("p")!.parentElement!.getBoundingClientRect().width) })),
+);
+check("Continue watching titles stay inside their cards", captions.length > 0 && captions.every((c) => c.caption <= c.card), JSON.stringify(captions.filter((c) => c.caption > c.card)));
 
 await page.goto(`${url}/watch/${room}`, { waitUntil: "domcontentloaded" });
 let video = { t: 0, paused: true };

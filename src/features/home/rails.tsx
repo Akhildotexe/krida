@@ -368,7 +368,9 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
             </div>
           )}
         </div>
-        <div className="min-w-0 px-0.5">
+        {/* A full width of its own: older Android WebViews (Chrome 124) size a block in a flex button to its text, so
+            a long title ran into the next card instead of ending in an ellipsis. */}
+        <div className="w-full min-w-0 px-0.5">
           <p className="truncate text-body font-medium" title={m.name}>
             {m.name}
           </p>
