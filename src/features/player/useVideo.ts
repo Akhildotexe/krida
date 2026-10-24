@@ -1,5 +1,5 @@
 // The <video> element: the HLS stream attached to it, its state mirrored into React, and starting it when ready.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { Me } from "../../data/session";
 import { logProblem } from "../../data/log";
@@ -81,7 +81,18 @@ export function useVideoState(
   marksAt: (duration: number) => number[],
 ) {
   const [paused, setPaused] = useState(true);
-  const [time, setTime] = useState(0);
+  const [time, setTimeState] = useState(0);
+  // The time last given to React, so a tick between two marks schedules nothing: an update that turns out the same
+  // still renders the player whenever React can't tell at once.
+  const timeRef = useRef(0);
+  const setTime = useCallback((t: number) => {
+    timeRef.current = t;
+    setTimeState(t);
+  }, []);
+  /** Takes the video's time only where it crosses a mark. */
+  const follow = useCallback((now: number) => {
+    if (stageOf(marksRef.current, timeRef.current) !== stageOf(marksRef.current, now)) setTime(now);
+  }, [setTime]);
   const [duration, setDuration] = useState(initialDuration);
   const [waiting, setWaiting] = useState(true);
   /** The first frames are in: until then a paused video has nothing to play yet. */
@@ -108,10 +119,7 @@ export function useVideoState(
         setEnded(false);
       }),
       on("pause", () => setPaused(true)),
-      on("timeupdate", () => {
-        const now = video.currentTime;
-        setTime((t) => (stageOf(marksRef.current, t) === stageOf(marksRef.current, now) ? t : now));
-      }),
+      on("timeupdate", () => follow(video.currentTime)),
       on("durationchange", () => Number.isFinite(video.duration) && setDuration(video.duration)),
       on("waiting", () => setWaiting(true)),
       on("playing", () => setWaiting(false)),
@@ -135,10 +143,8 @@ export function useVideoState(
   // New marks (the duration known, a skip found) may put the time in another stage.
   const marksKey = marks.join(",");
   useEffect(() => {
-    if (!video) return;
-    const now = video.currentTime;
-    setTime((t) => (stageOf(marksRef.current, t) === stageOf(marksRef.current, now) ? t : now));
-  }, [video, marksKey]);
+    if (video) follow(video.currentTime);
+  }, [video, marksKey, follow]);
 
   useEffect(() => {
     if (video) video.volume = volume;

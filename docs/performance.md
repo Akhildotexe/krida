@@ -44,8 +44,11 @@
   auto-skip watches the video's `timeupdate` itself. The timeline follows the film only while the controls show and
   catches up as they come back. Measured on the Mac mini, production build, headless Chrome, controls hidden,
   subtitles off, 5 interleaved runs: main-thread work 13.0 to 5.7 ms a second (ranges 11.5–13.9 and 3.7–6.3),
-  layouts 4 to 0 a second. The player still renders about once a second for a reason not yet found (no state,
-  prop or context of its own changes); how much of the 5.7 ms that is wasn't measured.
+  layouts 4 to 0 a second. A tick between two marks doesn't even ask React (`follow` in `useVideo.ts` compares with
+  a ref): an update that comes out the same still renders the player whenever React can't skip it at once, which
+  was most of the once-a-second renders left. React's own performance tracks (a Chrome trace of the dev build, the
+  "Scheduler ⚛" track) name the event behind each render; what's left under a playing film is a Convex update and
+  the marks themselves.
 - Buttons revealed on hover blur what's behind them only while shown (`data-card` / `data-hover-reveal` in
   `styles.css`). A `backdrop-filter` is a compositor layer even when transparent; Home had hundreds.
 - Don't read layout (`offsetLeft`, `getBoundingClientRect`) in a layout effect that runs on navigation: the new
