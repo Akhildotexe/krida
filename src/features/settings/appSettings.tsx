@@ -14,7 +14,7 @@ const STATUS: Record<UpdateStatus["state"], (version: string | null | undefined,
   current: () => "Up to date.",
   downloading: (v) => `Downloading ${v ?? "an update"}…`,
   ready: (v, app) => `${v ?? "An update"} is ready. ${app.installHint}`,
-  failed: () => "Couldn't reach the updates. It tries again in a few hours.",
+  failed: (_, app) => (app.check ? "Couldn't reach the updates. Check again, or it tries in a few hours." : "Couldn't reach the updates. It tries again in a few hours."),
   manual: () => "This version can't update itself. Install the new one once, and it keeps itself up to date.",
 };
 
@@ -39,6 +39,9 @@ export function AppSettings() {
           <Button variant="primary" onClick={update.install}>
             {update.installLabel}
           </Button>
+        )}
+        {update.check && (state === "idle" || state === "current" || state === "failed") && (
+          <Button onClick={update.check}>Check for updates</Button>
         )}
         {state === "manual" && manualUrl && (
           <Button variant="primary" onClick={() => window.open(manualUrl, "_blank")}>

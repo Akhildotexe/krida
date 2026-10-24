@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowClockwiseIcon,
   ArrowLeftIcon,
   BooksIcon,
   CornersInIcon,
   CornersOutIcon,
+  DownloadSimpleIcon,
   EyeSlashIcon,
   PopcornIcon,
   GearSixIcon,
@@ -29,6 +31,7 @@ import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
 import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
 import { tick } from "../ui/haptics";
+import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
 const links = [
   { to: "/", id: "home", label: "Home", icon: HouseIcon, end: true },
@@ -315,6 +318,44 @@ function YouAvatar({ size }: { size: number }) {
   );
 }
 
+const UPDATE_HINT: Partial<Record<AppUpdate["status"]["state"], string>> = {
+  checking: "Checking…",
+  downloading: "Downloading…",
+  current: "Up to date",
+  failed: "Couldn't check",
+};
+
+/**
+ * Krida's apps: the version waiting to install, or a look for one now. It stays open while it looks, so you see the
+ * answer. Nothing in a browser, or in an app that can't be asked to look and has nothing waiting.
+ */
+function UpdateItem({ close }: { close: () => void }) {
+  const update = useAppUpdate();
+  if (!update) return null;
+  const { state, version } = update.status;
+  if (state === "ready") {
+    return (
+      <MenuItem
+        icon={<DownloadSimpleIcon />}
+        hint={version ?? undefined}
+        onClick={() => {
+          close();
+          update.install();
+        }}
+      >
+        {update.installLabel}
+      </MenuItem>
+    );
+  }
+  if (!update.check) return null;
+  const busy = state === "checking" || state === "downloading";
+  return (
+    <MenuItem icon={<ArrowClockwiseIcon className={cx(busy && "animate-spin")} />} hint={UPDATE_HINT[state]} disabled={busy} onClick={update.check}>
+      Check for updates
+    </MenuItem>
+  );
+}
+
 function ProfileMenu() {
   const { token, me, signOut } = useSession();
   const update = useUpdateProfile();
@@ -394,10 +435,10 @@ function ProfileMenu() {
               initial={{ opacity: 0, scale: 0.96, y: 6 }}
               animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
               exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
-              className="glass-thick fixed z-50 w-60 origin-bottom rounded-sheet p-1.5"
+              className="glass-thick fixed z-50 w-64 origin-bottom rounded-sheet p-1.5"
               style={{
                 bottom: window.innerHeight - at.top + 18,
-                left: Math.min(window.innerWidth - 16 - 240, Math.max(16, at.left + at.width / 2 - 120)),
+                left: Math.min(window.innerWidth - 16 - 256, Math.max(16, at.left + at.width / 2 - 128)),
               }}
             >
               <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
@@ -427,6 +468,7 @@ function ProfileMenu() {
                   {fullscreen ? "Exit full screen" : "Full screen"}
                 </MenuItem>
               )}
+              <UpdateItem close={() => close(false)} />
               <MenuItem
                 icon={<UserSwitchIcon />}
                 onClick={() => {
@@ -458,12 +500,17 @@ function ProfileMenu() {
 function MenuItem({
   icon,
   shortcut,
+  hint,
   checked,
+  disabled,
   children,
   onClick,
 }: {
   icon: React.ReactNode;
   shortcut?: string;
+  /** A word on where it stands, at the right. */
+  hint?: string;
+  disabled?: boolean;
   /** A setting the item turns on and off; it stays open so you see it change. */
   checked?: boolean;
   children: React.ReactNode;
@@ -473,9 +520,10 @@ function MenuItem({
     <button
       role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={checked}
+      aria-disabled={disabled}
       tabIndex={-1}
-      onClick={onClick}
-      className="flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-body text-fg-muted outline-offset-[-2px] hover:bg-white/8 hover:text-fg focus-visible:bg-white/8 focus-visible:text-fg"
+      onClick={disabled ? undefined : onClick}
+      className="flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-left text-body whitespace-nowrap text-fg-muted outline-offset-[-2px] hover:bg-white/8 hover:text-fg focus-visible:bg-white/8 focus-visible:text-fg"
     >
       <span className="text-[18px]">{icon}</span>
       {children}
@@ -484,6 +532,7 @@ function MenuItem({
           <Kbd>{shortcut}</Kbd>
         </span>
       )}
+      {hint && <span className="ml-auto text-caption text-fg-faint tabular-nums">{hint}</span>}
       {checked !== undefined && (
         <span aria-hidden className={cx("relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
           <span

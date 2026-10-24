@@ -17,6 +17,7 @@
     "allow-mpv-stop",
     "allow-mpv-frame-light",
     "allow-update-status",
+    "allow-update-check",
     "allow-update-restart"
   ]
 }

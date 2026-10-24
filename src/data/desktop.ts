@@ -47,9 +47,17 @@ export type UpdateStatus = { state: UpdateState; version?: string | null };
 /** The public repo the app's installers are released to; the code's repo is private. */
 export const RELEASES_PAGE = "https://github.com/kausthubh-coder/krida-releases/releases/latest";
 const UPDATES_FROM = "0.1.3";
+/** The first version that looks for an update when asked (`update_check`). */
+const CHECKS_FROM = "0.1.7";
 
-/** The app's updates as they change, and the restart that installs one; null in a browser. */
-export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promise<void> } | null {
+/** Looks for an update now; where it gets to arrives as `update` events. */
+const checkNow = () => void desktopApp()?.core.invoke("update_check").catch(() => {});
+
+/**
+ * The app's updates as they change, the restart that installs one, and a look for one now (null in an app too old to
+ * be asked); null in a browser.
+ */
+export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promise<void>; check: (() => void) | null } | null {
   const app = desktopApp();
   const updates = !!app && desktopAtLeast(UPDATES_FROM);
   const [status, setStatus] = useState<UpdateStatus>({ state: updates ? "idle" : "manual" });
@@ -72,5 +80,5 @@ export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promi
     () => app?.core.invoke("update_restart").catch(() => void toast.error("Couldn't install the update. It installs when you close Krida.")) ?? Promise.resolve(),
     [app],
   );
-  return app ? { status, restart } : null;
+  return app ? { status, restart, check: desktopAtLeast(CHECKS_FROM) ? checkNow : null } : null;
 }

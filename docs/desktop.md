@@ -38,7 +38,8 @@ measures both.
   private, so the app couldn't read its releases). It downloads it in the background and checks it against the
   public key in `tauri.conf.json`. Then it installs when that can't stop a film: at once if it was found as the app
   opened, before anything played, or when the site's Restart is pressed (a toast outside the player, and Settings),
-  or as the app closes, without opening it again. Windows gets the installer; a Mac a new `Krida.app`, after which
+  or as the app closes, without opening it again. From 0.1.7, Check for updates (Settings and the profile menu) looks
+  at once (`update_check`); a version it finds waits for Restart. Windows gets the installer; a Mac a new `Krida.app`, after which
   the app opens itself again. The site hears where it stands through `update_status` and the `update` event
   (`useDesktopUpdate` in `src/data/desktop.ts`, shared with Android's in `src/ui/appUpdate.ts`). An app older than
   0.1.3 can't update itself, so the site offers its users the releases page, once. After an update, the site shows

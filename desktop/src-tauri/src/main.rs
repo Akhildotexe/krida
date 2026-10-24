@@ -93,6 +93,7 @@ fn main() {
             mpv::mpv_stop,
             mpv::mpv_frame_light,
             update::update_status,
+            update::update_check,
             update::update_restart
         ])
         .on_window_event(|window, event| {

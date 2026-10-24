@@ -11,6 +11,7 @@ fn main() {
             "mpv_stop",
             "mpv_frame_light",
             "update_status",
+            "update_check",
             "update_restart",
         ]),
     ))

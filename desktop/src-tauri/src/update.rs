@@ -1,8 +1,9 @@
 // Krida for Windows and for Mac keep themselves up to date. It looks for a newer version as it opens and every 6 hours after, in the
 // public krida-releases repo (the code's own repo is private, so the app couldn't read its releases), downloads it in
 // the background, and installs it when that can't stop a film: at once if it turned up as the app opened, before
-// anything played; otherwise when the site's Restart asks, or as the app closes. Windows gets the installer, a Mac a new
-// Krida.app. Each is signed with the key in ~/.krida, and the app refuses one that isn't.
+// anything played; otherwise when the site's Restart asks, or as the app closes. The site's Check for updates looks at
+// once (from 0.1.7). Windows gets the installer, a Mac a new Krida.app. Each is signed with the key in ~/.krida, and
+// the app refuses one that isn't.
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -131,6 +132,16 @@ pub fn update_status(updates: State<Updates>) -> Status {
     let inner = updates.0.lock().unwrap();
     let idle = Status { state: if enabled() { "idle" } else { "off" }, version: None };
     inner.status.clone().unwrap_or(idle)
+}
+
+/// Looks now, when the site's Check for updates asks. Where it gets to arrives as `update` events; a version found
+/// waits for Restart, as one found mid-session does.
+#[tauri::command]
+pub fn update_check(app: AppHandle) {
+    if !enabled() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move { look(&app, false).await });
 }
 
 /// Installs the waiting version and opens Krida again on it. The app closes, mpv with it.

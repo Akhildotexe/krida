@@ -14,6 +14,8 @@ export type AppUpdate = {
   /** What's new in this version, from its release (scripts/release.ts); empty in versions from before. */
   notes: string;
   status: UpdateStatus;
+  /** Looks for a new version now. Null where the app can't be asked: Android, and desktop apps before 0.1.7. */
+  check: (() => void) | null;
   /** Installs the version that has downloaded. */
   install: () => void;
   /** Its button in Settings, and in a toast. */
@@ -56,6 +58,7 @@ function useAndroidUpdate(): AppUpdate | null {
     version: android.version?.() ?? "",
     notes: android.notes?.() ?? "",
     status,
+    check: null,
     install: installAndroid,
     installLabel: "Install update",
     installShort: "Install",
@@ -73,6 +76,7 @@ export function useAppUpdate(): AppUpdate | null {
     version: window.kridaDesktop?.version ?? "",
     notes: window.kridaDesktop?.notes ?? "",
     status: desktop.status,
+    check: desktop.check,
     install: desktop.restart,
     installLabel: "Restart to update",
     installShort: "Restart",
