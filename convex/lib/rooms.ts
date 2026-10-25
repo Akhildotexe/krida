@@ -280,6 +280,8 @@ export async function startJob(
     step: "Finding sources…",
     stepNote: undefined,
     error: undefined,
+    errorDetail: undefined,
+    sourceFallback: undefined,
     jobId,
     requestedBy: args.by,
     autoStreak: args.autoStreak ?? 0,

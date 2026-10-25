@@ -49,6 +49,16 @@ describe("mismatchOf", () => {
 describe("rankSources", () => {
   const ctx = { type: "series" as const, season: 1, episode: 2 };
 
+  test("the same file from MediaFusion and Comet keeps both provider links", () => {
+    const items = [
+      listing("Dorothy 2026 2160p ÑF WEB DL DDP5.1 MULTi DV HDR H265-XDMovies", { size: 18_459_921_278, addon: "MediaFusion" }),
+      listing("Dorothy 2026 2160p NF WEB DL DDP5.1 MULTi DV HDR H265-XDMovies.mkv", { size: 18_459_921_278, addon: "Comet" }),
+      listing("Dorothy 2026 2160p NF WEB DL DDP5.1 MULTi DV HDR H265-XDMovies.mkv", { size: 19_000_000_000 }),
+    ];
+    const { options } = rankSources(items, { type: "movie" });
+    expect(options.map(o => o.indices)).toEqual([[0, 1], [2]]);
+  });
+
   test("a merged file plays its cached copy and keeps the others as fallbacks", () => {
     const items = [
       listing("Show.S01E02.1080p.mkv", { cached: false, addon: "First" }),

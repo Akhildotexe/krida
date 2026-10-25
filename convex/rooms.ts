@@ -3,7 +3,7 @@ import { internalQuery, query } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
-import { mediaValidator, screenValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
+import { mediaValidator, screenValidator, sourceFallbackValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
 import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
@@ -102,6 +102,8 @@ export const get = query({
       step: room.step,
       stepNote: room.stepNote,
       error: room.error,
+      errorDetail: room.errorDetail,
+      sourceFallback: room.sourceFallback,
       source: room.source,
       sourceIndex: room.sourceIndex,
       sourceKey: stream?.sourceKey,
@@ -861,6 +863,8 @@ export const setReady = internalMutation({
       step: undefined,
       stepNote: undefined,
       error: undefined,
+      errorDetail: undefined,
+      sourceFallback: undefined,
       streamId,
       sourceIndex,
       source,
@@ -879,11 +883,11 @@ export const setReady = internalMutation({
 });
 
 export const setError = internalMutation({
-  args: { roomId: v.id("rooms"), jobId: v.number(), error: v.string() },
-  handler: async (ctx, { roomId, jobId, error }) => {
+  args: { roomId: v.id("rooms"), jobId: v.number(), error: v.string(), detail: v.optional(v.string()), fallback: v.optional(sourceFallbackValidator) },
+  handler: async (ctx, { roomId, jobId, error, detail, fallback }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return;
-    await ctx.db.patch(roomId, { status: "error", step: undefined, stepNote: undefined, error });
+    await ctx.db.patch(roomId, { status: "error", step: undefined, stepNote: undefined, error, errorDetail: detail, sourceFallback: fallback });
   },
 });
 

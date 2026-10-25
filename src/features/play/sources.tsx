@@ -65,7 +65,7 @@ export function SourcesSheet({
   };
 
   useEffect(() => {
-    if (key && state.key !== key) load();
+    if (key) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

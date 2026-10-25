@@ -53,6 +53,8 @@ export function Player({
   onExit,
   onSources,
   onOpenParty,
+  audioLanguage,
+  onAudioLanguage,
 }: {
   room: RoomData;
   online: Member[];
@@ -69,6 +71,8 @@ export function Player({
   onExit: () => void;
   onSources: () => void;
   onOpenParty: () => void;
+  audioLanguage?: string;
+  onAudioLanguage: (language: string | undefined) => void;
 }) {
   const { token, me } = useAuthed();
   const stream = room.stream!;
@@ -90,11 +94,11 @@ export function Player({
   const isSeries = m.type === "series";
   const nextUp = upNext.kind === "next" || upNext.kind === "episode" ? upNext : undefined;
 
-  // ----- audio track: the profile's language when the file has it
+  // The room keeps the selected language while a source switch unmounts this player.
   const preferredAudio = useMemo(() => {
-    const i = stream.audios.findIndex((a) => a.language === me.prefs.audioLang);
+    const i = stream.audios.findIndex((a) => a.language === (audioLanguage ?? me.prefs.audioLang));
     return i === -1 ? 0 : i;
-  }, [stream.audios, me.prefs.audioLang]);
+  }, [stream.audios, audioLanguage, me.prefs.audioLang]);
   const [audio, setAudio] = useState(preferredAudio);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
   // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
@@ -576,7 +580,10 @@ export function Player({
         episodesOpen={episodesOpen}
         partyButton={partyButton}
         audio={audio}
-        setAudio={setAudio}
+        setAudio={(index) => {
+          setAudio(index);
+          onAudioLanguage(stream.audios[index]?.language);
+        }}
         subtitles={subtitles}
         automatic={automatic}
         togglePlay={togglePlay}

@@ -34,6 +34,9 @@ export class SourceError extends Error {
  */
 export class NoList extends SourceError {}
 
+/** A link its host says is gone (404 or 410). Play skips it until the title's list is fetched again. */
+export class UnavailableSource extends SourceError {}
+
 // ---------- AIOStreams ----------
 
 let cachedEncryptedPassword: string | undefined;
@@ -63,6 +66,7 @@ export type RawSource = {
   description: string;
   filename?: string;
   size?: number;
+  unavailable?: boolean;
 };
 
 const busy = () => new NoList("AIOStreams is busy right now. Try again in a minute.");
@@ -209,6 +213,7 @@ async function findTorrent(
     });
     const location = res.headers.get("location");
     if (!location) {
+      if (res.status === 404 || res.status === 410) throw new UnavailableSource(`${parsed.hostname} answered ${res.status}`, "brokenLink");
       if (res.status >= 400) throw new SourceError(`The source answered ${res.status}`, "brokenLink");
       break;
     }

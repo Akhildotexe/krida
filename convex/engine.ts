@@ -3,10 +3,11 @@ import { internalAction, internalQuery, type ActionCtx } from "./_generated/serv
 import { internalMutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, type FailKind, type RawSource } from "./lib/providers";
+import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, UnavailableSource, type FailKind, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
-import { contextFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
-import { loadSources } from "./sources";
+import { contextFor, languageFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
+import { sha256 } from "./lib/auth";
+import { listKey, loadSources } from "./sources";
 import { introValidator, mediaValidator, screenValidator, sourceSummaryValidator, subtitleTrackValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
@@ -58,24 +59,35 @@ export function whyNoneStarted(errors: unknown[]) {
 /** Reports a step, with a note on why it's taking a while; throws Superseded if nobody wants this anymore. */
 type Step = (text: string, note?: string) => Promise<void>;
 
-/** The same ranking the source sheet shows: Krida's pick first, then the next best distinct files, then other
- * copies of those files. Files that look like another episode are only tried when nothing else is left. */
-function autoCandidates(items: RawSource[], ctx: RankContext) {
-  const { best, pick } = rankSources(items, ctx);
-  const good = [pick, ...best.filter((o) => o !== pick && !o.mismatch)].filter((o) => !!o);
-  const odd = best.filter((o) => o.mismatch);
-  return [...good.map((o) => o.index), ...good.flatMap((o) => o.indices.slice(1)), ...odd.flatMap((o) => o.indices)]
-    .slice(0, AUTO_TRIES);
+/** Try other providers for the same file first, then matching quality. A downgrade needs a person's choice.
+ * Files that look like another episode are only tried when nothing else is listed. */
+function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice) {
+  const { options, best, pick } = rankSources(items, ctx);
+  const at = choice.key === undefined ? choice.index : items.findIndex(item => sourceKey(item) === choice.key);
+  if (at === -1) throw new SourceError("That source isn’t listed anymore. Pick another one.");
+  const selected = at === undefined ? pick : options.find(o => o.indices.includes(at));
+  const language = languageFor(ctx.audioLang);
+  const compatible = best.filter(o => !o.mismatch && (!language || !selected?.languages.includes(language) || o.languages.includes(language)));
+  const sameQuality = compatible.filter(o => o !== selected && o.resolution === selected?.resolution);
+  const copies = selected ? [at ?? selected.index, ...selected.indices.filter(i => i !== (at ?? selected.index))] : [];
+  const indices = choice.key === undefined && choice.index !== undefined
+    ? [choice.index]
+    : [...copies, ...sameQuality.flatMap(o => o.indices), ...(selected ? [] : best.flatMap(o => o.indices))];
+  const lower = compatible.find(o => o.resolution && Number.parseInt(o.resolution) < Number.parseInt(selected?.resolution ?? ""));
+  return {
+    indices: indices.filter(i => !items[i]?.unavailable).slice(0, AUTO_TRIES),
+    fallback: lower ? { index: lower.index, key: lower.key, resolution: lower.resolution! } : undefined,
+  };
 }
 
-/** The file someone picked, then other copies of it. A key that is no longer listed fails rather than playing
- * whatever has moved into its old position. */
-function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice) {
-  if (choice.key === undefined) return choice.index !== undefined ? [choice.index] : autoCandidates(items, ctx);
-  const at = items.findIndex((item) => sourceKey(item) === choice.key);
-  if (at === -1) throw new SourceError("That source isn’t listed anymore. Pick another one.");
-  const copies = rankSources(items, ctx).options.find((o) => o.indices.includes(at))?.indices ?? [];
-  return [at, ...copies.filter((i) => i !== at)].slice(0, AUTO_TRIES);
+class PlaybackUnavailable extends SourceError {
+  readonly detail: string;
+  readonly fallback: ReturnType<typeof chosenCandidates>["fallback"];
+  constructor(message: string, detail: string, fallback: ReturnType<typeof chosenCandidates>["fallback"]) {
+    super(message);
+    this.detail = detail.replace(/https?:\/\/\S+/g, "<provider link>").slice(0, 500);
+    this.fallback = fallback;
+  }
 }
 
 /** The language settings of whoever asked, and the screen it's for; they change Krida's pick. */
@@ -129,7 +141,7 @@ async function buildStream(
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
   const ranking = rankContext(media, viewer);
-  const candidates = chosenCandidates(items, ranking, choice);
+  const { indices: candidates, fallback } = chosenCandidates(items, ranking, choice);
 
   const errors: unknown[] = [];
   let note = olderFrom === undefined ? undefined : "AIOStreams isn’t answering, so Krida is using the sources it found earlier.";
@@ -149,7 +161,7 @@ async function buildStream(
       });
       const resolvedMs = Date.now() - t0;
       if (resolvedMs > SLOW_LOG_MS) await slow(slowest.host, slowest.ms);
-      await step("Starting stream…");
+      await step("Starting stream…", note);
       const { chapterIntro, ...stream } = await createStream(torrentId, fileId);
       const segments = await segmentsLookup;
       const intro = segments.intro ?? chapterIntro;
@@ -178,12 +190,22 @@ async function buildStream(
     } catch (error) {
       if (error instanceof Superseded) throw error;
       errors.push(error);
+      if (error instanceof UnavailableSource)
+        await ctx.runMutation(internal.sources.markUnavailable, { key: listKey(media.type, media.videoId), linkHash: await sha256(item.url) });
       if (error instanceof SlowSource) await slow(error.host, error.ms);
-      note = error instanceof SlowSource ? "That copy was slow. Trying another." : "That copy didn’t work. Trying another.";
+      note =
+        error instanceof SlowSource ? "That copy was slow. Trying another."
+        : error instanceof UnavailableSource ? "This source is unavailable. Trying another copy…"
+        : "That copy didn’t work. Trying another.";
       console.warn(`source ${i} failed after ${Date.now() - t0}ms`, error instanceof Error ? error.message : error);
     }
   }
-  throw new SourceError(errors.length ? whyNoneStarted(errors) : "No source worked.");
+  const last = errors.at(-1);
+  throw new PlaybackUnavailable(
+    errors.length ? whyNoneStarted(errors) : "No source worked.",
+    last instanceof Error ? last.message : "No available source links remain in this list.",
+    fallback,
+  );
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -293,7 +315,11 @@ export const prepare = internalAction({
         error instanceof SourceError
           ? error.message
           : "Something went wrong starting this stream. Try another source.";
-      await ctx.runMutation(internal.rooms.setError, { roomId, jobId, error: message });
+      await ctx.runMutation(internal.rooms.setError, {
+        roomId, jobId, error: message,
+        detail: error instanceof PlaybackUnavailable ? error.detail : undefined,
+        fallback: error instanceof PlaybackUnavailable ? error.fallback : undefined,
+      });
       await ctx.runMutation(internal.logs.playFailed, { videoId: media.videoId, message });
     }
   },

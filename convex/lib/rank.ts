@@ -45,6 +45,7 @@ export type SourceOption = Omit<SourceInfo, "path"> & {
   /** Dolby Vision without an HDR10 base: colors can come out wrong after conversion. */
   dvOnly: boolean;
   score: number;
+  unavailable?: boolean;
 };
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -54,7 +55,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 export const languageFor = (code?: string) => (code ? LANGUAGE_NAMES[code] : undefined);
 
-type Listing = { name: string; description: string; filename?: string; size?: number };
+type Listing = { name: string; description: string; filename?: string; size?: number; unavailable?: boolean };
 
 /** A short id for one listing that survives the addon reordering its list: the file and its size, or the addon's
  * text when no file is named. Built from display fields only; the playback URL carries account credentials. */
@@ -214,7 +215,9 @@ export function rankSources(items: Listing[], ctx: RankContext) {
 
   items.forEach((item, index) => {
     const { path: _path, ...info } = parseSource(item.name, item.description, item.filename, item.size);
-    const key = (info.filename ?? `#${index}`).toLowerCase();
+    // Providers omit extensions and change separators or accents in the same file's name.
+    const key = info.filename ? info.filename.normalize("NFKD").replace(/\p{M}/gu, "")
+      .replace(/\.(mkv|mp4|avi|m4v)$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "") : `#${index}`;
     const listing = sourceKey(item);
     const found = info.indexer && info.indexer !== info.addon ? `${info.addon} (${info.indexer})` : info.addon;
     const same = byFile
@@ -226,12 +229,13 @@ export function rankSources(items: Listing[], ctx: RankContext) {
       );
     if (same) {
       // Play a cached copy when there is one; the other copies are fallbacks.
-      if (info.cached && !same.cached) {
+      if (!item.unavailable && (same.unavailable || (info.cached && !same.cached))) {
         same.indices.unshift(index);
         same.keys.unshift(listing);
         same.index = index;
         same.key = listing;
-        same.cached = true;
+        same.cached = info.cached;
+        same.unavailable = undefined;
       } else {
         same.indices.push(index);
         same.keys.push(listing);
@@ -256,6 +260,7 @@ export function rankSources(items: Listing[], ctx: RankContext) {
       speed: speedOf(info, ctx.screen),
       mismatch: mismatchOf(info.filename, ctx),
       dvOnly: info.hdr.includes("DV") && info.hdr.length === 1,
+      ...(item.unavailable ? { unavailable: true } : {}),
     };
     options.push(option);
     byFile.set(key, [...(byFile.get(key) ?? []), option]);
@@ -265,7 +270,7 @@ export function rankSources(items: Listing[], ctx: RankContext) {
     ...o,
     score: scoreOf(o, position, options.length, ctx),
   }));
-  const best = [...ranked].sort((a, b) => b.score - a.score);
+  const best = ranked.filter(o => !o.unavailable).sort((a, b) => b.score - a.score);
   const pick =
     best.find((o) => o.speed === "smooth" && !o.mismatch && !o.upscale && o.cached) ?? best.find((o) => !o.mismatch);
   return { options: ranked, best, pick };

@@ -63,6 +63,52 @@ const streamFor = (rankedFor?: string) => ({
 });
 
 describe("a picked source", () => {
+  test("a failed 4K copy offers 1080p without silently downgrading", async () => {
+    const fourK = { ...item(0), name: "⚡Addon 2160p", filename: "Example.S01E02.2160p.mkv" };
+    const hd = item(1);
+    const { t, roomId } = await fixture("eng", [fourK, hd]);
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      fetched.push(String(input));
+      return new Response(null, { status: 404 });
+    });
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 0, key: sourceKey(fourK), startAt: 0 });
+    expect(tried()).toEqual([0]);
+    expect(await room(t, roomId)).toMatchObject({
+      status: "error",
+      error: "That copy had a broken link.",
+      errorDetail: "addon.invalid answered 404",
+      sourceFallback: { index: 1, key: sourceKey(hd), resolution: "1080p" },
+    });
+  });
+
+  test("a 404 retries the same file through another provider and keeps the position", async () => {
+    const first = { ...item(0), filename: "Example S01E02 1080p WEB DL", size: 2e9 };
+    const second = { ...item(1), filename: "Example.S01E02.1080p.WEB-DL.mkv", size: 2e9 };
+    const { t, roomId } = await fixture("eng", [first, second]);
+    await t.run(async ctx => { await ctx.db.patch(roomId, { playback: { playing: false, position: 72, anchorAt: Date.now(), seq: 1 } }); });
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url === first.url) return new Response(null, { status: 404 });
+      if (url === second.url) return new Response(null, { status: 302, headers: { location: "https://api.torbox.app/v1/api/torrents/requestdl?torrent_id=9&file_id=3" } });
+      if (url.includes("/stream/createstream")) return Response.json({ success: true, data: { presigned_token: "fresh", domain: "https://cdn.invalid", metadata: {} } });
+      return new Response(null, { status: 404 });
+    });
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 0, key: sourceKey(first), startAt: 72 });
+    const after = await room(t, roomId);
+    expect(after?.status).toBe("ready");
+    expect(after?.playback.position).toBe(72);
+    const stream = await t.run(async ctx => await ctx.db.query("streams").unique());
+    expect([stream?.torrentId, stream?.fileId, stream?.sourceIndex]).toEqual([9, 3, 1]);
+    // The next request skips only the broken provider.
+    await t.run(async ctx => { await ctx.db.patch(roomId, { jobId: 2, status: "preparing" }); });
+    fetched.length = 0;
+    await t.action(internal.engine.prepare, { roomId, jobId: 2, index: 0, key: sourceKey(first), startAt: 72 });
+    expect(tried()).toEqual([1]);
+    expect((await room(t, roomId))?.status).toBe("ready");
+  });
+
   test("is found by its key after the list comes back in another order", async () => {
     const { t, roomId } = await fixture("eng", [item(1), item(0)]);
     await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 0, key: sourceKey(item(0)), startAt: 0 });
@@ -102,6 +148,13 @@ describe("prepared streams", () => {
     await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
     expect(tried()).toEqual([0, 1]);
     expect((await room(t, roomId))?.status).toBe("error");
+  });
+
+  test("files that look like another episode are still tried when nothing else is listed", async () => {
+    const other = (n: number) => ({ ...item(n), filename: `Example.S01E05.Copy${n}.1080p.mkv` });
+    const { t, roomId } = await fixture("eng", [other(0), other(1)]);
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    expect(tried()).toEqual([0, 1]);
   });
 });
 
@@ -332,6 +385,25 @@ describe("source lists", () => {
     });
     return token;
   };
+
+  test("a 404 is unavailable in the picker until its list is refreshed", async () => {
+    const { t, roomId } = await fixture();
+    const token = await signedIn(t);
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      fetched.push(String(input));
+      return new Response(null, { status: 404 });
+    });
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 0, startAt: 0 });
+    const request = { token, type: "series" as const, videoId };
+    const failed = await t.action(api.sources.listRanked, request);
+    expect(failed.pick).toBe(1);
+    expect(failed.options.map(o => [o.index, o.unavailable === true])).toEqual([[0, true], [1, false]]);
+    stubAio();
+    const refreshed = await t.action(api.sources.listRanked, { ...request, refresh: true });
+    expect(refreshed.pick).toBe(0);
+    expect(refreshed.options.map(o => [o.index, o.unavailable === true])).toEqual([[0, false]]);
+    expect(JSON.stringify(refreshed)).not.toContain("https://addon.invalid");
+  });
 
   test("are fetched once when a prefetch and a Play ask at the same time", async () => {
     stubAio();

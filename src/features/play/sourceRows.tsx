@@ -243,8 +243,9 @@ export function SourceRow({
       <div className={cx("flex rounded-card", current ? "lens" : "hover:bg-white/6")}>
         <button
           onClick={onPick}
+          disabled={o.unavailable}
           aria-current={current || undefined}
-          className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left narrow:pr-2")}
+          className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left disabled:opacity-50 narrow:pr-2")}
         >
           <span className="flex min-w-0 flex-col">
             <span className={cx("text-body font-semibold", o.resolution === "2160p" ? "text-fg" : "text-fg-muted")}>
@@ -261,7 +262,9 @@ export function SourceRow({
             <span className="truncate text-body text-fg" title={o.languages.join(", ")}>
               {audio ?? <span className="text-fg-faint">Audio not listed</span>}
             </span>
-            {o.mismatch ? (
+            {o.unavailable ? (
+              <span className="truncate text-caption text-fg-muted">Unavailable right now</span>
+            ) : o.mismatch ? (
               <span className="truncate text-caption font-medium text-danger">{mismatchLabel(o.mismatch)}</span>
             ) : (
               <span className="flex min-w-0 items-center gap-1 text-caption text-fg-faint" title={o.subtitles.join(", ")}>
@@ -387,7 +390,7 @@ function SourceDetails({
           </div>
         ))}
       </dl>
-      {!current && (
+      {!current && !o.unavailable && (
         <Button icon={<PlayIcon weight="fill" />} onClick={onPick} className="self-start">
           Play this source
         </Button>

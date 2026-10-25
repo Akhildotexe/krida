@@ -3,7 +3,7 @@ import { action, internalAction, internalQuery, type ActionCtx, type MutationCtx
 import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireProfile } from "./lib/auth";
+import { requireProfile, sha256 } from "./lib/auth";
 import { fetchSources, NoList, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
@@ -39,13 +39,13 @@ const fetching = (status: Status, now: number) => !!status?.fetchingSince && now
  */
 export const claimList = internalMutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }): Promise<{ file: Id<"_storage"> } | { items: RawSource[] } | { wait: true } | { claimedAt: number }> => {
+  handler: async (ctx, { key }): Promise<{ file: Id<"_storage">; failedLinks?: string[] } | { items: RawSource[]; failedLinks?: string[] } | { wait: true } | { claimedAt: number }> => {
     const now = Date.now();
     const status = await statusOf(ctx, key);
     if (fresh(status, now)) {
       const list = await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", key)).first();
-      if (list?.file) return { file: list.file };
-      if (list?.items) return { items: list.items };
+      if (list?.file) return { file: list.file, failedLinks: status?.failedLinks };
+      if (list?.items) return { items: list.items, failedLinks: status?.failedLinks };
     }
     if (fetching(status, now)) return { wait: true };
     if (status) await ctx.db.patch(status._id, { fetchingSince: now });
@@ -53,6 +53,22 @@ export const claimList = internalMutation({
     return { claimedAt: now };
   },
 });
+
+export const markUnavailable = internalMutation({
+  args: { key: v.string(), linkHash: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { key, linkHash }) => {
+    const status = await statusOf(ctx, key);
+    if (status && !(status.failedLinks ?? []).includes(linkHash))
+      await ctx.db.patch(status._id, { failedLinks: [...(status.failedLinks ?? []), linkHash].slice(-150) });
+    return null;
+  },
+});
+
+async function withFailures(items: RawSource[], failedLinks: string[] = []) {
+  if (!failedLinks.length) return items;
+  return await Promise.all(items.map(async item => failedLinks.includes(await sha256(item.url)) ? { ...item, unavailable: true } : item));
+}
 
 /** A failed fetch lets go, so whoever is waiting tries for themselves rather than waiting it out. */
 export const releaseList = internalMutation({
@@ -81,7 +97,7 @@ export const putList = internalMutation({
     const now = Date.now();
     await ctx.db.insert("sourceLists", { key, file, fetchedAt: now });
     const status = await statusOf(ctx, key);
-    if (status) await ctx.db.patch(status._id, { fetchedAt: now, fetchingSince: undefined });
+    if (status) await ctx.db.patch(status._id, { fetchedAt: now, fetchingSince: undefined, failedLinks: undefined });
     else await ctx.db.insert("sourceFetches", { key, fetchedAt: now });
   },
 });
@@ -129,10 +145,10 @@ export async function loadSources(
   let gone = 0;
   while (!force) {
     const claim = await ctx.runMutation(internal.sources.claimList, { key });
-    if ("items" in claim) return { items: claim.items };
+    if ("items" in claim) return { items: await withFailures(claim.items, claim.failedLinks) };
     if ("file" in claim) {
       const blob = await ctx.storage.get(claim.file);
-      if (blob) return { items: JSON.parse(await blob.text()) as RawSource[] };
+      if (blob) return { items: await withFailures(JSON.parse(await blob.text()) as RawSource[], claim.failedLinks) };
       // Replaced a moment ago: ask again, which finds the new one (or, past a few tries, fetch it ourselves).
       if (++gone >= 3) break;
       continue;

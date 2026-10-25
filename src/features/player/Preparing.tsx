@@ -17,12 +17,16 @@ export function Preparing({
   pickedBy,
   onRetry,
   onSources,
+  onFallback,
+  refreshing,
 }: {
   room: RoomData;
   topBar: ReactNode;
   pickedBy?: string;
   onRetry: () => void;
   onSources: () => void;
+  onFallback: () => void;
+  refreshing: boolean;
 }) {
   const current = STEPS.indexOf(room.step ?? "");
   // The step that has lasted past SLOW_STEP_MS, so the next step starts its wait from nothing.
@@ -66,13 +70,23 @@ export function Preparing({
               {room.error && <p className="text-body text-pretty text-fg-muted">{room.error}</p>}
             </div>
             <div className="flex flex-wrap justify-center gap-3">
-              <Button variant="primary" icon={<ArrowClockwiseIcon weight="bold" />} onClick={onRetry}>
-                Try again
-              </Button>
+              {room.sourceFallback ? (
+                <Button variant="primary" onClick={onFallback}>Play in {room.sourceFallback.resolution}</Button>
+              ) : (
+                <Button variant="primary" icon={<ArrowClockwiseIcon weight="bold" />} loading={refreshing} onClick={onRetry}>
+                  Refresh sources
+                </Button>
+              )}
               <Button icon={<FilmStripIcon />} onClick={onSources}>
                 Choose another source
               </Button>
             </div>
+            {room.errorDetail && (
+              <details className="max-w-full text-caption text-fg-muted">
+                <summary className="cursor-pointer rounded-control px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2">Technical details</summary>
+                <p className="mt-2 break-words">{room.errorDetail}</p>
+              </details>
+            )}
           </div>
         ) : (
           <div className="flex flex-col items-center gap-5">

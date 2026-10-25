@@ -166,6 +166,8 @@ export const sourceSummaryValidator = v.object({
   filename: v.optional(v.string()),
 });
 
+export const sourceFallbackValidator = v.object({ index: v.number(), key: v.string(), resolution: v.string() });
+
 export default defineSchema({
   profiles: defineTable({
     name: v.string(),
@@ -476,6 +478,8 @@ export default defineSchema({
     key: v.string(),
     fetchedAt: v.optional(v.number()),
     fetchingSince: v.optional(v.number()),
+    // Hashes identify failed provider links without storing credentials. A refreshed list clears them.
+    failedLinks: v.optional(v.array(v.string())),
   }).index("by_key", ["key"]),
 
   streams: defineTable({
@@ -556,6 +560,8 @@ export default defineSchema({
     // Why the step is taking a while: "That copy was slow. Trying another."
     stepNote: v.optional(v.string()),
     error: v.optional(v.string()),
+    errorDetail: v.optional(v.string()),
+    sourceFallback: v.optional(sourceFallbackValidator),
     streamId: v.optional(v.id("streams")),
     source: v.optional(sourceSummaryValidator),
     sourceIndex: v.optional(v.number()),

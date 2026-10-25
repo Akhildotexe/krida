@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
+import { toast } from "sonner";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence } from "motion/react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
@@ -100,6 +101,9 @@ function Room({ room }: { room: RoomData }) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const chooseSource = useMutation(api.rooms.chooseSource);
   const retry = useMutation(api.rooms.retry);
+  const listSources = useAction(api.sources.listRanked);
+  const [refreshing, setRefreshing] = useState(false);
+  const [audioLanguage, setAudioLanguage] = useState<string | undefined>(me.prefs.audioLang);
   const heartbeat = useMutation(api.rooms.heartbeat);
 
   useReleaseOrientation();
@@ -141,6 +145,17 @@ function Room({ room }: { room: RoomData }) {
   }, [playing, heartbeat, token, room._id]);
 
   const media = room.media!;
+  const refreshSources = async () => {
+    setRefreshing(true);
+    try {
+      await listSources({ token, type: media.type, videoId: media.videoId, refresh: true, screen: currentScreen() });
+      await retry({ token, roomId: room._id });
+    } catch (error) {
+      toast.error(errorMessage(error, "Couldn't refresh sources. Try again."));
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const { upNext, stoppedNext } = useUpNext(room);
   const exit = () => (canGoBack() ? navigate(-1) : navigate("/"));
   const pickedBy =
@@ -183,12 +198,18 @@ function Room({ room }: { room: RoomData }) {
           onExit={exit}
           onSources={() => setSourcesOpen(true)}
           onOpenParty={() => setPanel("party")}
+          audioLanguage={audioLanguage}
+          onAudioLanguage={setAudioLanguage}
         />
       ) : (
         <Preparing
           room={room}
           pickedBy={pickedBy}
-          onRetry={() => void retry({ token, roomId: room._id })}
+          onRetry={() => void refreshSources()}
+          refreshing={refreshing}
+          onFallback={() => {
+            if (room.sourceFallback) void chooseSource({ token, roomId: room._id, index: room.sourceFallback.index, key: room.sourceFallback.key });
+          }}
           onSources={() => setSourcesOpen(true)}
           topBar={
             <div className="flex items-center gap-3 p-4 stage:p-6">
@@ -211,8 +232,8 @@ function Room({ room }: { room: RoomData }) {
 
       <SourcesSheet
         media={sourcesOpen ? (media as Media) : null}
-        currentIndex={room.sourceIndex}
-        currentKey={room.sourceKey}
+        currentIndex={playing ? room.sourceIndex : undefined}
+        currentKey={playing ? room.sourceKey : undefined}
         onClose={() => setSourcesOpen(false)}
         onPick={(index, key) => {
           setSourcesOpen(false);
