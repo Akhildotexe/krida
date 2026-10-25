@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowClockwiseIcon, CheckIcon, FilmStripIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { art } from "../../data/cinemeta";
 import { episodeLabel } from "../../ui/format";
@@ -7,6 +7,8 @@ import { Button, cx, Spinner } from "../../ui/ui";
 import type { RoomData } from "../party";
 
 const STEPS = ["Finding sources…", "Adding to TorBox…", "Starting stream…"];
+/** Most steps take a second or two; past this one says so and offers picking a source more plainly. */
+const SLOW_STEP_MS = 10_000;
 
 /** Between picking a title and the picture starting: what's happening, and who picked it. */
 export function Preparing({
@@ -23,6 +25,14 @@ export function Preparing({
   onSources: () => void;
 }) {
   const current = STEPS.indexOf(room.step ?? "");
+  // The step that has lasted past SLOW_STEP_MS, so the next step starts its wait from nothing.
+  const [slowStep, setSlowStep] = useState<string | undefined>();
+  useEffect(() => {
+    const id = setTimeout(() => setSlowStep(room.step), SLOW_STEP_MS);
+    return () => clearTimeout(id);
+  }, [room.step]);
+  // The server's note says why ("That copy was slow. Trying another."); without one, only that it's slow.
+  const note = room.stepNote ?? (slowStep === room.step ? "Taking longer than usual." : undefined);
   const m = room.media!;
   return (
     <div className="relative isolate flex h-full flex-col">
@@ -88,7 +98,8 @@ export function Preparing({
                 );
               })}
             </ol>
-            <Button variant="ghost" icon={<FilmStripIcon />} onClick={onSources}>
+            {note && <p className="text-caption text-fg-muted">{note}</p>}
+            <Button variant={note ? "secondary" : "ghost"} icon={<FilmStripIcon />} onClick={onSources}>
               Pick a source myself
             </Button>
           </div>

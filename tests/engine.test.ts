@@ -247,6 +247,65 @@ describe("a build under way", () => {
   });
 });
 
+describe("a slow copy", () => {
+  // The first copy's service holds its redirect, as StremThru did for a minute while adding a file to TorBox; the
+  // second answers at once.
+  const stub = (secondHangs = false) => {
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      fetched.push(String(url));
+      if (String(url) === "https://addon.invalid/play/0" || (secondHangs && String(url) === "https://addon.invalid/play/1"))
+        return await new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      if (String(url) === "https://addon.invalid/play/1")
+        return new Response(null, { status: 302, headers: { location: "https://api.torbox.app/v1/api/dl?torrent_id=9&file_id=3" } });
+      if (String(url).includes("/stream/createstream"))
+        return Response.json({ success: true, data: { presigned_token: "fresh", domain: "https://cdn.invalid", metadata: {} } });
+      return new Response("{}", { status: 500 });
+    });
+  };
+  const logs = (t: ReturnType<typeof convexTest>) =>
+    t.run(async (ctx) => (await ctx.db.query("clientLogs").collect()).map(({ kind, message, page, platform }) => ({ kind, message, page, platform })));
+
+  test("is given up on after 15 s, the next copy plays, and the slow service is logged", async () => {
+    stub();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { t, roomId } = await fixture();
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(tried()).toEqual([0]);
+    expect((await room(t, roomId))?.stepNote).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await prepare;
+    vi.useRealTimers();
+    expect(tried()).toEqual([0, 1]);
+    const after = await room(t, roomId);
+    expect(after?.status).toBe("ready");
+    const stream = await t.run(async (ctx) => await ctx.db.query("streams").unique());
+    expect(stream?._id).toBe(after?.streamId);
+    expect([stream?.torrentId, stream?.fileId, stream?.sourceIndex]).toEqual([9, 3, 1]);
+    expect(await logs(t)).toEqual([
+      { kind: "source", message: "addon.invalid took 15 s to reach TorBox", page: videoId, platform: "server" },
+    ]);
+  });
+
+  test("while it's trying the next copy, the loading screen says why", async () => {
+    stub(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { t, roomId } = await fixture();
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await vi.advanceTimersByTimeAsync(16_000);
+    const during = await room(t, roomId);
+    expect([during?.step, during?.stepNote]).toEqual(["Adding to TorBox…", "That copy was slow. Trying another."]);
+    // The last copy has no one to hand over to, so it waits as long as its service takes.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(tried()).toEqual([0, 1]);
+    expect((await room(t, roomId))?.status).toBe("preparing");
+    vi.useRealTimers();
+    // Its fetch never answers; the test leaves it waiting.
+    void prepare.catch(() => {});
+  });
+});
+
 describe("source lists", () => {
   const listKey = `movie:tt999`;
   const aio = () => fetched.filter((u) => u.includes("/stream/movie/")).length;

@@ -100,6 +100,7 @@ export const get = query({
       requestedBy: room.requestedBy,
       status: room.status,
       step: room.step,
+      stepNote: room.stepNote,
       error: room.error,
       source: room.source,
       sourceIndex: room.sourceIndex,
@@ -439,6 +440,7 @@ export const stop = mutation({
       source: undefined,
       sourceIndex: undefined,
       step: undefined,
+      stepNote: undefined,
       error: undefined,
       // Both: readers fall back to the legacy queue, which would bring "after this" back on the next title.
       next: undefined,
@@ -832,12 +834,12 @@ export const getInternal = internalQuery({
 });
 
 export const setStep = internalMutation({
-  args: { roomId: v.id("rooms"), jobId: v.number(), step: v.string() },
-  handler: async (ctx, { roomId, jobId, step }) => {
+  args: { roomId: v.id("rooms"), jobId: v.number(), step: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, { roomId, jobId, step, note }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return false;
     // A Play waiting on another build asks every poll; only a new step is worth a write.
-    if (room.step !== step) await ctx.db.patch(roomId, { step });
+    if (room.step !== step || room.stepNote !== note) await ctx.db.patch(roomId, { step, stepNote: note });
     return true;
   },
 });
@@ -857,6 +859,7 @@ export const setReady = internalMutation({
     await ctx.db.patch(roomId, {
       status: "ready",
       step: undefined,
+      stepNote: undefined,
       error: undefined,
       streamId,
       sourceIndex,
@@ -880,7 +883,7 @@ export const setError = internalMutation({
   handler: async (ctx, { roomId, jobId, error }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return;
-    await ctx.db.patch(roomId, { status: "error", step: undefined, error });
+    await ctx.db.patch(roomId, { status: "error", step: undefined, stepNote: undefined, error });
   },
 });
 

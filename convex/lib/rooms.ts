@@ -278,6 +278,7 @@ export async function startJob(
     switchRequest: undefined,
     status: "preparing",
     step: "Finding sources…",
+    stepNote: undefined,
     error: undefined,
     jobId,
     requestedBy: args.by,

@@ -72,8 +72,8 @@ export async function fetchSources(type: string, videoId: string): Promise<RawSo
 
 // ---------- TorBox ----------
 
-async function torbox(path: string) {
-  const res = await fetch(`${torboxApi()}${path}`, { headers: { authorization: `Bearer ${torboxKey()}` } });
+async function torbox(path: string, signal?: AbortSignal) {
+  const res = await fetch(`${torboxApi()}${path}`, { headers: { authorization: `Bearer ${torboxKey()}` }, signal });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.success) {
     const detail = body?.detail || body?.error || `HTTP ${res.status}`;
@@ -82,12 +82,56 @@ async function torbox(path: string) {
   return body.data;
 }
 
+/** A source that didn't reach TorBox within its time: the next copy is tried. `host` is the step it was waiting on. */
+export class SlowSource extends SourceError {
+  readonly host: string;
+  readonly ms: number;
+  constructor(host: string, ms: number) {
+    super(`${host} didn't reach TorBox in ${Math.round(ms / 1000)} s`);
+    this.host = host;
+    this.ms = ms;
+  }
+}
+
 /**
  * Follow the addon's playback redirects just far enough to learn which TorBox torrent and file it
  * points at. We never download the video here. `episode` picks the file out of a season pack when the addon
- * doesn't name it.
+ * doesn't name it. Past `limitMs` it gives up with SlowSource: a service adding a file to TorBox can hold its
+ * redirect for a minute (StremThru held one for 62 s while another copy of the episode answered in 2 s). It carries
+ * on without us, so that copy is quick next time. `onTimed` hears how long each service took, for the failure log.
  */
-export async function resolveToTorbox(source: RawSource, episode: RankContext) {
+export async function resolveToTorbox(
+  source: RawSource,
+  episode: RankContext,
+  { limitMs, onTimed }: { limitMs?: number; onTimed?: (host: string, ms: number) => void } = {},
+) {
+  const started = Date.now();
+  const abort = new AbortController();
+  const timer = limitMs === undefined ? undefined : setTimeout(() => abort.abort(), limitMs);
+  const timed = async <T>(host: string, run: () => Promise<T>) => {
+    const t0 = Date.now();
+    try {
+      return await run();
+    } catch (error) {
+      if (abort.signal.aborted) throw new SlowSource(host, Date.now() - started);
+      throw error;
+    } finally {
+      onTimed?.(host, Date.now() - t0);
+    }
+  };
+  try {
+    return await findTorrent(source, episode, abort.signal, timed);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function findTorrent(
+  source: RawSource,
+  episode: RankContext,
+  signal: AbortSignal,
+  timed: <T>(host: string, run: () => Promise<T>) => Promise<T>,
+) {
   let url = source.url;
   let hash: string | undefined;
   let torrentId: number | undefined;
@@ -103,8 +147,11 @@ export async function resolveToTorbox(source: RawSource, episode: RankContext) {
     }
     hash ??= /\b[a-f0-9]{40}\b/i.exec(decodeURIComponent(url))?.[0]?.toLowerCase();
     if (/tb-cdn\.io$/.test(parsed.host)) break;
-    const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" } });
-    await res.body?.cancel();
+    const res = await timed(parsed.host, async () => {
+      const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal });
+      await res.body?.cancel();
+      return res;
+    });
     const location = res.headers.get("location");
     if (!location) {
       if (res.status >= 400) throw new SourceError(`The source answered ${res.status}`);
@@ -114,7 +161,7 @@ export async function resolveToTorbox(source: RawSource, episode: RankContext) {
   }
 
   // No direct ids in the redirect chain: find the torrent the addon just added to TorBox.
-  const list = (await torbox("/torrents/mylist?bypass_cache=true")) as any[];
+  const list = (await timed("api.torbox.app", () => torbox("/torrents/mylist?bypass_cache=true", signal))) as any[];
   const torrent =
     (torrentId !== undefined && list.find((t) => t.id === torrentId)) ||
     (hash && list.find((t) => t.hash?.toLowerCase() === hash)) ||

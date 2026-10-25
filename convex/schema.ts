@@ -553,6 +553,8 @@ export default defineSchema({
       v.literal("error"),
     ),
     step: v.optional(v.string()),
+    // Why the step is taking a while: "That copy was slow. Trying another."
+    stepNote: v.optional(v.string()),
     error: v.optional(v.string()),
     streamId: v.optional(v.id("streams")),
     source: v.optional(sourceSummaryValidator),

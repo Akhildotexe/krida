@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalQuery } from "./_generated/server";
+import { internalQuery, type MutationCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { profileFromToken } from "./lib/auth";
 import { DETAIL_MAX, MESSAGE_MAX, scrub } from "../shared/logs";
@@ -27,13 +27,11 @@ export const report = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, kind, message, detail, page, platform, build }) => {
-    const now = Date.now();
-    const recent = await ctx.db.query("clientLogs").withIndex("by_at", (q) => q.gt("at", now - 60_000)).take(PER_MINUTE);
-    if (recent.length >= PER_MINUTE) return null;
+    if (await flooded(ctx)) return null;
     // A signed-out screen, or a token that has expired, still reports; it just has no profile.
     const profile = await profileFromToken(ctx, token);
     await ctx.db.insert("clientLogs", {
-      at: now,
+      at: Date.now(),
       profileId: profile?._id,
       kind: scrub(kind, 40),
       message: scrub(message, MESSAGE_MAX),
@@ -45,6 +43,30 @@ export const report = mutation({
     return null;
   },
 });
+
+/**
+ * A copy of a title that was slow to reach TorBox, and the service it was waiting on (engine.ts): the one failure the
+ * server logs here, as the person only sees a long "Adding to TorBox".
+ */
+export const slowSource = internalMutation({
+  args: { videoId: v.string(), host: v.string(), ms: v.number(), file: v.string() },
+  handler: async (ctx, { videoId, host, ms, file }) => {
+    if (await flooded(ctx)) return;
+    await ctx.db.insert("clientLogs", {
+      at: Date.now(),
+      kind: "source",
+      message: `${host} took ${Math.round(ms / 1000)} s to reach TorBox`,
+      detail: scrub(JSON.stringify({ file, ms }), DETAIL_MAX),
+      page: videoId,
+      platform: "server",
+    });
+  },
+});
+
+async function flooded(ctx: MutationCtx) {
+  const recent = await ctx.db.query("clientLogs").withIndex("by_at", (q) => q.gt("at", Date.now() - 60_000)).take(PER_MINUTE);
+  return recent.length >= PER_MINUTE;
+}
 
 /** The newest rows first, with the profile's name. For scripts/logs.mjs. */
 export const recent = internalQuery({

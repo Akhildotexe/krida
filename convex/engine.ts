@@ -3,7 +3,7 @@ import { internalAction, internalQuery, type ActionCtx } from "./_generated/serv
 import { internalMutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { createStream, fetchSegments, resolveToTorbox, SourceError, type RawSource } from "./lib/providers";
+import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { loadSources } from "./sources";
@@ -27,6 +27,13 @@ const SWEEP_BATCH = 200;
 /** A build that hasn't finished by now has died with its action; the next request builds again. */
 const BUILD_TTL_MS = 3 * 60 * 1000;
 const BUILD_POLL_MS = 500;
+/** How long a copy gets to reach TorBox before the next is tried. The last one tried waits as long as it takes. */
+const SLOW_SOURCE_MS = 15_000;
+/** A copy that took longer than this goes in the failure log, so a slow addon shows in `scripts/logs.mjs`. */
+const SLOW_LOG_MS = 10_000;
+
+/** Reports a step, with a note on why it's taking a while; throws Superseded if nobody wants this anymore. */
+type Step = (text: string, note?: string) => Promise<void>;
 
 /** The same ranking the source sheet shows: Krida's pick first, then the next best distinct files, then other
  * copies of those files. Files that look like another episode are only tried when nothing else is left. */
@@ -90,7 +97,7 @@ async function buildStream(
   media: Media,
   choice: Choice,
   viewer: Viewer,
-  step: (text: string) => Promise<void> = async () => {},
+  step: Step = async () => {},
 ): Promise<Doc<"streams">> {
   await step("Finding sources…");
   const items = await loadSources(ctx, media.type, media.videoId);
@@ -100,14 +107,23 @@ async function buildStream(
   const candidates = chosenCandidates(items, ranking, choice);
 
   let lastError: unknown;
-  for (const i of candidates) {
+  let note: string | undefined;
+  for (const [n, i] of candidates.entries()) {
     const item = items[i];
     if (!item) continue;
     const t0 = Date.now();
+    const slow = (host: string, ms: number) =>
+      ctx.runMutation(internal.logs.slowSource, { videoId: media.videoId, host, ms, file: item.filename ?? item.name });
     try {
-      await step("Adding to TorBox…");
-      const { torrentId, fileId, hash } = await resolveToTorbox(item, ranking);
+      await step("Adding to TorBox…", note);
+      const last = n === candidates.length - 1;
+      let slowest = { host: "", ms: 0 };
+      const { torrentId, fileId, hash } = await resolveToTorbox(item, ranking, {
+        limitMs: last ? undefined : SLOW_SOURCE_MS,
+        onTimed: (host, ms) => { if (ms > slowest.ms) slowest = { host, ms }; },
+      });
       const resolvedMs = Date.now() - t0;
+      if (resolvedMs > SLOW_LOG_MS) await slow(slowest.host, slowest.ms);
       await step("Starting stream…");
       const { chapterIntro, ...stream } = await createStream(torrentId, fileId);
       const segments = await segmentsLookup;
@@ -137,6 +153,8 @@ async function buildStream(
     } catch (error) {
       if (error instanceof Superseded) throw error;
       lastError = error;
+      if (error instanceof SlowSource) await slow(error.host, error.ms);
+      note = error instanceof SlowSource ? "That copy was slow. Trying another." : "That copy didn’t work. Trying another.";
       console.warn(`source ${i} failed after ${Date.now() - t0}ms`, error instanceof Error ? error.message : error);
     }
   }
@@ -146,7 +164,7 @@ async function buildStream(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A new TorBox session for a file prepared before, or null if the stream was swept meanwhile. */
-async function restartStream(ctx: ActionCtx, stream: Doc<"streams">, step: (text: string) => Promise<void>) {
+async function restartStream(ctx: ActionCtx, stream: Doc<"streams">, step: Step) {
   await step("Starting stream…");
   const { presignedToken, domain, subtitles } = await createStream(stream.torrentId, stream.fileId);
   return await ctx.runMutation(internal.engine.restarted, { streamId: stream._id, presignedToken, domain, subtitles });
@@ -162,7 +180,7 @@ async function sharedStream(
   ctx: ActionCtx,
   media: Media,
   viewer: Viewer,
-  step?: (text: string) => Promise<void>,
+  step?: Step,
 ): Promise<{ stream: Doc<"streams">; warm: boolean } | null> {
   const key = { videoId: media.videoId, rankedFor: rankKey(viewer) };
   let claimId: Id<"streamBuilds">;
@@ -176,8 +194,8 @@ async function sharedStream(
     await step(claim.step ?? "Starting stream…");
     await sleep(BUILD_POLL_MS);
   }
-  const report = async (text: string) => {
-    await step?.(text);
+  const report: Step = async (text, note) => {
+    await step?.(text, note);
     await ctx.runMutation(internal.engine.buildStep, { claimId, step: text });
   };
   try {
@@ -212,8 +230,8 @@ export const prepare = internalAction({
     const room = await ctx.runQuery(internal.rooms.getInternal, { roomId });
     if (!room || room.jobId !== jobId || !room.media) return;
     const media = room.media;
-    const step = async (text: string) => {
-      const current = await ctx.runMutation(internal.rooms.setStep, { roomId, jobId, step: text });
+    const step: Step = async (text, note) => {
+      const current = await ctx.runMutation(internal.rooms.setStep, { roomId, jobId, step: text, note });
       if (!current) throw new Superseded();
     };
 
