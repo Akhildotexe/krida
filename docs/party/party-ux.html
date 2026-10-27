@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Parties work; three rough edges to fix</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f5; --surface: #ebebe7; --text: #1c1c1e; --text-2: #46464b;
+  --line: #d3d3ce; --accent: #0d6b63; --accent-soft: #d7ece9; --code-bg: #ebebe7;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151517; --surface: #232327; --text: #ececee; --text-2: #c2c2c8; --line: #3a3a40; --accent: #6cc9bd; --accent-soft: #1d3a37; --code-bg: #232327; }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; font: 1.0625rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 54rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+p, li { max-width: 55ch; text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; }
+h1 { font-size: 2.75rem; margin: 0 0 0.75rem; letter-spacing: -0.015em; max-width: 18ch; }
+h2 { font-size: 1.5rem; margin: 3.5rem 0 0.75rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.0625rem; margin: 2.25rem 0 0.4rem; }
+.lede { color: var(--text-2); margin: 0 0 1.5rem; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875em; background: var(--code-bg); padding: 0.08em 0.3em; border-radius: 4px; }
+a { color: var(--accent); }
+.fix { color: var(--accent); font-weight: 600; }
+figure { margin: 1rem 0 1.5rem; }
+figcaption { font-size: 0.875rem; color: var(--text-2); margin-top: 0.5rem; max-width: 55ch; }
+img.shot { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+.phone-wide { display: grid; grid-template-columns: 15rem 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 40rem) { .pair, .phone-wide { grid-template-columns: 1fr; } h1 { font-size: 1.875rem; } }
+ol.findings { padding-left: 1.4rem; margin: 0; }
+ol.findings li { margin: 0.4rem 0; }
+ul.plain { padding-left: 1.2rem; }
+ul.plain li { margin: 0.35rem 0; }
+ul.plain strong, ol.findings strong { font-weight: 500; }
+details { border-top: 1px solid var(--line); }
+details:last-of-type { border-bottom: 1px solid var(--line); }
+summary { padding-block: 0.7rem; cursor: pointer; font-weight: 600; }
+details > div { padding-bottom: 1rem; }
+.step { font-weight: 600; color: var(--text-2); font-size: 0.875rem; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media print {
+  :root { color-scheme: light; --bg: #fff; --surface: #eee; --text: #111; --text-2: #333; --line: #ccc; --accent: #0d6b63; --accent-soft: #e2f0ee; --code-bg: #eee; }
+  figure, img { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
+</style>
+</head>
+<body>
+<main data-type="teach">
+
+<h1>Parties work; three rough edges to fix</h1>
+<p class="lede">Two screens stayed within 0.04&nbsp;s of each other, every step below worked in a real browser, and production logged no party errors in the last 14&nbsp;days. What needs fixing is small:</p>
+<ol class="findings">
+  <li><strong>A tap on the phone pauses everyone.</strong> Tapping the picture to bring up the controls also hits pause.</li>
+  <li><strong>Back to picking is one tap with no undo.</strong> It ends the film for both of you.</li>
+  <li><strong>One sentence names the wrong film.</strong> After a “no” to switching, it reads backwards.</li>
+</ol>
+
+<h2>Fix these three</h2>
+
+<h3>1. A tap on the phone pauses the film for everyone</h3>
+<p>On a phone, tapping the middle of the picture should only bring up the controls. Instead it pauses, and the other person sees “Sahir paused”. </p>
+<p>It happened 2 times out of 2, with the controls hidden first.</p>
+<div class="phone-wide" style="grid-template-columns:1.4fr 1fr">
+  <figure><img class="shot" src="img/ux-b-phone-player.jpg" width="1200" height="554" alt="Phone held sideways, paused at 0:13 with the play button in the middle after one tap."><figcaption>The phone after one tap on the middle: paused.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-a-chat-over-video.jpg" width="1200" height="750" alt="Desktop player paused with a pill: Regress-QA-two paused."><figcaption>The laptop at the same moment.</figcaption></figure>
+</div>
+<p>The tap brings up the controls as the finger lifts. The browser then turns that same tap into a click, which lands on the pause button that has just appeared (<code>touch.ts</code>, the middle zone).</p>
+<p><span class="fix">Fix:</span> ignore the click that follows a tap that woke the controls. The phone touch test misses this because it taps above the middle on purpose.</p>
+
+<h3>2. Back to picking ends the film for both, in one tap</h3>
+<p>It sits in the ⋯ menu right above Leave party, with no question and no undo, and takes your friend out of the player to Home. Switching titles asks the other person first; this doesn’t.</p>
+<figure><img class="shot" src="img/ux-a-party-menu.jpg" width="1200" height="750" alt="Party panel in the player with the menu open: Show chat over the video, Back to picking, Leave party."><figcaption>One tap on Back to picking stops the film on both screens.</figcaption></figure>
+<p><span class="fix">Fix:</span> ask the way a switch does (“Sahir, go back to picking?”), or give a 5-second Undo.</p>
+
+<h3>3. “Wants to keep watching” names the wrong film</h3>
+<p>After Sahir says no to switching, you read “Sahir wants to keep watching” above <em>Master and Commander</em>, the film he just turned down.</p>
+<figure><img class="shot" src="img/06-switch-declined.jpg" width="1200" height="750" alt="Prompt: Regress-QA-one wants to keep watching, Master and Commander: The Far Side..., Switch anyway, Keep watching."><figcaption>The film under the line is the one you asked for, not the one he wants to keep.</figcaption></figure>
+<p><span class="fix">Fix:</span> “Sahir wants to keep watching Dune”, with the button “Switch to Master and Commander anyway”.</p>
+
+<h2>How a party goes</h2>
+<p>Desktop is Kausthubh, the phone is Sahir. The film is a test video standing in for Dune.</p>
+
+<h3>Start: one press, no title needed</h3>
+<p>The popcorn in the dock says “Watch with Sahir”, and one press starts the party and invites him.</p>
+<p>On his phone a toast arrives with a soft chime and stays until he answers. The Party tab reads Join.</p>
+<div class="phone-wide">
+  <figure><img class="shot" src="img/ux-b-phone-invite.jpg" width="520" height="1125" alt="Phone home page with a toast: Regress-QA-one invited you to a party. Nothing picked yet. You'll choose together. Join, Not now."><figcaption>The invite on the phone.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-a-title-picking.jpg" width="1200" height="750" alt="Dune title page with the Party panel docked right. Under the description: Picking with Regress-QA-two. Suggest puts it on the table, and it starts when you're both in. Buttons: Suggest, Play now."><figcaption>Picking: the panel docks beside any page, and Suggest leads on title pages.</figcaption></figure>
+</div>
+
+<h3>Pick together: suggest, then both say “I’m in”</h3>
+<p>You pick by browsing the app as usual, and a line on each title page explains the rule in place. Suggesting puts the title “on the table” in both panels.</p>
+<div class="phone-wide">
+  <figure><img class="shot" src="img/ux-b-phone-table.jpg" width="520" height="1125" alt="Phone Party sheet: On the table 1, Dune: Part Two, suggested, waiting for you, I'm in."><figcaption>Sahir’s phone: one big “I’m in”.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-b-phone-countdown.jpg" width="520" height="1125" alt="Phone Party sheet: Dune: Part Two, Starting in 3, Cancel." style="max-width:15rem"><figcaption>Both in: “Starting in 3” with Cancel, then both land in the player.</figcaption></figure>
+</div>
+
+<h3>Watch: who did what is always named</h3>
+<p>Every play, pause or skip shows a pill at the top naming who did it. Chat shows over the picture at the bottom left, and reactions rise on the right with a sound.</p>
+<div class="pair">
+  <figure><img class="shot" src="img/04-player-panel.jpg" width="1200" height="750" alt="Desktop player with the Party panel open, a chat message, a floating reaction and a pill: Regress-QA-two pressed play."><figcaption>Laptop: the panel, a reaction and “pressed play”.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-b-phone-friend-browsing.jpg" width="1200" height="554" alt="Phone held sideways with the Party panel: You're watching, Regress-QA-one is browsing; chat; the reaction board."><figcaption>Phone sideways: the panel covers about half the picture, and one tap closes it.</figcaption></figure>
+</div>
+
+<h3>A slow connection: both pictures wait</h3>
+<p>If one of you stalls, both pictures stop and a pill says who you’re waiting for. After 20&nbsp;s at most, the party carries on without them, so one bad connection can’t freeze the night.</p>
+<figure><img class="shot" src="img/waiting-a.jpg" width="1200" height="713" alt="Player paused with a pill: Waiting for Regress-QA-two to catch up."><figcaption>In the test both carried on in step afterwards, 0.7&nbsp;s apart.</figcaption></figure>
+
+<h3>Changing the film asks first</h3>
+<p>Pressing Play on another title mid-film asks the other person. A thin bar drains across Switch now over 30&nbsp;s.</p>
+<figure><img class="shot" src="img/05-switch-asked.jpg" width="1200" height="750" alt="Prompt over the player: Regress-QA-two wants to switch to Master and Commander. Switch now, Keep watching."><figcaption>What Kausthubh sees when Sahir asks to switch.</figcaption></figure>
+
+<h3>Step out and come back</h3>
+<p>Back takes you browsing while the other person keeps watching. The panel shows what’s on with a play button back in, and the friend’s panel says you’re browsing.</p>
+<figure><img class="shot" src="img/ux-a-stepped-out.jpg" width="1200" height="750" alt="Dune title page with the Party panel: You're browsing, Regress-QA-two is watching; Paused, 1 min left, Dune: Part Two with a play button; chat below."><figcaption>Browsing mid-film: the party follows you in the panel.</figcaption></figure>
+
+<h2>The look fits the brief</h2>
+<ul class="plain">
+  <li><strong>Calm and cinematic.</strong> The artwork carries the colour; glass only floats (panel, pills, capsules), never stacked.</li>
+  <li><strong>The conversation reads first.</strong> Events are small grey lines, chat is bubbles, and the time sits between them once.</li>
+  <li><strong>Sound is saved for rare moments:</strong> the invite chime and reactions.</li>
+  <li><strong>Copy explains the rule where you need it</strong>: “Suggest puts it on the table, and it starts when you’re both in.”</li>
+</ul>
+
+<h2>Fine as designed</h2>
+<ul class="plain">
+  <li>Anyone can pause, seek or pick; there’s no host in charge of the remote.</li>
+  <li>A party always plays at 1×; hold-for-2× works only alone.</li>
+  <li>Closing the tab leaves you “away”, and you’re counted out after 10&nbsp;minutes. A party with nobody watching ends after 30.</li>
+  <li>Auto-skip of intros happens only if both of you have it on.</li>
+</ul>
+
+<h2>How this was checked</h2>
+<p>On <code>main</code> at <code>0f76956</code>, 27 Oct 2026, on the QA app: two profiles, a laptop-sized browser and a phone-sized one with touch, and a one-minute test video. <a href="party-guide.html">The technical guide</a> has the internals.</p>
+<details><summary>Ran: the flow on laptop and phone, all checks passed</summary><div>
+<p>Invite, join, suggest, “I’m in”, countdown, both playing, chat and reactions both ways, the party menu, and stepping out with the way back. The sync test passed 14 of 14 checks, including the wait for a slow connection.</p>
+</div></details>
+<details><summary>Ran: the phone tap, 2 of 2 paused the party</summary><div>
+<p>Controls hidden, one tap at the centre of a sideways phone: once at 0:13, right after the intro skip, and once at 0:26 with nothing on screen. Both times the video paused and the controls appeared.</p>
+</div></details>
+<details><summary>Read: 14 days of production failure logs, nothing from parties</summary><div>
+<p>Most lines are slow catalog lookups. One error unrelated to parties appeared twice on 25 Oct on the watch page: “devicePixelRatio is not defined”, from the picture-fit code in <code>touch.ts</code>.</p>
+</div></details>
+<details><summary>Not checked: real phones, real streams, the apps</summary><div>
+<p>The tap issue was seen in Chrome’s phone mode, not on an iPhone or Android phone. Real TorBox files, Krida for Windows and the Android app in a party weren’t run here.</p>
+</div></details>
+
+</main>
+<script>
+addEventListener("beforeprint", () => document.querySelectorAll("details").forEach((d) => { d.dataset.wasOpen = d.open; d.open = true; }));
+addEventListener("afterprint", () => document.querySelectorAll("details").forEach((d) => (d.open = d.dataset.wasOpen === "true")));
+</script>
+</body>
+</html>
