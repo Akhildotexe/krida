@@ -158,7 +158,7 @@ details > div { padding: 0 0 1rem; }
 <dl class="terms">
   <dt>Profile</dt><dd>One person's account: a name, a password and their own tables (history, Plan to watch, ratings, plays). There are two, plus temporary guest profiles.</dd>
   <dt>Title</dt><dd>A movie, show or anime, named by its IMDb id (<code>tt…</code>). An anime also has a Kitsu id; <code>convex/lib/titleIds.ts</code> treats both as one title.</dd>
-  <dt>Source</dt><dd>One file of a title that AIOStreams found, such as a 1080p WEB-DL of 2.1&nbsp;GB. A title usually has dozens.</dd>
+  <dt>Source</dt><dd>One file of a title that AIOStreams found, such as a 1080p WEB-DL of 2.1&nbsp;GB. Krida keeps up to 150 per title.</dd>
   <dt>Stream</dt><dd>A source that TorBox has turned into an HLS playlist the browser can play. Convex keeps it in the <code>streams</code> table.</dd>
   <dt>Room</dt><dd>Where playback happens. Every Play makes one, alone or in a party. It holds the title, the stream and one shared clock.</dd>
 </dl>
@@ -325,7 +325,7 @@ details > div { padding: 0 0 1rem; }
 <tbody>
 <tr><td>Your laptop</td><td class="num">630.2&nbsp;s</td><td class="num">+0.2&nbsp;s</td><td>Nothing: under 0.35&nbsp;s is in step</td></tr>
 <tr><td>Friend's phone</td><td class="num">629.0&nbsp;s</td><td class="num">−1.0&nbsp;s</td><td>Plays at 1.05× until it catches up</td></tr>
-<tr><td>Friend's laptop</td><td class="num">630.9&nbsp;s</td><td class="num">+0.9&nbsp;s</td><td>Plays at 0.95× until the others catch up</td></tr>
+<tr><td>Friend's laptop</td><td class="num">630.9&nbsp;s</td><td class="num">+0.9&nbsp;s</td><td>Plays at 0.95× until it is back in step</td></tr>
 <tr><td>Someone who just rejoined</td><td class="num">624.0&nbsp;s</td><td class="num">−6.0&nbsp;s</td><td>Jumps to 630&nbsp;s: over 2.5&nbsp;s is too far to nudge</td></tr>
 </tbody></table></div>
 
