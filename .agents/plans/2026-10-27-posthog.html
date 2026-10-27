@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Send everything Krida does to PostHog</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#55555a; --bg:#fbfbfa; --line:#dcdcd8; --good:#1d6b34; --warn:#8a5a00; --accent:#0b57d0; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --good:#7fd197; --warn:#f0c060; --accent:#8ab4f8; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2.5rem; line-height:1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 48px 0 12px; }
+h3 { font-size: 1.05rem; margin: 24px 0 6px; }
+p, li { max-width: 55ch; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+ol.ask li { margin-bottom: 6px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.step { min-width: 7em; font-variant-numeric: tabular-nums; }
+.ok { color: var(--good); } .partial { color: var(--warn); }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+details { margin-top: 16px; } summary { cursor: pointer; color: var(--accent); padding: 10px 0; }
+@media print { details > *:not(summary) { display:block } summary { color: var(--fg); } }
+</style></head><body><main>
+
+<h1>Send everything Krida does to PostHog</h1>
+<p class="lede">A plan; nothing built. Four steps, each shipped and checked alone, on PostHog's free plan.</p>
+
+<ol class="ask">
+<li>Say go for all four steps, or name the ones you want.</li>
+<li>Make a free PostHog account in the US region, without a card so it can't bill. Or say so and I'll sign up through the Mac's Chrome, signed in as you.</li>
+<li>Then I'll ask for two keys through a secret prompt: the project key and a personal API key.</li>
+</ol>
+
+<h2>What each step gives you</h2>
+<div class="wide"><table>
+<tr><th>Step</th><th>You get</th><th>Where</th></tr>
+<tr><td class="step">1. SDK everywhere</td><td>Every error with a readable stack, a replay of each session with console and network, rage and dead clicks, load times (LCP, INP, CLS)</td><td>Web, PWA, Windows and Mac app, Android: all load the live site</td></tr>
+<tr><td class="step">2. Krida timings</td><td>Time to play, split into Finding sources, Adding to TorBox, Starting stream, first frame. Stalls, dropped frames, every <code>/api</code> call's time</td><td>Same, plus mpv's numbers on desktop</td></tr>
+<tr><td class="step">3. Server side</td><td>Errors and upstream times from <code>/api</code> (TMDB, MDBList, AIOStreams, TorBox) and Convex actions, kept past Vercel's 1 hour</td><td>Vercel functions, Convex</td></tr>
+<tr><td class="step">4. Alerts and agents</td><td>A message on each new error. Agents ask PostHog "top errors this week" and fix them</td><td>Discord or Slack webhook, PostHog's MCP</td></tr>
+</table></div>
+
+<h2>Free plan holds it easily</h2>
+<p>Estimates for two people, not measured. Step 1's first week will give real numbers.</p>
+<div class="wide"><table>
+<tr><th>What</th><th>Krida, a month</th><th>Free</th></tr>
+<tr><td>Events (clicks, pages, timings, <code>/api</code> calls)</td><td class="n">30k to 90k</td><td class="n">1,000,000</td></tr>
+<tr><td>Session replays</td><td class="n">300 to 600</td><td class="n">5,000</td></tr>
+<tr><td>Exceptions</td><td class="n">≈ 360 today</td><td class="n">100,000</td></tr>
+</table></div>
+<p>With no card on file, overflow is dropped, never billed.</p>
+
+<h2>Three things to guard</h2>
+<ul>
+<li>Secrets: stream URLs and the session header carry tokens. Every captured URL, header and body goes through <code>scrub()</code> first.</li>
+<li>Load time: PostHog starts after the first screen paints; <code>scripts/perf.mjs</code> must show no slowdown against <code>main</code>.</li>
+<li>Ad blockers: events go through Krida's own address, a Vercel rewrite at an unremarkable path.</li>
+</ul>
+
+<details><summary>Step 1 in detail: files and settings</summary>
+<ul>
+<li><code>src/data/telemetry.ts</code> (new): imports <code>posthog-js</code> after first paint and holds the config below. Only runs when <code>VITE_POSTHOG_KEY</code> is set, so dev, QA and <code>npm run regress</code> stay off unless asked.</li>
+<li>Config: <code>capture_exceptions</code>, <code>capture_performance</code> with web vitals, heatmaps, dead clicks, pageviews on route change. Replay with <code>maskAllInputs: false</code> (passwords stay masked), <code>enable_recording_console_log</code>, network headers and bodies, all through <code>maskCapturedNetworkRequestFn</code> calling <code>scrub()</code>.</li>
+<li>Every event carries profile (<code>identify</code> by profile id, name as a property), platform, app version, build commit, environment and party id when in one.</li>
+<li><code>logProblem</code> in <code>src/data/log.ts</code> also sends to PostHog. The Convex table stays: <code>scripts/logs.mjs</code> keeps working, ad blocker or not.</li>
+<li><code>vite.config.ts</code>: <code>@posthog/rollup-plugin</code> uploads source maps at build and deletes them, so they're never served. Personal key in Vercel's build env only.</li>
+<li><code>vercel.json</code>: three rewrites to PostHog's US hosts, placed before the catch-all to <code>index.html</code>. <code>public/sw.js</code> already ignores that path.</li>
+</ul>
+</details>
+
+<details><summary>Steps 2 to 4 in detail</summary>
+<h3>2. Krida timings</h3>
+<ul>
+<li><code>play_timing</code>: one event per Play with ms for each step <code>Preparing.tsx</code> shows, plus first frame, source host, file size, party or not, outcome.</li>
+<li><code>playback_health</code> every few minutes while watching: stalls and their length (the player and <code>desktop.ts</code> both emit <code>waiting</code>), dropped frames, resolution, hls errors; on desktop, mpv's cache and decoder.</li>
+<li><code>app_ready</code>: cold start to Home rows on screen, per platform. <code>page_ready</code> for Title and Search. <code>api_call</code> from <code>src/data/api.ts</code> for every call, not only failures.</li>
+<li>Dashboards: time to play by step and platform, load times by build, errors by build.</li>
+</ul>
+<h3>3. Server side</h3>
+<ul>
+<li><code>posthog-node</code> in <code>endpoint()</code> in <code>server/http.ts</code>, which wraps every <code>/api</code> handler: thrown errors and each upstream call's ms, flushed before the function returns.</li>
+<li>Convex: a helper in <code>convex/lib/</code> that actions (<code>engine.ts</code>, <code>sources.ts</code>, <code>simkl.ts</code>) call through <code>fetch</code>. Queries and mutations can't call out; their errors already reach the browser and step 1 catches them.</li>
+<li>Desktop: mpv errors (now only <code>eprintln!</code> in <code>mpv_mac.rs</code>) and Android bridge failures passed to the page and sent from there.</li>
+</ul>
+<h3>4. Alerts and agents</h3>
+<ul>
+<li>New and reopened errors post to a webhook you pick.</li>
+<li>PostHog's MCP (<code>mcp.posthog.com/mcp</code>) added to Claude Code and Codex on the Mac.</li>
+<li><code>AGENTS.md</code>, <code>docs/ops.md</code>, <code>docs/performance.md</code> and the <code>verify-krida</code> skill say where to look.</li>
+</ul>
+</details>
+
+<details><summary>How each step gets checked</summary>
+<ul>
+<li>QA app with a key and <code>environment: qa</code>: drive Home, a title, Play and the player with <code>verify-krida</code>, then read the events back through PostHog's API.</li>
+<li>Search PostHog for <code>t=</code>, <code>x-krida-session</code> and TorBox hosts: zero hits, or the step doesn't ship.</li>
+<li><code>scripts/perf.mjs</code> against a <code>main</code> build; <code>npm run regress</code> green; <code>npm run check</code>.</li>
+<li>Windows app on the laptop, the Android app on the Pixel, the Mac app here.</li>
+</ul>
+</details>
+
+<details><summary>Not known yet: 4 things</summary>
+<ul>
+<li>posthog-js's real size cost; only the perf comparison will say.</li>
+<li>Whether replays show the film; video frames probably appear as a blank box, which is fine.</li>
+<li>How much Vercel bandwidth replays use through the rewrite. If it's large, the Cloudflare Worker in <code>workers/frames</code> can carry it instead.</li>
+<li>Whether error alerts work on the free plan; PostHog's docs don't say.</li>
+</ul>
+</details>
+
+<details><summary>Found on the way, for separate fixes</summary>
+<ul>
+<li>"devicePixelRatio is not defined" on <code>/watch</code>, twice in prod; likely <code>src/features/player/touch.ts:446</code>.</li>
+<li><code>src/data/log.ts</code> labels the Mac app "windows": it checks <code>kridaDesktop</code> but not its <code>platform</code>.</li>
+</ul>
+</details>
+
+<details><summary>Sources, read 2026-10-27</summary>
+<ul>
+<li><a href="https://posthog.com/pricing">PostHog pricing</a>, <a href="https://posthog.com/docs/web-analytics/web-vitals">web vitals</a>, <a href="https://posthog.com/docs/session-replay/network-recording">network recording</a>, <a href="https://posthog.com/docs/session-replay/console-log-recording">console logs</a>, <a href="https://posthog.com/docs/session-replay/canvas-recording">canvas</a></li>
+<li><a href="https://posthog.com/docs/error-tracking/upload-source-maps/vite">Source maps for Vite</a>, <a href="https://posthog.com/docs/advanced/proxy/vercel">Vercel reverse proxy</a>, <a href="https://posthog.com/docs/model-context-protocol">PostHog MCP</a></li>
+<li>Earlier comparison: <code>.agents/reports/2026-10-27-error-tracking-options.html</code></li>
+</ul>
+</details>
+
+</main></body></html>
