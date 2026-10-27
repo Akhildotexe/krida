@@ -448,7 +448,9 @@ export function useFitScale(video: HTMLVideoElement | null, fit: Fit) {
       // Above 1 the frame is wider than the film, so the film fits with bars at the sides; below, above and below.
       const r = clientWidth / clientHeight / (videoWidth / videoHeight);
       const fitted = r > 1 ? clientHeight * (videoWidth / videoHeight) : clientWidth;
-      setShape({ r, native: videoWidth / devicePixelRatio / fitted });
+      // Read off window: a WebKit view on /watch threw "devicePixelRatio is not defined" for the bare global (prod
+      // logs, 2026-10-26), which left the picture's fit unset.
+      setShape({ r, native: videoWidth / (window.devicePixelRatio || 1) / fitted });
     };
     measure();
     const observer = new ResizeObserver(measure);
