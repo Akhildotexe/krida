@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PostHog free fits Krida; keep the Convex log</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#55555a; --bg:#fbfbfa; --line:#dcdcd8; --good:#1d6b34; --warn:#8a5a00; --bad:#a3261b; --accent:#0b57d0; --pick:#eef3fc; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --good:#7fd197; --warn:#f0c060; --bad:#ff9a8f; --accent:#8ab4f8; --pick:#1c2433; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2.5rem; line-height:1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 48px 0 12px; }
+p, li { max-width: 55ch; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+ol.ask li { margin-bottom: 6px; }
+.facts { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 28px; margin: 24px 0 8px; }
+.facts b { display:block; font-weight: 500; font-size: 1.3rem; font-variant-numeric: tabular-nums; line-height:1.2; }
+.facts span { color: var(--muted); font-size: 0.92rem; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.pick td { background: var(--pick); }
+.ok { color: var(--good); } .partial { color: var(--warn); } .no { color: var(--bad); }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+details { margin-top: 16px; } summary { cursor: pointer; color: var(--accent); padding: 10px 0; }
+details p, details li { color: var(--fg); }
+@media print { details > *:not(summary) { display:block } summary { color: var(--fg); } }
+</style></head><body><main>
+
+<h1>PostHog free fits Krida; keep the Convex log</h1>
+<p class="lede">Research only: nothing installed, signed up for or deployed. Prices read on 2026-10-27.</p>
+
+<div class="facts">
+  <div><b>≈ 360 a month</b><span>failures Krida logged: 42 in 3.5 days on prod</span></div>
+  <div><b>100,000 a month</b><span>exceptions free on PostHog (Sentry: 5,000)</span></div>
+  <div><b>1 hour</b><span>how long Vercel Hobby keeps <code>/api</code> logs</span></div>
+  <div><b>Unreadable</b><span>stacks: <code>player-BBShDWcA.js:1:30294</code>, no source maps</span></div>
+</div>
+
+<ol class="ask">
+<li>Say go to add PostHog (free, $0 billing limit) next to the Convex log: errors, source maps and session replay first.</li>
+<li>Or say "custom only" and I'll plan source maps, a daily digest and <code>/api</code> logging on the Convex table instead.</li>
+<li>Either way: is it fine for masked replays of both profiles to sit with PostHog?</li>
+</ol>
+
+<h2>Krida already logs failures</h2>
+<p><code>src/data/log.ts</code> sends uncaught errors, rejections and failed <code>/api</code>, Cinemeta and Play calls to Convex's <code>clientLogs</code>. <code style="white-space:nowrap">node scripts/logs.mjs --prod</code> reads them. Four gaps remain:</p>
+<ul>
+<li>Minified stacks point nowhere.</li>
+<li>Nobody is told; you find out by running the script.</li>
+<li>Vercel errors vanish in 1 hour; Convex function errors aren't kept.</li>
+<li>No record of what the person did first.</li>
+</ul>
+
+<h2>Options compared</h2>
+<div class="wide"><table>
+<tr><th>Option</th><th>Free a month</th><th>Keeps</th><th>Closes</th><th>Catch</th></tr>
+<tr class="pick"><td>PostHog Cloud</td><td>100k errors, 5,000 replays, 10 GB logs, 1M events</td><td>1 year (logs 14 days)</td><td class="ok">Stacks, alerts, replay, <code>/api</code></td><td>Third party; 1 project, so dev and prod share it or dev sends nothing</td></tr>
+<tr><td>Sentry Developer</td><td>5k errors, 50 replays, 5 GB logs</td><td>30 days</td><td class="partial">Stacks, alerts, <code>/api</code>; 50 replays</td><td>1 user; Convex's Sentry hook needs Convex Pro</td></tr>
+<tr><td>Bugsink on the Mac mini</td><td>Unlimited, self-hosted</td><td>Your disk</td><td class="partial">Stacks, alerts</td><td>Needs a public ingest URL; down when the Mac is</td></tr>
+<tr><td>Axiom, Grafana, Better Stack</td><td>Logs only (500, 50, 3 GB)</td><td>3 to 30 days</td><td class="no">Server logs, if fed</td><td>Vercel drains and Convex streams both need paid plans</td></tr>
+<tr><td>Custom, on <code>clientLogs</code></td><td>Convex free plan</td><td>14 days</td><td class="partial">Stacks, digest, <code>/api</code></td><td>You build and keep alerts and grouping</td></tr>
+</table></div>
+
+<h2>Why PostHog over the rest</h2>
+<p>One script brings errors and replay, with about 280 times the error room Krida needs. Only PostHog shows what the person did, at this price.</p>
+<p>Keep the Convex log either way: agents read it through <code>scripts/logs.mjs</code>.</p>
+
+<details><summary>Plan if you say go: 5 steps, none started</summary>
+<ol>
+<li>PostHog account, US or EU cloud, billing limit $0 on every product.</li>
+<li><code>posthog-js</code> loaded after first paint in <code>src/data/log.ts</code>, so <code>logProblem</code> feeds both stores. The web, Windows and Android apps all load the live site, so one install covers them.</li>
+<li>Vite builds hidden source maps; the deploy uploads them to PostHog and doesn't serve them.</li>
+<li>Replay with inputs masked and network capture scrubbed by the existing <code>scrub()</code>: stream URLs carry session tokens (<code>t=</code>).</li>
+<li><code>/api</code> handlers report thrown errors through <code>posthog-node</code>, closing the 1-hour Vercel gap. Issue alerts go to a Discord or Slack webhook.</li>
+</ol>
+<p>Convex function errors stay uncovered on its free plan; a thin wrapper in <code>convex/functions.ts</code> could write them to <code>clientLogs</code>, as <code>logs.slowSource</code> already does.</p>
+</details>
+
+<details><summary>Not checked: 5 things</summary>
+<ul>
+<li>posthog-js bundle size and its effect on first load. Measure with <code>scripts/perf.mjs</code> before shipping.</li>
+<li>Replay inside the Tauri shell and the Android WebView, and whether it records the player's <code>&lt;video&gt;</code> at all.</li>
+<li>Whether error-tracking alerts work on PostHog's free plan; the docs page doesn't say.</li>
+<li>That Krida's Convex team is on the free plan. Inferred from <code>docs/database-reads.md</code>.</li>
+<li>Sentry and Axiom limits are from their pages or search summaries, not tried.</li>
+</ul>
+</details>
+
+<details><summary>Evidence: prod log, 2026-10-24 to 10-27</summary>
+<p>Read with <code>node scripts/logs.mjs --prod --hours 336 --json</code> (standing go in <code>docs/ops.md</code>). The table starts on 2026-10-23, when logging shipped.</p>
+<div class="wide"><table>
+<tr><th>Kind</th><th>Rows</th><th>Most common</th></tr>
+<tr><td>meta</td><td class="n">36</td><td>Cinemeta retries; "No details for series tt48437216" ×6</td></tr>
+<tr><td>api</td><td class="n">4</td><td><code>/api/rows</code> unreachable ×2, <code>/api/frames</code> 502 after 66 s, <code>/api/trailers</code> 502</td></tr>
+<tr><td>error</td><td class="n">2</td><td>"devicePixelRatio is not defined" on <code>/watch</code>, builds d93af92 and 0f76956</td></tr>
+</table></div>
+<p>Platforms: Windows app 24, web 18. The two errors are a live bug on the watch page; <code>src/features/player/touch.ts:446</code> is the only use of that name in <code>src/</code>. That match is inferred: without source maps the stack can't confirm it. Not fixed here.</p>
+</details>
+
+<details><summary>Sources, read 2026-10-27</summary>
+<ul>
+<li><a href="https://posthog.com/pricing">posthog.com/pricing</a> (free tier per product, 1 project, 1 year retention, logs 14 days) and <a href="https://posthog.com/docs/error-tracking/pricing">error tracking pricing</a></li>
+<li><a href="https://posthog.com/docs/error-tracking/alerts">PostHog error alerts</a>: Slack, Discord, Teams, webhook</li>
+<li><a href="https://sentry.io/pricing/">sentry.io/pricing</a>: Developer plan</li>
+<li><a href="https://vercel.com/docs/logs/runtime">Vercel runtime logs</a> (Hobby keeps 1 hour) and <a href="https://vercel.com/docs/drains">Drains</a> (Pro and Enterprise only)</li>
+<li><a href="https://docs.convex.dev/production/integrations/exception-reporting">Convex exception reporting</a> and <a href="https://docs.convex.dev/production/log-streams">log streams</a>: Pro only</li>
+<li><a href="https://www.bugsink.com/blog/glitchtip-vs-sentry-vs-bugsink/">Bugsink vs GlitchTip vs Sentry</a> (written by Bugsink)</li>
+<li><a href="https://axiom.co/pricing">Axiom</a>, <a href="https://betterstack.com/pricing">Better Stack</a>, <a href="https://grafana.com/docs/grafana-cloud/platform/pricing-and-usage/logs/">Grafana Cloud logs</a></li>
+</ul>
+</details>
+
+</main></body></html>
