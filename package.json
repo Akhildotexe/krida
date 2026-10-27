@@ -28,6 +28,8 @@
     "convex-helpers": "^0.1.128",
     "hls.js": "^1.7.3",
     "motion": "^14.0.0",
+    "posthog-js": "^1.440.0",
+    "posthog-node": "^5.57.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^8.4.0",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
+    "@posthog/cli": "^0.18.12",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
