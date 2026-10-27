@@ -25,7 +25,8 @@ try {
     await page.goto(`${s.url}/title/movie/${movie.id}`);
     await page.getByRole("heading", { name: movie.name, level: 1 }).waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await page.getByRole("button", { name: "Try again" }).waitFor({ timeout: 60_000 });
+    // The error screen's first button is Refresh sources, or Play in a lower quality; this one is always there.
+    await page.getByRole("button", { name: "Choose another source" }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: `${out}/${shot}.png` });
     return (await page.locator("main, body").first().innerText()).replace(/\s+/g, " ");
   };
@@ -35,7 +36,8 @@ try {
   check("and doesn't call it a title with no sources", !busy.includes("No sources found"));
 
   const broken = await playFailing("broken-links", movies[6]!, "broken-links");
-  check("broken links say what Krida tried", broken.includes("Krida tried 3 copies and all of them had broken links."), broken.slice(0, 200));
+  // Only copies at the picked quality are tried; a lower one waits for a person to choose it.
+  check("broken links say what Krida tried, and offer a lower quality", broken.includes("That copy had a broken link.") && broken.includes("Play in 720p"), broken.slice(0, 200));
 
   // The sheet: sources found while AIOStreams answered, then Refresh while it's down.
   setFault("");
