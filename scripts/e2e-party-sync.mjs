@@ -1,5 +1,6 @@
 // Two people watching one title together on the QA app: they start in step, a pause and a seek reach the other with
-// a note naming who did it, and playing again resumes both. Plays the stand-in providers' test video.
+// a note naming who did it, and playing again resumes both. Then a switch A turns down tells B who said no, and Back to
+// picking asks A first while B watches. Plays the stand-in providers' test video.
 // Needs the QA app: npm run qa -- up (local backend, Regress-QA-one and Regress-QA-two).
 // Usage: node scripts/e2e-party-sync.mjs [base]
 import { mkdir } from "node:fs/promises";
@@ -116,6 +117,33 @@ try {
   sa = await state(a);
   sb = await state(b);
   check("in step after the hold, without B jumping ahead", !!sa && !!sb && Math.abs(sa.t - sb.t) < DRIFT_S && sb.t < target + 6, JSON.stringify({ target, A: sa, B: sb }));
+  await b.unroute(/seg\d+\.ts/);
+
+  // B asks to switch to another film; A keeps watching, and B is told who said no, under the film B asked for.
+  const other = movies.find((m) => m.id !== film.id);
+  await b.goto(`${base}/title/movie/${other.id}`, { waitUntil: "domcontentloaded" });
+  await b.getByRole("button", { name: /^Play( now| in party)$/ }).first().click();
+  await a.getByRole("button", { name: "Keep watching" }).click({ timeout: 20_000 });
+  check("B is told A said no to the switch", await b.getByText(`${pa.name} said no to switching to`).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await b.screenshot({ path: `${out}/switch-declined-b.png` });
+  await b.getByRole("button", { name: "Keep watching" }).click();
+
+  // Back to picking with B watching asks A first; Keep watching leaves both playing.
+  await a.mouse.move(640, 380);
+  await a.getByRole("button", { name: /^Party/ }).first().click();
+  await a.getByRole("button", { name: "More party options" }).click();
+  await a.getByRole("menuitem", { name: "Back to picking" }).click();
+  const ask = a.getByRole("dialog", { name: "Stop for everyone?" });
+  check("Back to picking asks first while B watches", await ask.waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await a.waitForTimeout(400);
+  await a.screenshot({ path: `${out}/back-to-picking-a.png` });
+  await ask.getByRole("button", { name: "Keep watching" }).click();
+  await a.waitForTimeout(1500);
+  check("Keep watching leaves the film on", (await state(b))?.paused === false && new URL(b.url()).pathname.startsWith("/watch/"));
+  await a.getByRole("button", { name: "More party options" }).click();
+  await a.getByRole("menuitem", { name: "Back to picking" }).click();
+  await ask.getByRole("button", { name: "Back to picking" }).click();
+  check("Back to picking takes B out of the player", await b.waitForURL((url) => url.pathname === "/", { timeout: 15_000 }).then(() => true, () => false));
 } finally {
   finish();
   await browser.close();

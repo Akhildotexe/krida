@@ -154,6 +154,14 @@ await page.touchscreen.tap(...tapAt);
 await page.waitForTimeout(250);
 check("a tap while they show hides them", !(await controlsShown(page)));
 check("and doesn't pause", await playing(page));
+// The middle too: the tap brings up pause right under the finger, and its click mustn't press it (in a party that
+// paused everyone).
+await page.touchscreen.tap(w / 2, h / 2);
+await page.waitForTimeout(400);
+check("a tap in the middle brings the controls back", await controlsShown(page));
+check("without pressing the pause it brings up", await playing(page));
+await page.touchscreen.tap(...tapAt);
+await page.waitForTimeout(250);
 
 const before = await videoTime(page);
 await page.touchscreen.tap(w * 0.85, side);

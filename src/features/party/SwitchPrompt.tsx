@@ -68,7 +68,7 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
                 {!mine && asker && <Avatar name={asker.name} hue={asker.hue} size={18} />}
                 {mine
                   ? request.declinedBy
-                    ? `${name(request.declinedBy)} wants to keep watching`
+                    ? `${name(request.declinedBy)} said no to switching to`
                     : expired
                       ? others
                         ? `${others} didn’t answer`

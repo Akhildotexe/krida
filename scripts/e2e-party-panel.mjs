@@ -115,6 +115,8 @@ try {
   // Back to picking from the panel brings B out of the player to Home, panel open.
   await panel(a).getByRole("button", { name: "More party options" }).click();
   await a.getByRole("menuitem", { name: "Back to picking" }).click();
+  // B is still watching, so A is asked first.
+  await a.getByRole("dialog", { name: "Stop for everyone?" }).getByRole("button", { name: "Back to picking" }).click();
   await b.waitForURL((url) => url.pathname === "/", { timeout: 15000 });
   await panel(b).getByText("On the table").waitFor();
   passed("back to picking returns everyone to the app with the panel open");

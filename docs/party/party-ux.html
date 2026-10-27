@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Parties work; three rough edges to fix</title>
+<title>Parties work; three rough edges fixed</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -27,6 +27,11 @@ h3 { font-size: 1.0625rem; margin: 2.25rem 0 0.4rem; }
 code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875em; background: var(--code-bg); padding: 0.08em 0.3em; border-radius: 4px; }
 a { color: var(--accent); }
 .fix { color: var(--accent); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
+th, td { text-align: left; padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--text-2); }
+td:first-child { white-space: nowrap; font-weight: 500; }
 figure { margin: 1rem 0 1.5rem; }
 figcaption { font-size: 0.875rem; color: var(--text-2); margin-top: 0.5rem; max-width: 55ch; }
 img.shot { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
@@ -55,35 +60,58 @@ details > div { padding-bottom: 1rem; }
 <body>
 <main data-type="teach">
 
-<h1>Parties work; three rough edges to fix</h1>
-<p class="lede">Two screens stayed within 0.04&nbsp;s of each other, every step below worked in a real browser, and production logged no party errors in the last 14&nbsp;days. What needs fixing is small:</p>
+<h1>Parties work; three rough edges fixed</h1>
+<p class="lede">Two screens stayed within 0.04&nbsp;s of each other, every step below worked in a real browser, and production logged no party errors in the last 14&nbsp;days. Three small things were wrong, and they’re fixed on this branch (not shipped yet):</p>
 <ol class="findings">
-  <li><strong>A tap on the phone pauses everyone.</strong> Tapping the picture to bring up the controls also hits pause.</li>
-  <li><strong>Back to picking is one tap with no undo.</strong> It ends the film for both of you.</li>
-  <li><strong>One sentence names the wrong film.</strong> After a “no” to switching, it reads backwards.</li>
+  <li><strong>A tap on the phone paused everyone.</strong> Now it only brings up the controls.</li>
+  <li><strong>Back to picking was one tap with no undo.</strong> Now it asks while someone else is watching.</li>
+  <li><strong>One sentence named the wrong film.</strong> Now it reads “Sahir said no to switching to …”.</li>
 </ol>
 
-<h2>Fix these three</h2>
+<h2>The three fixes</h2>
 
-<h3>1. A tap on the phone pauses the film for everyone</h3>
-<p>On a phone, tapping the middle of the picture should only bring up the controls. Instead it pauses, and the other person sees “Sahir paused”. </p>
-<p>It happened 2 times out of 2, with the controls hidden first.</p>
+<h3>1. A tap on the phone paused the film for everyone</h3>
+<p>Tapping the middle of the picture to bring up the controls also paused the film, and the other person saw “Sahir paused”. It happened 2 times out of 2.</p>
 <div class="phone-wide" style="grid-template-columns:1.4fr 1fr">
-  <figure><img class="shot" src="img/ux-b-phone-player.jpg" width="1200" height="554" alt="Phone held sideways, paused at 0:13 with the play button in the middle after one tap."><figcaption>The phone after one tap on the middle: paused.</figcaption></figure>
-  <figure><img class="shot" src="img/ux-a-chat-over-video.jpg" width="1200" height="750" alt="Desktop player paused with a pill: Regress-QA-two paused."><figcaption>The laptop at the same moment.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-b-phone-player.jpg" width="1200" height="554" alt="Phone held sideways, paused at 0:13 with the play button in the middle after one tap."><figcaption>Before: the phone after one tap on the middle, paused.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-a-chat-over-video.jpg" width="1200" height="750" alt="Desktop player paused with a pill: Regress-QA-two paused."><figcaption>Before: the laptop at the same moment.</figcaption></figure>
 </div>
-<p>The tap brings up the controls as the finger lifts. The browser then turns that same tap into a click, which lands on the pause button that has just appeared (<code>touch.ts</code>, the middle zone).</p>
-<p><span class="fix">Fix:</span> ignore the click that follows a tap that woke the controls. The phone touch test misses this because it taps above the middle on purpose.</p>
+<p>The tap brought up the controls as the finger lifted, and the browser then turned that same tap into a click on the pause button that had just appeared.</p>
+<p><span class="fix">Fixed:</span> the picture now cancels the click a tap leaves behind (<code>touch.ts</code>). The phone touch test now taps the middle too; that check failed before the fix and all 58 pass after it.</p>
 
-<h3>2. Back to picking ends the film for both, in one tap</h3>
-<p>It sits in the ⋯ menu right above Leave party, with no question and no undo, and takes your friend out of the player to Home. Switching titles asks the other person first; this doesn’t.</p>
-<figure><img class="shot" src="img/ux-a-party-menu.jpg" width="1200" height="750" alt="Party panel in the player with the menu open: Show chat over the video, Back to picking, Leave party."><figcaption>One tap on Back to picking stops the film on both screens.</figcaption></figure>
-<p><span class="fix">Fix:</span> ask the way a switch does (“Sahir, go back to picking?”), or give a 5-second Undo.</p>
+<h3>2. Back to picking asks first</h3>
+<p>It used to stop the film on every screen in one tap and drop your friend on Home. Now you get a question first while anyone else is watching; alone, it still goes straight back.</p>
+<figure><img class="shot" src="img/ux-back-to-picking.jpg" width="1200" height="713" alt="Dialog over the player: Stop for everyone? Regress-QA-two is watching. It stops on every screen and you all pick something new. Keep watching, Back to picking."><figcaption>After: “Stop for everyone?” with Keep watching and Back to picking.</figcaption></figure>
+<p>This asks you, not Sahir. It catches the accidental tap without making him answer a prompt mid-film.</p>
 
-<h3>3. “Wants to keep watching” names the wrong film</h3>
-<p>After Sahir says no to switching, you read “Sahir wants to keep watching” above <em>Master and Commander</em>, the film he just turned down.</p>
-<figure><img class="shot" src="img/06-switch-declined.jpg" width="1200" height="750" alt="Prompt: Regress-QA-one wants to keep watching, Master and Commander: The Far Side..., Switch anyway, Keep watching."><figcaption>The film under the line is the one you asked for, not the one he wants to keep.</figcaption></figure>
-<p><span class="fix">Fix:</span> “Sahir wants to keep watching Dune”, with the button “Switch to Master and Commander anyway”.</p>
+<h3>3. The “no” to a switch names the right film</h3>
+<p>After Sahir turned down a switch, you read “Sahir wants to keep watching” above the film he had just refused. It now reads “Sahir said no to switching to” above that film.</p>
+<div class="pair">
+  <figure><img class="shot" src="img/06-switch-declined.jpg" width="1200" height="750" alt="Before: Regress-QA-one wants to keep watching, Master and Commander."><figcaption>Before: reads as if he wants that film.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-switch-declined-after.jpg" width="1200" height="713" alt="After: Regress-QA-one said no to switching to Animals. Switch anyway, Keep watching."><figcaption>After: says what he said no to.</figcaption></figure>
+</div>
+
+<h2>How joining works</h2>
+<p>The popcorn button (the dock on a laptop, the Party tab on a phone) changes with who’s on. One tap does this:</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">It says</th><th scope="col">One tap</th></tr></thead>
+  <tbody>
+    <tr><td>Watch with Sahir</td><td>Starts an empty party and invites Sahir at once. With more than one other profile, a sheet asks who.</td></tr>
+    <tr><td>Sahir is watching Dune. Join</td><td>Drops you straight into what he’s watching, with no invite and no asking. A film he was watching alone becomes a party. Private mode hides this.</td></tr>
+    <tr><td>Party</td><td>You’re in one: it opens or closes the panel.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Other ways in: Join on the invite toast, a copied party link, or Watch together on a title page, which opens the start sheet with that title.</p>
+<p>Where you land: if the party is still picking, the panel opens on the page you’re on. If it’s already watching, you go straight into the player at the right moment.</p>
+
+<h2>Worth improving next</h2>
+<ol class="findings">
+  <li><strong>Joining doesn’t ask.</strong> One tap and you’re in Sahir’s film; he only sees “Kausthubh joined”. A one-tap “Kausthubh wants to join” would be gentler.</li>
+  <li><strong>“Watch with Sahir” invites on the first tap.</strong> A curious click chimes on his phone. A few seconds of “Inviting Sahir · Undo” would catch it.</li>
+  <li><strong>On a sideways phone the panel hides half the picture.</strong> A narrower panel, or chat over the video by default on phones, would keep the film in view.</li>
+</ol>
 
 <h2>How a party goes</h2>
 <p>Desktop is Kausthubh, the phone is Sahir. The film is a test video standing in for Dune.</p>
@@ -143,8 +171,12 @@ details > div { padding-bottom: 1rem; }
 <details><summary>Ran: the flow on laptop and phone, all checks passed</summary><div>
 <p>Invite, join, suggest, “I’m in”, countdown, both playing, chat and reactions both ways, the party menu, and stepping out with the way back. The sync test passed 14 of 14 checks, including the wait for a slow connection.</p>
 </div></details>
-<details><summary>Ran: the phone tap, 2 of 2 paused the party</summary><div>
+<details><summary>Ran: the phone tap, 2 of 2 paused the party before the fix</summary><div>
 <p>Controls hidden, one tap at the centre of a sideways phone: once at 0:13, right after the intro skip, and once at 0:26 with nothing on screen. Both times the video paused and the controls appeared.</p>
+</div></details>
+<details><summary>Ran after the fixes: touch 58 of 58, sync 18 of 18, unit tests 601 of 601, regress 40 of 40</summary><div>
+<p>The phone touch test’s new middle-tap check failed before the fix and passes after. The two-person sync test gained four checks: the “said no to switching to” line, Back to picking asking while the other person watches, Keep watching leaving the film on, and Back to picking then taking them out of the player. Typecheck, lint and the import rules pass, and the regression gate found all 40 screens unchanged from <code>HEAD</code>.</p>
+<p>Two things didn’t pass every time. Once, straight after the touch test had used the same profile, the sync test’s film never started; on a fresh QA app it always did. And in 1 of 3 runs an older check, “without B jumping ahead”, failed with both players in step (21.67 and 21.71&nbsp;s) but past its time window. Neither touches the code changed here; neither was investigated.</p>
 </div></details>
 <details><summary>Read: 14 days of production failure logs, nothing from parties</summary><div>
 <p>Most lines are slow catalog lookups. One error unrelated to parties appeared twice on 25 Oct on the watch page: “devicePixelRatio is not defined”, from the picture-fit code in <code>touch.ts</code>.</p>

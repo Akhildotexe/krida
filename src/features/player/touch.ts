@@ -261,6 +261,11 @@ export function useTouchGestures({
   };
 
   const handlers = {
+    // The picture's touches are all handled here, so the click a tap leaves behind is never wanted. Left alone, it
+    // lands on whatever is under the finger by then: a tap in the middle brings up pause right there, and pressed it.
+    onTouchEnd: (e: React.TouchEvent<HTMLElement>) => {
+      if (e.cancelable) e.preventDefault();
+    },
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       touch.current = e.pointerType !== "mouse";
       if (!touch.current) return;

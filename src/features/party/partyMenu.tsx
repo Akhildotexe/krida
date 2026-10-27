@@ -14,8 +14,10 @@ import {
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { playAdd } from "../../ui/sound";
-import { cx, IconButton } from "../../ui/ui";
-import type { RoomData } from "./shared";
+import { Sheet } from "../../ui/sheet";
+import { Button, cx, IconButton } from "../../ui/ui";
+import { mediaLabel, ONLINE_MS, serverNow, type RoomData } from "./shared";
+import { names } from "./presence";
 import { HEADER_ICON } from "./panels";
 import { useChatOverlayPref } from "./chat";
 
@@ -148,45 +150,78 @@ export function PartyMenu({ room, inPlayer }: { room: RoomData; inPlayer?: boole
   const leave = useMutation(api.rooms.leave);
   const stop = useMutation(api.rooms.stop);
   const [overlay, setOverlay] = useChatOverlayPref();
+  const [confirming, setConfirming] = useState<string[] | null>(null);
+  const backToPicking = () => void stop({ token, roomId: room._id });
   return (
-    <Menu label="More party options">
-      {(close) => (
-        <>
-          {inPlayer && (
-            <MenuItem icon={<ChatTextIcon />} checked={overlay} onClick={() => setOverlay(!overlay)}>
-              Show chat over the video
-            </MenuItem>
-          )}
-          {room.kind === "party" && room.status !== "idle" && (
-            <MenuItem
-              icon={<SquaresFourIcon />}
-              onClick={() => {
-                close();
-                void stop({ token, roomId: room._id });
-              }}
-            >
-              Back to picking
-            </MenuItem>
-          )}
-          {room.kind === "party" && (
-            <>
-              {(inPlayer || room.status !== "idle") && <div className="my-1 h-px bg-line" />}
+    <>
+      <Menu label="More party options">
+        {(close) => (
+          <>
+            {inPlayer && (
+              <MenuItem icon={<ChatTextIcon />} checked={overlay} onClick={() => setOverlay(!overlay)}>
+                Show chat over the video
+              </MenuItem>
+            )}
+            {room.kind === "party" && room.status !== "idle" && (
               <MenuItem
-                icon={<SignOutIcon />}
-                danger
-                onClick={async () => {
+                icon={<SquaresFourIcon />}
+                onClick={() => {
                   close();
-                  await leave({ token, roomId: room._id, announce: true });
-                  if (inPlayer) navigate("/");
+                  // It stops the film on every screen: one tap mustn't do that to someone watching.
+                  const now = serverNow();
+                  const watching = room.members.filter((m) => !m.isMe && m.watching && now - m.lastSeenAt < ONLINE_MS);
+                  if (watching.length > 0) setConfirming(watching.map((m) => m.name));
+                  else backToPicking();
                 }}
               >
-                Leave party
+                Back to picking
               </MenuItem>
-            </>
-          )}
-        </>
-      )}
-    </Menu>
+            )}
+            {room.kind === "party" && (
+              <>
+                {(inPlayer || room.status !== "idle") && <div className="my-1 h-px bg-line" />}
+                <MenuItem
+                  icon={<SignOutIcon />}
+                  danger
+                  onClick={async () => {
+                    close();
+                    await leave({ token, roomId: room._id, announce: true });
+                    if (inPlayer) navigate("/");
+                  }}
+                >
+                  Leave party
+                </MenuItem>
+              </>
+            )}
+          </>
+        )}
+      </Menu>
+      <Sheet
+        open={confirming !== null}
+        onClose={() => setConfirming(null)}
+        variant="center"
+        title="Stop for everyone?"
+        description={
+          confirming &&
+          `${names(confirming)} ${confirming.length > 1 ? "are" : "is"} watching${room.media ? ` ${mediaLabel(room.media)}` : ""}. It stops on every screen and you all pick something new.`
+        }
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" className="min-h-11" onClick={() => setConfirming(null)}>
+            Keep watching
+          </Button>
+          <Button
+            className="min-h-11"
+            onClick={() => {
+              setConfirming(null);
+              backToPicking();
+            }}
+          >
+            Back to picking
+          </Button>
+        </div>
+      </Sheet>
+    </>
   );
 }
 
