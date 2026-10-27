@@ -1,10 +1,10 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalAction, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { action, internalAction, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireProfile } from "./lib/auth";
-import { fetchSources, SourceError, type RawSource } from "./lib/providers";
+import { fetchSources, NoList, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
 import { screenValidator } from "./schema";
@@ -13,6 +13,8 @@ const FRESH_MS = 20 * 60 * 1000;
 /** A fetch that hasn't finished by now has died with its action; the next request fetches again. */
 const FETCH_TTL_MS = 45 * 1000;
 const FETCH_POLL_MS = 400;
+/** A busy or failing AIOStreams is asked once more after this. */
+const RETRY_MS = 2000;
 /** Lists are fetched again after 20 minutes anyway; older ones only take up space. */
 const KEEP_MS = 2 * 24 * 60 * 60 * 1000;
 /** Lists can be hundreds of KB, and a mutation may read 16 MiB. */
@@ -102,23 +104,35 @@ export const sweep = internalMutation({
   },
 });
 
+/** The last list fetched for a title, however old (lists are kept two days), for when AIOStreams gives none. */
+export const olderList = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, { key }): Promise<{ file?: Id<"_storage">; items?: RawSource[]; fetchedAt: number } | null> => {
+    const list = await ctx.db.query("sourceLists").withIndex("by_key", (q) => q.eq("key", key)).first();
+    return list && { file: list.file, items: list.items, fetchedAt: list.fetchedAt };
+  },
+});
+
 export const listKey = (type: string, videoId: string) => `${type}:${videoId}`;
+
+/** A title's sources. `olderFrom` says when they were found, if AIOStreams gave none just now and these are older. */
+export type Sources = { items: RawSource[]; olderFrom?: number };
 
 export async function loadSources(
   ctx: ActionCtx,
   type: string,
   videoId: string,
-  { force = false } = {},
-): Promise<RawSource[]> {
+  { force = false, onNote }: { force?: boolean; onNote?: (note: string) => Promise<void> } = {},
+): Promise<Sources> {
   const key = listKey(type, videoId);
   let claimedAt: number | undefined;
   let gone = 0;
   while (!force) {
     const claim = await ctx.runMutation(internal.sources.claimList, { key });
-    if ("items" in claim) return claim.items;
+    if ("items" in claim) return { items: claim.items };
     if ("file" in claim) {
       const blob = await ctx.storage.get(claim.file);
-      if (blob) return JSON.parse(await blob.text()) as RawSource[];
+      if (blob) return { items: JSON.parse(await blob.text()) as RawSource[] };
       // Replaced a moment ago: ask again, which finds the new one (or, past a few tries, fetch it ourselves).
       if (++gone >= 3) break;
       continue;
@@ -130,13 +144,35 @@ export async function loadSources(
     await new Promise((resolve) => setTimeout(resolve, FETCH_POLL_MS));
   }
   try {
-    const items = await fetchSources(type, videoId);
+    const items = await fetchOnceMore(type, videoId, onNote);
     const file = await ctx.storage.store(new Blob([JSON.stringify(items)], { type: "application/json" }));
     await ctx.runMutation(internal.sources.putList, { key, file });
-    return items;
+    return { items };
   } catch (error) {
     if (claimedAt !== undefined) await ctx.runMutation(internal.sources.releaseList, { key, claimedAt });
+    if (error instanceof NoList) {
+      const older = await ctx.runQuery(internal.sources.olderList, { key });
+      const blob = older?.file && (await ctx.storage.get(older.file));
+      const items = blob ? (JSON.parse(await blob.text()) as RawSource[]) : older?.items;
+      if (older && items?.length) {
+        console.warn(`using sources for ${key} from ${Math.round((Date.now() - older.fetchedAt) / 60_000)} min ago`);
+        return { items, olderFrom: older.fetchedAt };
+      }
+    }
     throw error;
+  }
+}
+
+/** A blip at AIOStreams (a rate limit, a 502, a timeout) often clears in a moment, so one more try. */
+async function fetchOnceMore(type: string, videoId: string, onNote?: (note: string) => Promise<void>) {
+  try {
+    return await fetchSources(type, videoId);
+  } catch (error) {
+    if (!(error instanceof NoList)) throw error;
+    console.warn(`aiostreams gave no list for ${videoId}, asking again`, error.message);
+    await onNote?.("AIOStreams didn’t answer. Asking again…");
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    return await fetchSources(type, videoId);
   }
 }
 
@@ -165,6 +201,9 @@ export const prefetch = internalAction({
   },
 });
 
+/** The source sheet's list: Krida's pick, the files to choose from, and when they were found if AIOStreams gave none. */
+type Ranked = { options: ReturnType<typeof rankSources>["options"]; pick: number | null; olderFrom?: number };
+
 export const listRanked = action({
   args: {
     token: v.string(),
@@ -176,11 +215,11 @@ export const listRanked = action({
     refresh: v.optional(v.boolean()),
     screen: v.optional(screenValidator),
   },
-  handler: async (ctx, { token, type, videoId, name, season, episode, refresh, screen }) => {
+  handler: async (ctx, { token, type, videoId, name, season, episode, refresh, screen }): Promise<Ranked> => {
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
-      const [items, prefs] = await Promise.all([
+      const [{ items, olderFrom }, prefs] = await Promise.all([
         loadSources(ctx, type, videoId, { force: refresh }),
         ctx.runQuery(internal.profiles.prefsOf, { profileId }),
       ]);
@@ -195,7 +234,7 @@ export const listRanked = action({
         screen,
       });
       // Only display fields leave the server; the playback URLs carry account credentials.
-      return { options, pick: pick?.index ?? null };
+      return { options, pick: pick?.index ?? null, olderFrom };
     } catch (error) {
       console.error("sources.list failed", error);
       const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";
@@ -216,7 +255,7 @@ export const list = action({
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
-      const items = await loadSources(ctx, type, videoId, { force: refresh });
+      const { items } = await loadSources(ctx, type, videoId, { force: refresh });
       // Only display fields leave the server; the playback URLs carry account credentials.
       return items.map((s, index) => {
         const { path: _path, ...info } = parseSource(s.name, s.description, s.filename, s.size);

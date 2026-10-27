@@ -10,7 +10,7 @@ import {
 import { api } from "../../../convex/_generated/api";
 import { currentScreen } from "../../ui/screen";
 import { useAuthed } from "../../data/session";
-import { episodeLabel, plural } from "../../ui/format";
+import { ago, episodeLabel, plural } from "../../ui/format";
 import { errorMessage, type Media } from "./play";
 import { Sheet } from "../../ui/sheet";
 import { Button, cx, EmptyState, Segmented } from "../../ui/ui";
@@ -216,6 +216,12 @@ function SourceList({
   return (
     // The pick, the tabs and the column headers stay put; only the rows under them scroll.
     <div className="flex min-h-0 flex-1 flex-col">
+      {data.olderFrom !== undefined && (
+        <p className="flex shrink-0 items-center gap-2 pb-3 text-caption text-fg-muted">
+          <WarningCircleIcon className="shrink-0" size={16} />
+          AIOStreams isn’t answering. Sources from {ago(data.olderFrom)}.
+        </p>
+      )}
       {pick && (
         <PickCard
           option={pick}

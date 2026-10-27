@@ -17,7 +17,22 @@ export function env(name: string) {
 
 export const torboxKey = () => env("TORBOX_API_KEY");
 
-export class SourceError extends Error {}
+/** Why a copy of a title didn't start, so a failed Play can say what happened to each copy it tried. */
+export type FailKind = "slow" | "notCached" | "wrongFile" | "brokenLink" | "unreachable" | "torbox";
+
+export class SourceError extends Error {
+  readonly kind?: FailKind;
+  constructor(message: string, kind?: FailKind) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/**
+ * AIOStreams gave no list: busy, down, or every addon behind it failed. Worth asking once more, and then using the
+ * list it gave earlier.
+ */
+export class NoList extends SourceError {}
 
 // ---------- AIOStreams ----------
 
@@ -39,6 +54,8 @@ export async function aioManifestBase() {
 }
 
 const MAX_SOURCES = 150;
+/** The slowest list measured took 9.6 s (October 2026); two tries and the wait between stay inside FETCH_TTL_MS. */
+const LIST_TIMEOUT_MS = 20_000;
 
 export type RawSource = {
   url: string;
@@ -48,18 +65,53 @@ export type RawSource = {
   size?: number;
 };
 
+const busy = () => new NoList("AIOStreams is busy right now. Try again in a minute.");
+const notAnswering = () => new NoList("AIOStreams isn’t answering right now. Try again in a few minutes.");
+
+/**
+ * AIOStreams reports a rate limit, or addons that failed, as "streams" with no link and an HTTP 200. With nothing
+ * else in the list, that's no answer rather than a title with no sources.
+ */
+function problemsInstead(streams: any[]) {
+  const problems = streams.filter((s) => s.streamData?.type === "error").map((s) => s.streamData.error ?? {});
+  if (problems.length === 0) return undefined;
+  console.error("aiostreams problems", JSON.stringify(problems).slice(0, 300));
+  if (problems.some((p) => /rate.?limit/i.test(`${p.title} ${p.description}`))) return busy();
+  const addons = [...new Set(problems.map((p) => String(p.title ?? "").replace(/^\[[^\]]*\]\s*/, "").trim()))].filter(Boolean);
+  if (addons.length === 0 || addons.includes("AIOStreams")) return notAnswering();
+  return new NoList(`AIOStreams’ sources didn’t answer (${addons.slice(0, 3).join(", ")}). Try again in a minute.`);
+}
+
 export async function fetchSources(type: string, videoId: string): Promise<RawSource[]> {
   const base = await aioManifestBase();
-  const res = await fetch(`${base}/stream/${type}/${encodeURIComponent(videoId)}.json`);
-  if (!res.ok) {
-    console.error("aiostreams stream", res.status, (await res.text().catch(() => "")).slice(0, 300));
-    cachedEncryptedPassword = undefined;
-    throw new SourceError(`AIOStreams answered ${res.status}. Try again in a moment.`);
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), LIST_TIMEOUT_MS);
+  let streams: any[];
+  try {
+    const res = await fetch(`${base}/stream/${type}/${encodeURIComponent(videoId)}.json`, { signal: abort.signal });
+    if (!res.ok) {
+      console.error("aiostreams stream", res.status, (await res.text().catch(() => "")).slice(0, 300));
+      cachedEncryptedPassword = undefined;
+      if (res.status === 429) throw busy();
+      if (res.status >= 500) throw notAnswering();
+      throw new SourceError(`AIOStreams answered ${res.status}. Try again in a moment.`);
+    }
+    streams = ((await res.json()) as { streams?: any[] }).streams ?? [];
+  } catch (error) {
+    if (error instanceof SourceError) throw error;
+    // Unreachable, too slow, or a page that isn't JSON.
+    console.error("aiostreams stream", error instanceof Error ? error.message : error);
+    throw notAnswering();
+  } finally {
+    clearTimeout(timer);
   }
-  const body = (await res.json()) as { streams?: any[] };
+  const playable = streams.filter((s) => typeof s.url === "string");
+  if (playable.length === 0) {
+    const problem = problemsInstead(streams);
+    if (problem) throw problem;
+  }
   // The addon already sorts by the user's preferences; past the top results nobody scrolls.
-  return (body.streams ?? [])
-    .filter((s) => typeof s.url === "string")
+  return playable
     .slice(0, MAX_SOURCES)
     .map((s) => ({
       url: s.url as string,
@@ -77,7 +129,7 @@ async function torbox(path: string, signal?: AbortSignal) {
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.success) {
     const detail = body?.detail || body?.error || `HTTP ${res.status}`;
-    throw new SourceError(`TorBox: ${detail}`);
+    throw new SourceError(`TorBox: ${detail}`, "torbox");
   }
   return body.data;
 }
@@ -87,7 +139,7 @@ export class SlowSource extends SourceError {
   readonly host: string;
   readonly ms: number;
   constructor(host: string, ms: number) {
-    super(`${host} didn't reach TorBox in ${Math.round(ms / 1000)} s`);
+    super(`${host} didn't reach TorBox in ${Math.round(ms / 1000)} s`, "slow");
     this.host = host;
     this.ms = ms;
   }
@@ -148,13 +200,16 @@ async function findTorrent(
     hash ??= /\b[a-f0-9]{40}\b/i.exec(decodeURIComponent(url))?.[0]?.toLowerCase();
     if (/tb-cdn\.io$/.test(parsed.host)) break;
     const res = await timed(parsed.host, async () => {
-      const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal });
+      const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal }).catch((error) => {
+        if (signal.aborted) throw error;
+        throw new SourceError(`${parsed.host} couldn't be reached`, "unreachable");
+      });
       await res.body?.cancel();
       return res;
     });
     const location = res.headers.get("location");
     if (!location) {
-      if (res.status >= 400) throw new SourceError(`The source answered ${res.status}`);
+      if (res.status >= 400) throw new SourceError(`The source answered ${res.status}`, "brokenLink");
       break;
     }
     url = new URL(location, url).toString();
@@ -166,13 +221,13 @@ async function findTorrent(
     (torrentId !== undefined && list.find((t) => t.id === torrentId)) ||
     (hash && list.find((t) => t.hash?.toLowerCase() === hash)) ||
     list.find((t) => t.files?.some((f: any) => source.filename && f.short_name === source.filename));
-  if (!torrent) throw new SourceError("This source didn't reach TorBox. It may not be cached.");
+  if (!torrent) throw new SourceError("This source didn't reach TorBox. It may not be cached.", "notCached");
   const files: any[] = torrent.files ?? [];
   const file =
     files.find((f) => source.size && f.size === source.size) ??
     files.find((f) => source.filename && f.short_name === source.filename) ??
     videoFile(files, episode);
-  if (!file) throw new SourceError("Couldn't find the video file inside this torrent");
+  if (!file) throw new SourceError("Couldn't find the video file inside this torrent", "wrongFile");
   return { torrentId: torrent.id as number, fileId: file.id as number, hash: torrent.hash as string };
 }
 
@@ -185,7 +240,7 @@ function videoFile(files: any[], episode: RankContext) {
   if (episode.type === "movie" || episode.episode === undefined || videos.length === 1)
     return videos.sort((a, b) => b.size - a.size)[0];
   const named = videos.filter((f) => namesEpisode(String(f.short_name ?? ""), episode));
-  if (named.length === 0) throw new SourceError("This source doesn't have this episode");
+  if (named.length === 0) throw new SourceError("This source doesn't have this episode", "wrongFile");
   return named.sort((a, b) => b.size - a.size)[0];
 }
 

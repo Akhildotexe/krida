@@ -6,6 +6,8 @@ import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { sourceKey } from "../convex/lib/rank";
 import { sha256 } from "../convex/lib/auth";
+import { SlowSource, SourceError } from "../convex/lib/providers";
+import { whyNoneStarted } from "../convex/engine";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
 const videoId = "tt123:1:2";
@@ -409,5 +411,142 @@ describe("old source lists", () => {
     expect((await keys(t))[0]).toHaveLength(1);
     const scheduled = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
     expect(scheduled.map((f) => f.name)).toEqual(["sources:sweep"]);
+  });
+});
+
+describe("when Play fails", () => {
+  test("it says how many copies were tried and what went wrong with them", async () => {
+    const { t, roomId } = await fixture();
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    expect(tried()).toEqual([0, 1]);
+    expect((await room(t, roomId))?.error).toBe("Krida tried 2 copies and all of them had broken links.");
+  });
+
+  test("one copy picked by hand says what went wrong with it", async () => {
+    const { t, roomId } = await fixture();
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 1, startAt: 0 });
+    expect((await room(t, roomId))?.error).toBe("That copy had a broken link.");
+  });
+
+  test("copies that failed for different reasons are counted by reason, most first", () => {
+    const slow = new SlowSource("stremthru.elfhosted.com", 15_000);
+    const notCached = new SourceError("This source didn't reach TorBox. It may not be cached.", "notCached");
+    const broken = new SourceError("The source answered 404", "brokenLink");
+    expect(whyNoneStarted([slow, notCached, slow, broken])).toBe(
+      "Krida tried 4 copies: 2 were too slow, 1 wasn’t ready on TorBox and 1 had a broken link.",
+    );
+  });
+
+  test("when TorBox turned every copy down, it gives TorBox's own words", () => {
+    const refused = new SourceError("TorBox: Your plan has hit its download limit.", "torbox");
+    expect(whyNoneStarted([refused, refused])).toBe("TorBox: Your plan has hit its download limit.");
+  });
+
+  test("the failure goes in the failure log", async () => {
+    const { t, roomId } = await fixture();
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 1, startAt: 0 });
+    const logs = await t.run(async (ctx) => (await ctx.db.query("clientLogs").collect()).map(({ kind, message, page, platform }) => ({ kind, message, page, platform })));
+    expect(logs).toEqual([{ kind: "play", message: "That copy had a broken link.", page: videoId, platform: "server" }]);
+  });
+});
+
+describe("when AIOStreams gives no list", () => {
+  /** How AIOStreams reports a problem: HTTP 200, with a "stream" that has no link. */
+  const problem = (title: string, description: string) => ({
+    name: title, description, externalUrl: "https://github.com/Viren070/AIOStreams",
+    streamData: { type: "error", error: { title, description } },
+  });
+  const rateLimited = () => Response.json({ streams: [problem("[❌] AIOStreams", "Rate Limit Exceeded")] });
+  const addonsFailed = () => Response.json({ streams: [problem("[❌] Comet", "Timed out"), problem("[❌] MediaFusion", "Timed out")] });
+  const down = () => new Response("Bad gateway", { status: 502 });
+  const listed = () => Response.json({ streams: [item(0)] });
+  const asked = () => fetched.filter((u) => u.includes("/stream/series/")).length;
+  /** AIOStreams answers each list request with the next answer; every source's link fails. */
+  const stub = (...answers: (() => Response)[]) => {
+    vi.stubEnv("AIOSTREAMS_URL", "https://aio.invalid");
+    vi.stubEnv("AIOSTREAMS_UUID", "uuid");
+    vi.stubEnv("AIOSTREAMS_PASSWORD", "password");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      fetched.push(String(url));
+      if (String(url).endsWith("/api/v1/user")) return Response.json({ data: { encryptedPassword: "enc" } });
+      if (String(url).includes("/stream/series/")) return answers.shift()!();
+      return new Response("{}", { status: 500 });
+    });
+  };
+  const roomWithoutList = async (olderList?: number) => {
+    const { t, roomId } = await fixture();
+    await t.run(async (ctx) => {
+      for (const l of await ctx.db.query("sourceLists").collect()) await ctx.db.delete(l._id);
+      for (const s of await ctx.db.query("sourceFetches").collect()) await ctx.db.delete(s._id);
+      if (olderList === undefined) return;
+      const file = await ctx.storage.store(new Blob([JSON.stringify([item(0)])]));
+      const fetchedAt = Date.now() - olderList;
+      await ctx.db.insert("sourceLists", { key: `series:${videoId}`, file, fetchedAt });
+      await ctx.db.insert("sourceFetches", { key: `series:${videoId}`, fetchedAt });
+    });
+    return { t, roomId };
+  };
+  const play = async (t: ReturnType<typeof convexTest>, roomId: Id<"rooms">) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await prepare;
+    vi.useRealTimers();
+  };
+
+  test("a rate limit asks once more, then says AIOStreams is busy, and isn't kept as an empty list", async () => {
+    stub(rateLimited, rateLimited);
+    const { t, roomId } = await roomWithoutList();
+    await play(t, roomId);
+    expect(asked()).toBe(2);
+    expect((await room(t, roomId))?.error).toBe("AIOStreams is busy right now. Try again in a minute.");
+    expect(await t.mutation(internal.sources.claimList, { key: `series:${videoId}` })).toHaveProperty("claimedAt");
+  });
+
+  test("addons that all failed are named", async () => {
+    stub(addonsFailed, addonsFailed);
+    const { t, roomId } = await roomWithoutList();
+    await play(t, roomId);
+    expect((await room(t, roomId))?.error).toBe("AIOStreams’ sources didn’t answer (Comet, MediaFusion). Try again in a minute.");
+  });
+
+  test("while it asks again, the loading screen says so, and a second answer is used", async () => {
+    stub(down, listed);
+    const { t, roomId } = await roomWithoutList();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await vi.advanceTimersByTimeAsync(500);
+    const during = await room(t, roomId);
+    expect([during?.step, during?.stepNote]).toEqual(["Finding sources…", "AIOStreams didn’t answer. Asking again…"]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await prepare;
+    vi.useRealTimers();
+    expect(asked()).toBe(2);
+    expect(tried()).toEqual([0]);
+  });
+
+  test("when it still doesn't answer, the list from earlier is used and the screen says so", async () => {
+    stub(down, down);
+    const { t, roomId } = await roomWithoutList(3 * 60 * 60 * 1000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    // The first copy's link hangs, so the screen can be read while it's being tried.
+    vi.stubGlobal("fetch", ((inner) => async (url: string | URL, init?: RequestInit) =>
+      String(url) === "https://addon.invalid/play/0" ? (fetched.push(String(url)), await new Promise<Response>((resolve) => setTimeout(() => resolve(new Response("{}", { status: 500 })), 2_000))) : inner(url, init))(fetch));
+    const prepare = t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    await vi.advanceTimersByTimeAsync(3_000);
+    const during = await room(t, roomId);
+    expect([during?.step, during?.stepNote]).toEqual(["Adding to TorBox…", "AIOStreams isn’t answering, so Krida is using the sources it found earlier."]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await prepare;
+    vi.useRealTimers();
+    expect(tried()).toEqual([0]);
+    expect((await room(t, roomId))?.error).toBe("That copy had a broken link.");
+  });
+
+  test("with no list from earlier, it says AIOStreams isn't answering", async () => {
+    stub(down, down);
+    const { t, roomId } = await roomWithoutList();
+    await play(t, roomId);
+    expect((await room(t, roomId))?.error).toBe("AIOStreams isn’t answering right now. Try again in a few minutes.");
   });
 });

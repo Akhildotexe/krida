@@ -3,7 +3,7 @@ import { internalAction, internalQuery, type ActionCtx } from "./_generated/serv
 import { internalMutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, type RawSource } from "./lib/providers";
+import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, type FailKind, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { loadSources } from "./sources";
@@ -31,6 +31,29 @@ const BUILD_POLL_MS = 500;
 const SLOW_SOURCE_MS = 15_000;
 /** A copy that took longer than this goes in the failure log, so a slow addon shows in `scripts/logs.mjs`. */
 const SLOW_LOG_MS = 10_000;
+
+/** What happened to a copy that didn't start, for one copy and for several. */
+const WHY: Record<FailKind | "other", [string, string]> = {
+  slow: ["was too slow", "were too slow"],
+  notCached: ["wasn’t ready on TorBox", "weren’t ready on TorBox"],
+  wrongFile: ["didn’t have this video", "didn’t have this video"],
+  brokenLink: ["had a broken link", "had broken links"],
+  unreachable: ["couldn’t be reached", "couldn’t be reached"],
+  torbox: ["was turned down by TorBox", "were turned down by TorBox"],
+  other: ["didn’t start", "didn’t start"],
+};
+
+/** "Krida tried 4 copies: 3 were too slow and 1 wasn’t ready on TorBox." TorBox's own words when it refused them all. */
+export function whyNoneStarted(errors: unknown[]) {
+  const kinds = errors.map((e) => (e instanceof SourceError && e.kind) || "other");
+  if (kinds.every((k) => k === "torbox")) return (errors.at(-1) as SourceError).message;
+  if (kinds.length === 1) return `That copy ${WHY[kinds[0]][0]}.`;
+  const counts = new Map<keyof typeof WHY, number>();
+  for (const k of kinds) counts.set(k, (counts.get(k) ?? 0) + 1);
+  if (counts.size === 1) return `Krida tried ${kinds.length} copies and all of them ${WHY[kinds[0]][1]}.`;
+  const parts = [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${WHY[k][n === 1 ? 0 : 1]}`);
+  return `Krida tried ${kinds.length} copies: ${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`;
+}
 
 /** Reports a step, with a note on why it's taking a while; throws Superseded if nobody wants this anymore. */
 type Step = (text: string, note?: string) => Promise<void>;
@@ -100,14 +123,16 @@ async function buildStream(
   step: Step = async () => {},
 ): Promise<Doc<"streams">> {
   await step("Finding sources…");
-  const items = await loadSources(ctx, media.type, media.videoId);
+  const { items, olderFrom } = await loadSources(ctx, media.type, media.videoId, {
+    onNote: (note) => step("Finding sources…", note),
+  });
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
   const ranking = rankContext(media, viewer);
   const candidates = chosenCandidates(items, ranking, choice);
 
-  let lastError: unknown;
-  let note: string | undefined;
+  const errors: unknown[] = [];
+  let note = olderFrom === undefined ? undefined : "AIOStreams isn’t answering, so Krida is using the sources it found earlier.";
   for (const [n, i] of candidates.entries()) {
     const item = items[i];
     if (!item) continue;
@@ -152,13 +177,13 @@ async function buildStream(
       });
     } catch (error) {
       if (error instanceof Superseded) throw error;
-      lastError = error;
+      errors.push(error);
       if (error instanceof SlowSource) await slow(error.host, error.ms);
       note = error instanceof SlowSource ? "That copy was slow. Trying another." : "That copy didn’t work. Trying another.";
       console.warn(`source ${i} failed after ${Date.now() - t0}ms`, error instanceof Error ? error.message : error);
     }
   }
-  throw lastError ?? new SourceError("No source worked.");
+  throw new SourceError(errors.length ? whyNoneStarted(errors) : "No source worked.");
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -269,6 +294,7 @@ export const prepare = internalAction({
           ? error.message
           : "Something went wrong starting this stream. Try another source.";
       await ctx.runMutation(internal.rooms.setError, { roomId, jobId, error: message });
+      await ctx.runMutation(internal.logs.playFailed, { videoId: media.videoId, message });
     }
   },
 });

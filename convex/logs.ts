@@ -45,8 +45,8 @@ export const report = mutation({
 });
 
 /**
- * A copy of a title that was slow to reach TorBox, and the service it was waiting on (engine.ts): the one failure the
- * server logs here, as the person only sees a long "Adding to TorBox".
+ * A copy of a title that was slow to reach TorBox, and the service it was waiting on (engine.ts), as the person only
+ * sees a long "Adding to TorBox".
  */
 export const slowSource = internalMutation({
   args: { videoId: v.string(), host: v.string(), ms: v.number(), file: v.string() },
@@ -57,6 +57,21 @@ export const slowSource = internalMutation({
       kind: "source",
       message: `${host} took ${Math.round(ms / 1000)} s to reach TorBox`,
       detail: scrub(JSON.stringify({ file, ms }), DETAIL_MAX),
+      page: videoId,
+      platform: "server",
+    });
+  },
+});
+
+/** A Play that ended on an error, with what the loading screen said; the browser only sees the room change. */
+export const playFailed = internalMutation({
+  args: { videoId: v.string(), message: v.string() },
+  handler: async (ctx, { videoId, message }) => {
+    if (await flooded(ctx)) return;
+    await ctx.db.insert("clientLogs", {
+      at: Date.now(),
+      kind: "play",
+      message: scrub(message, MESSAGE_MAX),
       page: videoId,
       platform: "server",
     });

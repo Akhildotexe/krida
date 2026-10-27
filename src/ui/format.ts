@@ -54,6 +54,14 @@ export const LANGUAGE_CHOICES = [
   "eng", "spa", "fre", "ger", "ita", "por", "hin", "tam", "tel", "jpn", "kor", "chi", "ara", "rus", "tur",
 ].map((code) => ({ code, name: languageName(code) }));
 
+/** How long ago, for things at most a couple of days old: "5 min ago", "3 h ago", "yesterday". */
+export function ago(at: number, now = Date.now()) {
+  const minutes = Math.max(1, Math.round((now - at) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : "yesterday";
+}
+
 export function plural(count: number, one: string, other: string) {
   return `${new Intl.NumberFormat("en-US").format(count)} ${count === 1 ? one : other}`;
 }

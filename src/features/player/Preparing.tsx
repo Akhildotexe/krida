@@ -57,10 +57,14 @@ export function Preparing({
         </div>
         {room.status === "error" ? (
           <div className="flex max-w-md flex-col items-center gap-4">
-            <p className="flex items-center gap-2 text-subhead font-medium text-fg">
-              <WarningCircleIcon className="shrink-0 text-danger" size={20} />
-              {room.error ?? "This stream couldn’t start"}
-            </p>
+            <div className="flex flex-col items-center gap-1.5">
+              <p className="flex items-center gap-2 text-subhead font-medium text-fg">
+                <WarningCircleIcon className="shrink-0 text-danger" size={20} />
+                This stream couldn’t start
+              </p>
+              {/* What went wrong: which service, or what happened to each copy tried. */}
+              {room.error && <p className="text-body text-pretty text-fg-muted">{room.error}</p>}
+            </div>
             <div className="flex flex-wrap justify-center gap-3">
               <Button variant="primary" icon={<ArrowClockwiseIcon weight="bold" />} onClick={onRetry}>
                 Try again

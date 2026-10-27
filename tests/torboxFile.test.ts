@@ -62,7 +62,7 @@ test("a pack without the episode fails, so the next source is tried instead of t
   torbox(`https://store-1.tb-cdn.io/dl/${pack.hash}/x`);
   const source = { url: "https://addon.test/play/4", name: "TB", description: "" };
   await expect(resolveToTorbox(source, { ...episode5, episode: 9 })).rejects.toThrow(
-    new SourceError("This source doesn't have this episode"),
+    new SourceError("This source doesn't have this episode", "wrongFile"),
   );
 });
 

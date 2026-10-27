@@ -56,6 +56,18 @@ const SOURCES = [
   { name: "[TB+] AIOStreams 2160p", description: "Test.Movie.2026.2160p.WEB-DL.HDR.x265-KRIDA\n💾 8 GB 👤 40 🌐 English", size: 8_000_000_000 },
 ];
 
+/**
+ * A fault an e2e script asks for by writing its name here (scripts/e2e-play-errors.ts), read on every list request:
+ * "rate-limit" (how AIOStreams says so: an HTTP 200 whose only stream is the problem), "down" (a 502), or
+ * "broken-links" (sources whose links answer 404). No file, no fault.
+ */
+export const FAULT_FILE = join(import.meta.dirname, "../../.qa/aio-fault");
+const fault = () => (existsSync(FAULT_FILE) ? readFileSync(FAULT_FILE, "utf8").trim() : "");
+const problem = (title: string, description: string) => ({
+  name: title, description, externalUrl: "https://github.com/Viren070/AIOStreams",
+  streamData: { type: "error", error: { title, description } },
+});
+
 /** What a backend needs to use the stand-ins at `base`. */
 export const providerEnv = (base: string) => ({
   AIOSTREAMS_URL: base, AIOSTREAMS_UUID: "test", AIOSTREAMS_PASSWORD: "test",
@@ -73,8 +85,16 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
     };
     const path = url.pathname;
     if (path === "/api/v1/user") return json({ data: { encryptedPassword: "test" } });
-    if (/^\/stremio\/[^/]+\/[^/]+\/stream\/(movie|series)\/.+\.json$/.test(path))
-      return json({ streams: SOURCES.map((s, i) => ({ ...s, url: `${base}/play/${i + 1}`, behaviorHints: { filename: `${s.description.split("\n")[0]}.mkv`, videoSize: s.size } })) });
+    if (/^\/stremio\/[^/]+\/[^/]+\/stream\/(movie|series)\/.+\.json$/.test(path)) {
+      const now = fault();
+      if (now === "rate-limit") return json({ streams: [problem("[❌] AIOStreams", "Rate Limit Exceeded")] });
+      if (now === "down") {
+        res.writeHead(502);
+        return res.end("Bad gateway");
+      }
+      const link = now === "broken-links" ? "gone" : "play";
+      return json({ streams: SOURCES.map((s, i) => ({ ...s, url: `${base}/${link}/${i + 1}`, behaviorHints: { filename: `${s.description.split("\n")[0]}.mkv`, videoSize: s.size } })) });
+    }
     const play = /^\/play\/(\d+)$/.exec(path);
     if (play) {
       // What a real source does: redirect until the URL names a TorBox torrent and file.
