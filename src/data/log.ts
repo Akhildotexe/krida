@@ -16,7 +16,7 @@ const sent = new Set<string>();
 
 function platform() {
   if ((window as { KridaAndroid?: unknown }).KridaAndroid) return "android";
-  if (window.kridaDesktop) return `windows ${window.kridaDesktop.version}`;
+  if (window.kridaDesktop) return `${window.kridaDesktop.platform === "macos" ? "mac" : "windows"} ${window.kridaDesktop.version}`;
   return matchMedia("(display-mode: standalone)").matches ? "web app" : "web";
 }
 
