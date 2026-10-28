@@ -8,6 +8,7 @@ import { parseSource } from "./lib/parse";
 import { contextFor, languageFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { sha256 } from "./lib/auth";
 import { listKey, loadSources } from "./sources";
+import { track, trackError } from "./lib/telemetry";
 import { introValidator, mediaValidator, screenValidator, sourceSummaryValidator, subtitleTrackValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
@@ -58,6 +59,8 @@ export function whyNoneStarted(errors: unknown[]) {
 
 /** Reports a step, with a note on why it's taking a while; throws Superseded if nobody wants this anymore. */
 type Step = (text: string, note?: string) => Promise<void>;
+/** One copy tried while building a stream, for PostHog's `play_build`: how long it took, and why it failed. */
+type Attempt = { source: number; ms: number; resolveMs?: number; slowestHost?: string; failed?: string };
 
 /** Try other providers for the same file first, then matching quality. A downgrade needs a person's choice.
  * Files that look like another episode are only tried when nothing else is listed. */
@@ -133,6 +136,7 @@ async function buildStream(
   choice: Choice,
   viewer: Viewer,
   step: Step = async () => {},
+  attempts: Attempt[] = [],
 ): Promise<Doc<"streams">> {
   await step("Finding sources…");
   const { items, olderFrom } = await loadSources(ctx, media.type, media.videoId, {
@@ -166,6 +170,7 @@ async function buildStream(
       const segments = await segmentsLookup;
       const intro = segments.intro ?? chapterIntro;
       console.log(`prepared ${media.videoId} source ${i}: resolve ${resolvedMs}ms, total ${Date.now() - t0}ms`);
+      attempts.push({ source: i, ms: Date.now() - t0, resolveMs: resolvedMs, slowestHost: slowest.host || undefined });
       const info = parseSource(item.name, item.description, item.filename, item.size);
       return await ctx.runMutation(internal.engine.insertStream, {
         torrentId,
@@ -198,6 +203,7 @@ async function buildStream(
         : error instanceof UnavailableSource ? "This source is unavailable. Trying another copy…"
         : "That copy didn’t work. Trying another.";
       console.warn(`source ${i} failed after ${Date.now() - t0}ms`, error instanceof Error ? error.message : error);
+      attempts.push({ source: i, ms: Date.now() - t0, failed: error instanceof SlowSource ? `slow: ${error.host}` : error instanceof Error ? error.message : String(error) });
     }
   }
   const last = errors.at(-1);
@@ -277,7 +283,13 @@ export const prepare = internalAction({
     const room = await ctx.runQuery(internal.rooms.getInternal, { roomId });
     if (!room || room.jobId !== jobId || !room.media) return;
     const media = room.media;
+    const started = Date.now();
+    // When each step began and every copy tried, for PostHog's `play_build` (lib/telemetry.ts).
+    const steps: Record<string, number> = {};
+    const attempts: Attempt[] = [];
+    const facts = () => ({ videoId: media.videoId, type: media.type, ms: Date.now() - started, steps, attempts, picked: index !== undefined || key !== undefined });
     const step: Step = async (text, note) => {
+      steps[text.replace("…", "")] ??= Date.now() - started;
       const current = await ctx.runMutation(internal.rooms.setStep, { roomId, jobId, step: text, note });
       if (!current) throw new Superseded();
     };
@@ -288,7 +300,7 @@ export const prepare = internalAction({
       const { stream, warm } =
         index === undefined && key === undefined
           ? (await sharedStream(ctx, media, viewer, step))!
-          : { stream: await buildStream(ctx, media, { index, key }, viewer, step), warm: false };
+          : { stream: await buildStream(ctx, media, { index, key }, viewer, step, attempts), warm: false };
       const streamId = stream._id;
       if (warm) {
         console.log(`prepared ${media.videoId} from a warm stream`);
@@ -308,6 +320,8 @@ export const prepare = internalAction({
         sourceIndex: stream.sourceIndex ?? 0,
         source: stream.source ?? { addon: "Source" },
       });
+      const { addon, resolution, size } = stream.source ?? {};
+      await track("play_build", { ...facts(), outcome: warm ? "warm" : "built", addon, resolution, size }, room.requestedBy);
     } catch (error) {
       if (error instanceof Superseded) return;
       console.error("prepare failed", error);
@@ -321,6 +335,9 @@ export const prepare = internalAction({
         fallback: error instanceof PlaybackUnavailable ? error.fallback : undefined,
       });
       await ctx.runMutation(internal.logs.playFailed, { videoId: media.videoId, message });
+      // After the room has its message, so reporting never holds the error screen.
+      await track("play_build", { ...facts(), outcome: "failed", error: error instanceof Error ? error.message : String(error) }, room.requestedBy);
+      if (!(error instanceof SourceError)) await trackError(error, { action: "engine.prepare", ...facts() }, room.requestedBy);
     }
   },
 });

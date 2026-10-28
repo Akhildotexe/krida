@@ -1,3 +1,4 @@
+import { reported } from "./telemetry.js";
 import { isImdbId, isTitleId } from "../shared/ids.js";
 /*
  * Krida's endpoints on Vercel (/api/*). Most are public data (titles, ratings, search, catalogs, trailers), the same for
@@ -46,15 +47,18 @@ export function endpoint(handle: (params: URLSearchParams, request: Request) => 
   return {
     async fetch(request: Request) {
       if (request.method !== "GET" && request.method !== "POST") return fail(405, "Method not allowed");
-      try {
-        return await handle(new URL(request.url).searchParams, request);
-      } catch (error) {
-        if (error instanceof BadRequest) return fail(400, error.message);
-        if (error instanceof Unauthorized) return fail(401, error.message);
-        if (error instanceof SlowDown) return slowDown(error);
-        console.error(new URL(request.url).pathname, error);
-        return fail(502, "Couldn't reach the service behind this. Try again in a moment.");
-      }
+      return reported(request, async (failed) => {
+        try {
+          return await handle(new URL(request.url).searchParams, request);
+        } catch (error) {
+          if (error instanceof BadRequest) return fail(400, error.message);
+          if (error instanceof Unauthorized) return fail(401, error.message);
+          if (error instanceof SlowDown) return slowDown(error);
+          console.error(new URL(request.url).pathname, error);
+          failed(error);
+          return fail(502, "Couldn't reach the service behind this. Try again in a moment.");
+        }
+      });
     },
   };
 }

@@ -7,6 +7,7 @@ import { requireProfile, sha256 } from "./lib/auth";
 import { fetchSources, NoList, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
+import { trackError } from "./lib/telemetry";
 import { screenValidator } from "./schema";
 
 const FRESH_MS = 20 * 60 * 1000;
@@ -253,6 +254,8 @@ export const listRanked = action({
       return { options, pick: pick?.index ?? null, olderFrom };
     } catch (error) {
       console.error("sources.list failed", error);
+      // The browser only sees the friendly message; PostHog keeps the cause.
+      await trackError(error, { action: "sources.list", type, videoId });
       const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";
       throw new ConvexError({ code: "SOURCES", message });
     }
@@ -279,6 +282,8 @@ export const list = action({
       });
     } catch (error) {
       console.error("sources.list failed", error);
+      // The browser only sees the friendly message; PostHog keeps the cause.
+      await trackError(error, { action: "sources.list", type, videoId });
       const message = error instanceof SourceError ? error.message : "Couldn't load sources. Try again.";
       throw new ConvexError({ code: "SOURCES", message });
     }
