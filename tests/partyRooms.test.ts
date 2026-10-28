@@ -496,3 +496,58 @@ describe("a laptop that slept through being counted as gone", () => {
     expect(await names(roomId)).toEqual(["Kausthubh", "Sahir"]);
   });
 });
+
+describe("asking to join someone watching alone", () => {
+  test("Sahir knocks, Kausthubh sees who and what, lets him in, and Sahir joins", async () => {
+    const { t, friend, names, room } = await friends();
+    const solo = await t.mutation(api.rooms.create, { token: "host", media: dune });
+    await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    const asked = await t.query(api.invites.mine, { token: "host" });
+    expect(asked.map((i) => [i.kind, i.from.name, i.media?.name])).toEqual([["knock", "Sahir", "Dune: Part Two"]]);
+    expect(await t.query(api.invites.knockState, { token: "friend", roomId: solo })).toEqual({ _id: asked[0]._id, status: "pending" });
+    // The host's own list of who they invited doesn't show a knock as "waiting for Kausthubh".
+    expect(await t.query(api.invites.forRoom, { token: "host", roomId: solo })).toEqual([]);
+
+    await t.mutation(api.invites.respond, { token: "host", inviteId: asked[0]._id, accept: true });
+    expect((await t.query(api.invites.knockState, { token: "friend", roomId: solo }))?.status).toBe("accepted");
+    await t.mutation(api.rooms.join, { token: "friend", roomId: solo });
+    expect(await names(solo)).toEqual(["Kausthubh", "Sahir"]);
+    expect((await room(solo))?.kind).toBe("party");
+    expect(friend).toBe(asked[0].from._id);
+  });
+
+  test("a no, a take-back and a room that ended each say so", async () => {
+    const { t } = await friends();
+    const solo = await t.mutation(api.rooms.create, { token: "host", media: dune });
+    const first = await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    await t.mutation(api.invites.respond, { token: "host", inviteId: first, accept: false });
+    expect((await t.query(api.invites.knockState, { token: "friend", roomId: solo }))?.status).toBe("declined");
+
+    const second = await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    await t.mutation(api.invites.withdraw, { token: "friend", inviteId: second });
+    expect((await t.query(api.invites.knockState, { token: "friend", roomId: solo }))?.status).toBe("cancelled");
+    expect(await t.query(api.invites.mine, { token: "host" })).toEqual([]);
+
+    await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    await t.mutation(api.rooms.leave, { token: "host", roomId: solo });
+    await t.mutation(internal.rooms.closeIfEmpty, { roomId: solo });
+    expect((await t.query(api.invites.knockState, { token: "friend", roomId: solo }))?.status).toBe("cancelled");
+  });
+
+  test("a newer knock replaces the older one, and the host can't knock on their own room", async () => {
+    const { t } = await friends();
+    const solo = await t.mutation(api.rooms.create, { token: "host", media: dune });
+    await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    const latest = await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    expect((await t.query(api.invites.mine, { token: "host" })).map((i) => i._id)).toEqual([latest]);
+    await expect(t.mutation(api.invites.knock, { token: "host", roomId: solo })).rejects.toThrow("You're already here");
+  });
+
+  test("a knock left unanswered runs out after 10 minutes", async () => {
+    const { t } = await friends();
+    const solo = await t.mutation(api.rooms.create, { token: "host", media: dune });
+    await t.mutation(api.invites.knock, { token: "friend", roomId: solo });
+    vi.setSystemTime(now + 11 * MINUTE);
+    expect((await t.query(api.invites.knockState, { token: "friend", roomId: solo }))?.status).toBe("expired");
+  });
+});

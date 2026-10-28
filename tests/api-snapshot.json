@@ -297,6 +297,42 @@
       }
     }
   },
+  "invites:knock": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "roomId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "rooms"
+        },
+        "optional": false
+      }
+    }
+  },
+  "invites:knockState": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "roomId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "rooms"
+        },
+        "optional": false
+      }
+    }
+  },
   "invites:mine": {
     "kind": "query",
     "args": {
@@ -352,6 +388,24 @@
         "fieldType": {
           "type": "id",
           "tableName": "profiles"
+        },
+        "optional": false
+      }
+    }
+  },
+  "invites:withdraw": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "inviteId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "invites"
         },
         "optional": false
       }

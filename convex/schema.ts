@@ -613,6 +613,8 @@ export default defineSchema({
       v.literal("expired"),
     ),
     createdAt: v.number(),
+    // "knock": the other way round, someone asking whoever is watching alone to let them join.
+    kind: v.optional(v.literal("knock")),
   })
     .index("by_to_status", ["toId", "status"])
     .index("by_room", ["roomId"]),

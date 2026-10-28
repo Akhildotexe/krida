@@ -14,7 +14,8 @@ import { useEnterParty } from "./partyEntry";
 
 /**
  * Invites come from somewhere else, so they are one of the few things that earn a toast. It stays
- * until answered or expired (10 minutes), and a quiet chime plays if sounds are on.
+ * until answered or expired (10 minutes), and a quiet chime plays if sounds are on. A knock (someone asking to join
+ * what you're watching alone) arrives the same way, with Let in.
  */
 export function InviteListener() {
   const { token } = useAuthed();
@@ -43,6 +44,12 @@ export function InviteListener() {
         : media.episodeTitle
           ? `${media.name} · ${episodeLabel(media.season, media.episode)}`
           : media.name;
+      // A knock: they're asking to join what I'm watching. Saying yes is all it takes; their screen joins.
+      const knock = invite.kind === "knock";
+      const letIn = (inviteId: Id<"invites">) => {
+        toast.dismiss(inviteId);
+        void respond({ token, inviteId, accept: true }).catch(() => {});
+      };
       const join = async (inviteId: Id<"invites">, roomId: Id<"rooms">) => {
         toast.dismiss(inviteId);
         await respond({ token, inviteId, accept: true }).catch(() => {});
@@ -71,7 +78,7 @@ export function InviteListener() {
                 <Avatar name={invite.from.name} hue={invite.from.hue} size={18} />
                 <span className="truncate">
                   <span className="font-medium text-fg">{invite.from.name}</span>{" "}
-                  {media ? "invited you to watch" : "invited you to a party"}
+                  {knock ? "wants to join you" : media ? "invited you to watch" : "invited you to a party"}
                 </span>
               </p>
               <p className={cx("line-clamp-2 text-body", what ? "font-medium text-fg" : "text-fg-muted")} title={what}>
@@ -79,8 +86,12 @@ export function InviteListener() {
               </p>
               <div className="mt-2.5 flex gap-2">
                 {/* Compact in the toast; the hit area still reaches 44px. */}
-                <Button variant="primary" className="h-9! after:absolute after:-inset-1" onClick={() => join(invite._id, invite.roomId)}>
-                  Join
+                <Button
+                  variant="primary"
+                  className="h-9! after:absolute after:-inset-1"
+                  onClick={() => (knock ? letIn(invite._id) : join(invite._id, invite.roomId))}
+                >
+                  {knock ? "Let in" : "Join"}
                 </Button>
                 <Button
                   variant="ghost"

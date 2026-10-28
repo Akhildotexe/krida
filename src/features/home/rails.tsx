@@ -141,7 +141,12 @@ function UpdatedAgo({ at }: { at: number }) {
 function PartyAction() {
   const { entry, go, loading } = usePartyEntry();
   if (loading) return null;
-  const label = entry.kind === "mine" ? "Back to your party" : entry.kind === "theirs" ? "Join the party" : "Start a party";
+  const label =
+    entry.kind === "mine"
+      ? "Back to your party"
+      : entry.kind === "theirs"
+        ? entry.room.kind === "party" ? "Join the party" : "Ask to join"
+        : "Start a party";
   return (
     <button
       onClick={go}

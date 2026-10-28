@@ -156,7 +156,7 @@ export async function backToSoloIfAlone(ctx: MutationCtx, roomId: Id<"rooms">, s
     .query("invites")
     .withIndex("by_room", (q) => q.eq("roomId", roomId))
     .collect();
-  if (invites.some((i) => i.status === "pending")) return;
+  if (invites.some((i) => i.status === "pending" && i.kind !== "knock")) return;
   await ctx.db.patch(roomId, { kind: "solo" });
 }
 

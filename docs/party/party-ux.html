@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Parties work; three rough edges fixed</title>
+<title>Parties work; six rough edges fixed</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -60,15 +60,18 @@ details > div { padding-bottom: 1rem; }
 <body>
 <main data-type="teach">
 
-<h1>Parties work; three rough edges fixed</h1>
-<p class="lede">Two screens stayed within 0.04&nbsp;s of each other, every step below worked in a real browser, and production logged no party errors in the last 14&nbsp;days. Three small things were wrong, and they’re fixed on this branch (not shipped yet):</p>
+<h1>Parties work; six rough edges fixed</h1>
+<p class="lede">Two screens stayed within 0.04&nbsp;s of each other, every step below worked in a real browser, and production logged no party errors in the last 14&nbsp;days. Six small things were wrong, and all six are fixed:</p>
 <ol class="findings">
   <li><strong>A tap on the phone paused everyone.</strong> Now it only brings up the controls.</li>
   <li><strong>Back to picking was one tap with no undo.</strong> Now it asks while someone else is watching.</li>
   <li><strong>One sentence named the wrong film.</strong> Now it reads “Sahir said no to switching to …”.</li>
+  <li><strong>Joining a friend’s film didn’t ask him.</strong> Now he gets Let in or Not now.</li>
+  <li><strong>“Watch with Sahir” chimed on his phone at once.</strong> Now the invite waits 4&nbsp;s behind Undo.</li>
+  <li><strong>On a sideways phone the panel hid the middle of the film.</strong> Now it keeps to the edge, narrower.</li>
 </ol>
 
-<h2>The three fixes</h2>
+<h2>Playback fixes: tap, stop, wording</h2>
 
 <h3>1. A tap on the phone paused the film for everyone</h3>
 <p>Tapping the middle of the picture to bring up the controls also paused the film, and the other person saw “Sahir paused”. It happened 2 times out of 2.</p>
@@ -77,7 +80,7 @@ details > div { padding-bottom: 1rem; }
   <figure><img class="shot" src="img/ux-a-chat-over-video.jpg" width="1200" height="750" alt="Desktop player paused with a pill: Regress-QA-two paused."><figcaption>Before: the laptop at the same moment.</figcaption></figure>
 </div>
 <p>The tap brought up the controls as the finger lifted, and the browser then turned that same tap into a click on the pause button that had just appeared.</p>
-<p><span class="fix">Fixed:</span> the picture now cancels the click a tap leaves behind (<code>touch.ts</code>). The phone touch test now taps the middle too; that check failed before the fix and all 58 pass after it.</p>
+<p><span class="fix">Fixed:</span> the picture now cancels the click a tap leaves behind (<code>touch.ts</code>). The phone touch test now taps the middle too; that check failed before the fix and passes after it.</p>
 
 <h3>2. Back to picking asks first</h3>
 <p>It used to stop the film on every screen in one tap and drop your friend on Home. Now you get a question first while anyone else is watching; alone, it still goes straight back.</p>
@@ -91,33 +94,40 @@ details > div { padding-bottom: 1rem; }
   <figure><img class="shot" src="img/ux-switch-declined-after.jpg" width="1200" height="713" alt="After: Regress-QA-one said no to switching to Animals. Switch anyway, Keep watching."><figcaption>After: says what he said no to.</figcaption></figure>
 </div>
 
-<h2>How joining works</h2>
+<h2>Joining and phone fixes</h2>
+
+<h3>4. Joining someone watching alone asks first</h3>
+<p>Before, one tap dropped you into Sahir’s film and he only saw “Kausthubh joined”. Now the button says “Ask to join”, and Sahir gets Let in or Not now over his film; a party he started is still open to join directly.</p>
+<figure><img class="shot" src="img/ux-knock.jpg" width="1200" height="713" alt="Player with a notification: Regress-QA-one wants to join you, Master and Commander, Let in, Not now."><figcaption>Sahir’s screen. Let in takes you straight into his film, in step; Not now tells you so.</figcaption></figure>
+
+<h3>5. “Watch with Sahir” waits 4 seconds for Undo</h3>
+<p>The party starts at once and the panel opens, but the invite goes out only after 4&nbsp;s. Undo in that time and he never hears of it.</p>
+<figure><img class="shot" src="img/ux-inviting.jpg" width="1200" height="713" alt="Home with the Party panel open and a toast: Inviting Regress-QA-two, Undo."><figcaption>“Inviting Sahir” with Undo, beside the new party.</figcaption></figure>
+
+<h3>6. The sideways panel keeps the middle of the film clear</h3>
+<p>On a phone held sideways the panel now sits at the right edge and is 300&nbsp;px wide, down from 372 over the middle. It covers about a third of the picture instead of half, and none of its middle.</p>
+<figure style="max-width:34rem"><img class="shot" src="img/ux-sideways-panel.jpg" width="1200" height="554" alt="Phone held sideways with the Party panel at the right edge and the middle of the picture visible."><figcaption>The Party panel on a sideways phone, at the edge.</figcaption></figure>
+
+<h2>How joining works now</h2>
 <p>The popcorn button (the dock on a laptop, the Party tab on a phone) changes with who’s on. One tap does this:</p>
 <div class="scroll">
 <table>
   <thead><tr><th scope="col">It says</th><th scope="col">One tap</th></tr></thead>
   <tbody>
-    <tr><td>Watch with Sahir</td><td>Starts an empty party and invites Sahir at once. With more than one other profile, a sheet asks who.</td></tr>
-    <tr><td>Sahir is watching Dune. Join</td><td>Drops you straight into what he’s watching, with no invite and no asking. A film he was watching alone becomes a party. Private mode hides this.</td></tr>
+    <tr><td>Watch with Sahir</td><td>Starts an empty party and opens the panel; the invite goes out after 4&nbsp;s unless you Undo. With more than one other profile, a sheet asks who.</td></tr>
+    <tr><td>Sahir is watching Dune. Ask to join</td><td>He’s watching alone: asks him. Let in takes you into his film; Not now or no answer in 10&nbsp;minutes says so. Private mode hides this.</td></tr>
+    <tr><td>Sahir is in a party. Join</td><td>A party is meant to be joined: you’re in at once.</td></tr>
     <tr><td>Party</td><td>You’re in one: it opens or closes the panel.</td></tr>
   </tbody>
 </table>
 </div>
-<p>Other ways in: Join on the invite toast, a copied party link, or Watch together on a title page, which opens the start sheet with that title.</p>
-<p>Where you land: if the party is still picking, the panel opens on the page you’re on. If it’s already watching, you go straight into the player at the right moment.</p>
-
-<h2>Worth improving next</h2>
-<ol class="findings">
-  <li><strong>Joining doesn’t ask.</strong> One tap and you’re in Sahir’s film; he only sees “Kausthubh joined”. A one-tap “Kausthubh wants to join” would be gentler.</li>
-  <li><strong>“Watch with Sahir” invites on the first tap.</strong> A curious click chimes on his phone. A few seconds of “Inviting Sahir · Undo” would catch it.</li>
-  <li><strong>On a sideways phone the panel hides half the picture.</strong> A narrower panel, or chat over the video by default on phones, would keep the film in view.</li>
-</ol>
+<p>Other ways in: Join on an invite, a copied party link, or Watch together on a title page. If the party is still picking, the panel opens where you are; if it’s watching, you go straight into the player.</p>
 
 <h2>How a party goes</h2>
 <p>Desktop is Kausthubh, the phone is Sahir. The film is a test video standing in for Dune.</p>
 
 <h3>Start: one press, no title needed</h3>
-<p>The popcorn in the dock says “Watch with Sahir”, and one press starts the party and invites him.</p>
+<p>The popcorn in the dock says “Watch with Sahir”. One press starts the party, and the invite follows 4&nbsp;s later.</p>
 <p>On his phone a toast arrives with a soft chime and stays until he answers. The Party tab reads Join.</p>
 <div class="phone-wide">
   <figure><img class="shot" src="img/ux-b-phone-invite.jpg" width="520" height="1125" alt="Phone home page with a toast: Regress-QA-one invited you to a party. Nothing picked yet. You'll choose together. Join, Not now."><figcaption>The invite on the phone.</figcaption></figure>
@@ -135,7 +145,7 @@ details > div { padding-bottom: 1rem; }
 <p>Every play, pause or skip shows a pill at the top naming who did it. Chat shows over the picture at the bottom left, and reactions rise on the right with a sound.</p>
 <div class="pair">
   <figure><img class="shot" src="img/04-player-panel.jpg" width="1200" height="750" alt="Desktop player with the Party panel open, a chat message, a floating reaction and a pill: Regress-QA-two pressed play."><figcaption>Laptop: the panel, a reaction and “pressed play”.</figcaption></figure>
-  <figure><img class="shot" src="img/ux-b-phone-friend-browsing.jpg" width="1200" height="554" alt="Phone held sideways with the Party panel: You're watching, Regress-QA-one is browsing; chat; the reaction board."><figcaption>Phone sideways: the panel covers about half the picture, and one tap closes it.</figcaption></figure>
+  <figure><img class="shot" src="img/ux-b-phone-friend-browsing.jpg" width="1200" height="554" alt="Phone held sideways with the Party panel: You're watching, Regress-QA-one is browsing; chat; the reaction board."><figcaption>Phone sideways, before fix 6: the panel sat over the middle of the picture.</figcaption></figure>
 </div>
 
 <h3>A slow connection: both pictures wait</h3>
@@ -174,9 +184,10 @@ details > div { padding-bottom: 1rem; }
 <details><summary>Ran: the phone tap, 2 of 2 paused the party before the fix</summary><div>
 <p>Controls hidden, one tap at the centre of a sideways phone: once at 0:13, right after the intro skip, and once at 0:26 with nothing on screen. Both times the video paused and the controls appeared.</p>
 </div></details>
-<details><summary>Ran after the fixes: touch 58 of 58, sync 18 of 18, unit tests 601 of 601, regress 40 of 40</summary><div>
-<p>The phone touch test’s new middle-tap check failed before the fix and passes after. The two-person sync test gained four checks: the “said no to switching to” line, Back to picking asking while the other person watches, Keep watching leaving the film on, and Back to picking then taking them out of the player. Typecheck, lint and the import rules pass, and the regression gate found all 40 screens unchanged from <code>HEAD</code>.</p>
-<p>Two things didn’t pass every time. Once, straight after the touch test had used the same profile, the sync test’s film never started; on a fresh QA app it always did. And in 1 of 3 runs an older check, “without B jumping ahead”, failed with both players in step (21.67 and 21.71&nbsp;s) but past its time window. Neither touches the code changed here; neither was investigated.</p>
+<details><summary>Ran after all six fixes: join 13 of 13, touch 59 of 59, sync 18 of 18, unit tests 605 of 605, regress 40 of 40</summary><div>
+<p>The new join test covers Undo (B hears nothing), the invite 4&nbsp;s later, a knock turned down, and a knock let in that lands A in B’s film 0.02&nbsp;s apart. The phone touch test now also taps the middle (that check failed before fix 1) and checks the sideways panel leaves the middle clear. The sync test checks the “said no to switching to” line and Back to picking’s question. Unit tests cover knocks: let in, no, take-back, a room that ended, replacing, and running out. Typecheck, lint and the import rules pass, and the regression gate found all 40 screens unchanged.</p>
+<p>The join test caught a real bug on the way: Undo could leave every later “Inviting” toast paused, so the next invite never went out. The invite now runs on its own 4-second timer.</p>
+<p>One problem was already on <code>main</code> before these changes: run the sync test straight after the phone touch test, and the party’s film never starts. A fresh QA app passes. It reproduces on unchanged <code>main</code> too; not fixed here.</p>
 </div></details>
 <details><summary>Read: 14 days of production failure logs, nothing from parties</summary><div>
 <p>Most lines are slow catalog lookups. One error unrelated to parties appeared twice on 25 Oct on the watch page: “devicePixelRatio is not defined”, from the picture-fit code in <code>touch.ts</code>.</p>

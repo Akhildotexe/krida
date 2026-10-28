@@ -10,6 +10,7 @@ import { useAuthed } from "../../data/session";
 import { useParty, type MyParty } from "./party";
 import { errorMessage, useStartParty, type Media } from "../play";
 import { useServerNow } from "./shared";
+import { names } from "./presence";
 import { useUnread } from "./chat";
 import { StartPartySheet } from "./together";
 import { cx } from "../../ui/ui";
@@ -19,7 +20,14 @@ type Ctx = {
   openStartParty: (media?: Media, startAt?: number) => void;
   panelOpen: boolean;
   setPanelOpen: (open: boolean | ((open: boolean) => boolean)) => void;
+  askToJoin: (roomId: Id<"rooms">, who: string) => Promise<void>;
 };
+
+/** A knock of mine waiting for an answer: whose room, and the knock itself. */
+type Knock = { roomId: Id<"rooms">; inviteId: Id<"invites">; who: string };
+const KNOCK_TOAST = "knock";
+/** How long "Inviting Sahir" waits for Undo before the invite goes out. */
+const INVITE_UNDO_MS = 4000;
 const PartyUIContext = createContext<Ctx | null>(null);
 
 // The panel stays as you left it across a refresh.
@@ -27,7 +35,34 @@ const PANEL_KEY = "krida.partyPanel";
 
 /** Owns the "Start a watch party" sheet and the Party panel, so any part of the app can open them. */
 export function PartyUIProvider({ children }: { children: ReactNode }) {
+  const { token } = useAuthed();
   const start = useStartParty();
+  const knockOn = useMutation(api.invites.knock);
+  const withdraw = useMutation(api.invites.withdraw);
+  const [knock, setKnock] = useState<Knock | null>(null);
+  // Someone watching alone is asked first; the answer comes back through KnockWatcher.
+  const askToJoin = useCallback(
+    async (roomId: Id<"rooms">, who: string) => {
+      try {
+        const inviteId = await knockOn({ token, roomId });
+        setKnock({ roomId, inviteId, who });
+        toast(`Asking ${who} to let you in`, {
+          id: KNOCK_TOAST,
+          duration: Infinity,
+          action: {
+            label: "Never mind",
+            onClick: () => {
+              setKnock(null);
+              void withdraw({ token, inviteId });
+            },
+          },
+        });
+      } catch (error) {
+        toast.error(errorMessage(error, "Couldn't ask to join"));
+      }
+    },
+    [token, knockOn, withdraw],
+  );
   const [state, setState] = useState<{ open: boolean; media?: Media; startAt?: number }>({ open: false });
   const [panelOpen, setPanelOpen] = useState(() => sessionStorage.getItem(PANEL_KEY) === "open");
   useEffect(() => {
@@ -35,8 +70,9 @@ export function PartyUIProvider({ children }: { children: ReactNode }) {
   }, [panelOpen]);
   const openStartParty = useCallback((media?: Media, startAt?: number) => setState({ open: true, media, startAt }), []);
   return (
-    <PartyUIContext.Provider value={{ openStartParty, panelOpen, setPanelOpen }}>
+    <PartyUIContext.Provider value={{ openStartParty, panelOpen, setPanelOpen, askToJoin }}>
       {children}
+      {knock && <KnockWatcher knock={knock} onDone={() => setKnock(null)} />}
       <StartPartySheet
         open={state.open}
         media={state.media}
@@ -49,6 +85,28 @@ export function PartyUIProvider({ children }: { children: ReactNode }) {
       />
     </PartyUIContext.Provider>
   );
+}
+
+/** Waits for the answer to a knock: let in joins at once; a no, no answer or a film that ended says so. */
+function KnockWatcher({ knock, onDone }: { knock: Knock; onDone: () => void }) {
+  const { token } = useAuthed();
+  const state = useQuery(api.invites.knockState, { token, roomId: knock.roomId });
+  const enter = useEnterParty();
+  useEffect(() => {
+    if (!state || state._id !== knock.inviteId || state.status === "pending") return;
+    onDone();
+    toast.dismiss(KNOCK_TOAST);
+    if (state.status === "accepted") void enter(knock.roomId);
+    else
+      toast(
+        state.status === "declined"
+          ? `${knock.who} said not now`
+          : state.status === "expired"
+            ? `${knock.who} didn’t answer`
+            : `${knock.who} stopped watching`,
+      );
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 function usePartyUI() {
@@ -121,7 +179,10 @@ export function usePartyEntry() {
   const profiles = useQuery(api.profiles.list);
   const start = useStartParty();
   const enter = useEnterParty();
-  const { openStartParty, panelOpen, setPanelOpen } = usePartyUI();
+  const { openStartParty, panelOpen, setPanelOpen, askToJoin } = usePartyUI();
+  const { token } = useAuthed();
+  const invite = useMutation(api.invites.send);
+  const leave = useMutation(api.rooms.leave);
   const others = (profiles ?? []).filter((p) => !p.temporary && p._id !== me._id);
 
   const entry: PartyEntry = party
@@ -130,15 +191,47 @@ export function usePartyEntry() {
       ? { kind: "theirs", room: live[0] }
       : { kind: "none", others };
 
+  /**
+   * The party starts at once, but the invite waits a few seconds behind Undo: a curious press shouldn't chime on
+   * a friend's phone.
+   */
+  const startWith = async (friend: { _id: Id<"profiles">; name: string }) => {
+    const roomId = await start([]);
+    if (!roomId) return;
+    setPanelOpen(true);
+    const id = `inviting-${roomId}`;
+    // Its own timer, not the toast's: Sonner pauses a toast while a pointer is on the toaster, and after a press on
+    // Undo it can stay paused, which would hold the next invite forever.
+    const timer = window.setTimeout(() => {
+      toast.dismiss(id);
+      void invite({ token, roomId, toId: friend._id }).catch((error) =>
+        toast.error(errorMessage(error, `Couldn't invite ${friend.name}`)),
+      );
+    }, INVITE_UNDO_MS);
+    toast(`Inviting ${friend.name}`, {
+      id,
+      duration: Infinity,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          window.clearTimeout(timer);
+          setPanelOpen(false);
+          void leave({ token, roomId });
+        },
+      },
+    });
+  };
+
   const go = () => {
     // Your own party lives in the panel, wherever you are.
     if (entry.kind === "mine") setPanelOpen((o) => !o);
-    else if (entry.kind === "theirs") void enter(entry.room._id);
+    // A party is meant to be joined; someone watching alone is asked first.
+    else if (entry.kind === "theirs")
+      void (entry.room.kind === "party"
+        ? enter(entry.room._id)
+        : askToJoin(entry.room._id, names(entry.room.members.map((m) => m.name))));
     // With one friend there's nobody to choose: start and invite them.
-    else if (others.length === 1)
-      void start([others[0]._id]).then((roomId) => {
-        if (roomId) setPanelOpen(true);
-      });
+    else if (others.length === 1) void startWith(others[0]);
     else openStartParty();
   };
   const unread = useUnread(party?._id, panelOpen);
@@ -193,12 +286,13 @@ export function PartyNavButton() {
   }
   if (entry.kind === "theirs") {
     const { room } = entry;
-    const names = room.members.map((m) => m.name).join(" and ");
-    const what = room.media ? `is watching ${room.media.name}` : "is in a party";
+    const doing = room.media ? `is watching ${room.media.name}` : "is in a party";
+    // Watching alone, they're asked first (askToJoin).
+    const label = `${names(room.members.map((m) => m.name))} ${doing}. ${room.kind === "party" ? "Join" : "Ask to join"}`;
     return (
-      <button onClick={go} aria-label={`${names} ${what}. Join`} className={cx(base, "text-fg hover:bg-white/8")}>
+      <button onClick={go} aria-label={label} className={cx(base, "text-fg hover:bg-white/8")}>
         {icon(false, "live")}
-        <DockTip>{names} {what}. Join</DockTip>
+        <DockTip>{label}</DockTip>
       </button>
     );
   }

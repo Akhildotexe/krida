@@ -84,11 +84,18 @@ const GAP = 12;
 const PANEL_MAX = { width: 372, height: 520 };
 /** Shorter than this (a phone held sideways), the panel's top gives the chat more of it (PanelTop). */
 const SHORT_PANEL = 380;
+/**
+ * A frame this short is a phone held sideways, where the picture fills the width: the panel goes to the edge and
+ * narrows, so it covers a side of the picture rather than its middle.
+ */
+const SIDEWAYS_FRAME = 500;
+const SIDEWAYS_WIDTH = 300;
 
 /**
  * Places a panel at the button that opened it (`data-panel-anchor`): above it when the button sits low, as in the
  * player's controls, below it when high, as in the top bar. Its right edge lines up with the button's group
- * (`data-panel-edge`), and it grows from the button. The first rendered button wins, so Episodes falls back to More.
+ * (`data-panel-edge`), or on a phone held sideways the frame's edge, and it grows from the button. The first
+ * rendered button wins, so Episodes falls back to More.
  */
 function useAnchoredPlace(anchor: string, ref: React.RefObject<HTMLElement | null>) {
   const [place, setPlace] = useState<{ style: CSSProperties; short: boolean } | null>(null);
@@ -103,8 +110,9 @@ function useAnchoredPlace(anchor: string, ref: React.RefObject<HTMLElement | nul
       const H = frame.clientHeight;
       const b = offsetIn(button, frame);
       const edge = offsetIn((button.closest("[data-panel-edge]") as HTMLElement | null) ?? button, frame);
-      const width = Math.min(PANEL_MAX.width, W - 2 * GAP);
-      const right = Math.min(Math.max(W - (edge.x + edge.w), GAP), W - width - GAP);
+      const sideways = H < SIDEWAYS_FRAME;
+      const width = Math.min(sideways ? SIDEWAYS_WIDTH : PANEL_MAX.width, W - 2 * GAP);
+      const right = sideways ? GAP : Math.min(Math.max(W - (edge.x + edge.w), GAP), W - width - GAP);
       const left = W - right - width;
       const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
       const above = centre.y > H / 2;

@@ -381,12 +381,14 @@ await party.waitFor();
 await tall.waitForTimeout(500);
 const pane = (await party.boundingBox())!;
 // The frame's up is the screen's right, so above the controls is to the right of the button, and the panel's
-// right edge (the screen's bottom) lines up with the capsule's.
+// right edge (the screen's bottom) sits at the frame's edge.
 check(
   "the Party panel opens above its button, on screen",
   pane.x >= buttonBox.x + buttonBox.width && pane.x + pane.width <= W + 1 && pane.y >= 0 && pane.y + pane.height <= H + 1,
   JSON.stringify({ pane, button: buttonBox }),
 );
+// Sideways the picture fills the width, so the panel keeps to its end and the middle stays in view.
+check("and leaves the middle of the picture clear", pane.y > H / 2, JSON.stringify(pane));
 check("and leaves the controls where they were", JSON.stringify(await partyButton.boundingBox()) === JSON.stringify(buttonBox));
 await tall.screenshot({ path: `${out}/upright-turned-party.png` });
 await party.getByRole("button", { name: "Close" }).first().tap();
