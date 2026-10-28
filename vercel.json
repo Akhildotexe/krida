@@ -2,7 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "node scripts/vercel-build.mjs",
   "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in rebuild/*) exit 0;; esac; exit 1",
-  "rewrites": [{ "source": "/((?!assets/|api/).*)", "destination": "/index.html" }],
+  "rewrites": [
+    { "source": "/relay/static/:path(.*)", "destination": "https://us-assets.i.posthog.com/static/:path" },
+    { "source": "/relay/array/:path(.*)", "destination": "https://us-assets.i.posthog.com/array/:path" },
+    { "source": "/relay/:path(.*)", "destination": "https://us.i.posthog.com/:path" },
+    { "source": "/((?!assets/|api/|relay/).*)", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

@@ -3,6 +3,7 @@ import type { ImdbTrailer } from "../../shared/imdb";
 import { CONVEX_URL } from "./backend";
 import { SESSION_KEY } from "./session";
 import { logProblem } from "./log";
+import { track } from "./telemetry";
 import type { ShownRow } from "../../server/catalogs";
 import type { RecItem } from "../../server/meta";
 import type { KeyframeIndex } from "../../server/mkv";
@@ -51,6 +52,8 @@ async function get<T>(path: string, params: Params = {}, { signed = false } = {}
     throw error;
   });
   const text = await res.text();
+  // Every call, so slow endpoints show up and not only failing ones. HIT means Vercel's CDN answered without a function.
+  track("api_call", { path, status: res.status, ms: Date.now() - started, cache: res.headers.get("x-vercel-cache") ?? undefined });
   let body: unknown;
   try {
     body = JSON.parse(text);

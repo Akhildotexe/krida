@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
+import { useReadyTiming } from "../../data/telemetry";
 import { orderRows } from "./homeRows";
 import { useHome, type HomeData } from "./useHome";
 import { useContinueWatching, useMyList } from "../../data/rows";
@@ -30,6 +31,7 @@ export function Home() {
   const continueRows = useContinueWatching();
   const myList = useMyList();
   const slides = useMemo(() => buildSlides(continueRows, home), [continueRows, home]);
+  useReadyTiming("home", !!home && slides !== undefined);
 
   const rows = useMemo(() => {
     if (!home) return [];

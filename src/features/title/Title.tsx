@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
+import { useReadyTiming } from "../../data/telemetry";
 import { art, getMeta, useAsync, type Meta } from "../../data/cinemeta";
 import { useAnimeFill } from "./animeFill";
 import { episodeLabel, timeLeft } from "../../ui/format";
@@ -33,6 +34,7 @@ export function TitlePage() {
   const valid = (type === "movie" || type === "series") && !!id;
   const meta = useAsync(valid ? `meta:${type}:${id}` : null, () => getMeta(type!, id!));
   const filled = useAnimeFill(meta.data);
+  useReadyTiming("title", !!meta.data, `${type}:${id}`);
 
   if (!valid) return <EmptyState className="pt-32" title="That link doesn’t point to a title" />;
   if (meta.error)

@@ -12,6 +12,7 @@ import type { Meta, Video } from "../../data/cinemeta";
 import { episodeTitle, nextEpisode } from "../../data/cinemeta";
 import { playAdd } from "../../ui/sound";
 import { currentScreen } from "../../ui/screen";
+import { startTimer } from "../../data/telemetry";
 import { enterPlayerLandscape } from "../../ui/fullscreen";
 
 export type Media = {
@@ -67,6 +68,8 @@ export function usePlay() {
     async (media: Media, options: { startAt?: number; sourceIndex?: number; sourceKey?: string } = {}) => {
       // While the press still counts: a phone goes full screen and sideways now, before the room exists.
       enterPlayerLandscape();
+      // The room times Play from here (features/player/playTiming.ts).
+      startTimer(`play:${media.videoId}`);
       const startAt = options.startAt && options.startAt > 5 ? options.startAt : 0;
       const { sourceIndex, sourceKey } = options;
       try {

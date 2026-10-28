@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { useReadyTiming } from "../../data/telemetry";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../../shared/tags";
 import { addRecent, clearRecent, useRecentSearches } from "./recentSearches";
@@ -59,6 +60,7 @@ export function SearchPage() {
   const browsing = query.length < 2;
   const tags = useMemo(() => parseTags(query), [query]);
   const found = useSearch(query);
+  useReadyTiming("search", !browsing && !!found.data, query);
 
   // Once per query, when its first results arrive; later pages don't touch the list.
   const d = found.data;

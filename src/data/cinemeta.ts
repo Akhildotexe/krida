@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CINEMETA, KITSU } from "../../shared/addons";
 import { logProblem } from "./log";
+import { track } from "./telemetry";
 
 /** Anime from the AniList rows uses Kitsu ids; this public addon has their details and episodes. */
 
@@ -77,6 +78,7 @@ async function getJson<T>(url: string): Promise<T> {
     );
     if (res instanceof Response && res.ok) {
       const body = (await res.json()) as T;
+      track("meta_call", { host: new URL(url).host, ms: Date.now() - started, tries: attempt + 1 });
       if (failures.length) logProblem("meta", `Loaded on try ${attempt + 1}: ${url}`, { failures, ms: Date.now() - started });
       return body;
     }

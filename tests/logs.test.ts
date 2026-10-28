@@ -69,4 +69,14 @@ describe("client logs", () => {
   test("scrub cuts to length after redacting", () => {
     expect(scrub("a?key=123456789&b=2", 12)).toBe("a?key=<redac");
   });
+
+  test("scrub takes secrets out of what a session replay sends: JSON fields, OAuth codes, join links, headers", () => {
+    expect(scrub('{"ticket":"abc.def","expires":5,"url":"https://w.dev"}')).toBe('{"ticket":"<redacted>","expires":5,"url":"https://w.dev"}');
+    expect(scrub("/connect/simkl?code=9f8e7d&state=xyz")).toBe("/connect/simkl?code=<redacted>&state=<redacted>");
+    expect(scrub("https://krida-tv.vercel.app/join#code=ABCD-1234")).toBe("https://krida-tv.vercel.app/join#code=<redacted>");
+    expect(scrub('{"x-krida-session":"s3cr3t-tok","authorization":"Bearer abc.def-ghi"}')).toBe(
+      '{"x-krida-session":"<redacted>","authorization":"Bearer <redacted>"}',
+    );
+    expect(scrub("https://x.convex.site/hls/1/index.m3u8?t=tok123&i=2")).toBe("https://x.convex.site/hls/1/index.m3u8?t=<redacted>&i=2");
+  });
 });

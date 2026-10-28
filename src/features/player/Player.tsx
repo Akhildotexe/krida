@@ -30,6 +30,7 @@ import { useSubtitles } from "./useSubtitles";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
+import { usePlaybackHealth } from "./playTiming";
 import { episodeLabel } from "../../ui/format";
 
 /** How far subtitles rise while the controls show: the page's own (`-translate-y-36`) and mpv's alike. */
@@ -80,6 +81,7 @@ export function Player({
   // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts).
   const mpv = useMpvVideo();
   const video = mpv ? (mpv as unknown as HTMLVideoElement) : element;
+  usePlaybackHealth(video, stream, !!mpv);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
   const advance = useMutation(api.rooms.advance);

@@ -66,10 +66,20 @@ function iconWeights(): Plugin {
   };
 }
 
+/** PostHog under Krida's own address, as vercel.json's rewrites give it in production (src/data/telemetry.ts). */
+const relay = {
+  "/relay/static": { target: "https://us-assets.i.posthog.com", changeOrigin: true, rewrite: (path: string) => path.replace(/^\/relay/, "") },
+  "/relay/array": { target: "https://us-assets.i.posthog.com", changeOrigin: true, rewrite: (path: string) => path.replace(/^\/relay/, "") },
+  "/relay": { target: "https://us.i.posthog.com", changeOrigin: true, rewrite: (path: string) => path.replace(/^\/relay/, "") },
+};
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), vercelFunctions(), iconWeights()],
-  server: { port: Number(process.env.PORT) || 5173, strictPort: true },
+  server: { port: Number(process.env.PORT) || 5173, strictPort: true, proxy: relay },
+  preview: { proxy: relay },
   build: {
+    // Maps only for PostHog to read stacks with; scripts/build-frontend.mjs uploads them, then deletes them.
+    sourcemap: process.env.POSTHOG_CLI_API_KEY ? "hidden" : false,
     rolldownOptions: {
       output: {
         // Libraries change far less often than Krida, so each family gets a chunk of its own that a returning visitor

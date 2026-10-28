@@ -31,6 +31,7 @@ import { Spinner } from "./ui/ui";
 import { reloadOntoNewBuild } from "./ui/lazyPage";
 import { CONVEX_URL } from "./data/backend";
 import { startLogs } from "./data/log";
+import { identify, startTelemetry } from "./data/telemetry";
 import { warmPlace } from "./data/prefetch";
 import { keptPlace } from "./app/places";
 import { Pages } from "./app/Pages";
@@ -40,6 +41,7 @@ const Watch = lazy(() => import("./features/player").then((m) => ({ default: m.W
 
 const convex = new ConvexReactClient(CONVEX_URL);
 startLogs(convex);
+startTelemetry();
 unlockAudioOnFirstGesture();
 applySurfaces();
 startRefraction();
@@ -70,6 +72,12 @@ function Gate() {
   useEffect(() => {
     setSoundsEnabled(me?.prefs.sounds ?? true);
   }, [me?.prefs.sounds]);
+  // PostHog ties what follows to the profile, once the session check has answered.
+  const profileId = me === undefined ? undefined : (me?._id ?? null);
+  const profileName = me?.name;
+  useEffect(() => {
+    if (profileId !== undefined) identify(profileId && profileName ? { _id: profileId, name: profileName } : null);
+  }, [profileId, profileName]);
   // Opening Krida, or coming back to it, catches up with Simkl. The server decides whether it's due
   // (at most every ten minutes); this only avoids asking more than once a minute.
   const touchSimkl = useMutation(api.simkl.touch);
