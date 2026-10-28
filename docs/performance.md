@@ -72,6 +72,23 @@
   disposable `Perf-QA-*` profile); `--play` adds real TorBox plays. When comparing builds, click the nav by role
   or position: Home has other links to `/library` far down the page, and Playwright scrolls to whichever it finds.
 
+## What PostHog measures
+
+Real numbers from both people's devices, every platform (`docs/ops.md`, "PostHog", for access). Each event carries
+`platform` (web, web app, android, mac 0.1.x, windows 0.1.x), `build` (commit) and `environment`.
+
+| Event | Sent by | What it says |
+| --- | --- | --- |
+| `page_ready` | `useReadyTiming` in Home, Title, Search | ms from opening the screen to its data; `coldStart` marks the first screen of a load, with `sinceStart` |
+| `$web_vitals` | posthog-js | LCP, INP, CLS, FCP per page |
+| `play_timing` | `features/player/playTiming.ts` | from Play pressed: when each step began (`steps`), `readyMs`, `firstFrameMs`, outcome (played, error, left) |
+| `play_build` | `convex/engine.ts` | the same Play on the server: steps, every copy tried (`attempts`: ms, slowest host, why it failed), outcome |
+| `playback_health` | `features/player/playTiming.ts` | per 5 min of watching and at close: stalls and their ms, waits after seeking, dropped frames, size, mpv or not |
+| `api_call` | `src/data/api.ts` | every `/api` call from the browser: path, status, ms, CDN `cache` |
+| `api_request` | `server/telemetry.ts` | every `/api` function run: status, ms, each upstream host's ms (`upstream`) |
+| `meta_call` | `src/data/cinemeta.ts` | Cinemeta's ms and tries |
+| `problem`, `$exception` | `src/data/log.ts`, both telemetry helpers | every `logProblem` and every error, with the replay around it |
+
 ## Artwork, scores and card sizes
 
 Artwork: `Art` replaces a failed Metahub image (it has none for many regional films) with TMDB's, via

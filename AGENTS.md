@@ -102,6 +102,8 @@ rerun it if you're unsure.
 - What failed for a user: `node scripts/logs.mjs --prod` (failures browsers reported, last 24 h; `--qa`, `--dev`,
   `--hours`, `--kind meta`). Start here when I report a bug I saw once. To log a new failure, call `logProblem` from
   `src/data/log.ts`.
+- Everything else people did, saw or waited on (errors with stacks, session replays, Play's steps, stalls, load times):
+  PostHog, read through its MCP or API from the Mac mini (`docs/ops.md`, "PostHog"; events in `docs/performance.md`).
 
 ## Proving a change works
 

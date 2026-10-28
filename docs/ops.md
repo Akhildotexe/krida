@@ -24,6 +24,31 @@ node scripts/logs.mjs --prod         # what failed in people's browsers and apps
 gave a standing go (2026-10-23) to run it whenever a bug someone saw needs looking into. Rows are written by
 `src/data/log.ts` when something fails (Cinemeta, `/api`, Play, the player, uncaught errors) and kept 14 days.
 
+## PostHog
+
+Production and previews send everything to PostHog's US cloud, project "Krida" in the "Krida" organization, free plan
+with no card (going over the free allowance drops data, never bills): errors with source-mapped stacks, a replay of
+every session with its console and network, clicks, web vitals, and Krida's own timings. The browser sends through
+`/relay` (`vercel.json`), `/api` from `server/telemetry.ts`, Convex actions from `convex/lib/telemetry.ts`; every
+string goes through `scrub()` first. Dev, QA and the regression gate send nothing unless `VITE_KRIDA_TELEMETRY` (browser)
+or `KRIDA_TELEMETRY` (`/api`) names an environment. The events, and what to ask of them, are in `docs/performance.md`.
+
+- Read it at https://us.posthog.com, or from an agent on the Mac mini with the PostHog MCP (`mcp.posthog.com/mcp`) or
+  the API: `curl -H "Authorization: Bearer $(security find-generic-password -a dabot -s krida-posthog-agent -w)"
+  https://us.posthog.com/api/projects/<id>/query/ -d '{"query":{"kind":"HogQLQuery","query":"select …"}}'`. The
+  project id is `POSTHOG_PROJECT_ID` in `shared/posthog.ts`. Reading is a standing go, like `scripts/logs.mjs --prod`.
+- Keys: the project key in `shared/posthog.ts` is public (it only sends). Personal API keys live in the Mac mini's
+  keychain: `krida-posthog-agent` (all access, for agents) and `krida-posthog-sourcemaps` (error tracking write), the
+  second also in Vercel's Production and Preview env as `POSTHOG_CLI_API_KEY` with `POSTHOG_CLI_PROJECT_ID`, which
+  `scripts/build-frontend.mjs` uses to upload source maps and then delete them. The login password is in the keychain
+  as `krida-posthog-login` (kausthubh2007@gmail.com; Google sign-in works too).
+- The PostHog MCP is set up for Claude Code (user scope) and Codex on the Mac mini; both read the agent key from the
+  keychain when they connect (`~/box/jobs/posthog-signup/mcp-headers.sh`, `mcp-codex.sh`), so no config file holds it.
+- Dashboard "Krida health" (production only): errors by platform, time to first frame, plays by outcome, server build
+  time, stalls, screen and cold-start times, LCP, `/api` time and failures. Alert "Krida errors" emails
+  kausthubh2007@gmail.com when production has any error in an hour.
+- Setup scripts (account, keys, dashboard) are in `~/box/jobs/posthog-signup/` on the Mac mini.
+
 ## Secrets
 
 TorBox key, AIOStreams credentials, playback URLs, API keys and Simkl tokens live

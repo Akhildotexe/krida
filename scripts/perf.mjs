@@ -41,8 +41,17 @@ const walk = (dir) => {
   }
 };
 walk("dist");
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const path = new URL(req.url, "http://x").pathname;
+  // PostHog under /relay, as vercel.json's rewrites give it, so a build that sends telemetry pays its real cost.
+  if (path.startsWith("/relay/")) {
+    const rest = req.url.slice("/relay".length);
+    const host = /^\/(static|array)\//.test(rest) ? "https://us-assets.i.posthog.com" : "https://us.i.posthog.com";
+    const body = req.method === "POST" ? Buffer.concat(await Array.fromAsync(req)) : undefined;
+    const answer = await fetch(host + rest, { method: req.method, body, headers: { "content-type": req.headers["content-type"] ?? "text/plain" } }).catch(() => null);
+    res.writeHead(answer?.status ?? 502, { "content-type": answer?.headers.get("content-type") ?? "text/plain" });
+    return res.end(answer ? Buffer.from(await answer.arrayBuffer()) : "");
+  }
   const f = files.get(path) ?? files.get("/index.html");
   const br = f.br && /\bbr\b/.test(req.headers["accept-encoding"] ?? "");
   res.writeHead(200, {
