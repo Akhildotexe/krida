@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krida now sends everything to PostHog</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#55555a; --bg:#fbfbfa; --line:#dcdcd8; --good:#1d6b34; --warn:#8a5a00; --accent:#0b57d0; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --good:#7fd197; --warn:#f0c060; --accent:#8ab4f8; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2.5rem; line-height:1.2; margin: 0 0 8px; }
+h2 { font-size: 1.3rem; margin: 48px 0 12px; }
+p, li { max-width: 55ch; }
+.lede { color: var(--muted); margin: 0 0 24px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+.ok { color: var(--good); white-space: nowrap; } .partial { color: var(--warn); white-space: nowrap; }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+details { margin-top: 16px; } summary { cursor: pointer; color: var(--accent); padding: 10px 0; }
+@media print { details > *:not(summary) { display:block } summary { color: var(--fg); } }
+</style></head><body><main>
+
+<h1>Krida now sends everything to PostHog</h1>
+<p class="lede">Live since <code>e966612</code> on 2026-10-28, free plan with no card. One thing needs you: authorize the laptop's <code>t3-mac</code> connection (<code>/mcp</code> in a laptop session) so its threads can report back.</p>
+
+<ul>
+<li>Open the <a href="https://us.posthog.com/project/692685/dashboard/2269215">Krida health dashboard</a>: errors, time to first frame, stalls, screen and cold-start times, LCP, <code>/api</code> time and failures.</li>
+<li>Any production error in an hour emails kausthubh2007@gmail.com.</li>
+<li>Agents ask PostHog directly: its MCP is set up for Claude Code and Codex on the Mac mini.</li>
+</ul>
+
+<h2>Every platform sends</h2>
+<div class="wide"><table>
+<tr><th>Where</th><th>Result</th><th>How I know</th></tr>
+<tr><td>Web (test copy)</td><td class="ok">All 19 checks</td><td><code>scripts/e2e-telemetry.ts</code>: timings, Play's first frame (494 ms), playback health, the error, a replay, server <code>/api</code> runs; no session token in any event or the replay</td></tr>
+<tr><td>Android emulator</td><td class="ok">Pass</td><td><code>e2e-android.ts</code> passed; events labelled <code>android</code>, first frame 2.6 s, session recorded</td></tr>
+<tr><td>Mac app</td><td class="ok">Pass</td><td>Debug build on the test copy: events labelled <code>mac 0.1.7</code></td></tr>
+<tr><td>Windows app</td><td class="partial">Profile picker only</td><td>Someone was watching on the laptop, so an isolated copy ran instead: <code>windows 0.1.7</code> events in production, no errors. Signed-in screens not seen</td></tr>
+<tr><td>Production</td><td class="ok">Pass</td><td>Page views, an error and <code>/api</code> runs arrived, all tagged <code>production</code>; source maps uploaded, never served (404)</td></tr>
+</table></div>
+
+<h2>Nothing else changed</h2>
+<p>Regression gate: 40 of 40 screens the same. <code>npm run check</code>: 626 tests pass. Cold loads: no measurable difference, 5 runs a side.</p>
+
+<details><summary>Bugs found on the way: 6, all fixed</summary>
+<ul>
+<li>The watch page threw "devicePixelRatio is not defined" in prod (source-mapped to <code>touch.ts:446</code>).</li>
+<li>Failure logs called the Mac app "windows".</li>
+<li>Scrubbing removed PostHog's own project key, so browser and Convex events were silently dropped.</li>
+<li>PostHog drops headless browsers as bots; turned off so app web views can never be taken for one.</li>
+<li>Signing out wiped platform, build and environment from later events.</li>
+<li>Closing the tab mid-film lost the last playback report.</li>
+</ul>
+</details>
+
+<details><summary>Not checked yet: 3 things</summary>
+<ul>
+<li>A readable stack from Krida's own code: maps are uploaded for <code>e966612</code>, but no real error has happened since.</li>
+<li>Your running Windows app sends once it reloads onto the new build; it was mid-film.</li>
+<li>Cold-load runs went one side then the other, not alternating; ranges overlap on every metric.</li>
+</ul>
+</details>
+
+<details><summary>Where things are</summary>
+<ul>
+<li>Setup, keys and how to query: <code>docs/ops.md</code>, "PostHog". Events: <code>docs/performance.md</code>.</li>
+<li>Keychain: <code>krida-posthog-agent</code>, <code>krida-posthog-sourcemaps</code>, <code>krida-posthog-login</code>. Vercel env: <code>POSTHOG_CLI_API_KEY</code>, <code>POSTHOG_CLI_PROJECT_ID</code>.</li>
+<li>Rollback: <code>git revert --no-edit 27677c6..e966612</code>, then push <code>main</code>.</li>
+</ul>
+</details>
+
+</main></body></html>
