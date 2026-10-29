@@ -57,3 +57,56 @@ export function useElastic<T extends HTMLElement>() {
     };
   }, []);
 }
+
+/** How long a touch waits before showing the press, so a finger that starts a scroll doesn't flash it. */
+const TOUCH_DELAY_MS = 60;
+/** The shortest press shown, so a quick tap still squashes and rings back like a click does. */
+const MIN_PRESS_MS = 120;
+
+/**
+ * Marks the glass under a press with `data-pressed`, for `squish` buttons and switch knobs (styles.css). `:active`
+ * alone differs by device: Chrome on Android sets it only after a finger rests about 200 ms, so a tap there showed
+ * nothing. A mouse is marked at once; a finger after a beat, or as it lifts if it lifts sooner; a scroll unmarks it.
+ * Call once at startup.
+ */
+export function startPress() {
+  let target: Element | null = null;
+  let since = 0;
+  let timer = 0;
+  const mark = () => {
+    window.clearTimeout(timer);
+    if (!target || target.hasAttribute("data-pressed")) return;
+    target.setAttribute("data-pressed", "");
+    since = performance.now();
+  };
+  const unmark = (wait: number) => {
+    window.clearTimeout(timer);
+    const el = target;
+    target = null;
+    if (el) window.setTimeout(() => el.removeAttribute("data-pressed"), wait);
+  };
+  addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      const t = e.target;
+      const el = t.closest(".squish") ?? (t.matches("input[role=switch]") ? t : t.closest("label")?.querySelector("input[role=switch]"));
+      if (!el || el.matches(":disabled")) return;
+      unmark(0);
+      target = el;
+      if (e.pointerType === "mouse") mark();
+      else timer = window.setTimeout(mark, TOUCH_DELAY_MS);
+    },
+    true,
+  );
+  addEventListener(
+    "pointerup",
+    () => {
+      if (!target) return;
+      mark();
+      unmark(Math.max(0, MIN_PRESS_MS - (performance.now() - since)));
+    },
+    true,
+  );
+  addEventListener("pointercancel", () => unmark(0), true);
+}

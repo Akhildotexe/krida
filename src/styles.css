@@ -546,8 +546,9 @@ html[data-dock] {
 /*
  * Elastic glass: small glass gives under the pointer like a drop. A glass button squashes under a press and rings
  * back round (`squish`); a switch's knob swells into a clear drop while it's held (`knob`); the seek thumb is a drop
- * that stretches as it's dragged (`drop`, ui/elastic.ts). Drops are clear, not frosted: in Chromium they bend what's
- * under them at the rim (`refract`), elsewhere they're a lit bead. Reduced motion keeps the plain press.
+ * that stretches as it's dragged (`drop`, ui/elastic.ts). Drops are a clear, lit bead with no backdrop filter, the same
+ * in every browser and app: bending the backdrop at their rim made Android drop frames while the thumb was dragged
+ * over a film. Reduced motion keeps the plain press.
  * Squashing, a button loses under a pixel of height, about what `press` loses, so its edge still takes the tap.
  */
 :root {
@@ -558,13 +559,13 @@ html[data-dock] {
 }
 @utility squish {
   transition: transform 650ms var(--ease-jelly);
-  &:active:not(:disabled) {
+  &:is(:active, [data-pressed]):not(:disabled) {
     transform: scale(1.08, 0.96);
     transition: transform 140ms var(--ease-snappy);
   }
   @media (prefers-reduced-motion: reduce) {
     transition: transform 320ms var(--ease-spring);
-    &:active:not(:disabled) {
+    &:is(:active, [data-pressed]):not(:disabled) {
       transform: scale(0.97);
       transition: transform 100ms ease-out;
     }
@@ -581,7 +582,7 @@ html[data-dock] {
     scale 650ms var(--ease-jelly);
 }
 /* The switch's input is held. The drop keeps a wash of the knob's colour, so it still shows on the lit track. */
-:active ~ .knob {
+:is(:active, [data-pressed]) ~ .knob {
   scale: 1.75 1.5;
   background: var(--drop-fill), color-mix(in oklch, var(--color-fg) 40%, transparent);
   box-shadow: var(--drop-shadow);
@@ -589,15 +590,11 @@ html[data-dock] {
     translate 300ms var(--ease-spring),
     scale 180ms var(--ease-snappy);
 }
-:checked:active ~ .knob {
+:checked:is(:active, [data-pressed]) ~ .knob {
   background: var(--drop-fill), color-mix(in oklch, var(--color-on-accent) 45%, transparent);
 }
-:is(.drop, :active ~ .knob).refract[data-lensed] {
-  -webkit-backdrop-filter: var(--lens) saturate(1.5) brightness(1.08);
-  backdrop-filter: var(--lens) saturate(1.5) brightness(1.08);
-}
 @media (prefers-reduced-motion: reduce) {
-  :active ~ .knob {
+  :is(:active, [data-pressed]) ~ .knob {
     scale: none;
   }
 }
@@ -605,22 +602,14 @@ html[data-dock] {
   .drop {
     background: var(--color-fg);
   }
-  :is(.drop, :active ~ .knob) {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-  :is(:active, :checked:active) ~ .knob {
+  :is(:active, [data-pressed]) ~ .knob {
     background: revert-layer;
   }
 }
 html[data-surfaces="solid"] .drop {
   background: var(--color-fg);
 }
-html[data-surfaces="solid"] :is(.drop, :active ~ .knob) {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-html[data-surfaces="solid"] :is(:active, :checked:active) ~ .knob {
+html[data-surfaces="solid"] :is(:active, [data-pressed]) ~ .knob {
   background: revert-layer;
 }
 

@@ -296,7 +296,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "knob refract pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised",
+          "knob pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised",
           // On the lit track the knob goes dark, so it stays visible.
           checked ? "translate-x-5 bg-on-accent" : "bg-white",
         )}
