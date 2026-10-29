@@ -136,6 +136,9 @@ try {
   await web.goto(`${s.url}/settings/display`, { waitUntil: "domcontentloaded" });
   await fullSwitch(web).waitFor();
   check("a browser has no Open in full screen", (await openSwitch(web).count()) === 0);
+} catch (error) {
+  // A step that threw counts, so the summary can't say every check passed.
+  check("the script ran to the end", false, String(error));
 } finally {
   await browser.close();
   finish();
