@@ -527,14 +527,6 @@ html[data-dock] {
   }
 }
 
-/* Press feedback: scale only, so hover color changes stay instant. Down in 100ms; letting go springs back. */
-@utility press {
-  transition: transform 320ms var(--ease-spring);
-  &:active:not(:disabled) {
-    transform: scale(0.97);
-    transition: transform 100ms ease-out;
-  }
-}
 @utility press-soft {
   transition: transform 320ms var(--ease-spring);
   &:active {
@@ -544,12 +536,14 @@ html[data-dock] {
 }
 
 /*
- * Elastic glass: small glass gives under the pointer like a drop. A glass button squashes under a press and rings
- * back round (`squish`); a switch's knob swells into a clear drop while it's held (`knob`); the seek thumb is a drop
+ * Elastic glass: controls give under the pointer like a drop. A button squashes under a press and rings back round
+ * (`press`; rows, cards and tiles keep the gentler `press-soft`); a bar's lens swells while one of its items is
+ * pressed (lens.tsx); a switch's knob swells into a clear drop while it's held (`knob`); the seek thumb is a drop
  * that stretches as it's dragged (`drop`, ui/elastic.ts). Drops are a clear, lit bead with no backdrop filter, the same
  * in every browser and app: bending the backdrop at their rim made Android drop frames while the thumb was dragged
  * over a film. Reduced motion keeps the plain press.
- * Squashing, a button loses under a pixel of height, about what `press` loses, so its edge still takes the tap.
+ * Scale only, so hover colours stay instant. Squashing, a button loses under a pixel of height, as the old 3% press
+ * did, so its edge still takes the tap. `data-pressed` comes from ui/elastic.ts, so a quick tap shows on Android too.
  */
 :root {
   --drop-fill: radial-gradient(100% 120% at 30% 0%, oklch(1 0 0 / 0.32), oklch(1 0 0 / 0.06) 70%);
@@ -557,7 +551,7 @@ html[data-dock] {
     inset 0 1px 0 oklch(1 0 0 / 0.6), inset 0 -1px 0 oklch(1 0 0 / 0.22), inset 0 0 0 1px oklch(1 0 0 / 0.16),
     0 0 0 0.5px oklch(0 0 0 / 0.35), 0 4px 12px -4px oklch(0 0 0 / 0.5);
 }
-@utility squish {
+@utility press {
   transition: transform 650ms var(--ease-jelly);
   &:is(:active, [data-pressed]):not(:disabled) {
     transform: scale(1.08, 0.96);
@@ -570,6 +564,14 @@ html[data-dock] {
       transition: transform 100ms ease-out;
     }
   }
+}
+.lens-frame > .lens {
+  transition: scale 650ms var(--ease-jelly);
+}
+/* :has() can't nest, so a pressed item is either a later sibling or inside one. */
+.lens-frame:has(~ [data-pressed], ~ * [data-pressed]) > .lens {
+  scale: 1.1 1.14;
+  transition: scale 180ms var(--ease-snappy);
 }
 @utility drop {
   background: var(--drop-fill);
@@ -594,7 +596,8 @@ html[data-dock] {
   background: var(--drop-fill), color-mix(in oklch, var(--color-on-accent) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(:active, [data-pressed]) ~ .knob {
+  :is(:active, [data-pressed]) ~ .knob,
+  .lens-frame > .lens {
     scale: none;
   }
 }

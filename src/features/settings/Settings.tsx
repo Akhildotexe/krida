@@ -313,7 +313,7 @@ export function SettingsPage() {
         {groups.map((g, i) => (
           <nav key={i} aria-label={i === 0 ? "Your settings" : "This device and account"} className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">
             {g.map((s) => (
-              <Link key={s.id} to={`/settings/${s.id}`} className="press flex min-h-14 items-center gap-4 px-5 text-subhead">
+              <Link key={s.id} to={`/settings/${s.id}`} className="press-soft flex min-h-14 items-center gap-4 px-5 text-subhead">
                 <span className="text-[20px] text-fg-muted">{s.icon}</span>
                 <span className="flex-1 font-medium">{s.title}</span>
                 {s.value && <span className="text-body text-fg-faint">{s.value}</span>}
@@ -322,7 +322,7 @@ export function SettingsPage() {
             ))}
           </nav>
         ))}
-        <button onClick={() => void signOut()} className="press flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead font-medium text-danger shadow-raised">
+        <button onClick={() => void signOut()} className="press-soft flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead font-medium text-danger shadow-raised">
           <SignOutIcon className="text-[20px]" />
           Sign out
         </button>

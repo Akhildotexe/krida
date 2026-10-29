@@ -161,12 +161,15 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     };
   }, [active, axis, reduce]);
 
+  // The drop sits inside the frame that travels, so it can swell from its own middle while an item is pressed.
   const lens = (
     <span
       ref={lensRef}
       aria-hidden
-      className={`lens pointer-events-none absolute top-0 left-0 origin-top-left rounded-full transition-opacity duration-150 will-change-transform ${shown ? "opacity-100" : "opacity-0"}`}
-    />
+      className={`lens-frame pointer-events-none absolute top-0 left-0 origin-top-left transition-opacity duration-150 will-change-transform ${shown ? "opacity-100" : "opacity-0"}`}
+    >
+      <span className="lens block size-full rounded-full" />
+    </span>
   );
   return { ref, lens };
 }

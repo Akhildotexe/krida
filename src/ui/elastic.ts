@@ -64,7 +64,7 @@ const TOUCH_DELAY_MS = 60;
 const MIN_PRESS_MS = 120;
 
 /**
- * Marks the glass under a press with `data-pressed`, for `squish` buttons and switch knobs (styles.css). `:active`
+ * Marks the control under a press with `data-pressed`, for `press` buttons, bar items and switch knobs (styles.css). `:active`
  * alone differs by device: Chrome on Android sets it only after a finger rests about 200 ms, so a tap there showed
  * nothing. A mouse is marked at once; a finger after a beat, or as it lifts if it lifts sooner; a scroll unmarks it.
  * Call once at startup.
@@ -93,7 +93,7 @@ export function startPress() {
     (e) => {
       if (e.button !== 0 || !(e.target instanceof Element)) return;
       const t = e.target;
-      const el = t.closest(".squish") ?? (t.matches("input[role=switch]") ? t : t.closest("label")?.querySelector("input[role=switch]"));
+      const el = t.closest(".press") ?? (t.matches("input[role=switch]") ? t : t.closest("label")?.querySelector("input[role=switch]"));
       if (!el || el.matches(":disabled")) return;
       unmark(0);
       if (leaving) {
