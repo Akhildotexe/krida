@@ -161,7 +161,7 @@ function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: 
       tabIndex={-1}
       onClick={onClick}
       className={cx(
-        "press glass refract glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
+        "squish glass refract glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
         side === "left" ? "left-3" : "right-3",
         !hidden && "md:group-hover/rail:grid",
       )}

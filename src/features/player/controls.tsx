@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { offsetIn } from "../../ui/anchor";
 import { formatTime, languageName } from "../../ui/format";
+import { useElastic } from "../../ui/elastic";
 import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
@@ -94,6 +95,7 @@ export function Seekbar({
   const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
+  const drop = useElastic<HTMLDivElement>();
   const shown = drag ?? time;
   const pct = (t: number) => (duration > 0 ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0);
   // In the bar's own frame, which on an upright phone is turned a quarter (sideways.ts).
@@ -101,7 +103,7 @@ export function Seekbar({
     const p = pointIn(bar.current!, e.clientX, e.clientY);
     const x = Math.min(p.width, Math.max(0, p.x));
     const half = preview ? PREVIEW_WIDTH / 2 + 8 : 0;
-    return { t: (x / p.width) * duration, x: Math.min(p.frameWidth - half - p.left, Math.max(half - p.left, x)) };
+    return { t: (x / p.width) * duration, x: Math.min(p.frameWidth - half - p.left, Math.max(half - p.left, x)), along: x };
   };
   const point = (p: { t: number; x: number }) => {
     setHover(p);
@@ -138,6 +140,7 @@ export function Seekbar({
         e.currentTarget.setPointerCapture(e.pointerId);
         const p = at(e);
         setDrag(p.t);
+        drop.grab(p.along);
         // A finger has no hover: the picture shows while it holds the bar.
         point(p);
       }}
@@ -145,15 +148,19 @@ export function Seekbar({
         if (!duration) return;
         const p = at(e);
         point(p);
-        if (drag !== null) setDrag(p.t);
+        if (drag === null) return;
+        setDrag(p.t);
+        drop.move(p.along);
       }}
       onPointerUp={(e) => {
         if (drag !== null) onSeek(at(e).t);
         setDrag(null);
+        drop.release();
         if (e.pointerType !== "mouse") away();
       }}
       onPointerCancel={() => {
         setDrag(null);
+        drop.release();
         away();
       }}
       onPointerLeave={away}
@@ -171,11 +178,15 @@ export function Seekbar({
         ))}
         <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
       </div>
-      {/* The knob comes out of the line on hover and grows while you drag. Seeking is frequent, so it's quick. */}
+      {/* The knob is a drop of glass that comes out of the line on hover and gives under a drag (ui/elastic.ts).
+          Seeking is frequent, so it comes out quickly. Put away it's hidden, not just scaled to nothing, so its
+          glass isn't drawn over the film. */}
       <div
-        className="absolute size-3.5 -translate-x-1/2 scale-0 rounded-full bg-fg shadow-raised transition-[scale] duration-100 ease-out group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
-        style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1.3 : undefined }}
-      />
+        className="pointer-events-none invisible absolute -translate-x-1/2 scale-0 transition-[scale,visibility] duration-100 ease-out group-hover/seek:visible group-hover/seek:scale-100 group-focus-visible/seek:visible group-focus-visible/seek:scale-100"
+        style={{ left: `${pct(shown)}%`, ...(drag !== null && { scale: 1, visibility: "visible" }) }}
+      >
+        <div ref={drop.ref} className="drop refract h-4 w-6 rounded-full" />
+      </div>
       {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
           re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until
           the right one loads. Before the first frame there's only the time. */}

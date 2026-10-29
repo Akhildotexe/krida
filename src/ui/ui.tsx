@@ -17,9 +17,9 @@ const variants: Record<Variant, string> = {
   ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
   danger: "bg-danger/15 text-danger hover:bg-danger/25",
   // Sits on top of video: glass a shade darker than the controls, readable on bright and dark frames alike.
-  overlay: "glass refract text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
+  overlay: "squish glass refract text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
   // On artwork, beside glass IconButtons: liquid glass with a label.
-  glass: "glass refract glass-hover text-fg",
+  glass: "squish glass refract glass-hover text-fg",
 };
 
 const sizes: Record<Size, string> = {
@@ -35,8 +35,10 @@ export function buttonClass({
   className,
 }: { variant?: Variant; size?: Size; withIcon?: boolean; className?: string } = {}) {
   return cx(
-    "press relative inline-flex shrink-0 items-center justify-center rounded-full font-medium whitespace-nowrap select-none",
+    "relative inline-flex shrink-0 items-center justify-center rounded-full font-medium whitespace-nowrap select-none",
     "disabled:opacity-40",
+    // Glass gives under a press like a drop; solid buttons just press in.
+    variant !== "glass" && variant !== "overlay" && "press",
     variants[variant],
     sizes[size],
     // The icon side carries its own air, so it gets a little less padding.
@@ -113,7 +115,8 @@ export const IconButton = forwardRef<
       aria-label={label}
       title={label}
       className={cx(
-        "press inline-grid shrink-0 place-items-center rounded-full text-fg disabled:opacity-40",
+        "inline-grid shrink-0 place-items-center rounded-full text-fg disabled:opacity-40",
+        tone === "glass" ? "squish" : "press",
         size === "sm" && "size-8 text-[16px]",
         size === "md" && "size-10 text-[20px]",
         size === "lg" && "size-12 text-[24px]",
@@ -289,10 +292,11 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
           checked ? "bg-accent" : "bg-white/15",
         )}
       />
+      {/* Held, the knob swells into a clear drop of glass over the track (`knob` in styles.css). */}
       <span
         aria-hidden
         className={cx(
-          "pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised transition-[translate,background-color] duration-300 ease-spring",
+          "knob refract pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised",
           // On the lit track the knob goes dark, so it stays visible.
           checked ? "translate-x-5 bg-on-accent" : "bg-white",
         )}
