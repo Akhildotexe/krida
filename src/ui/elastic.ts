@@ -1,4 +1,11 @@
 import { useMemo, useRef } from "react";
+import { android } from "./android";
+
+/**
+ * Elastic glass is off in Krida for Android for now: there the controls keep their solid look and the plain press
+ * (`html[data-elastic="off"]` in styles.css). The web, the installed web app and the desktop apps have it.
+ */
+const ELASTIC = !android;
 
 /** How much a held drop swells, and how far fast dragging stretches it on top of that. */
 const SWELL = 1.75;
@@ -23,7 +30,7 @@ export function useElastic<T extends HTMLElement>() {
       const el = ref.current;
       if (!el) return;
       // Asked each time, so reduced motion turned on mid-film holds it still at once.
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still = !ELASTIC || matchMedia("(prefers-reduced-motion: reduce)").matches;
       el.style.transition = still ? "" : transition;
       el.style.scale = still ? "" : scale;
     };
@@ -70,6 +77,8 @@ const MIN_PRESS_MS = 120;
  * Call once at startup.
  */
 export function startPress() {
+  document.documentElement.dataset.elastic = ELASTIC ? "on" : "off";
+  if (!ELASTIC) return;
   let target: Element | null = null;
   let since = 0;
   let timer = 0;
