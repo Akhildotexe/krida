@@ -568,10 +568,12 @@ html[data-dock] {
 .lens-frame > .lens {
   transition: scale 650ms var(--ease-jelly);
 }
-/* :has() can't nest, so a pressed item is either a later sibling or inside one. */
-.lens-frame:has(~ [data-pressed], ~ * [data-pressed]) > .lens {
-  scale: 1.1 1.14;
-  transition: scale 180ms var(--ease-snappy);
+/* :has() can't nest, so a pressed item is either a later sibling or inside one. Reduced motion doesn't swell. */
+@media (prefers-reduced-motion: no-preference) {
+  .lens-frame:has(~ [data-pressed], ~ * [data-pressed]) > .lens {
+    scale: 1.1 1.14;
+    transition: scale 180ms var(--ease-snappy);
+  }
 }
 @utility drop {
   background: var(--drop-fill);
@@ -596,8 +598,7 @@ html[data-dock] {
   background: var(--drop-fill), color-mix(in oklch, var(--color-on-accent) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(:active, [data-pressed]) ~ .knob,
-  .lens-frame > .lens {
+  :is(:active, [data-pressed]) ~ .knob {
     scale: none;
   }
 }

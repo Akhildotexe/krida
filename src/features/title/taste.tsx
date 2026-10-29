@@ -70,7 +70,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   return (
     <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
       onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
-      className={cx("relative", variant === "tiles" ? cx("grid grid-cols-5 gap-1.5", size === "lg" ? "[&>.lens]:rounded-card" : "[&>.lens]:rounded-control") : "flex", className)}>
+      className={cx("relative", variant === "tiles" ? cx("grid grid-cols-5 gap-1.5", size === "lg" ? "[&>.lens-frame>.lens]:rounded-card" : "[&>.lens-frame>.lens]:rounded-control") : "flex", className)}>
       {variant === "tiles" && lens}
       {SCORES.map((n) => {
         const picked = value === n;
