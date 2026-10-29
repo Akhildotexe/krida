@@ -178,13 +178,13 @@ export function Seekbar({
         ))}
         <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
       </div>
-      {/* The knob is a drop of glass that comes out of the line on hover and gives under a drag (ui/elastic.ts).
-          Seeking is frequent, so it comes out quickly. */}
-      <div
-        className="pointer-events-none absolute -translate-x-1/2 scale-0 transition-[scale] duration-100 ease-out group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
-        style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1 : undefined }}
-      >
-        <div ref={drop.ref} className="drop h-4 w-6 rounded-full" />
+      {/* The knob is a bubble of glass on the line that balloons and stretches under a drag (ui/elastic.ts). The line
+          inside it is drawn thicker, so it reads as a lens without bending the film behind it. */}
+      <div className="pointer-events-none absolute -translate-x-1/2" style={{ left: `${pct(shown)}%` }}>
+        <div ref={drop.ref} className="drop bubble relative h-5 w-8 overflow-hidden rounded-full">
+          <span className="absolute top-1/2 left-0 h-2 w-1/2 -translate-y-1/2 bg-accent" />
+          <span className="absolute top-1/2 right-0 h-2 w-1/2 -translate-y-1/2 bg-white/30" />
+        </div>
       </div>
       {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
           re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until

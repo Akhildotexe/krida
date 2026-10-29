@@ -536,25 +536,35 @@ html[data-dock] {
 }
 
 /*
- * Elastic glass: controls give under the pointer like a drop. A button squashes under a press and rings back round
- * (`press`; rows, cards and tiles keep the gentler `press-soft`); a bar's lens swells while one of its items is
- * pressed (lens.tsx); a switch's knob swells into a clear drop while it's held (`knob`); the seek thumb is a drop
- * that stretches as it's dragged (`drop`, ui/elastic.ts). Drops are a clear, lit bead with no backdrop filter, the same
- * in every browser and app: bending the backdrop at their rim made Android drop frames while the thumb was dragged
- * over a film. Reduced motion keeps the plain press.
- * Scale only, so hover colours stay instant. Squashing, a button loses under a pixel of height, as the old 3% press
- * did, so its edge still takes the tap. `data-pressed` comes from ui/elastic.ts, so a quick tap shows on Android too.
+ * Elastic glass: controls behave like soap bubbles. A switch's knob and the seek thumb are clear bubbles at rest
+ * (`bubble`); pressed, the knob balloons past its track and the thumb balloons and stretches as it's dragged
+ * (ui/elastic.ts). Every button squashes under a press and rings back round (`press`; rows, cards and tiles keep the
+ * gentler `press-soft`), and a bar's lens swells into a bubble while one of its items is pressed (lens.tsx).
+ * Nothing bends the backdrop: that made Android drop frames while the thumb was dragged over a film, and Safari, iOS
+ * and the desktop apps can't do it. The thumb draws the line inside it thicker instead, so it reads as a lens.
+ * Scale only, so hover colours stay instant. `data-pressed` comes from ui/elastic.ts, so a quick tap shows on Android
+ * too. Reduced motion keeps the plain press; solid surfaces and reduced transparency make the bubbles solid.
  */
 :root {
-  --drop-fill: radial-gradient(100% 120% at 30% 0%, oklch(1 0 0 / 0.32), oklch(1 0 0 / 0.06) 70%);
-  --drop-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 0.6), inset 0 -1px 0 oklch(1 0 0 / 0.22), inset 0 0 0 1px oklch(1 0 0 / 0.16),
-    0 0 0 0.5px oklch(0 0 0 / 0.35), 0 4px 12px -4px oklch(0 0 0 / 0.5);
+  /* A thin bright rim with a faint rainbow at its edge, a glow just inside it, and a soft shadow under it. */
+  --bubble-rim:
+    inset 0 0 0 1px oklch(1 0 0 / 0.6), inset 0 0 7px 0 oklch(1 0 0 / 0.3),
+    inset 2px 0 3px -1px oklch(0.85 0.09 350 / 0.5), inset -2px 0 3px -1px oklch(0.88 0.08 210 / 0.5),
+    inset 0 -2px 3px -1px oklch(0.92 0.08 100 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.35),
+    0 4px 10px -3px oklch(0 0 0 / 0.55);
+  /* Two glints, where light catches the top left and the bottom right of the curve. */
+  --bubble-glints:
+    radial-gradient(26% 16% at 27% 22%, oklch(1 0 0 / 0.9), oklch(1 0 0 / 0) 70%),
+    radial-gradient(16% 11% at 75% 82%, oklch(1 0 0 / 0.65), oklch(1 0 0 / 0) 70%);
+}
+@utility bubble {
+  background: var(--bubble-glints), oklch(1 0 0 / 0.07);
+  box-shadow: var(--bubble-rim);
 }
 @utility press {
   transition: transform 650ms var(--ease-jelly);
   &:is(:active, [data-pressed]):not(:disabled) {
-    transform: scale(1.08, 0.96);
+    transform: scale(1.1, 0.95);
     transition: transform 140ms var(--ease-snappy);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -571,31 +581,27 @@ html[data-dock] {
 /* :has() can't nest, so a pressed item is either a later sibling or inside one. Reduced motion doesn't swell. */
 @media (prefers-reduced-motion: no-preference) {
   .lens-frame:has(~ [data-pressed], ~ * [data-pressed]) > .lens {
-    scale: 1.1 1.14;
+    scale: 1.18 1.3;
+    background: var(--bubble-glints), oklch(1 0 0 / 0.1);
+    box-shadow: var(--bubble-rim);
     transition: scale 180ms var(--ease-snappy);
   }
 }
-@utility drop {
-  background: var(--drop-fill);
-  box-shadow: var(--drop-shadow);
-}
 .knob {
   transition:
-    translate 300ms var(--ease-spring),
-    background-color 300ms,
+    translate 420ms var(--ease-spring),
     scale 650ms var(--ease-jelly);
 }
-/* The switch's input is held. The drop keeps a wash of the knob's colour, so it still shows on the lit track. */
-:is(:active, [data-pressed]) ~ .knob {
-  scale: 1.75 1.5;
-  background: var(--drop-fill), color-mix(in oklch, var(--color-fg) 40%, transparent);
-  box-shadow: var(--drop-shadow);
-  transition:
-    translate 300ms var(--ease-spring),
-    scale 180ms var(--ease-snappy);
+/* On the lit track a clear bubble would vanish into the white, so it holds a little shade. */
+:checked ~ .knob {
+  background: var(--bubble-glints), oklch(0 0 0 / 0.1);
 }
-:checked:is(:active, [data-pressed]) ~ .knob {
-  background: var(--drop-fill), color-mix(in oklch, var(--color-on-accent) 45%, transparent);
+/* The switch's input is held: the knob balloons past its track, and slides across on the release, stretched. */
+:is(:active, [data-pressed]) ~ .knob {
+  scale: 1.5 1.32;
+  transition:
+    translate 420ms var(--ease-spring),
+    scale 180ms var(--ease-snappy);
 }
 @media (prefers-reduced-motion: reduce) {
   :is(:active, [data-pressed]) ~ .knob {
@@ -603,18 +609,20 @@ html[data-dock] {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .drop {
+  :is(.knob, .drop) {
     background: var(--color-fg);
+    box-shadow: var(--shadow-raised);
   }
-  :is(:active, [data-pressed]) ~ .knob {
-    background: revert-layer;
+  :checked ~ .knob {
+    background: var(--color-on-accent);
   }
 }
-html[data-surfaces="solid"] .drop {
+html[data-surfaces="solid"] :is(.knob, .drop) {
   background: var(--color-fg);
+  box-shadow: var(--shadow-raised);
 }
-html[data-surfaces="solid"] :is(:active, [data-pressed]) ~ .knob {
-  background: revert-layer;
+html[data-surfaces="solid"] :checked ~ .knob {
+  background: var(--color-on-accent);
 }
 
 @utility scrollbar-none {

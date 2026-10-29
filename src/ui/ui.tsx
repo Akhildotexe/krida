@@ -289,14 +289,10 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
           checked ? "bg-accent" : "bg-white/15",
         )}
       />
-      {/* Held, the knob swells into a clear drop of glass over the track (`knob` in styles.css). */}
+      {/* The knob is a clear bubble over the track; held, it balloons past it (`knob` in styles.css). */}
       <span
         aria-hidden
-        className={cx(
-          "knob pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised",
-          // On the lit track the knob goes dark, so it stays visible.
-          checked ? "translate-x-5 bg-on-accent" : "bg-white",
-        )}
+        className={cx("knob bubble pointer-events-none absolute top-px left-px h-[26px] w-[30px] rounded-full", checked && "translate-x-4")}
       />
     </span>
   );

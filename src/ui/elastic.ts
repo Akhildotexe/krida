@@ -1,8 +1,8 @@
 import { useMemo, useRef } from "react";
 
 /** How much a held drop swells, and how far fast dragging stretches it on top of that. */
-const SWELL = 1.5;
-const MAX_STRETCH = 0.7;
+const SWELL = 1.75;
+const MAX_STRETCH = 0.8;
 /** Stretch per px/ms of pointer speed. */
 const GIVE = 0.35;
 /** A pause this long with the pointer still lets the drop round out again. */
