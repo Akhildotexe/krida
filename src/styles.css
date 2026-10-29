@@ -82,6 +82,16 @@
  */
 @custom-variant short (@media (orientation: landscape) and (height < 32rem));
 
+/* A sheet as short as a phone held sideways: on one, or in the player turned sideways on an upright one. */
+@custom-variant low-sheet {
+  @media (orientation: landscape) and (height < 32rem) {
+    @slot;
+  }
+  &:where(html[data-sideways] *) {
+    @slot;
+  }
+}
+
 /*
  * The player's stage is wide: room for a panel beside the picture. A wide window, or the player turned sideways on
  * an upright phone (ui/sideways.ts), whose window is narrow but whose frame is a phone's length wide. Use it instead

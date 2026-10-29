@@ -214,8 +214,9 @@ function SourceList({
   );
 
   return (
-    // The pick, the tabs and the column headers stay put; only the rows under them scroll.
-    <div className="flex min-h-0 flex-1 flex-col">
+    // The pick, the tabs and the column headers stay put; only the rows under them scroll. A sheet as short as a
+    // phone held sideways has no room under them for a row, so there it all scrolls together.
+    <div className="flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y">
       {data.olderFrom !== undefined && (
         <p className="flex shrink-0 items-center gap-2 pb-3 text-caption text-fg-muted">
           <WarningCircleIcon className="shrink-0" size={16} />
@@ -256,7 +257,7 @@ function SourceList({
         <span className="w-8 shrink-0" />
       </div>
 
-      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 scroll-fade-y">
+      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 scroll-fade-y low-sheet:flex-none low-sheet:overflow-visible low-sheet:mask-none">
         {likely.length === 0 && odd.length === 0 ? (
           <EmptyState
             title="No files match"

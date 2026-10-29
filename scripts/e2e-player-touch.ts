@@ -3,17 +3,17 @@
 // side sets brightness and the right side volume, holding plays at 2× until the finger lifts, sliding sideways scrubs
 // with the time shown, a pinch fills the screen and fits it again, Picture stretches it and fits it, > and < set the
 // speed (and it holds against the room's clock), swiping down the middle leaves full screen and swiping up goes back,
-// and the lock screen knows what's playing. Play itself goes full screen and turns the phone sideways. Held upright (where the
-// phone isn't turned for us), the player turns itself sideways: taps, double taps, slides and the timeline work in
-// its turned frame, a sheet turns with it, turning the phone for real puts it back upright, and leaving ends the
-// full screen Play started.
+// every file in the source sheet can be scrolled to and tapped, and the lock screen knows what's playing. Play itself
+// goes full screen and turns the phone sideways. Held upright (where the phone isn't turned for us), the player turns
+// itself sideways: taps, double taps, slides and the timeline work in its turned frame, a sheet turns with it (every
+// file in it reachable), turning the phone for real puts it back upright, and leaving ends the full screen Play started.
 // Runs on the QA app (`npm run qa -- up`). The page gets a test video straight from disk, so it plays even where the
 // local backend can't reach the stand-in providers: the stand-in's own (H.264), or where the browser can't decode
 // H.264 (Playwright's Chromium on a cloud VM) a VP9 one this makes with ffmpeg.
 // Usage: node scripts/e2e-player-touch.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { launchBrowser } from "./lib/browser.ts";
 import { checks, qaSession, signIn } from "./lib/qa.ts";
 
@@ -103,6 +103,25 @@ async function swipe(page: Page, x: number, y: number, dy: number, dx = 0, durin
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await page.waitForTimeout(400);
 }
+
+/**
+ * Whether each file in the source sheet scrolls into the sheet and takes a tap. A phone held sideways once had the pick,
+ * the tabs and the column headers fill the sheet, with every row below its edge.
+ */
+const sourceRowsReachable = (sheet: Locator) =>
+  sheet.evaluate(async (el) => {
+    const edge = el.getBoundingClientRect();
+    const rows = [...el.querySelectorAll("li")];
+    const out: boolean[] = [];
+    for (const li of rows) {
+      li.scrollIntoView({ block: "nearest", behavior: "instant" });
+      await new Promise((r) => requestAnimationFrame(r));
+      const b = li.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      out.push(!!hit && li.contains(hit) && b.top >= edge.top && b.bottom <= edge.bottom);
+    }
+    return out;
+  });
 
 /** Two fingers level across (x, y), from `apart` px apart to `to` px apart. */
 async function pinch(page: Page, x: number, y: number, apart: number, to: number) {
@@ -307,6 +326,17 @@ await swipe(page, w / 2, h * 0.75, -150);
 const up = await calls(page);
 check("swiping up goes full screen and turns the phone sideways", up.includes("fullscreen") && up.includes("lock landscape"), up.join(", "));
 
+if (!(await controlsShown(page))) await page.touchscreen.tap(w / 2, h * 0.3);
+await page.getByRole("button", { name: "Change source" }).tap();
+const sideSources = page.getByRole("dialog", { name: "Choose a source" });
+await sideSources.waitFor();
+await sideSources.locator("li").first().waitFor();
+const sideRows = await sourceRowsReachable(sideSources);
+check("every file in the source sheet scrolls into view and takes a tap", sideRows.length > 1 && sideRows.every(Boolean), JSON.stringify(sideRows));
+await page.screenshot({ path: `${out}/sideways-sources.png` });
+await sideSources.getByRole("button", { name: "Close" }).tap();
+await sideSources.waitFor({ state: "hidden" });
+
 const session = await page.evaluate(() => ({ title: navigator.mediaSession.metadata?.title, album: navigator.mediaSession.metadata?.album }));
 check("the lock screen shows what's playing", session.title === movie.name && session.album === "Krida", JSON.stringify(session));
 await context.close();
@@ -367,6 +397,8 @@ await sources.waitFor();
 await tall.waitForTimeout(800);
 const sheetTurn = await sources.evaluate((el) => getComputedStyle(el).rotate);
 check("a sheet opened from it turns with it", sheetTurn === "90deg", sheetTurn);
+const turnedRows = await sourceRowsReachable(sources);
+check("and every file in it scrolls into view and takes a tap", turnedRows.length > 1 && turnedRows.every(Boolean), JSON.stringify(turnedRows));
 await tall.screenshot({ path: `${out}/upright-turned-sheet.png` });
 await sources.getByRole("button", { name: "Close" }).tap();
 await sources.waitFor({ state: "hidden" });
