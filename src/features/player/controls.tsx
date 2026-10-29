@@ -249,7 +249,7 @@ export function Volume({
         value={level}
         aria-label="Volume"
         onChange={(e) => onVolume(Number(e.target.value))}
-        className="h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
+        className="volume h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
         style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
       />
     </div>

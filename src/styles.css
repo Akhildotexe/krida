@@ -576,8 +576,51 @@ html[data-dock] {
     }
   }
 }
+/* A bar's lens is a bubble too, and so are small glass buttons; they keep their tint and grain behind the glints.
+   :where() keeps the solid and reduced-transparency rungs winning. */
 .lens-frame > .lens {
+  background: var(--bubble-glints), oklch(1 0 0 / 0.08);
+  box-shadow: var(--bubble-rim);
   transition: scale 650ms var(--ease-jelly);
+}
+:where(.glass.press) {
+  background:
+    var(--bubble-glints),
+    radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-tint);
+  box-shadow: var(--bubble-rim);
+}
+/* The volume slider's knob, held, balloons like the seek thumb. */
+.volume {
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 18px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--bubble-glints), oklch(1 0 0 / 0.35);
+    box-shadow: var(--bubble-rim);
+    transition: scale 650ms var(--ease-jelly);
+  }
+  &::-moz-range-thumb {
+    width: 18px;
+    height: 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--bubble-glints), oklch(1 0 0 / 0.35);
+    box-shadow: var(--bubble-rim);
+    transition: scale 650ms var(--ease-jelly);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:active::-webkit-slider-thumb {
+      scale: 1.7 1.45;
+      transition: scale 180ms var(--ease-snappy);
+    }
+    &:active::-moz-range-thumb {
+      scale: 1.7 1.45;
+      transition: scale 180ms var(--ease-snappy);
+    }
+  }
 }
 /* :has() can't nest, so a pressed item is either a later sibling or inside one. Reduced motion doesn't swell. */
 @media (prefers-reduced-motion: no-preference) {
@@ -641,6 +684,25 @@ html[data-elastic="off"] {
     scale: none;
     background: revert-layer;
     box-shadow: revert-layer;
+  }
+  .glass.press {
+    background: revert-layer;
+    box-shadow: revert-layer;
+  }
+  .volume::-webkit-slider-thumb {
+    appearance: auto;
+    width: auto;
+    height: auto;
+    background: revert-layer;
+    box-shadow: none;
+    scale: none;
+  }
+  .volume::-moz-range-thumb {
+    width: auto;
+    height: auto;
+    background: revert-layer;
+    box-shadow: none;
+    scale: none;
   }
   .knob {
     top: 4px;
