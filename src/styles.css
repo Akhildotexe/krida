@@ -577,13 +577,13 @@ html[data-dock] {
   }
 }
 /* A bar's lens is a bubble too, and so are small glass buttons; they keep their tint and grain behind the glints.
-   :where() keeps the solid and reduced-transparency rungs winning. */
+   :where() keeps the solid and reduced-transparency rungs winning, and the buttons stay plain glass when it's off. */
 .lens-frame > .lens {
   background: var(--bubble-glints), oklch(1 0 0 / 0.08);
   box-shadow: var(--bubble-rim);
   transition: scale 650ms var(--ease-jelly);
 }
-:where(.glass.press) {
+:where(html:not([data-elastic="off"]) .glass.press) {
   background:
     var(--bubble-glints),
     radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),
@@ -653,6 +653,14 @@ html[data-dock] {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
+  .volume::-webkit-slider-thumb {
+    background: var(--color-fg);
+    box-shadow: var(--shadow-raised);
+  }
+  .volume::-moz-range-thumb {
+    background: var(--color-fg);
+    box-shadow: var(--shadow-raised);
+  }
   :is(.knob, .drop) {
     background: var(--color-fg);
     box-shadow: var(--shadow-raised);
@@ -660,6 +668,14 @@ html[data-dock] {
   :checked ~ .knob {
     background: var(--color-on-accent);
   }
+}
+html[data-surfaces="solid"] .volume::-webkit-slider-thumb {
+  background: var(--color-fg);
+  box-shadow: var(--shadow-raised);
+}
+html[data-surfaces="solid"] .volume::-moz-range-thumb {
+  background: var(--color-fg);
+  box-shadow: var(--shadow-raised);
 }
 html[data-surfaces="solid"] :is(.knob, .drop) {
   background: var(--color-fg);
@@ -682,10 +698,6 @@ html[data-elastic="off"] {
   }
   .lens-frame > .lens {
     scale: none;
-    background: revert-layer;
-    box-shadow: revert-layer;
-  }
-  .glass.press {
     background: revert-layer;
     box-shadow: revert-layer;
   }
