@@ -16,6 +16,13 @@ measures both.
 - **Bridge** (`BRIDGE` in `desktop/src-tauri/src/main.rs`, run first on every page): sets `window.kridaDesktop`
   (version, home, `fullscreen(on)`), makes the window's full screen follow the page's, and adds F11 and Esc. WebView2
   leaves both keys to the app.
+- **Open in full screen** (Settings, Display and sound, from 0.1.8): the app keeps it as a file, `open-fullscreen` in
+  its config folder (in `KRIDA_DATA_DIR` for a test run), through `open_fullscreen` and `set_open_fullscreen`, and
+  builds its window full screen, so it opens that way before any page loads. A page can only go full screen from a
+  press, so the window can be full screen while the page isn't; the bridge's `isFullscreen` and `setFullscreen` let
+  the site show it and leave it (`src/ui/fullscreen.ts`), and its `kridafullscreenchange` event says when it changes,
+  including from the system (a Mac's green button). The page leaving its own full screen (a trailer's) leaves the
+  window's only when the page's put it there. `scripts/e2e-desktop-fullscreen.ts` checks the bridge in Chrome.
 - **mpv** (`desktop/src-tauri/src/mpv.rs`): `mpv.exe` (fetched by `desktop/scripts/fetch-mpv.mjs`, pinned) runs as
   its own process, draws into the app's window under the page, and talks JSON IPC over a named pipe. The page calls
   `mpv_load`, `mpv_seek`, `mpv_set` (an allowlist of properties) and `mpv_stop`, and hears `mpv` events. A job object

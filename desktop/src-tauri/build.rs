@@ -13,6 +13,8 @@ fn main() {
             "update_status",
             "update_check",
             "update_restart",
+            "open_fullscreen",
+            "set_open_fullscreen",
         ]),
     ))
     .expect("failed to run tauri-build");

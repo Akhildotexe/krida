@@ -25,6 +25,7 @@ import { useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
+import { useOpenFullscreen } from "../../data/desktop";
 import { Field, Group, SelectRow, Switch } from "./settingsParts";
 import { NameField, PasswordForm } from "./profileFields";
 import { SimklConnection } from "./simklSettings";
@@ -173,6 +174,7 @@ function DisplaySection() {
   const update = useUpdateProfile();
   const [solid, setSolid] = useSolidSurfaces();
   const fullscreen = useFullscreen();
+  const openFullscreen = useOpenFullscreen();
   return (
     <Group>
       <InstallApp />
@@ -195,6 +197,14 @@ function DisplaySection() {
           hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
           checked={fullscreen}
           onChange={() => toggleFullscreen()}
+        />
+      )}
+      {openFullscreen && (
+        <Switch
+          label="Open in full screen"
+          hint="Krida fills the screen as soon as it opens. Esc still leaves full screen."
+          checked={openFullscreen[0]}
+          onChange={openFullscreen[1]}
         />
       )}
     </Group>

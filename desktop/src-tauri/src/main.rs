@@ -5,7 +5,9 @@
 mod mpv;
 mod update;
 
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use std::path::PathBuf;
+
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
@@ -13,11 +15,28 @@ const SITE: &str = "https://krida-tv.vercel.app";
 
 /// Runs first on every page. It tells the site it's in the app (and the start page where Krida is), and makes the
 /// page's full screen the window's: the site's own full screen (the player's button, F) and F11, as in a browser,
-/// take the whole app full screen from any page, and Esc leaves it. A page that has just loaded isn't full screen,
-/// so neither is the window.
+/// take the whole app full screen from any page, and Esc leaves it. The window can also be full screen while the page
+/// isn't: it opens that way when Settings says so (open_fullscreen), and stays that way through a reload, since a page
+/// can only go full screen from a press. `isFullscreen` and `setFullscreen` (from 0.1.8) let the site show and leave
+/// either, and `fullscreenchange` on window says when it changes.
 const BRIDGE: &str = r#"
 (() => {
   if (window.kridaDesktop) return;
+  const win = () => window.__TAURI__?.window.getCurrentWindow();
+  // The window's full screen, as last set or read, and whether the page's took it there: only then does the page
+  // leaving its own (a trailer's, or an exit arriving late) leave the window's too.
+  let full = false;
+  let byPage = false;
+  const changed = () => window.dispatchEvent(new Event("kridafullscreenchange"));
+  const set = (on) => {
+    byPage = false;
+    if (on !== full) {
+      full = on;
+      desktop.fullscreen(on);
+    }
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    changed();
+  };
   const desktop = (window.kridaDesktop = {
     version: "__VERSION__",
     // windows or macos: the site names the app after it.
@@ -26,25 +45,67 @@ const BRIDGE: &str = r#"
     notes: __NOTES__,
     home: __HOME__,
     // The window's full screen. Tests replace this, so checking full screen never takes over the screen.
-    fullscreen: (on) => window.__TAURI__?.window.getCurrentWindow().setFullscreen(on).catch(() => {}),
+    fullscreen: (on) => win()?.setFullscreen(on).catch(() => {}),
+    isFullscreen: () => full || !!document.fullscreenElement,
+    setFullscreen: set,
   });
-  const follow = () => desktop.fullscreen(!!document.fullscreenElement);
-  document.addEventListener("fullscreenchange", follow);
-  document.addEventListener("DOMContentLoaded", follow);
+  // What the window is in now, and again whenever the system changes it (a Mac's green button).
+  const read = () =>
+    win()?.isFullscreen().then((on) => {
+      if (on === full) return;
+      full = on;
+      changed();
+    }, () => {});
+  read();
+  win()?.onResized(read).catch(() => {});
+  document.addEventListener("fullscreenchange", () => {
+    const on = !!document.fullscreenElement;
+    if (on && !full) {
+      set(true);
+      byPage = true;
+    } else if (!on && byPage) set(false);
+    else changed();
+  });
   window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
     if (e.key === "F11") {
       e.preventDefault();
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      if (desktop.isFullscreen()) set(false);
       else document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-    } else if (e.key === "Escape" && document.fullscreenElement && !e.defaultPrevented) {
+    } else if (e.key === "Escape" && desktop.isFullscreen() && !e.defaultPrevented) {
       // A browser leaves full screen on Esc by itself; WebView2 leaves it to the app. Esc the page used (a menu
       // closing) stays the page's.
-      document.exitFullscreen().catch(() => {});
+      set(false);
     }
   });
 })();
 "#;
+
+/// Settings' Open in full screen. The app keeps it, not the site, so the window opens full screen before any page
+/// loads. A run with its own data folder (a test) keeps its own, so the owner's choice never takes over the screen.
+fn open_fullscreen_file(app: &AppHandle) -> Option<PathBuf> {
+    let dir = match std::env::var("KRIDA_DATA_DIR") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => app.path().app_config_dir().ok()?,
+    };
+    Some(dir.join("open-fullscreen"))
+}
+
+#[tauri::command]
+fn open_fullscreen(app: AppHandle) -> bool {
+    open_fullscreen_file(&app).is_some_and(|file| file.exists())
+}
+
+#[tauri::command]
+fn set_open_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = open_fullscreen_file(&app).ok_or("no folder for settings")?;
+    let done = if on {
+        file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, ""))
+    } else {
+        std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    };
+    done.map_err(|e| e.to_string())
+}
 
 /// Pages that open inside the app: the start page, Krida itself, and Simkl's sign-in, which comes back to Krida.
 fn stays_inside(url: &Url, home: &Url) -> bool {
@@ -94,7 +155,9 @@ fn main() {
             mpv::mpv_frame_light,
             update::update_status,
             update::update_check,
-            update::update_restart
+            update::update_restart,
+            open_fullscreen,
+            set_open_fullscreen
         ])
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Resized(_)) {
@@ -140,7 +203,7 @@ fn main() {
             if let Some((x, y)) = position {
                 window = window.position(x, y).focused(false);
             } else {
-                window = window.center();
+                window = window.center().fullscreen(open_fullscreen(app.handle().clone()));
             }
             #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             let window = window.build()?;

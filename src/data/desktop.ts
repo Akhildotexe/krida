@@ -13,8 +13,18 @@ export type DesktopApp = {
 
 declare global {
   interface Window {
-    /** platform from the Mac build on; an app without it is Krida for Windows. */
-    kridaDesktop?: { version: string; platform?: string; notes?: string };
+    /**
+     * platform from the Mac build on; an app without it is Krida for Windows. From 0.1.8 the window can be full screen
+     * while the page isn't (it opened that way): isFullscreen says whether either is, setFullscreen sets both, and a
+     * `kridafullscreenchange` event on window says when they change.
+     */
+    kridaDesktop?: {
+      version: string;
+      platform?: string;
+      notes?: string;
+      isFullscreen?: () => boolean;
+      setFullscreen?: (on: boolean) => void;
+    };
     __TAURI__?: DesktopApp;
   }
 }
@@ -24,6 +34,33 @@ export const desktopApp = (): DesktopApp | null => (window.kridaDesktop && windo
 
 /** The app's name: Krida for Windows, or Krida for Mac on a Mac (desktop/src-tauri/src/mpv_mac.rs). */
 export const desktopName = () => (window.kridaDesktop?.platform === "macos" ? "Krida for Mac" : "Krida for Windows");
+
+/**
+ * Settings' Open in full screen: the app keeps it and opens its window that way (desktop/src-tauri/src/main.rs). Null
+ * in a browser and in an app older than 0.1.8.
+ */
+export function useOpenFullscreen(): [boolean, (on: boolean) => void] | null {
+  const app = window.kridaDesktop?.setFullscreen ? desktopApp() : null;
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void app?.core.invoke<boolean>("open_fullscreen").then((v) => live && setOn(v), () => {});
+    return () => {
+      live = false;
+    };
+  }, [app]);
+  const set = useCallback(
+    (to: boolean) => {
+      setOn(to);
+      app?.core.invoke("set_open_fullscreen", { on: to }).catch(() => {
+        setOn(!to);
+        toast.error("Couldn't save that. Try again.");
+      });
+    },
+    [app],
+  );
+  return app ? [on, set] : null;
+}
 
 /** Whether the app's version, as "major.minor.patch", is `version` or later. False in a browser. */
 export function desktopAtLeast(version: string) {

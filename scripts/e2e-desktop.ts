@@ -7,6 +7,7 @@
 // and Chrome is headless and muted. Pictures of the app's window come from desktop/scripts/capture.ps1, and of mpv's
 // own window from mpv.
 // Picture quality (spline36, deband and its switch), V and B, the fit remembered, and the app's section in Settings too.
+// Open in full screen is saved by the app (scripts/e2e-desktop-fullscreen.ts checks the rest in Chrome).
 // Usage: npm run qa -- up; cd desktop/src-tauri && cargo build; node scripts/e2e-desktop.ts [app.exe]
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -178,6 +179,16 @@ try {
   await a.keyboard.press("F11");
   const f11Off = await settled(a, false, "true,false");
   check("F11 again leaves full screen", !f11Off.page && f11Off.window === "true,false", JSON.stringify(f11Off));
+  // Settings' Open in full screen, kept by the app in this run's own data folder, so the owner's choice stays as it is.
+  const opens = await a.evaluate(async () => {
+    const { invoke } = (window as unknown as { __TAURI__: { core: { invoke: <T>(c: string, a?: object) => Promise<T> } } }).__TAURI__.core;
+    const before = await invoke<boolean>("open_fullscreen");
+    await invoke("set_open_fullscreen", { on: true });
+    const on = await invoke<boolean>("open_fullscreen");
+    await invoke("set_open_fullscreen", { on: false });
+    return { before, on, off: await invoke<boolean>("open_fullscreen") };
+  }).catch((e) => ({ error: String(e) }));
+  check("the app keeps Open in full screen", JSON.stringify(opens) === '{"before":false,"on":true,"off":false}', JSON.stringify(opens));
   const client = new ConvexHttpClient(s.convexUrl);
   const { token: tokenA } = await convexSignIn(client, pa);
   const { token: tokenB, _id: idB } = await convexSignIn(client, pb);

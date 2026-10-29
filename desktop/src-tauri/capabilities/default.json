@@ -18,6 +18,8 @@
     "allow-mpv-frame-light",
     "allow-update-status",
     "allow-update-check",
-    "allow-update-restart"
+    "allow-update-restart",
+    "allow-open-fullscreen",
+    "allow-set-open-fullscreen"
   ]
 }

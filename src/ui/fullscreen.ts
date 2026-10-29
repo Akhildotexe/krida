@@ -9,13 +9,25 @@ import { android } from "./android";
  */
 export const canFullscreen = () => !android && document.fullscreenEnabled === true;
 
+/**
+ * Krida for Windows and Mac from 0.1.8, whose window can be full screen while the page isn't: it opens that way when
+ * Settings says so. Undefined in a browser and an older app.
+ */
+const appWindow = () => (window.kridaDesktop?.setFullscreen ? window.kridaDesktop : undefined);
+
 const subscribe = (l: () => void) => {
   document.addEventListener("fullscreenchange", l);
-  return () => document.removeEventListener("fullscreenchange", l);
+  window.addEventListener("kridafullscreenchange", l);
+  return () => {
+    document.removeEventListener("fullscreenchange", l);
+    window.removeEventListener("kridafullscreenchange", l);
+  };
 };
 
+const isFullscreen = () => appWindow()?.isFullscreen?.() ?? !!document.fullscreenElement;
+
 export function useFullscreen() {
-  return useSyncExternalStore(subscribe, () => !!document.fullscreenElement);
+  return useSyncExternalStore(subscribe, isFullscreen);
 }
 
 /** A phone, held either way: what turns sideways for the picture. Tablets and laptops stay as they're held. */
@@ -46,9 +58,11 @@ export function unlockOrientation() {
 /** `landscape` turns a phone sideways once it's full screen; leaving full screen lets it turn freely again. */
 export function toggleFullscreen({ landscape = false } = {}) {
   // Refused without a click or key (or by the browser's own settings): nothing to tell anyone, it just stays as it was.
-  if (document.fullscreenElement) {
+  if (isFullscreen()) {
     unlockOrientation();
-    void document.exitFullscreen().catch(() => {});
+    const app = appWindow();
+    if (app) app.setFullscreen?.(false);
+    else void document.exitFullscreen().catch(() => {});
   } else {
     void document.documentElement
       .requestFullscreen({ navigationUI: "hide" })
