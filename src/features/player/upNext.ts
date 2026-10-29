@@ -40,12 +40,14 @@ export function useUpNextFlow({ room, upNext, time, duration, ended, autoNextOn,
     void requestSwitch({ token, roomId: room._id, media: nextUp.media });
   }, [nextUp, save, requestSwitch, token, room._id]);
   // Warm the next episode a minute in, so moving on later starts at once. (Lined-up titles warm when chosen.)
+  // Picking another source changes which copy of it plays, so it's warmed again.
   const warmed = useRef<string | null>(null);
   useEffect(() => {
-    if (upNext.kind !== "episode" || time < 60 || warmed.current === upNext.media.videoId) return;
-    warmed.current = upNext.media.videoId;
+    const target = upNext.kind === "episode" ? `${upNext.media.videoId}~${room.binge ?? ""}` : null;
+    if (upNext.kind !== "episode" || time < 60 || warmed.current === target) return;
+    warmed.current = target;
     void warmNext({ token, media: upNext.media, roomId: room._id }).catch(() => {});
-  }, [upNext, time, token, warmNext, room._id]);
+  }, [upNext, time, token, warmNext, room._id, room.binge]);
 
   const remaining = duration - time;
   // Once credits are reached, their last second must not restart the countdown.

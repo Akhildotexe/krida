@@ -164,6 +164,8 @@ export const sourceSummaryValidator = v.object({
   quality: v.optional(v.string()),
   size: v.optional(v.number()),
   filename: v.optional(v.string()),
+  // The addon's binge group (`RawSource`), so the next episode can look for the same kind of file.
+  bingeGroup: v.optional(v.string()),
 });
 
 export const sourceFallbackValidator = v.object({ index: v.number(), key: v.string(), resolution: v.string() });
@@ -562,6 +564,8 @@ export default defineSchema({
     error: v.optional(v.string()),
     errorDetail: v.optional(v.string()),
     sourceFallback: v.optional(sourceFallbackValidator),
+    // Someone picked a source of this show (`media.imdbId`): its next episodes try the same binge group first.
+    binge: v.optional(v.object({ show: v.string(), group: v.string() })),
     streamId: v.optional(v.id("streams")),
     source: v.optional(sourceSummaryValidator),
     sourceIndex: v.optional(v.number()),

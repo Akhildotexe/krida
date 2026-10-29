@@ -66,6 +66,9 @@ export type RawSource = {
   description: string;
   filename?: string;
   size?: number;
+  /** The addon's `behaviorHints.bingeGroup`: AIOStreams' "addon|resolution|quality|release group", the same on every
+   * episode, so the next episode can play the same kind of file (see `chosenCandidates` in engine.ts). */
+  bingeGroup?: string;
   unavailable?: boolean;
 };
 
@@ -123,6 +126,7 @@ export async function fetchSources(type: string, videoId: string): Promise<RawSo
       description: String(s.description ?? s.title ?? ""),
       filename: s.behaviorHints?.filename,
       size: typeof s.behaviorHints?.videoSize === "number" ? s.behaviorHints.videoSize : undefined,
+      bingeGroup: typeof s.behaviorHints?.bingeGroup === "string" ? s.behaviorHints.bingeGroup : undefined,
     }));
 }
 

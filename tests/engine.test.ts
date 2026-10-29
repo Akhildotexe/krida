@@ -247,6 +247,87 @@ describe("streams from earlier", () => {
   });
 });
 
+describe("the next episode", () => {
+  // AIOStreams tags each stream "addon|resolution|quality|release group"; the tag is the same on every episode.
+  const tagged = (n: number, episode: number, group: string) => ({
+    url: `https://addon.invalid/play/${n}`,
+    name: "⚡Addon 1080p",
+    description: "",
+    behaviorHints: { filename: `Example.S01E0${episode}.Copy${n}.1080p-${group}.mkv`, videoSize: (n + 1) * 1e9, bingeGroup: `aio|1080p|WEB-DL|${group}` },
+  });
+  const episode3 = { ...media, videoId: "tt123:1:3", episode: 3 };
+  // Every copy plays: AIOStreams lists episode 3, and each addon link leads to a TorBox file.
+  const playable = () => {
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubEnv("AIOSTREAMS_URL", "https://aio.invalid");
+    vi.stubEnv("AIOSTREAMS_UUID", "uuid");
+    vi.stubEnv("AIOSTREAMS_PASSWORD", "password");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      const u = String(url);
+      fetched.push(u);
+      if (u.endsWith("/api/v1/user")) return Response.json({ data: { encryptedPassword: "enc" } });
+      if (u.includes("/stream/series/tt123%3A1%3A3.json"))
+        return Response.json({ streams: [tagged(0, 3, "XEBEC"), tagged(1, 3, "NTb")] });
+      if (u.startsWith("https://addon.invalid/play/"))
+        return new Response(null, { status: 302, headers: { location: `https://api.torbox.app/v1/api/dl?torrent_id=9&file_id=${u.split("/").pop()}` } });
+      if (u.includes("/stream/createstream"))
+        return Response.json({ success: true, data: { presigned_token: "fresh", domain: "https://cdn.invalid", metadata: {} } });
+      return new Response("{}", { status: 500 });
+    });
+  };
+  const next = async (t: ReturnType<typeof convexTest>, roomId: Id<"rooms">, jobId: number) => {
+    await t.run(async (ctx) => { await ctx.db.patch(roomId, { media: episode3, jobId, status: "preparing" }); });
+    fetched.length = 0;
+    await t.action(internal.engine.prepare, { roomId, jobId, startAt: 0 });
+  };
+
+  test("plays a copy from the release group someone picked on the episode before", async () => {
+    playable();
+    const ep2 = [tagged(0, 2, "XEBEC"), tagged(1, 2, "NTb")].map(({ behaviorHints: { filename, videoSize, bingeGroup }, ...rest }) =>
+      ({ ...rest, filename, size: videoSize, bingeGroup }));
+    const { t, roomId } = await fixture("eng", ep2);
+    // Krida's pick is the XEBEC copy (/0); the person picks NTb (/1) instead.
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 1, key: sourceKey(ep2[1]), startAt: 0 });
+    expect(await room(t, roomId)).toMatchObject({ status: "ready", binge: { show: "tt123", group: "aio|1080p|WEB-DL|NTb" } });
+    await next(t, roomId, 2);
+    expect(tried()).toEqual([1]);
+    expect(await room(t, roomId)).toMatchObject({
+      status: "ready",
+      source: { bingeGroup: "aio|1080p|WEB-DL|NTb", filename: "Example.S01E03.Copy1.1080p-NTb.mkv" },
+      // Krida's own pick for episode 3 leaves the choice in place for episode 4.
+      binge: { show: "tt123", group: "aio|1080p|WEB-DL|NTb" },
+    });
+  });
+
+  test("without a pick, or with a group this list lacks, Krida's own pick plays", async () => {
+    playable();
+    const { t, roomId } = await fixture("eng");
+    await next(t, roomId, 2);
+    expect(tried()).toEqual([0]);
+    await t.run(async (ctx) => { await ctx.db.patch(roomId, { binge: { show: "tt123", group: "aio|1080p|WEB-DL|FLUX" } }); });
+    await next(t, roomId, 3);
+    expect(tried()).toEqual([0]);
+  });
+
+  test("a group picked on another show isn't used", async () => {
+    playable();
+    const { t, roomId } = await fixture("eng");
+    await t.run(async (ctx) => { await ctx.db.patch(roomId, { binge: { show: "tt999", group: "aio|1080p|WEB-DL|NTb" } }); });
+    await next(t, roomId, 2);
+    expect(tried()).toEqual([0]);
+  });
+
+  test("picking a copy with no group lets Krida pick again", async () => {
+    playable();
+    const { t, roomId } = await fixture("eng");
+    await t.run(async (ctx) => { await ctx.db.patch(roomId, { binge: { show: "tt123", group: "aio|1080p|WEB-DL|NTb" } }); });
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, index: 1, key: sourceKey(item(1)), startAt: 0 });
+    const after = await room(t, roomId);
+    expect(after?.status).toBe("ready");
+    expect(after?.binge).toBeUndefined();
+  });
+});
+
 describe("builds in flight", () => {
   test("one claim at a time per episode and languages; a dead one expires", async () => {
     const t = convexTest(schema, modules);

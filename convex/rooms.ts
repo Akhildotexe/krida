@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceFallbackValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, bingeFor, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -107,6 +107,8 @@ export const get = query({
       source: room.source,
       sourceIndex: room.sourceIndex,
       sourceKey: stream?.sourceKey,
+      // The binge group the next episodes try first, so the player warms them again after a pick.
+      binge: room.binge?.group,
       playback: room.playback,
       autoStreak: room.autoStreak ?? 0,
       closedAt: room.closedAt,
@@ -486,6 +488,7 @@ export const setNext = mutation({
       media,
       profileId: profile._id,
       screen: await screenFor(ctx, roomId, profile._id),
+      binge: bingeFor(room, media),
     });
     await event(ctx, roomId, profile._id, `lined up ${mediaTitle(media)} for after this`);
   },
@@ -741,10 +744,12 @@ export const warm = mutation({
   },
   handler: async (ctx, { token, media, screen, roomId }) => {
     const profile = await requireProfile(ctx, token);
+    const room = roomId ? await ctx.db.get(roomId) : null;
     await ctx.scheduler.runAfter(0, internal.engine.warm, {
       media,
       profileId: profile._id,
       screen: roomId ? await screenFor(ctx, roomId, profile._id) : screen,
+      binge: room ? bingeFor(room, media) : undefined,
     });
   },
 });
@@ -853,12 +858,16 @@ export const setReady = internalMutation({
     streamId: v.id("streams"),
     sourceIndex: v.number(),
     source: sourceSummaryValidator,
+    // Someone chose this source: its binge group becomes the one this show's next episodes try first.
+    picked: v.optional(v.boolean()),
   },
-  handler: async (ctx, { roomId, jobId, streamId, sourceIndex, source }) => {
+  handler: async (ctx, { roomId, jobId, streamId, sourceIndex, source, picked }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return;
     const now = Date.now();
+    const show = room.media?.type === "series" ? room.media.imdbId : undefined;
     await ctx.db.patch(roomId, {
+      ...(picked ? { binge: show && source.bingeGroup ? { show, group: source.bingeGroup } : undefined } : {}),
       status: "ready",
       step: undefined,
       stepNote: undefined,
@@ -908,6 +917,7 @@ export const queueAdd = mutation({
       media,
       profileId: profile._id,
       screen: await screenFor(ctx, roomId, profile._id),
+      binge: bingeFor(room, media),
     });
     await event(ctx, roomId, profile._id, `added ${mediaTitle(media)} to Up next`);
     return true;

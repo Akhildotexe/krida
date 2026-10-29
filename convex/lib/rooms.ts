@@ -33,6 +33,10 @@ export const SUGGESTION_LIMIT = 20;
 
 export const QUEUE_LIMIT = 50;
 
+/** The binge group someone picked earlier in this room, if `media` is an episode of the same show. */
+export const bingeFor = (room: Pick<Doc<"rooms">, "binge">, media: Media) =>
+  media.type === "series" && room.binge?.show === media.imdbId ? room.binge.group : undefined;
+
 export async function getRoomOrThrow(ctx: MutationCtx, roomId: Id<"rooms">) {
   const room = await ctx.db.get(roomId);
   if (!room || room.closedAt) throw new ConvexError({ code: "NOT_FOUND", message: "This party has ended" });

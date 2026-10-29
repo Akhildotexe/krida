@@ -8,12 +8,13 @@ import { parseSource } from "./lib/parse";
 import { contextFor, languageFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { sha256 } from "./lib/auth";
 import { listKey, loadSources } from "./sources";
+import { bingeFor } from "./lib/rooms";
 import { track, trackError } from "./lib/telemetry";
 import { introValidator, mediaValidator, screenValidator, sourceSummaryValidator, subtitleTrackValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
-/** Who a stream is picked for: their language settings and their screen. */
-type Viewer = { audioLang?: string; subLang?: string; screen?: Screen };
+/** Who a stream is picked for: their language settings, their screen, and the binge group the room keeps to. */
+type Viewer = { audioLang?: string; subLang?: string; screen?: Screen; binge?: string };
 /** Which source to play: its key (current pickers), its list position (older tabs), or neither for Krida's pick. */
 type Choice = { index?: number; key?: string };
 
@@ -63,15 +64,20 @@ type Step = (text: string, note?: string) => Promise<void>;
 type Attempt = { source: number; ms: number; resolveMs?: number; slowestHost?: string; failed?: string };
 
 /** Try other providers for the same file first, then matching quality. A downgrade needs a person's choice.
- * Files that look like another episode are only tried when nothing else is listed. */
-function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice) {
+ * Files that look like another episode are only tried when nothing else is listed. Without a choice, a cached file
+ * from the `binge` group someone picked on an earlier episode comes before Krida's pick, as in Stremio and Nuvio. */
+function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice, binge?: string) {
   const { options, best, pick } = rankSources(items, ctx);
   const at = choice.key === undefined ? choice.index : items.findIndex(item => sourceKey(item) === choice.key);
   if (at === -1) throw new SourceError("That source isn’t listed anymore. Pick another one.");
-  const selected = at === undefined ? pick : options.find(o => o.indices.includes(at));
+  const inGroup = (o: { indices: number[] }) => !!binge && o.indices.some(i => items[i]?.bingeGroup === binge);
+  const kept = at === undefined ? best.find(o => inGroup(o) && !o.mismatch && o.cached) : undefined;
+  const selected = at === undefined ? kept ?? pick : options.find(o => o.indices.includes(at));
   const language = languageFor(ctx.audioLang);
   const compatible = best.filter(o => !o.mismatch && (!language || !selected?.languages.includes(language) || o.languages.includes(language)));
-  const sameQuality = compatible.filter(o => o !== selected && o.resolution === selected?.resolution);
+  const sameQuality = compatible
+    .filter(o => o !== selected && o.resolution === selected?.resolution)
+    .sort((a, b) => Number(inGroup(b)) - Number(inGroup(a)));
   const copies = selected ? [at ?? selected.index, ...selected.indices.filter(i => i !== (at ?? selected.index))] : [];
   const indices = choice.key === undefined && choice.index !== undefined
     ? [choice.index]
@@ -93,27 +99,27 @@ class PlaybackUnavailable extends SourceError {
   }
 }
 
-/** The language settings of whoever asked, and the screen it's for; they change Krida's pick. */
-async function viewerOf(ctx: ActionCtx, profileId?: Id<"profiles">, screen?: Screen): Promise<Viewer> {
+/** The language settings of whoever asked, the screen it's for, and the room's binge group; they change Krida's pick. */
+async function viewerOf(ctx: ActionCtx, profileId?: Id<"profiles">, screen?: Screen, binge?: string): Promise<Viewer> {
   const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
-  return { audioLang: prefs?.audioLang, subLang: prefs?.subLang, screen };
+  return { audioLang: prefs?.audioLang, subLang: prefs?.subLang, screen, binge };
 }
 
 /**
- * Streams are only reused for the same languages and screen: "" (none), "eng|jpn", "eng|#sdr". Older tabs send no
- * screen and keep the keys they had.
+ * Streams are only reused for the same languages, screen and binge group: "" (none), "eng|jpn", "eng|#sdr",
+ * "eng|#sdr~<group>". Older tabs send no screen and keep the keys they had.
  */
-const rankKey = ({ audioLang, subLang, screen }: Viewer) =>
-  (audioLang || subLang ? `${audioLang ?? ""}|${subLang ?? ""}` : "") + (screen ? `#${screen}` : "");
+const rankKey = ({ audioLang, subLang, screen, binge }: Viewer) =>
+  (audioLang || subLang ? `${audioLang ?? ""}|${subLang ?? ""}` : "") + (screen ? `#${screen}` : "") + (binge ? `~${binge}` : "");
 
 /** Ranking context for a room: the episode, plus the languages and screen of whoever it's for. */
-function rankContext(media: Media, viewer: Viewer): RankContext {
+function rankContext(media: Media, { audioLang, subLang, screen }: Viewer): RankContext {
   return {
     ...contextFor(media.type, media.videoId),
     name: media.name,
     ...(media.season !== undefined ? { season: media.season } : {}),
     ...(media.episode !== undefined ? { episode: media.episode } : {}),
-    ...viewer,
+    audioLang, subLang, screen,
   };
 }
 
@@ -145,7 +151,7 @@ async function buildStream(
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
   const ranking = rankContext(media, viewer);
-  const { indices: candidates, fallback } = chosenCandidates(items, ranking, choice);
+  const { indices: candidates, fallback } = chosenCandidates(items, ranking, choice, viewer.binge);
 
   const errors: unknown[] = [];
   let note = olderFrom === undefined ? undefined : "AIOStreams isn’t answering, so Krida is using the sources it found earlier.";
@@ -190,6 +196,7 @@ async function buildStream(
           quality: info.quality,
           size: info.size,
           filename: info.filename,
+          bingeGroup: item.bingeGroup,
         },
       });
     } catch (error) {
@@ -284,10 +291,11 @@ export const prepare = internalAction({
     if (!room || room.jobId !== jobId || !room.media) return;
     const media = room.media;
     const started = Date.now();
+    const picked = index !== undefined || key !== undefined;
     // When each step began and every copy tried, for PostHog's `play_build` (lib/telemetry.ts).
     const steps: Record<string, number> = {};
     const attempts: Attempt[] = [];
-    const facts = () => ({ videoId: media.videoId, type: media.type, ms: Date.now() - started, steps, attempts, picked: index !== undefined || key !== undefined });
+    const facts = () => ({ videoId: media.videoId, type: media.type, ms: Date.now() - started, steps, attempts, picked });
     const step: Step = async (text, note) => {
       steps[text.replace("…", "")] ??= Date.now() - started;
       const current = await ctx.runMutation(internal.rooms.setStep, { roomId, jobId, step: text, note });
@@ -295,10 +303,10 @@ export const prepare = internalAction({
     };
 
     try {
-      const viewer = await viewerOf(ctx, room.requestedBy, screen);
+      const viewer = await viewerOf(ctx, room.requestedBy, screen, picked ? undefined : bingeFor(room, media));
       // Something already prepared ahead of time (queued, or the next episode) starts at once.
       const { stream, warm } =
-        index === undefined && key === undefined
+        !picked
           ? (await sharedStream(ctx, media, viewer, step))!
           : { stream: await buildStream(ctx, media, { index, key }, viewer, step, attempts), warm: false };
       const streamId = stream._id;
@@ -319,6 +327,7 @@ export const prepare = internalAction({
         streamId,
         sourceIndex: stream.sourceIndex ?? 0,
         source: stream.source ?? { addon: "Source" },
+        picked,
       });
       const { addon, resolution, size } = stream.source ?? {};
       await track("play_build", { ...facts(), outcome: warm ? "warm" : "built", addon, resolution, size }, room.requestedBy);
@@ -344,11 +353,11 @@ export const prepare = internalAction({
 
 /** Prepare a stream before anyone asks for it, so switching to it is instant. */
 export const warm = internalAction({
-  // Ranked for this profile's languages and screen; without them (older callers), for none.
-  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")), screen: v.optional(screenValidator) },
-  handler: async (ctx, { media, profileId, screen }) => {
+  // Ranked for this profile's languages and screen, and the room's binge group; without them (older callers), for none.
+  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")), screen: v.optional(screenValidator), binge: v.optional(v.string()) },
+  handler: async (ctx, { media, profileId, screen, binge }) => {
     try {
-      await sharedStream(ctx, media, await viewerOf(ctx, profileId, screen));
+      await sharedStream(ctx, media, await viewerOf(ctx, profileId, screen, binge));
     } catch (error) {
       // Nothing waits on a warm-up; the real request will try again and report any problem.
       console.warn(`warm ${media.videoId} failed`, error instanceof Error ? error.message : error);
