@@ -73,6 +73,8 @@ export function startPress() {
   let target: Element | null = null;
   let since = 0;
   let timer = 0;
+  // The last press still showing its minimum time, so a quick second tap on the same control can keep it.
+  let leaving: { el: Element; timer: number } | null = null;
   const mark = () => {
     window.clearTimeout(timer);
     if (!target || target.hasAttribute("data-pressed")) return;
@@ -83,7 +85,8 @@ export function startPress() {
     window.clearTimeout(timer);
     const el = target;
     target = null;
-    if (el) window.setTimeout(() => el.removeAttribute("data-pressed"), wait);
+    if (!el) return;
+    leaving = { el, timer: window.setTimeout(() => el.removeAttribute("data-pressed"), wait) };
   };
   addEventListener(
     "pointerdown",
@@ -93,6 +96,11 @@ export function startPress() {
       const el = t.closest(".squish") ?? (t.matches("input[role=switch]") ? t : t.closest("label")?.querySelector("input[role=switch]"));
       if (!el || el.matches(":disabled")) return;
       unmark(0);
+      if (leaving) {
+        window.clearTimeout(leaving.timer);
+        if (leaving.el !== el) leaving.el.removeAttribute("data-pressed");
+        leaving = null;
+      }
       target = el;
       if (e.pointerType === "mouse") mark();
       else timer = window.setTimeout(mark, TOUCH_DELAY_MS);
