@@ -8,7 +8,8 @@
  * - mirror: Safari and Firefox don't, so the glass holds a copy of its scene (the nearest [data-glass-scene]
  *   beside an ancestor), kept in sync with a MutationObserver and scroll tracking, and filters that copy.
  *
- * Krida drives it from ui/refraction.ts. Springs, press and custom elements stay in the library: Krida has its own.
+ * Krida drives it from ui/refraction.ts. The library's springs, press and controls are ported beside it (motion.ts,
+ * press.ts, knob.ts, controls.tsx, grow.ts).
  */
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -26,6 +27,7 @@ const IS_CHROMIUM = (navigator.userAgentData?.brands ?? []).some((b) => b.brand 
 const IS_GECKO = CSS.supports('-moz-appearance', 'none');
 const IS_WEBKIT = !IS_CHROMIUM && !IS_GECKO;
 /** Which engine is rendering, for components that tune per engine. */
+export const browserEngine = IS_CHROMIUM ? 'chromium' : IS_GECKO ? 'gecko' : 'webkit';
 
 /**
  * The mirror engine's filter uses objectBoundingBox units, because WebKit measures userSpaceOnUse
@@ -43,7 +45,7 @@ function bboxAxis(W, H) {
   return [W, H];
 }
 
-const presets = {
+export const presets = {
   // Controls and floating chrome: strong edge, almost no blur.
   clear: { bezel: 16, thickness: 18, ior: 1.5, dispersion: 0.22, blur: 0.3, saturate: 1.5, spec: 1, zoom: 0 },
   // Big surfaces (sheets, menus, cards): frosted body, softer edge.

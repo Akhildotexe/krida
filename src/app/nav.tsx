@@ -30,7 +30,7 @@ import { canFullscreen, toggleFullscreen, useFullscreen } from "../ui/fullscreen
 import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
 import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
-import { tick } from "../ui/haptics";
+import { detent, tick } from "../ui/haptics";
 import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
 const links = [
@@ -435,6 +435,7 @@ function ProfileMenu() {
               initial={{ opacity: 0, scale: 0.96, y: 6 }}
               animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
               exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+              data-grow
               className="glass-thick fixed z-50 w-64 origin-bottom rounded-sheet p-1.5"
               style={{
                 bottom: window.innerHeight - at.top + 18,
@@ -537,7 +538,7 @@ function MenuItem({
         <span aria-hidden className={cx("switch-track relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
           <span
             className={cx(
-              "absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
+              "switch-pip absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
               checked ? "translate-x-3 bg-on-accent" : "bg-white",
             )}
           />
@@ -583,7 +584,11 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
         if (!d || (!d.moved && Math.abs((rail ? e.clientY : e.clientX) - d.at) < 8)) return;
         d.moved = true;
         const item = itemAt(e.clientX, e.clientY);
-        if (item && ref.current?.contains(item)) setDragKey(item.dataset.lens ?? null);
+        if (item && ref.current?.contains(item) && item.dataset.lens !== dragKey) {
+          // Sliding along the bar clicks past each place, as a dial does.
+          detent();
+          setDragKey(item.dataset.lens ?? null);
+        }
       }}
       onPointerUp={(e) => {
         const d = drag.current;

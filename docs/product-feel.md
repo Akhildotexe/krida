@@ -48,6 +48,13 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   under a pane of glass. Text and controls stay black and white; the colour is always the artwork's. Search's field floats at the top as results pass under
   it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
   Settings → Solid surfaces turns all glass into the plain overlay surface.
+- In bubble glass the controls are the ones from `~/dev/liquid-glass`, and they move on real springs that keep their
+  speed through a change of mind (`src/ui/glass/motion.ts`), not CSS curves. A slider's or switch's knob is real glass
+  that swells into a lens over its track when held and stretches as it's dragged (`knob.ts`, `controls.tsx`); a switch's
+  knob is white at rest and clears as it's held. A press bounces bigger, leans toward the pointer and glows from under it
+  (`press.ts`). A bar's lens turns to real glass over the labels while pressed (`lens.tsx`). Menus grow out of the button
+  that opened them and their lensing builds up as they arrive (`grow.ts`). New controls should use these, not new CSS
+  animation.
 - Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use
   a scrim), hidden glass isn't drawn (`hidden`/`invisible`, never just `opacity-0`), fades go on the glass itself
   (an opacity ancestor stops its blur), things that move inside glass move on transforms on their own layer (the

@@ -1,11 +1,18 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
+import { liveEngine } from "./glass/live";
+import { MOTION } from "./glass/motion";
+import { useBubbleLive } from "./surfaces";
 
 type Spring = { stiffness: number; damping: number };
 // The leading edge is stiff and the trailing edge soft, so the lens stretches in flight and settles round.
 const LEAD: Spring = { stiffness: 900, damping: 50 };
 const TRAIL: Spring = { stiffness: 520, damping: 40 };
+// Bubble glass moves on the library's spring: looser, so it overshoots a little, with the trailing edge a beat late.
+const BUBBLE: Spring = { stiffness: MOTION.stiffness, damping: 2 * MOTION.dampingRatio * Math.sqrt(MOTION.stiffness) };
 const FRAME = 1000 / 60;
+/** How long the lens stays a lens after a release, so a tap still shows it travelling. */
+const HOLD_MS = 160;
 
 /** A spring from `from` (moving at `velocity` px/s) to `to`, sampled once per 60 Hz frame until it rests. */
 function spring(from: number, to: number, velocity: number, { stiffness, damping }: Spring) {
@@ -45,6 +52,9 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const ref = useRef<T>(null);
   const lensRef = useRef<HTMLSpanElement>(null);
   const reduce = useReducedMotion();
+  const live = useBubbleLive();
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const bendRef = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(false);
   // Where the edges are at rest, and the flight in progress, if any.
   const rest = useRef<{ start: number; end: number } | null>(null);
@@ -132,8 +142,9 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
           }
           flight.current?.animation.cancel();
           const forward = s > from.start.x;
-          const starts = spring(from.start.x, s, from.start.v, forward ? TRAIL : LEAD);
-          const ends = spring(from.end.x, e, from.end.v, forward ? LEAD : TRAIL);
+          const delayed = (samples: number[], late: boolean) => (live && late ? [...Array(Math.round(MOTION.widthDelay / FRAME)).fill(samples[0]), ...samples] : samples);
+          const starts = delayed(spring(from.start.x, s, from.start.v, live ? BUBBLE : forward ? TRAIL : LEAD), forward);
+          const ends = delayed(spring(from.end.x, e, from.end.v, live ? BUBBLE : forward ? LEAD : TRAIL), !forward);
           const frames = Array.from({ length: Math.max(starts.length, ends.length) }, (_, i) => ({
             transform: transform(starts[Math.min(i, starts.length - 1)], ends[Math.min(i, ends.length - 1)]),
           }));
@@ -159,16 +170,83 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [active, axis, reduce]);
+  }, [active, axis, reduce, live]);
+
+  // Held, the lens is real glass that bends the labels under it, and it rides over them to do it. The library's lens.
+  useEffect(() => {
+    const root = ref.current;
+    const frame = frameRef.current;
+    const bend = bendRef.current;
+    if (!live || reduce || !root || !frame || !bend) return;
+    const { glass, glassOf, presets } = liveEngine();
+    const rowHeight = root.querySelector<HTMLElement>("[data-lens]")?.offsetHeight ?? 32;
+    // Tall items carry a label near the edge, where a strong bend stretches it.
+    const tall = rowHeight > 44;
+    const g = glass(bend, {
+      ...presets.lens,
+      scene: root,
+      zoom: tall ? 0.06 : 0.05,
+      bezel: Math.max(5, rowHeight * (tall ? 0.14 : 0.28)),
+      thickness: Math.max(6, rowHeight * (tall ? 0.22 : 0.4)),
+      maxShift: tall ? 0.07 : 0.12,
+      iridescence: 0.45,
+      rimGlow: 0.5,
+      spec: 0.35,
+      glints: 1,
+      light: -135,
+    });
+    g.suspend();
+    let timer = 0;
+    let syncing = 0;
+    const sync = () => {
+      g.requestSync();
+      syncing = requestAnimationFrame(sync);
+    };
+    const end = () => {
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
+      timer = window.setTimeout(() => {
+        delete frame.dataset.bending;
+        // After the fade (styles.css).
+        timer = window.setTimeout(() => {
+          g.suspend();
+          cancelAnimationFrame(syncing);
+          syncing = 0;
+        }, 140);
+      }, HOLD_MS);
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button > 0 || !(e.target instanceof Element) || !e.target.closest("[data-lens]") || !shown) return;
+      window.clearTimeout(timer);
+      frame.dataset.bending = "";
+      g.resume();
+      if (!syncing) sync();
+      addEventListener("pointerup", end);
+      addEventListener("pointercancel", end);
+    };
+    root.addEventListener("pointerdown", down);
+    return () => {
+      root.removeEventListener("pointerdown", down);
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
+      window.clearTimeout(timer);
+      cancelAnimationFrame(syncing);
+      delete frame.dataset.bending;
+      glassOf(bend)?.destroy();
+    };
+  }, [live, reduce, shown]);
 
   // The drop sits inside the frame that travels, so it can swell from its own middle while an item is pressed.
   const lens = (
     <span
-      ref={lensRef}
+      ref={(el) => {
+        lensRef.current = el;
+        frameRef.current = el;
+      }}
       aria-hidden
       className={`lens-frame pointer-events-none absolute top-0 left-0 origin-top-left transition-opacity duration-150 will-change-transform ${shown ? "opacity-100" : "opacity-0"}`}
     >
-      <span className="lens block size-full rounded-full" />
+      <span className="lens block size-full rounded-full">{live && <span ref={bendRef} className="lens-bend absolute inset-0 block rounded-[inherit]" />}</span>
     </span>
   );
   return { ref, lens };

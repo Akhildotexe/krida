@@ -4,6 +4,11 @@ import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@p
 import { offsetIn } from "../../ui/anchor";
 import { formatTime, languageName } from "../../ui/format";
 import { useElastic } from "../../ui/elastic";
+import { BubbleSlider } from "../../ui/glass/controls";
+import { Knob } from "../../ui/glass/knob";
+import { Velocity } from "../../ui/glass/motion";
+import { tick } from "../../ui/haptics";
+import { useBubbleLive } from "../../ui/surfaces";
 import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
@@ -97,6 +102,53 @@ export function Seekbar({
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
   const drop = useElastic<HTMLDivElement>();
   const shown = drag ?? time;
+  const live = useBubbleLive();
+  const line = useRef<HTMLDivElement>(null);
+  const fill = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLDivElement>(null);
+  const knob = useRef<Knob | null>(null);
+  const speed = useRef(new Velocity());
+  // A drag just let go: the player hasn't reached that time yet, and the knob shouldn't dip back to the old one.
+  const landing = useRef(0);
+  const xOf = (t: number) => (pct(t) / 100) * (bar.current?.offsetWidth ?? 0) - (thumb.current?.offsetWidth ?? 0) / 2;
+  const latest = useRef({ shown, xOf });
+  latest.current = { shown, xOf };
+  useLayoutEffect(() => {
+    const el = thumb.current;
+    if (!live || !el || !line.current) return;
+    const k = new Knob(el, {
+      scene: line.current,
+      grow: 1.5,
+      growY: 1.4,
+      onRender: (kn) => {
+        if (fill.current) fill.current.style.width = `${(kn.x.value + el.offsetWidth / 2).toFixed(1)}px`;
+      },
+    });
+    knob.current = k;
+    const place = () => k.x.set(latest.current.xOf(latest.current.shown));
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(bar.current!);
+    return () => {
+      observer.disconnect();
+      k.destroy();
+      knob.current = null;
+    };
+  }, [live]);
+  useLayoutEffect(() => {
+    const k = knob.current;
+    if (!k || drag !== null) return;
+    const follow = () => {
+      const x = latest.current.xOf(latest.current.shown);
+      // Playing, it just keeps up; a jump (a skip, a seek from the keyboard) travels.
+      if (Math.abs(x - k.x.value) > 24) k.x.to(x);
+      else k.x.set(x);
+    };
+    const wait = landing.current - performance.now();
+    if (wait <= 0) return follow();
+    const timer = window.setTimeout(follow, wait);
+    return () => window.clearTimeout(timer);
+  }, [time, duration, drag]);
   const pct = (t: number) => (duration > 0 ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0);
   // In the bar's own frame, which on an upright phone is turned a quarter (sideways.ts).
   const at = (e: { clientX: number; clientY: number }) => {
@@ -141,6 +193,9 @@ export function Seekbar({
         const p = at(e);
         setDrag(p.t);
         drop.grab(p.along);
+        speed.current.reset(p.along);
+        knob.current?.hold();
+        knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
         // A finger has no hover: the picture shows while it holds the bar.
         point(p);
       }}
@@ -151,23 +206,31 @@ export function Seekbar({
         if (drag === null) return;
         setDrag(p.t);
         drop.move(p.along);
+        knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
+        knob.current?.moved(speed.current.push(p.along));
       }}
       onPointerUp={(e) => {
-        if (drag !== null) onSeek(at(e).t);
+        if (drag !== null) {
+          onSeek(at(e).t);
+          if (e.pointerType !== "mouse") tick();
+        }
+        landing.current = performance.now() + 500;
         setDrag(null);
         drop.release();
+        knob.current?.release();
         if (e.pointerType !== "mouse") away();
       }}
       onPointerCancel={() => {
         setDrag(null);
         drop.release();
+        knob.current?.release();
         away();
       }}
       onPointerLeave={away}
       // A finger gets 44px to land on; the line it moves stays thin.
       className="group/seek relative flex h-6 cursor-pointer touch-none items-center pointer-coarse:h-11"
     >
-      <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/20 transition-[height] duration-100 group-hover/seek:h-1.5">
+      <div ref={line} className={cx("relative w-full overflow-hidden rounded-full bg-white/20", live ? "h-1.5" : "h-1 transition-[height] duration-100 group-hover/seek:h-1.5")}>
         <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${pct(buffered)}%` }} />
         {marks.map((mk) => (
           <div
@@ -176,16 +239,21 @@ export function Seekbar({
             style={{ left: `${pct(mk.start)}%`, width: `${pct(mk.end) - pct(mk.start)}%` }}
           />
         ))}
-        <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
+        {/* In bubble glass the knob's spring drives the fill, so the two never part. */}
+        <div ref={fill} className="absolute inset-y-0 left-0 bg-accent" style={live ? undefined : { width: `${pct(shown)}%` }} />
       </div>
-      {/* The knob is a bubble of glass on the line that balloons and stretches under a drag (ui/elastic.ts). The line
-          inside it is drawn thicker, so it reads as a lens without bending the film behind it. */}
-      <div className="pointer-events-none absolute -translate-x-1/2" style={{ left: `${pct(shown)}%` }}>
-        <div ref={drop.ref} className="drop bubble relative h-5 w-8 overflow-hidden rounded-full">
-          <span className="absolute top-1/2 left-0 h-2 w-1/2 -translate-y-1/2 bg-accent" />
-          <span className="absolute top-1/2 right-0 h-2 w-1/2 -translate-y-1/2 bg-white/30" />
+      {/* In bubble glass the knob is a lens on the line (ui/glass/knob.ts). Otherwise it's a bubble that balloons and
+          stretches under a drag (ui/elastic.ts), with the line inside it drawn thicker, so it reads as a lens. */}
+      {live ? (
+        <div ref={thumb} className="knob-glass pointer-events-none absolute top-[calc(50%-12px)] left-0 h-6 w-[38px] rounded-full" />
+      ) : (
+        <div className="pointer-events-none absolute -translate-x-1/2" style={{ left: `${pct(shown)}%` }}>
+          <div ref={drop.ref} className="drop bubble relative h-5 w-8 overflow-hidden rounded-full">
+            <span className="absolute top-1/2 left-0 h-2 w-1/2 -translate-y-1/2 bg-accent" />
+            <span className="absolute top-1/2 right-0 h-2 w-1/2 -translate-y-1/2 bg-white/30" />
+          </div>
         </div>
-      </div>
+      )}
       {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
           re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until
           the right one loads. Before the first frame there's only the time. */}
@@ -234,6 +302,7 @@ export function Volume({
   buttonClassName?: string;
 }) {
   const level = muted ? 0 : volume;
+  const live = useBubbleLive();
   return (
     <div className={cx("group/vol items-center", className)}>
       <IconButton label={muted ? "Unmute (M)" : "Mute (M)"} onClick={onMute} className={buttonClassName}>
@@ -241,17 +310,27 @@ export function Volume({
       </IconButton>
       {/* It sits inside glass, so it takes its width at once and only fades: a growing width would re-blur and
           stretch the glass every frame. */}
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.05}
-        value={level}
-        aria-label="Volume"
-        onChange={(e) => onVolume(Number(e.target.value))}
-        className="volume h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
-        style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
-      />
+      {live ? (
+        <BubbleSlider
+          value={level}
+          label="Volume"
+          valueText={`${Math.round(level * 100)}%`}
+          onChange={onVolume}
+          className="pointer-events-none w-0 opacity-0 transition-opacity duration-100 group-hover/vol:pointer-events-auto group-hover/vol:mr-2 group-hover/vol:w-28 group-hover/vol:opacity-100 focus-visible:pointer-events-auto focus-visible:mr-2 focus-visible:w-28 focus-visible:opacity-100"
+        />
+      ) : (
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={level}
+          aria-label="Volume"
+          onChange={(e) => onVolume(Number(e.target.value))}
+          className="volume h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
+          style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
+        />
+      )}
     </div>
   );
 }
@@ -304,6 +383,7 @@ export function Popover({
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
       style={{ transformOrigin: origin }}
+      data-grow
       className="pointer-events-auto absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"
       role="dialog"
       aria-label={title}

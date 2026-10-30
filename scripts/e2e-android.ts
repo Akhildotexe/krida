@@ -60,26 +60,42 @@ const captions = await page.locator('[aria-label^="Resume "]').evaluateAll((card
 check("Continue watching titles stay inside their cards", captions.length > 0 && captions.every((c) => c.caption <= c.card), JSON.stringify(captions.filter((c) => c.caption > c.card)));
 
 // The feel, not only the look: with Bubble glass on (the default) the app has what the web has. A real finger held on a
-// button squashes it wide and swells nothing else; the selected tab's lens and a switch's knob are bubbles, and a knob
-// held balloons past its track. Off, the app goes back to its earlier plain controls.
+// button bounces bigger; the selected tab's lens is a bubble, and a switch's knob held turns into a lens that swells past
+// its track. Off, the app goes back to its earlier plain controls.
 const hold = async (selector: string, read: (el: Element) => unknown) => {
   const box = await page.evaluate((sel) => {
     const r = document.querySelector(sel)!.getBoundingClientRect();
     return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio };
   }, selector);
-  const finger = new Promise((done) => execFile(adbPath, ["-s", serial, "shell", "input", "swipe", `${box.x | 0}`, `${box.y | 0}`, `${box.x | 0}`, `${box.y | 0}`, "900"], done));
-  await sleep(450);
-  const seen = await page.locator(selector).first().evaluate(read);
-  await finger;
-  return seen;
+  // Read in the page, frame by frame, for as long as the finger is down: on an emulator that draws a few frames a second,
+  // a read from out here can arrive after the finger has lifted.
+  await page.evaluate(([sel, source]) => {
+    const el = document.querySelector(sel!)!;
+    const reader = (0, eval)(source!) as (el: Element) => unknown;
+    const w = window as unknown as { heldRead: unknown };
+    w.heldRead = null;
+    let down = false;
+    let lifted = false;
+    addEventListener("pointerdown", () => (down = true), { once: true, capture: true });
+    addEventListener("pointerup", () => (lifted = true), { once: true, capture: true });
+    const frame = () => {
+      if (lifted) return;
+      if (down) w.heldRead = reader(el);
+      requestAnimationFrame(frame);
+    };
+    frame();
+  }, [selector, read.toString()]);
+  await new Promise((done) => execFile(adbPath, ["-s", serial, "shell", "input", "swipe", `${box.x | 0}`, `${box.y | 0}`, `${box.x | 0}`, `${box.y | 0}`, "2500"], done));
+  await sleep(800);
+  return page.evaluate(() => (window as unknown as { heldRead: unknown }).heldRead);
 };
 const widthWhileHeld = (el: Element) => {
   const m = new DOMMatrix(getComputedStyle(el).transform);
   return { pressed: el.hasAttribute("data-pressed"), scaleX: +m.a.toFixed(3) };
 };
 check("the app has elastic glass with Bubble glass on", (await page.evaluate(() => document.documentElement.dataset.elastic)) === "on");
-const squash = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { pressed: boolean; scaleX: number };
-check("a finger held on a glass button squashes it wide", squash.pressed && squash.scaleX > 1.05, JSON.stringify(squash));
+const grown = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { pressed: boolean; scaleX: number };
+check("a finger held on a glass button grows on its spring", grown.pressed && grown.scaleX > 1.05, JSON.stringify(grown));
 const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-lg-mode="rim"]').length);
 check("the selected tab's lens has the bubble rim", rims > 0, `${rims} lenses`);
 await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });
@@ -87,10 +103,10 @@ await page.getByRole("switch").first().waitFor();
 await sleep(1000);
 shot("settings-feel.png");
 const knob = (await hold("label:has(input[role=switch]) input[role=switch]", (el) => {
-  const k = el.parentElement!.querySelector<HTMLElement>(".knob")!;
-  return { rimmed: k.dataset.lgMode, scale: getComputedStyle(k).scale, width: k.offsetWidth };
-})) as { rimmed: string; scale: string; width: number };
-check("a switch's knob is a bubble that balloons when held", knob.rimmed === "rim" && knob.width === 30 && knob.scale !== "none" && knob.scale !== "1", JSON.stringify(knob));
+  const k = el.parentElement!.querySelector<HTMLElement>(".knob-glass")!;
+  return { mode: k.dataset.lgMode, scale: k.style.scale, width: k.offsetWidth };
+})) as { mode: string; scale: string; width: number };
+check("a switch's knob turns into a lens when held", knob.mode === "backdrop" && knob.width === 38 && parseFloat(knob.scale) > 1.3, JSON.stringify(knob));
 await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
 await sleep(600);
 const classic = await page.evaluate(() => ({ elastic: document.documentElement.dataset.elastic, knob: document.querySelector<HTMLElement>(".knob")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));

@@ -1066,22 +1066,13 @@ html[data-glass="bubble"] .img-outline::after {
     inset 0 -3px 6px -3px oklch(0.92 0.08 100 / 0.22);
   pointer-events: none;
 }
-/* Sliders: the volume knob is the seek thumb's milky white pill. Written out, not nested, as pseudo-element rules. */
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) .volume::-webkit-slider-thumb {
-  width: 32px;
-  height: 20px;
-  background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
-    0 3px 8px -2px oklch(0 0 0 / 0.6);
-}
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) .volume::-moz-range-thumb {
-  width: 32px;
-  height: 20px;
-  background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
-    0 3px 8px -2px oklch(0 0 0 / 0.6);
+/* Keeps a press's glow (ui/glass/press.ts) inside it and under its label. In the base layer so any positioning a control
+   has wins. */
+@layer base {
+  html[data-spring-press] .press {
+    position: relative;
+    isolation: isolate;
+  }
 }
 /* Progress on cards and the hero: a glass groove the white fill glows in. */
 html[data-glass="bubble"] .progress-groove {
@@ -1180,21 +1171,79 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     background: var(--bubble-milk), oklch(1 0 0 / 0.05);
     box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
   }
-  .bubble:not(.drop) {
-    background: oklch(1 0 0 / 0.07);
-    box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
+  /* Knobs (ui/glass/knob.ts): clear glass, milky in the middle, that the track shows through. A switch's has a white
+     face at rest, which fades as it's held to show the glass. */
+  .knob-glass {
+    will-change: translate, scale;
+    background: radial-gradient(ellipse 80% 70% at 50% 40%, oklch(1 0 0 / 0.24), oklch(1 0 0 / 0.05));
+    box-shadow: 0 2px 8px oklch(0 0 0 / 0.4), 0 0 0 0.5px oklch(0 0 0 / 0.4);
   }
-  :checked ~ .knob {
+  .knob-face {
     background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+    box-shadow: inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15);
   }
-  /* Slider thumbs (the seek thumb here, the volume knob above): a milky white pill on the line. */
-  .drop {
-    background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-    box-shadow:
-      inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
-      0 3px 8px -2px oklch(0 0 0 / 0.6);
-    & > span {
+  .switch-groove {
+    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.1), 0 0 0 0.5px oklch(1 0 0 / 0.1);
+  }
+  .switch-on {
+    background: linear-gradient(oklch(0.17 0.004 60), oklch(0.07 0.003 60));
+  }
+  .slider-groove {
+    box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.35);
+  }
+  /* The pressed lens (ui/lens.tsx) rides over the labels. In Safari and Firefox it shows a copy of them, so it covers
+     the real ones under it. */
+  .lens-bend {
+    opacity: 0;
+    transition: opacity 140ms ease-out;
+  }
+  .lens-frame[data-bending] {
+    z-index: 2;
+    & .lens-bend {
+      opacity: 1;
+    }
+  }
+  .lens-bend > .lg-mirror {
+    background: var(--color-surface);
+    &::after {
       display: none;
+    }
+  }
+  /* The glow that starts under a press and spreads through it (ui/glass/press.ts). */
+  &[data-spring-press] .press::before {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(circle var(--press-r, 60px) at var(--press-x, 50%) var(--press-y, 50%), oklch(1 0 0 / 0.2), transparent);
+    opacity: var(--press-glow, 0);
+    pointer-events: none;
+  }
+  /* The profile menu's small switch has the same pill of a knob as the big one. */
+  .switch-track:has(> .switch-pip) {
+    width: 2.5rem;
+  }
+  .switch-pip {
+    width: 1.5rem;
+  }
+  /* Sheets arrive from off screen on the library's sheet spring (340, 32), not a nudge and a fade. A sheet turned with a
+     sideways player keeps its own placement (above). */
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-sideways]) dialog[data-sheet][data-variant="side"]:not([data-shown]) {
+      transition-duration: 160ms;
+      translate: 0 100%;
+      @media (width >= 48rem) {
+        translate: calc(100% + 12px) 0;
+      }
+    }
+    dialog[data-sheet][data-shown] {
+      transition-duration: 500ms;
+      transition-timing-function: linear(
+        0, 0.106 6%, 0.312 12%, 0.52 18%, 0.689 23%, 0.813 29%, 0.896 35%, 0.948 41%, 0.978 47%, 0.993 52%, 1.001 58%,
+        1.004 64%, 1.004 70%, 1.003 76%, 1.002 87%, 1
+      );
     }
   }
 }

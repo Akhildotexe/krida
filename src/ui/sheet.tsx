@@ -80,6 +80,7 @@ export function Sheet({
       // For the player turned sideways on an upright phone, which turns its sheets too (styles.css).
       data-sheet=""
       data-tall={(variant === "side" && !scroll) || undefined}
+      data-variant={variant}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

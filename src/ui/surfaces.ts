@@ -51,3 +51,24 @@ export function applySurfaces() {
 
 export const useSolidSurfaces = solid.use;
 export const useBubbleGlass = bubble.use;
+
+/** Whether bubble glass is what's running: on, and neither Solid surfaces nor reduced transparency has turned it off. */
+const bubbleLive = () => {
+  const root = document.documentElement;
+  return root.dataset.glass === "bubble" && root.dataset.surfaces !== "solid" && !root.hasAttribute("data-reduced-transparency");
+};
+const liveListeners = new Set<() => void>();
+let liveObserver: MutationObserver | null = null;
+const subscribeLive = (listener: () => void) => {
+  liveObserver ??= new MutationObserver(() => liveListeners.forEach((l) => l()));
+  if (!liveListeners.size) {
+    liveObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-glass", "data-surfaces", "data-reduced-transparency"] });
+  }
+  liveListeners.add(listener);
+  return () => {
+    liveListeners.delete(listener);
+    if (!liveListeners.size) liveObserver?.disconnect();
+  };
+};
+/** For controls that are a different thing in bubble glass (the library's slider and switch), not just a different look. */
+export const useBubbleLive = () => useSyncExternalStore(subscribeLive, bubbleLive);

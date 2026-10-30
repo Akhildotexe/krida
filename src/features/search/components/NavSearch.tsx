@@ -315,6 +315,7 @@ export function NavSearch({
           initial={{ opacity: 0, scale: 0.97, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
           exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+          data-grow
           className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"
           // At least 440px wide, so a narrowed field still gets roomy suggestions; they reach left over the places.
           style={{

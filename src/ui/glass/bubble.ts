@@ -1,5 +1,9 @@
 import { android } from "../android";
+import * as engine from "./engine.js";
 import { glass, glassOf, type GlassOptions } from "./engine.js";
+import { panelAppeared, startGrow } from "./grow";
+import { handOverEngine } from "./live";
+import { startSpringPress } from "./press";
 
 /**
  * Bubble glass: every piece of Krida's glass becomes engine glass (engine.js) while it's on the page.
@@ -8,10 +12,12 @@ import { glass, glassOf, type GlassOptions } from "./engine.js";
  *   iPhones and the Mac app bend a copy of the page (`data-glass-scene`) and frost where there's none, as over video.
  * - Panels you read (`glass-thick`: menus, sheets, the Party panel): heavy frost with the same rim, bending a little
  *   at the edge.
- * - Lenses and switch knobs (`lens`, `bubble`): the rim and glints only. They move, and bending under a moving knob
- *   made Android drop frames. Slider thumbs (`drop`) keep the stylesheet's bubble, so the seek thumb and the volume
- *   knob, which can't hold engine glass, look the same.
+ * - A bar's selected item (`lens`): the rim and glints at rest; pressed, a real lens swells over it (ui/lens.tsx).
+ * - Knobs on sliders and switches are their own glass (knob.ts), and the library's springs drive presses (press.ts)
+ *   and menus (grow.ts) for as long as this runs.
  */
+
+handOverEngine(engine);
 
 const RIM_LOOK = { spec: 0.5, iridescence: 0.4, rimGlow: 0.22, glints: 1, light: -135 };
 
@@ -34,7 +40,7 @@ const KINDS: { selector: string; options: GlassOptions }[] = [
     selector: ".glass-thick",
     options: { ...RIM_LOOK, spec: 0.35, iridescence: 0.3, glints: 0.7, bezel: 22, thickness: 10, ior: 1.45, dispersion: 0.25, blur: 16, saturate: 1.5 },
   },
-  { selector: ".lens, .bubble:not(.drop)", options: { ...RIM_LOOK, mode: "rim" as const } },
+  { selector: ".lens", options: { ...RIM_LOOK, mode: "rim" as const } },
 ];
 const SELECTOR = KINDS.map((k) => k.selector).join(", ");
 const kindOf = (el: Element) => KINDS.find((k) => el.matches(k.selector));
@@ -68,7 +74,12 @@ export function startBubble() {
   const tree = new MutationObserver((records) => {
     for (const record of records) {
       record.removedNodes.forEach((n) => each(n, remove));
-      record.addedNodes.forEach((n) => each(n, add));
+      record.addedNodes.forEach((n) =>
+        each(n, (el) => {
+          add(el);
+          panelAppeared(el);
+        }),
+      );
       // A control whose classes change without remounting. React writes the whole class list when they do, dropping
       // the engine's `lg`, so glass that stays glass gets it back.
       if (record.type === "attributes" && record.target instanceof HTMLElement && !record.target.closest(".lg-mirror")) {
@@ -93,7 +104,11 @@ export function startBubble() {
   tree.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   modal.observe(root, { attributes: true, attributeFilter: ["data-modal"] });
   each(document.body, add);
+  const stopPress = startSpringPress();
+  const stopGrow = startGrow();
   return () => {
+    stopPress();
+    stopGrow();
     tree.disconnect();
     modal.disconnect();
     [...watched.keys()].forEach(remove);

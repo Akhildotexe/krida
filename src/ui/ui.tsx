@@ -1,6 +1,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
+import { BubbleToggle } from "./glass/controls";
 import { useLiquidLens } from "./lens";
+import { useBubbleLive } from "./surfaces";
 import { useWheelScrollsX } from "./wheelScroll";
 import { initials } from "./format";
 
@@ -272,6 +274,8 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 /** A switch. Wrap it in a <label> with the setting's name, or pass `label`. */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  const live = useBubbleLive();
+  if (live) return <BubbleToggle checked={checked} onChange={onChange} label={label} />;
   return (
     <span className="relative inline-flex shrink-0">
       <input

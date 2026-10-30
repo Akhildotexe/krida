@@ -7,7 +7,10 @@
 // - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
 // - Bubble glass off brings back classic glass (bending in Chrome only), and on brings bubble glass back;
 // - a title page gives the page its artwork's colour;
-// - over the player's video Chrome bends while Firefox and WebKit frost.
+// - over the player's video Chrome bends while Firefox and WebKit frost;
+// - the library's controls and motion: a press bounces on a spring and lets go clean, a menu grows out of its button, a
+//   held bar's lens is real glass, a switch flips once by tap, drag, row or key, sliders follow pointer and keys with the
+//   fill tied to the knob's middle, and reduced motion holds all of it still.
 // Firefox is skipped, saying so, until Playwright's build is installed (node node_modules/playwright-core/cli.js
 // install firefox). Runs on the QA app (`npm run qa -- up`).
 // Usage: node scripts/e2e-glass.ts [chrome,firefox,webkit]
@@ -209,6 +212,107 @@ for (const name of wanted) {
   check(`${name}: closing it resumes them, leaving no stray filter`, s.suspended === 0 && s.strayFilters === 0, JSON.stringify(s));
   check(`${name}: glass nobody can see holds no copy of the page`, s.hiddenCopies === 0, JSON.stringify(s));
 
+  // A press bounces bigger on the library's spring, and leaves nothing inline once it lets go.
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("navigation").first().waitFor();
+  await page.waitForTimeout(3000);
+  const homeItem = page.locator('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)').first();
+  const hb = (await homeItem.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(350);
+  const held = await page.evaluate(() => {
+    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!;
+    const frame = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-frame:not(.lg-clone *)')!;
+    const bend = frame.querySelector<HTMLElement>(".lens-bend")!;
+    return {
+      scale: new DOMMatrix(getComputedStyle(item).transform).a,
+      glow: Number(item.style.getPropertyValue("--press-glow")),
+      bending: "bending" in frame.dataset,
+      bendSuspended: "lgSuspended" in bend.dataset,
+      bendMode: bend.dataset.lgMode,
+      bendOpacity: Number(getComputedStyle(bend).opacity),
+    };
+  });
+  check(`${name}: a held button grows on its spring, glowing under the pointer`, held.scale > 1.05 && held.scale < 1.15 && held.glow > 0.5, JSON.stringify(held));
+  check(`${name}: a held bar's lens is real glass over the labels`, held.bending && !held.bendSuspended && held.bendMode === (mirror ? "mirror" : "backdrop") && held.bendOpacity > 0.9, JSON.stringify(held));
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!.style.transform === "", null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const letGo = await page.evaluate(() => {
+    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!;
+    const bend = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-bend:not(.lg-clone *)')!;
+    return { transform: item.style.transform, bendSuspended: "lgSuspended" in bend.dataset, bending: "bending" in bend.parentElement!.parentElement!.dataset };
+  });
+  check(`${name}: let go, it leaves nothing inline and the lens stops bending`, letGo.transform === "" && letGo.bendSuspended && !letGo.bending, JSON.stringify(letGo));
+
+  // A menu grows out of the button that opened it, playing as an animation that ends clean.
+  await page.getByRole("button", { name: /profile menu/ }).click();
+  await page.waitForTimeout(40);
+  const growing = await page.evaluate(() => {
+    const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]')!;
+    const a = menu.getAnimations().find((x) => (x.effect as KeyframeEffect).getKeyframes().some((k) => k.transformOrigin));
+    const first = a && (a.effect as KeyframeEffect).getKeyframes()[0];
+    return { running: !!a, firstScale: first ? new DOMMatrix(String(first.transform)).a : null, origin: first?.transformOrigin ?? null };
+  });
+  check(`${name}: a menu grows out of its button`, growing.running && growing.firstScale! < 0.5, JSON.stringify(growing));
+  await page.waitForTimeout(1000);
+  const grown = await page.evaluate(() => {
+    const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]')!;
+    return { animations: menu.getAnimations().filter((x) => x.playState === "running").length, width: menu.getBoundingClientRect().width, laid: menu.offsetWidth };
+  });
+  check(`${name}: and rests at its full size`, grown.animations === 0 && Math.abs(grown.width - grown.laid) < 0.5, JSON.stringify(grown));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  // A switch: one flip for a tap, a drag across, a press on its row, or a key. A drag that comes back flips nothing.
+  await page.goto(`${base}/settings/playback`, { waitUntil: "domcontentloaded" });
+  const sw = page.getByRole("switch").first();
+  await sw.waitFor();
+  await sw.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
+  const box = (await sw.boundingBox())!;
+  const midY = box.y + box.height / 2;
+  const on = () => sw.isChecked();
+  const start = await on();
+  await page.mouse.click(box.x + box.width / 2, midY);
+  await page.waitForTimeout(700);
+  check(`${name}: a tap flips a switch once`, (await on()) !== start, String(await on()));
+  const side = await on();
+  const [from, to] = side ? [box.x + box.width - 16, box.x + 8] : [box.x + 16, box.x + box.width - 8];
+  await page.mouse.move(from, midY);
+  await page.mouse.down();
+  await page.waitForTimeout(250);
+  const knobHeld = await page.evaluate(() => {
+    const k = document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!;
+    return { mode: k.dataset.lgMode, suspended: "lgSuspended" in k.dataset, face: Number(k.querySelector<HTMLElement>(".knob-face")!.style.opacity), scale: k.style.scale };
+  });
+  check(`${name}: a held knob turns from a white face into a lens`, knobHeld.mode === (mirror ? "mirror" : "backdrop") && !knobHeld.suspended && knobHeld.face < 0.1 && parseFloat(knobHeld.scale) > 1.3, JSON.stringify(knobHeld));
+  await page.mouse.move(to, midY, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  check(`${name}: dragging the knob across flips it once`, (await on()) !== side, String(await on()));
+  const afterDrag = await on();
+  await page.mouse.move(box.x + box.width / 2, midY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 3, midY, { steps: 2 });
+  await page.mouse.move(box.x + box.width / 2 + 5, midY);
+  await page.mouse.move(afterDrag ? box.x + box.width - 8 : box.x + 8, midY, { steps: 3 });
+  await page.mouse.up();
+  await page.waitForFunction(() => "lgSuspended" in document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.dataset, null, { timeout: 3000 }).catch(() => {});
+  check(`${name}: a drag that ends where it was flips nothing`, (await on()) === afterDrag, String(await on()));
+  const rest = await page.evaluate(() => {
+    const k = document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!;
+    return { suspended: "lgSuspended" in k.dataset, scale: k.style.scale, face: k.querySelector<HTMLElement>(".knob-face")!.style.opacity };
+  });
+  check(`${name}: at rest the knob is its face again, not bending`, rest.suspended && rest.scale === "1" && rest.face === "1", JSON.stringify(rest));
+  await sw.focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(500);
+  check(`${name}: a key flips it once`, (await on()) !== afterDrag, String(await on()));
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(500);
+
   // A title page gives the page its artwork's colour (ui/artTint.ts): Breaking Bad's yellow, not the neutral rest.
   await page.goto(`${base}/title/series/tt0903747`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { level: 1 }).first().waitFor();
@@ -226,6 +330,92 @@ for (const name of wanted) {
   await page.waitForTimeout(600);
   s = await glassState(page);
   check(`${name}: over the video the glass ${mirror ? "frosts" : "bends the picture"}`, s.refract > 0 && s.modes.join() === (mirror ? "frost" : "backdrop"), JSON.stringify(s));
+
+  // The sliders are the library's: the knob is a lens on its own track, with the fill ending at the knob's middle.
+  await page.getByRole("button", { name: /^Pause/ }).click();
+  await page.waitForTimeout(600);
+  const tied = (label: string) =>
+    page.evaluate((l) => {
+      const root = document.querySelector<HTMLElement>(`[role="slider"][aria-label="${l}"]`)!;
+      const knob = root.querySelector<HTMLElement>(".knob-glass")!;
+      const fill = knob.parentElement!.querySelector<HTMLElement>(".bg-accent")!;
+      const k = knob.getBoundingClientRect();
+      return { mode: knob.dataset.lgMode, off: Math.abs(fill.getBoundingClientRect().right - (k.left + k.width / 2)), knobHeight: knob.offsetHeight, now: Number(root.getAttribute("aria-valuenow")) };
+    }, label);
+  const seekBox = (await page.getByRole("slider", { name: "Seek" }).boundingBox())!;
+  await page.mouse.click(seekBox.x + seekBox.width * 0.3, seekBox.y + seekBox.height / 2);
+  await page.waitForTimeout(800);
+  const seek = await tied("Seek");
+  const duration = await page.evaluate(() => document.querySelector("video")!.duration);
+  check(`${name}: a click on the seek bar seeks there, the fill tied to the knob`, Math.abs(seek.now - duration * 0.3) < 2 && seek.off < 1 && seek.mode !== "none", JSON.stringify(seek));
+  // A key right after a seek: paused, no later time arrives to bring the knob along, so it has to catch up by itself.
+  await page.mouse.click(seekBox.x + seekBox.width * 0.3, seekBox.y + seekBox.height / 2);
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(1200);
+  const caught = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>('[role="slider"][aria-label="Seek"]')!;
+    const r = root.getBoundingClientRect();
+    const k = root.querySelector<HTMLElement>(".knob-glass")!.getBoundingClientRect();
+    return { off: Math.abs(k.left + k.width / 2 - (r.left + (r.width * Number(root.getAttribute("aria-valuenow"))) / Number(root.getAttribute("aria-valuemax")))), now: root.getAttribute("aria-valuenow") };
+  });
+  check(`${name}: a key right after a seek brings the knob with it`, caught.off < 16, JSON.stringify(caught));
+  await page.getByRole("button", { name: /^(Mute|Unmute)/ }).first().hover();
+  await page.waitForTimeout(400);
+  const volume = page.getByRole("slider", { name: "Volume" });
+  const volumeBox = (await volume.boundingBox())!;
+  check(`${name}: the volume slider opens on hover`, volumeBox.width === 112, JSON.stringify(volumeBox));
+  await page.mouse.move(volumeBox.x + volumeBox.width * 0.9, volumeBox.y + volumeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(volumeBox.x + volumeBox.width * 0.5, volumeBox.y + volumeBox.height / 2, { steps: 5 });
+  await page.waitForTimeout(350);
+  const dragged = await page.evaluate(() => document.querySelector("video")!.volume);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const v = await tied("Volume");
+  check(`${name}: dragging the volume knob sets the volume, the fill tied to the knob`, Math.abs(dragged - 0.5) < 0.1 && v.off < 1 && v.knobHeight === seek.knobHeight, JSON.stringify({ dragged, ...v }));
+  await volume.focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(100);
+  const keyed = await page.evaluate(() => document.querySelector("video")!.volume);
+  check(`${name}: a key moves it one step, and only once`, Math.abs(keyed - (dragged - 0.05)) < 0.001, JSON.stringify({ dragged, keyed }));
+  await context.close();
+
+  // Reduced motion: controls still work, nothing swells or bounces.
+  const still = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const stillPage = await still.newPage();
+  await signIn(stillPage, base, profile);
+  await stillPage.goto(`${base}/settings/playback`, { waitUntil: "domcontentloaded" });
+  const stillSwitch = stillPage.getByRole("switch").first();
+  await stillSwitch.waitFor();
+  await stillSwitch.scrollIntoViewIfNeeded();
+  await stillPage.waitForTimeout(800);
+  const stillBox = (await stillSwitch.boundingBox())!;
+  const before = await stillSwitch.isChecked();
+  await stillPage.mouse.move(stillBox.x + stillBox.width / 2, stillBox.y + stillBox.height / 2);
+  await stillPage.mouse.down();
+  await stillPage.waitForTimeout(250);
+  const stillScale = await stillPage.evaluate(() => document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.style.scale);
+  await stillPage.mouse.up();
+  await stillPage.waitForTimeout(300);
+  check(`${name}: with reduced motion a held knob doesn't swell, and still flips`, stillScale === "1" && (await stillSwitch.isChecked()) !== before, stillScale);
+  await stillSwitch.click();
+  await stillPage.waitForTimeout(300);
+  await stillPage.mouse.move(stillBox.x + 16, stillBox.y + stillBox.height / 2);
+  await stillPage.mouse.down();
+  await stillPage.mouse.move(stillBox.x + stillBox.width - 8, stillBox.y + stillBox.height / 2, { steps: 3 });
+  const stillDragged = await stillPage.evaluate(() => document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.style.scale);
+  await stillPage.mouse.up();
+  check(`${name}: and a knob dragged fast doesn't stretch`, stillDragged === "1", stillDragged);
+  const stillSheet = await stillPage.evaluate(() => {
+    const d = document.createElement("dialog");
+    d.dataset.sheet = "";
+    d.dataset.shown = "";
+    document.body.append(d);
+    const duration = getComputedStyle(d).transitionDuration;
+    d.remove();
+    return duration;
+  });
+  check(`${name}: and sheets don't get the long spring`, stillSheet !== "0.5s", stillSheet);
   await browser.close();
 }
 finish();
