@@ -687,7 +687,7 @@ html[data-surfaces="solid"] :is(.knob, .drop) {
 html[data-surfaces="solid"] :checked ~ .knob {
   background: var(--color-on-accent);
 }
-/* Off (Krida for Android, for now; ui/elastic.ts): the plain press, a solid knob, and a white seek dot on hover. */
+/* Off (Krida for Android with Bubble glass off; ui/elastic.ts): the plain press, a solid knob, and a white seek dot on hover. */
 html[data-elastic="off"] {
   .press {
     transition: transform 320ms var(--ease-spring);
@@ -1066,9 +1066,8 @@ html[data-glass="bubble"] .img-outline::after {
     inset 0 -3px 6px -3px oklch(0.92 0.08 100 / 0.22);
   pointer-events: none;
 }
-/* Sliders: the volume knob is the seek thumb's milky white pill. Written out, not nested, as pseudo-element rules.
-   Krida for Android keeps its knob. */
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-webkit-slider-thumb {
+/* Sliders: the volume knob is the seek thumb's milky white pill. Written out, not nested, as pseudo-element rules. */
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) .volume::-webkit-slider-thumb {
   width: 32px;
   height: 20px;
   background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
@@ -1076,7 +1075,7 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [da
     inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
     0 3px 8px -2px oklch(0 0 0 / 0.6);
 }
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-moz-range-thumb {
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) .volume::-moz-range-thumb {
   width: 32px;
   height: 20px;
   background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
@@ -1176,29 +1175,26 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
       }
     }
   }
-  /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. Krida for
-     Android keeps its solid knobs and plain lens for now (ui/elastic.ts). */
-  &:not([data-elastic="off"]) {
-    .lens {
-      background: var(--bubble-milk), oklch(1 0 0 / 0.05);
-      box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
-    }
-    .bubble:not(.drop) {
-      background: oklch(1 0 0 / 0.07);
-      box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
-    }
-    :checked ~ .knob {
-      background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-    }
-    /* Slider thumbs (the seek thumb here, the volume knob above): a milky white pill on the line. */
-    .drop {
-      background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-      box-shadow:
-        inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
-        0 3px 8px -2px oklch(0 0 0 / 0.6);
-      & > span {
-        display: none;
-      }
+  /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. */
+  .lens {
+    background: var(--bubble-milk), oklch(1 0 0 / 0.05);
+    box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
+  }
+  .bubble:not(.drop) {
+    background: oklch(1 0 0 / 0.07);
+    box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
+  }
+  :checked ~ .knob {
+    background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+  }
+  /* Slider thumbs (the seek thumb here, the volume knob above): a milky white pill on the line. */
+  .drop {
+    background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
+      0 3px 8px -2px oklch(0 0 0 / 0.6);
+    & > span {
+      display: none;
     }
   }
 }

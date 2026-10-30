@@ -34,8 +34,7 @@ const KINDS: { selector: string; options: GlassOptions }[] = [
     selector: ".glass-thick",
     options: { ...RIM_LOOK, spec: 0.35, iridescence: 0.3, glints: 0.7, bezel: 22, thickness: 10, ior: 1.45, dispersion: 0.25, blur: 16, saturate: 1.5 },
   },
-  // Krida for Android keeps its solid knobs for now (ui/elastic.ts), so they get no rim there.
-  ...(android ? [] : [{ selector: ".lens, .bubble:not(.drop)", options: { ...RIM_LOOK, mode: "rim" as const } }]),
+  { selector: ".lens, .bubble:not(.drop)", options: { ...RIM_LOOK, mode: "rim" as const } },
 ];
 const SELECTOR = KINDS.map((k) => k.selector).join(", ");
 const kindOf = (el: Element) => KINDS.find((k) => el.matches(k.selector));

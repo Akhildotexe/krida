@@ -2,10 +2,10 @@ import { useMemo, useRef } from "react";
 import { android } from "./android";
 
 /**
- * Elastic glass is off in Krida for Android for now: there the controls keep their solid look and the plain press
- * (`html[data-elastic="off"]` in styles.css). The web, the installed web app and the desktop apps have it.
+ * Elastic glass is everywhere, except Krida for Android with Bubble glass off: that goes back to the app's earlier
+ * solid controls and plain press (`html[data-elastic="off"]` in styles.css).
  */
-const ELASTIC = !android;
+const elastic = () => !android || document.documentElement.dataset.glass !== "classic";
 
 /** How much a held drop swells, and how far fast dragging stretches it on top of that. */
 const SWELL = 1.75;
@@ -30,7 +30,7 @@ export function useElastic<T extends HTMLElement>() {
       const el = ref.current;
       if (!el) return;
       // Asked each time, so reduced motion turned on mid-film holds it still at once.
-      const still = !ELASTIC || matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still = !elastic() || matchMedia("(prefers-reduced-motion: reduce)").matches;
       el.style.transition = still ? "" : transition;
       el.style.scale = still ? "" : scale;
     };
@@ -77,8 +77,10 @@ const MIN_PRESS_MS = 120;
  * Call once at startup.
  */
 export function startPress() {
-  document.documentElement.dataset.elastic = ELASTIC ? "on" : "off";
-  if (!ELASTIC) return;
+  const root = document.documentElement;
+  const follow = () => (root.dataset.elastic = elastic() ? "on" : "off");
+  follow();
+  new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ["data-glass"] });
   let target: Element | null = null;
   let since = 0;
   let timer = 0;
@@ -100,7 +102,7 @@ export function startPress() {
   addEventListener(
     "pointerdown",
     (e) => {
-      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      if (e.button !== 0 || !(e.target instanceof Element) || !elastic()) return;
       const t = e.target;
       const el = t.closest(".press") ?? (t.matches("input[role=switch]") ? t : t.closest("label")?.querySelector("input[role=switch]"));
       if (!el || el.matches(":disabled")) return;

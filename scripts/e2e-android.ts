@@ -1,11 +1,12 @@
 // Krida for Android on an emulator, against the QA app: the app opens the QA app, signs in, hears its bridge
 // (window.KridaAndroid) and isn't taken for the desktop app, a film plays in the page's <video> (the stand-in's test
-// file), and Settings has no desktop app section. Pictures come from the emulator's own screen, as a person sees it.
+// file), the controls have the same elastic feel as the web, and Settings has no desktop app section. Pictures come from
+// the emulator's own screen, as a person sees it.
 // It wipes the app's data on the emulator first, so each run starts signed out.
 // Usage: npm run qa -- up; cd android && bash gradlew assembleDebug -PkridaUrl=http://localhost:<QA app port>;
 //   adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk; node scripts/e2e-android.ts [serial] [outDir]
 // The serial is the emulator's (adb devices), default ANDROID_SERIAL. android/README.md says how to make one.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -57,6 +58,46 @@ const captions = await page.locator('[aria-label^="Resume "]').evaluateAll((card
   cards.map((card) => ({ name: card.getAttribute("aria-label"), card: Math.round(card.getBoundingClientRect().width), caption: Math.round(card.querySelector("p")!.parentElement!.getBoundingClientRect().width) })),
 );
 check("Continue watching titles stay inside their cards", captions.length > 0 && captions.every((c) => c.caption <= c.card), JSON.stringify(captions.filter((c) => c.caption > c.card)));
+
+// The feel, not only the look: with Bubble glass on (the default) the app has what the web has. A real finger held on a
+// button squashes it wide and swells nothing else; the selected tab's lens and a switch's knob are bubbles, and a knob
+// held balloons past its track. Off, the app goes back to its earlier plain controls.
+const hold = async (selector: string, read: (el: Element) => unknown) => {
+  const box = await page.evaluate((sel) => {
+    const r = document.querySelector(sel)!.getBoundingClientRect();
+    return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio };
+  }, selector);
+  const finger = new Promise((done) => execFile(adbPath, ["-s", serial, "shell", "input", "swipe", `${box.x | 0}`, `${box.y | 0}`, `${box.x | 0}`, `${box.y | 0}`, "900"], done));
+  await sleep(450);
+  const seen = await page.locator(selector).first().evaluate(read);
+  await finger;
+  return seen;
+};
+const widthWhileHeld = (el: Element) => {
+  const m = new DOMMatrix(getComputedStyle(el).transform);
+  return { pressed: el.hasAttribute("data-pressed"), scaleX: +m.a.toFixed(3) };
+};
+check("the app has elastic glass with Bubble glass on", (await page.evaluate(() => document.documentElement.dataset.elastic)) === "on");
+const squash = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { pressed: boolean; scaleX: number };
+check("a finger held on a glass button squashes it wide", squash.pressed && squash.scaleX > 1.05, JSON.stringify(squash));
+const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-lg-mode="rim"]').length);
+check("the selected tab's lens has the bubble rim", rims > 0, `${rims} lenses`);
+await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });
+await page.getByRole("switch").first().waitFor();
+await sleep(1000);
+shot("settings-feel.png");
+const knob = (await hold("label:has(input[role=switch]) input[role=switch]", (el) => {
+  const k = el.parentElement!.querySelector<HTMLElement>(".knob")!;
+  return { rimmed: k.dataset.lgMode, scale: getComputedStyle(k).scale, width: k.offsetWidth };
+})) as { rimmed: string; scale: string; width: number };
+check("a switch's knob is a bubble that balloons when held", knob.rimmed === "rim" && knob.width === 30 && knob.scale !== "none" && knob.scale !== "1", JSON.stringify(knob));
+await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
+await sleep(600);
+const classic = await page.evaluate(() => ({ elastic: document.documentElement.dataset.elastic, knob: document.querySelector<HTMLElement>(".knob")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));
+check("Bubble glass off goes back to the plain controls", classic.elastic === "off" && classic.knob === 20 && classic.engine === 0, JSON.stringify(classic));
+await page.evaluate(() => (document.documentElement.dataset.glass = "bubble"));
+await sleep(600);
+check("and on brings the feel back", (await page.evaluate(() => document.documentElement.dataset.elastic)) === "on");
 
 await page.goto(`${url}/watch/${room}`, { waitUntil: "domcontentloaded" });
 let video = { t: 0, paused: true };
