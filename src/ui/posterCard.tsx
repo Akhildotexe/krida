@@ -62,7 +62,7 @@ export function PosterCard({
             />
             {badge && <div className="absolute top-2 left-2">{badge}</div>}
             {hasProgress && (
-              <div className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
+              <div className="progress-groove absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/50">
                 <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, progress * 100)}%` }} />
               </div>
             )}

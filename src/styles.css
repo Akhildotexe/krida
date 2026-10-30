@@ -1015,6 +1015,16 @@ html[data-glass="bubble"] {
   border-radius: inherit;
   background: no-repeat center / 100% 100%;
   pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+/* While glass changes shape its rim map is for the old shape: it hides at once, the plain CSS rim stands in, and the
+   new map fades in once it's drawn (engine.js, resized). */
+.lg[data-lg-resizing] > .lg-spec {
+  opacity: 0;
+  transition: none;
+}
+:is(.glass, .glass-thick).lg[data-lg-resizing]::before {
+  display: block;
 }
 /* Safari and Firefox: the bent copy of the page sits over the glass's own background, so it repeats it on top. */
 .lg > .lg-mirror {
@@ -1046,116 +1056,146 @@ html[data-glass="bubble"] {
 .lg-clone :is(.lg, .glass, .glass-thick) {
   visibility: hidden !important;
 }
-/* Artwork everywhere (posters, backdrops, stills) sits under a pane of glass: a light top edge and one glint. */
+/* Artwork everywhere (posters, backdrops, stills, Continue watching) is a bubble: a light edge with the bubble's faint
+   rainbow film inside it, a glint and a soft sheen from the top, over the picture. */
 html[data-glass="bubble"] .img-outline::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 1;
   border-radius: inherit;
-  background: radial-gradient(40% 18% at 22% 0%, oklch(1 0 0 / 0.16), oklch(1 0 0 / 0) 70%);
-  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+  background:
+    radial-gradient(56px 14px at 34px 3px, oklch(1 0 0 / 0.42), oklch(1 0 0 / 0) 70%),
+    linear-gradient(oklch(1 0 0 / 0.08), oklch(1 0 0 / 0) 28%);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.3), inset 0 -1px 0 oklch(1 0 0 / 0.08), inset 0 0 0 1px oklch(1 0 0 / 0.08),
+    inset 3px 0 6px -3px oklch(0.85 0.09 350 / 0.3), inset -3px 0 6px -3px oklch(0.88 0.08 210 / 0.3),
+    inset 0 -3px 6px -3px oklch(0.92 0.08 100 / 0.22);
   pointer-events: none;
+}
+/* Sliders: the volume knob is the seek thumb's bubble, a clear pill the line shows through, drawn thicker. Written
+   out, not nested: Firefox ignored its thumb nested under the role block. Krida for Android keeps its knob. */
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-webkit-slider-thumb {
+  width: 32px;
+  height: 20px;
+  background:
+    var(--bubble-glints),
+    linear-gradient(90deg, var(--color-fg) 50%, oklch(1 0 0 / 0.3) 50%) center / 100% 8px no-repeat,
+    oklch(1 0 0 / 0.07);
+}
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-moz-range-thumb {
+  width: 32px;
+  height: 20px;
+  background:
+    var(--bubble-glints),
+    linear-gradient(90deg, var(--color-fg) 50%, oklch(1 0 0 / 0.3) 50%) center / 100% 8px no-repeat,
+    oklch(1 0 0 / 0.07);
+}
+/* Progress on cards and the hero: a glass groove the white fill glows in. */
+html[data-glass="bubble"] .progress-groove {
+  background: oklch(0 0 0 / 0.38);
+  box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.5), 0 0 0 0.5px oklch(1 0 0 / 0.18);
+  & > * {
+    box-shadow: 0 0 8px oklch(1 0 0 / 0.55);
+  }
 }
 /* The source picker: Krida's pick is a pane of glass over the title's art with its facts on small bubbles, and each
    file is a bubble of its own in a loose list rather than a line in a table. */
-@media not (prefers-reduced-transparency: reduce) {
-  html[data-glass="bubble"]:not([data-surfaces="solid"]) {
-    .pick-card {
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 12px 32px -14px oklch(0 0 0 / 0.7);
-    }
-    .pick-facts {
-      gap: 6px;
-      background: none;
-      overflow: visible;
-      & > div {
-        border-radius: var(--radius-control);
-        background: var(--bubble-milk), oklch(0.12 0.006 60 / 0.55);
-        box-shadow: var(--bubble-edge);
-        backdrop-filter: blur(10px);
-      }
-    }
-    .source-list {
-      gap: 6px;
-    }
-    .source-row {
-      background: var(--bubble-milk);
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
+  .pick-card {
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 12px 32px -14px oklch(0 0 0 / 0.7);
+  }
+  .pick-facts {
+    gap: 6px;
+    background: none;
+    overflow: visible;
+    & > div {
+      border-radius: var(--radius-control);
+      background: var(--bubble-milk), oklch(0.12 0.006 60 / 0.55);
+      box-shadow: var(--bubble-edge);
+      backdrop-filter: blur(10px);
     }
   }
+  .source-list {
+    gap: 6px;
+  }
+  .source-row {
+    background: var(--bubble-milk);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+  }
 }
-/* The role surfaces. Not with solid surfaces or reduced transparency, which keep their solid fills. */
-@media not (prefers-reduced-transparency: reduce) {
-  html[data-glass="bubble"]:not([data-surfaces="solid"]) {
-    /* First, so a filled control that's also plain underneath (a primary IconButton) keeps its own hover. */
-    .fill-hover:hover:not(:disabled) {
-      background: var(--bubble-milk);
-      box-shadow: var(--bubble-edge);
+/* The role surfaces. Not with solid surfaces or reduced transparency (`data-reduced-transparency`, set by
+   refraction.ts: Firefox has no prefers-reduced-transparency, and a media query on it is false there, not true),
+   which keep their solid fills. */
+html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
+  /* First, so a filled control that's also plain underneath (a primary IconButton) keeps its own hover. */
+  .fill-hover:hover:not(:disabled) {
+    background: var(--bubble-milk);
+    box-shadow: var(--bubble-edge);
+  }
+  .fill-primary {
+    background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.94 0.004 60) 55%, oklch(0.85 0.006 60));
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0), inset 0 -2px 5px oklch(0 0 0 / 0.14), 0 0 0 0.5px oklch(0 0 0 / 0.5),
+      0 8px 18px -8px oklch(0 0 0 / 0.7);
+    &:hover:not(:disabled) {
+      background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.97 0.003 60) 55%, oklch(0.9 0.005 60));
     }
-    .fill-primary {
-      background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.94 0.004 60) 55%, oklch(0.85 0.006 60));
-      box-shadow:
-        inset 0 1px 0 oklch(1 0 0), inset 0 -2px 5px oklch(0 0 0 / 0.14), 0 0 0 0.5px oklch(0 0 0 / 0.5),
-        0 8px 18px -8px oklch(0 0 0 / 0.7);
-      &:hover:not(:disabled) {
-        background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.97 0.003 60) 55%, oklch(0.9 0.005 60));
-      }
+  }
+  .fill-raised {
+    background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.07);
+    box-shadow: var(--bubble-edge);
+    &:hover:not(:disabled) {
+      background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.12);
     }
-    .fill-raised {
-      background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.07);
-      box-shadow: var(--bubble-edge);
-      &:hover:not(:disabled) {
-        background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.12);
-      }
+  }
+  .fill-quiet {
+    background: var(--bubble-milk);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.08);
+    &:hover:not(:disabled) {
+      background: var(--bubble-milk), oklch(1 0 0 / 0.05);
     }
-    .fill-quiet {
-      background: var(--bubble-milk);
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.08);
-      &:hover:not(:disabled) {
-        background: var(--bubble-milk), oklch(1 0 0 / 0.05);
-      }
-      /* Fields: the edge lights up instead of a ring. */
-      &:is(:focus, :focus-within) {
-        box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), inset 0 0 0 1px oklch(1 0 0 / 0.3);
-      }
+    /* Fields: the edge lights up instead of a ring. */
+    &:is(:focus, :focus-within) {
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), inset 0 0 0 1px oklch(1 0 0 / 0.3);
     }
-    .fill-scrim {
-      background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.6);
-      box-shadow: var(--bubble-edge), 0 4px 10px -4px oklch(0 0 0 / 0.6);
-      &:hover:not(:disabled) {
-        background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.14), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.75);
-      }
+  }
+  .fill-scrim {
+    background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.6);
+    box-shadow: var(--bubble-edge), 0 4px 10px -4px oklch(0 0 0 / 0.6);
+    &:hover:not(:disabled) {
+      background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.14), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.75);
     }
-    .fill-danger {
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14), inset 0 0 0 1px color-mix(in oklch, var(--color-danger) 30%, transparent);
+  }
+  .fill-danger {
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14), inset 0 0 0 1px color-mix(in oklch, var(--color-danger) 30%, transparent);
+  }
+  .keycap {
+    background: linear-gradient(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.06));
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1.5px 0 oklch(0 0 0 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.5);
+    color: var(--color-fg);
+  }
+  /* A switch's track is a groove the bubble rides in; on, it's lit from above. */
+  .switch-track {
+    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.08);
+    &.bg-accent {
+      background: linear-gradient(oklch(0.99 0.003 60), oklch(0.86 0.005 60));
+      box-shadow: inset 0 1px 0 oklch(1 0 0), inset 0 -1px 3px oklch(0 0 0 / 0.18);
     }
-    .keycap {
-      background: linear-gradient(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.06));
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1.5px 0 oklch(0 0 0 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.5);
-      color: var(--color-fg);
+  }
+  /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. Krida for
+     Android keeps its solid knobs and plain lens for now (ui/elastic.ts). */
+  &:not([data-elastic="off"]) {
+    .lens {
+      background: var(--bubble-milk), oklch(1 0 0 / 0.05);
+      box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
     }
-    /* A switch's track is a groove the bubble rides in; on, it's lit from above. */
-    .switch-track {
-      box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.08);
-      &.bg-accent {
-        background: linear-gradient(oklch(0.99 0.003 60), oklch(0.86 0.005 60));
-        box-shadow: inset 0 1px 0 oklch(1 0 0), inset 0 -1px 3px oklch(0 0 0 / 0.18);
-      }
+    .bubble:not(.drop) {
+      background: oklch(1 0 0 / 0.07);
+      box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
     }
-    /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. Krida for
-       Android keeps its solid knobs and plain lens for now (ui/elastic.ts). */
-    &:not([data-elastic="off"]) {
-      .lens {
-        background: var(--bubble-milk), oklch(1 0 0 / 0.05);
-        box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
-      }
-      .bubble {
-        background: oklch(1 0 0 / 0.07);
-        box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
-      }
-      :checked ~ .knob {
-        background: oklch(0 0 0 / 0.1);
-      }
+    :checked ~ .knob {
+      background: oklch(0 0 0 / 0.1);
     }
   }
 }

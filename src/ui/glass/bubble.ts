@@ -8,8 +8,9 @@ import { glass, glassOf, type GlassOptions } from "./engine.js";
  *   iPhones and the Mac app bend a copy of the page (`data-glass-scene`) and frost where there's none, as over video.
  * - Panels you read (`glass-thick`: menus, sheets, the Party panel): heavy frost with the same rim, bending a little
  *   at the edge.
- * - Lenses and knobs (`lens`, `bubble`): the rim and glints only. They move, and bending under a moving knob made
- *   Android drop frames.
+ * - Lenses and switch knobs (`lens`, `bubble`): the rim and glints only. They move, and bending under a moving knob
+ *   made Android drop frames. Slider thumbs (`drop`) keep the stylesheet's bubble, so the seek thumb and the volume
+ *   knob, which can't hold engine glass, look the same.
  */
 
 const RIM_LOOK = { spec: 0.5, iridescence: 0.4, rimGlow: 0.22, glints: 1, light: -135 };
@@ -34,7 +35,7 @@ const KINDS: { selector: string; options: GlassOptions }[] = [
     options: { ...RIM_LOOK, spec: 0.35, iridescence: 0.3, glints: 0.7, bezel: 22, thickness: 10, ior: 1.45, dispersion: 0.25, blur: 16, saturate: 1.5 },
   },
   // Krida for Android keeps its solid knobs for now (ui/elastic.ts), so they get no rim there.
-  ...(android ? [] : [{ selector: ".lens, .bubble", options: { ...RIM_LOOK, mode: "rim" as const } }]),
+  ...(android ? [] : [{ selector: ".lens, .bubble:not(.drop)", options: { ...RIM_LOOK, mode: "rim" as const } }]),
 ];
 const SELECTOR = KINDS.map((k) => k.selector).join(", ");
 const kindOf = (el: Element) => KINDS.find((k) => el.matches(k.selector));

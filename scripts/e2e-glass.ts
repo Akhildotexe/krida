@@ -2,6 +2,7 @@
 // - every `refract` control on Home is glass and stays glass when React rewrites its classes (a row's arrows on hover);
 // - Chrome bends the backdrop; Firefox and WebKit bend a copy of the page that lines up within a pixel (also with a row
 //   scrolled sideways and with the dock's search open beside the dock) and holds no video, iframes, ids or form names;
+// - glass that changes shape (the dock's search widening) hides its old rim until the new one is drawn;
 // - menus are bubble glass; hidden glass holds no copy, even after a sheet closes;
 // - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
 // - Bubble glass off brings back classic glass (bending in Chrome only), and on brings bubble glass back;
@@ -128,6 +129,33 @@ for (const name of wanted) {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(400);
   }
+
+  // The dock's search widens from a round button into a field: its rim map, drawn for the round shape, hides while it
+  // changes (it stretched into a bright oval) and the new one shows once it settles.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { resizing: number }).resizing = 0);
+    void seen;
+    new MutationObserver((records) => {
+      for (const r of records) if ((r.target as HTMLElement).hasAttribute("data-lg-resizing")) (window as unknown as { resizing: number }).resizing++;
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-lg-resizing"] });
+  });
+  await page.keyboard.press("/");
+  await page.waitForTimeout(1200);
+  const rims = await page.evaluate(() => ({
+    hidden: (window as unknown as { resizing: number }).resizing,
+    stillResizing: [...document.querySelectorAll("[data-lg-resizing]")].filter((el) => !el.closest(".lg-clone")).length,
+    faded: [...document.querySelectorAll<HTMLElement>(".lg > .lg-spec")].filter((el) => !el.closest(".lg-clone") && getComputedStyle(el).opacity !== "1").length,
+  }));
+  check(`${name}: a widening search hides its old rim, and shows the new one once it settles`, rims.hidden > 0 && rims.stillResizing === 0 && rims.faded === 0, JSON.stringify(rims));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  // The role surfaces are bubbles in every engine (Firefox once kept the old flat fills: their media query was false).
+  const roles = await page.evaluate(() => {
+    const primary = document.querySelector(".fill-primary");
+    return { primary: primary ? getComputedStyle(primary).backgroundImage.includes("radial-gradient") : null };
+  });
+  check(`${name}: the primary button is a bubble`, roles.primary === true, JSON.stringify(roles));
 
   // Menus and sheets are bubble glass too.
   await page.getByRole("button", { name: /profile menu/ }).click();

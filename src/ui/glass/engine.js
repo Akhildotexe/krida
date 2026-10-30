@@ -444,14 +444,18 @@ function acquireFilter(maps, o, layout) {
     svgDefs().appendChild(el);
     // WebKit can render a filter before its feImage map has decoded and never repaint once it
     // has, leaving streaks of unbent or channel-split pixels. Decode the map first; elements
-    // re-apply the filter when this resolves.
-    const ready = IS_WEBKIT ? new Image() : null;
-    let readyPromise = Promise.resolve();
-    if (ready) {
-      ready.src = maps.disp;
-      readyPromise = ready.decode().catch(() => {});
-    }
-    f = { el, id, users: 0, ready: readyPromise };
+    // re-apply the filter when this resolves. Chromium draws nothing at all through a backdrop filter whose map
+    // hasn't loaded, so a menu opened see-through for its first frames: every engine waits for the map.
+    const ready = new Image();
+    ready.src = maps.disp;
+    f = { el, id, users: 0, loaded: false };
+    const made = f;
+    f.ready = ready
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        made.loaded = true;
+      });
     filters.set(key, f);
   }
   f.users++;
@@ -856,8 +860,26 @@ export class Glass {
   resized() {
     clearTimeout(this.settleSize);
     if (!this.size) return this.update();
+    // The rim map is drawn for the old shape and would stretch with the new one (a round button's rim smeared into
+    // an oval as it widens into a field), so it hides until the new one is drawn (`data-lg-resizing`, styles.css).
+    this.el.dataset.lgResizing = '';
     if (this.mode === 'backdrop' && !this.suspended) this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
     this.settleSize = setTimeout(() => this.update(true), SETTLE_MS);
+  }
+
+  /**
+   * Backdrop glass bends through its filter once the filter's map has loaded, and frosts until then; glass with no
+   * size yet has no filter and leaves the stylesheet's blur.
+   */
+  applyBackdrop() {
+    const f = this.filter;
+    if (this.suspended) this.el.style.backdropFilter = 'none';
+    else if (!f) this.el.style.backdropFilter = '';
+    else if (f.loaded) this.el.style.backdropFilter = `url(#${f.id})`;
+    else {
+      this.el.style.backdropFilter = this.frost();
+      f.ready.then(() => requestAnimationFrame(() => this.filter === f && this.mode === 'backdrop' && this.applyBackdrop()));
+    }
   }
 
   /** Plain frost: where nothing can be bent, and while a resized control waits for its new map. */
@@ -877,6 +899,7 @@ export class Glass {
   /** Rebuild the maps and filter when the element's layout size (not its transform) changes. */
   update(force = false) {
     this.ensureLayers();
+    delete this.el.dataset.lgResizing;
     if (force) this.size = '';
     const w = this.el.offsetWidth;
     const h = this.el.offsetHeight;
@@ -918,7 +941,7 @@ export class Glass {
     if (this.mode === 'backdrop') {
       this.maps = bake(w, h, r, o);
       this.filter = acquireFilter(this.maps, o, { units: 'px', owner: this.owner });
-      this.el.style.backdropFilter = this.suspended ? 'none' : `url(#${this.filter.id})`;
+      this.applyBackdrop();
     } else {
       // Pad the filtered layer so CSS blur has real pixels to pull in at the edges.
       // Always at least 1px: WebKit mis-renders a bbox filter that sits flush with its layer
@@ -944,7 +967,12 @@ export class Glass {
       if (IS_WEBKIT) this.fxFast = `${blur}saturate(${o.saturate})`;
       else this.fxFast = this.filterFast ? `${blur}url(#${this.filterFast.id})` : this.fxFull;
       this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = '';
-      this.fx.style.filter = this.moving ? this.fxFast : this.fxFull;
+      if (this.filter.loaded) this.fx.style.filter = this.moving ? this.fxFast : this.fxFull;
+      else {
+        const f = this.filter;
+        this.fx.style.filter = `${blur}saturate(${o.saturate})`;
+        f.ready.then(() => requestAnimationFrame(() => this.filter === f && this.fx && (this.fx.style.filter = this.moving ? this.fxFast : this.fxFull)));
+      }
       if (IS_WEBKIT) {
         const f = this.filter;
         f.ready.then(() =>
@@ -1001,7 +1029,7 @@ export class Glass {
     this.suspended = false;
     delete this.el.dataset.lgSuspended;
     // Glass with no size yet has no filter: clear the suspension so the stylesheet's blur shows until it gets one.
-    if (this.mode === 'backdrop') this.el.style.backdropFilter = this.filter ? `url(#${this.filter.id})` : '';
+    if (this.mode === 'backdrop') this.applyBackdrop();
     if (this.mode === 'frost') this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
     if (this.mode === 'mirror') {
       // Hidden glass copies its scene once it's seen, as it does when it's first made.
@@ -1135,6 +1163,7 @@ export class Glass {
     this.el.classList.remove('lg');
     delete this.el.dataset.lgMode;
     delete this.el.dataset.lgSuspended;
+    delete this.el.dataset.lgResizing;
     all.delete(this);
     visible.delete(this);
     instances.delete(this.el);

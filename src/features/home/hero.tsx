@@ -203,7 +203,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
         {!row.finished && <span className="text-fg-faint"> · {timeLeft(row.position, row.duration)}</span>}
       </p>
       {!row.finished && (
-        <div className="h-1 w-full max-w-sm overflow-hidden rounded-full bg-white/15">
+        <div className="progress-groove h-1 w-full max-w-sm overflow-hidden rounded-full bg-white/15">
           <div className="h-full rounded-full bg-accent" style={{ width: `${(row.position / row.duration) * 100}%` }} />
         </div>
       )}

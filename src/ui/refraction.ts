@@ -12,6 +12,8 @@ export function startRefraction() {
   let running: "bubble" | "classic" | null = null;
   let stop = () => {};
   const update = () => {
+    // For the stylesheet, which can't ask Firefox (it has no such media query; asking makes the answer false).
+    root.toggleAttribute("data-reduced-transparency", reduced.matches);
     const want = reduced.matches || root.dataset.surfaces === "solid" ? null : root.dataset.glass === "classic" ? "classic" : "bubble";
     if (want === running) return;
     stop();

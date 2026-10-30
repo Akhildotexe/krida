@@ -361,14 +361,14 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
           <span
             aria-hidden
             className={cx(
-              "absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/60 text-[20px] text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]",
+              "fill-scrim absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/60 text-[20px] text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]",
               busy ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             )}
           >
             <PlayIcon weight="fill" />
           </span>
           {!row.finished && (
-            <div className="absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/20">
+            <div className="progress-groove absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/20">
               <div className="h-full rounded-full bg-accent" style={{ width: `${ratio * 100}%` }} />
             </div>
           )}
