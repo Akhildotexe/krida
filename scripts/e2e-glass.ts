@@ -5,7 +5,8 @@
 // - glass that changes shape (the dock's search widening) holds its frost and sliced rim, never flashing;
 // - menus are bubble glass; hidden glass holds no copy, even after a sheet closes;
 // - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
-// - Bubble glass off brings back classic glass (bending in Chrome only), and on brings bubble glass back;
+// - Bubble glass off brings back Krida from before any bubble work: classic glass (bending in Chrome only), a plain press,
+//   a solid switch knob, no bubble in the bar's lens and no shine on glass buttons; on brings bubble glass back;
 // - a title page gives the page its artwork's colour;
 // - over the player's video Chrome bends while Firefox and WebKit frost;
 // - the library's controls and motion: a press bounces on a spring and lets go clean, a menu grows out of its button, a
@@ -186,6 +187,20 @@ for (const name of wanted) {
     lensed: document.querySelectorAll("[data-lensed]").length,
   }));
   check(`${name}: Bubble glass off leaves no engine glass behind`, classic.engineGlass === 0 && classic.inline === 0, JSON.stringify(classic));
+  // The prototype's two glints are the gradient sized 26% by 16%; Krida's own glass has soft gradients of its own.
+  const plain = await page.evaluate(() => {
+    const lens = document.querySelector<HTMLElement>(".lens-frame > .lens")!;
+    const button = document.querySelector<HTMLElement>(".glass.press")!;
+    const c = getComputedStyle(button);
+    return {
+      spring: document.documentElement.hasAttribute("data-spring-press"),
+      lensImage: getComputedStyle(lens).backgroundImage,
+      buttonImage: c.backgroundImage,
+      pressTransition: c.transitionDuration,
+      rimToken: getComputedStyle(document.documentElement).getPropertyValue("--bubble-rim"),
+    };
+  });
+  check(`${name}: with it off no older bubble is left: plain press, plain lens, plain glass buttons`, !plain.spring && !plain.lensImage.includes("26% 16%") && !plain.buttonImage.includes("26% 16%") && plain.pressTransition === "0.32s" && plain.rimToken === "", JSON.stringify(plain));
   check(`${name}: and classic glass ${mirror ? "stays frosted" : "bends again, its old way"}`, mirror ? classic.lensed === 0 : classic.lensed > 0, JSON.stringify(classic));
   await page.evaluate(() => (document.documentElement.dataset.glass = "bubble"));
   await page.waitForTimeout(800);

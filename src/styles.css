@@ -529,228 +529,19 @@ html[data-dock] {
   }
 }
 
+/* Press feedback: scale only, so hover color changes stay instant. Down in 100ms; letting go springs back. */
+@utility press {
+  transition: transform 320ms var(--ease-spring);
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+    transition: transform 100ms ease-out;
+  }
+}
 @utility press-soft {
   transition: transform 320ms var(--ease-spring);
   &:active {
     transform: scale(0.985);
     transition: transform 100ms ease-out;
-  }
-}
-
-/*
- * Elastic glass: controls behave like soap bubbles. A switch's knob and the seek thumb are clear bubbles at rest
- * (`bubble`); pressed, the knob balloons past its track and the thumb balloons and stretches as it's dragged
- * (ui/elastic.ts). Every button squashes under a press and rings back round (`press`; rows, cards and tiles keep the
- * gentler `press-soft`), and a bar's lens swells into a bubble while one of its items is pressed (lens.tsx).
- * Knobs that move don't bend the backdrop: a bending thumb dragged over a film made Android drop frames, and Safari
- * and Firefox would have to copy the page on every move. The thumb draws the line inside it thicker instead, so it
- * reads as a lens.
- * Scale only, so hover colours stay instant. `data-pressed` comes from ui/elastic.ts, so a quick tap shows on Android
- * too. Reduced motion keeps the plain press; solid surfaces and reduced transparency make the bubbles solid.
- */
-:root {
-  /* A thin bright rim with a faint rainbow at its edge, a glow just inside it, and a soft shadow under it. */
-  --bubble-rim:
-    inset 0 0 0 1px oklch(1 0 0 / 0.6), inset 0 0 7px 0 oklch(1 0 0 / 0.3),
-    inset 2px 0 3px -1px oklch(0.85 0.09 350 / 0.5), inset -2px 0 3px -1px oklch(0.88 0.08 210 / 0.5),
-    inset 0 -2px 3px -1px oklch(0.92 0.08 100 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.35),
-    0 4px 10px -3px oklch(0 0 0 / 0.55);
-  /* Two glints, where light catches the top left and the bottom right of the curve. */
-  --bubble-glints:
-    radial-gradient(26% 16% at 27% 22%, oklch(1 0 0 / 0.9), oklch(1 0 0 / 0) 70%),
-    radial-gradient(16% 11% at 75% 82%, oklch(1 0 0 / 0.65), oklch(1 0 0 / 0) 70%);
-}
-@utility bubble {
-  background: var(--bubble-glints), oklch(1 0 0 / 0.07);
-  box-shadow: var(--bubble-rim);
-}
-@utility press {
-  transition: transform 650ms var(--ease-jelly);
-  &:is(:active, [data-pressed]):not(:disabled) {
-    /* Flatter than this and a press held near the top or bottom edge would land outside it, and not click. */
-    transform: scale(1.12, 0.96);
-    transition: transform 140ms var(--ease-snappy);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition: transform 320ms var(--ease-spring);
-    &:is(:active, [data-pressed]):not(:disabled) {
-      transform: scale(0.97);
-      transition: transform 100ms ease-out;
-    }
-  }
-}
-/* A bar's lens is a bubble too, and so are small glass buttons; they keep their tint and grain behind the glints.
-   :where() keeps the solid and reduced-transparency rungs winning, and the buttons stay plain glass when it's off. */
-.lens-frame > .lens {
-  background: var(--bubble-glints), oklch(1 0 0 / 0.08);
-  box-shadow: var(--bubble-rim);
-  transition: scale 650ms var(--ease-jelly);
-}
-:where(html:not([data-elastic="off"]) .glass.press) {
-  background:
-    var(--bubble-glints),
-    radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),
-    var(--glass-grain) 0 0 / 160px,
-    var(--glass-tint);
-  box-shadow: var(--bubble-rim);
-}
-/* The volume slider's knob, held, balloons like the seek thumb. */
-.volume {
-  &::-webkit-slider-thumb {
-    appearance: none;
-    width: 18px;
-    height: 14px;
-    border-radius: 999px;
-    background: var(--bubble-glints), oklch(1 0 0 / 0.35);
-    box-shadow: var(--bubble-rim);
-    transition: scale 650ms var(--ease-jelly);
-  }
-  &::-moz-range-thumb {
-    width: 18px;
-    height: 14px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--bubble-glints), oklch(1 0 0 / 0.35);
-    box-shadow: var(--bubble-rim);
-    transition: scale 650ms var(--ease-jelly);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    &:active::-webkit-slider-thumb {
-      scale: 1.7 1.45;
-      transition: scale 180ms var(--ease-snappy);
-    }
-    &:active::-moz-range-thumb {
-      scale: 1.7 1.45;
-      transition: scale 180ms var(--ease-snappy);
-    }
-  }
-}
-/* :has() can't nest, so a pressed item is either a later sibling or inside one. Reduced motion doesn't swell. */
-@media (prefers-reduced-motion: no-preference) {
-  .lens-frame:has(~ [data-pressed], ~ * [data-pressed]) > .lens {
-    scale: 1.18 1.3;
-    background: var(--bubble-glints), oklch(1 0 0 / 0.1);
-    box-shadow: var(--bubble-rim);
-    transition: scale 180ms var(--ease-snappy);
-  }
-}
-.knob {
-  transition:
-    translate 420ms var(--ease-spring),
-    scale 650ms var(--ease-jelly);
-}
-/* On the lit track a clear bubble would vanish into the white, so it holds a little shade. */
-:checked ~ .knob {
-  background: var(--bubble-glints), oklch(0 0 0 / 0.1);
-}
-/* The switch's input is held: the knob balloons past its track, and slides across on the release, stretched. */
-:is(:active, [data-pressed]) ~ .knob {
-  scale: 1.5 1.32;
-  transition:
-    translate 420ms var(--ease-spring),
-    scale 180ms var(--ease-snappy);
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(:active, [data-pressed]) ~ .knob {
-    scale: none;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .volume::-webkit-slider-thumb {
-    background: var(--color-fg);
-    box-shadow: var(--shadow-raised);
-  }
-  .volume::-moz-range-thumb {
-    background: var(--color-fg);
-    box-shadow: var(--shadow-raised);
-  }
-  :is(.knob, .drop) {
-    background: var(--color-fg);
-    box-shadow: var(--shadow-raised);
-  }
-  :checked ~ .knob {
-    background: var(--color-on-accent);
-  }
-}
-html[data-surfaces="solid"] .volume::-webkit-slider-thumb {
-  background: var(--color-fg);
-  box-shadow: var(--shadow-raised);
-}
-html[data-surfaces="solid"] .volume::-moz-range-thumb {
-  background: var(--color-fg);
-  box-shadow: var(--shadow-raised);
-}
-html[data-surfaces="solid"] :is(.knob, .drop) {
-  background: var(--color-fg);
-  box-shadow: var(--shadow-raised);
-}
-html[data-surfaces="solid"] :checked ~ .knob {
-  background: var(--color-on-accent);
-}
-/* Off (Krida for Android with Bubble glass off; ui/elastic.ts): the plain press, a solid knob, and a white seek dot on hover. */
-html[data-elastic="off"] {
-  .press {
-    transition: transform 320ms var(--ease-spring);
-  }
-  .press:not(:active) {
-    transform: none;
-  }
-  .press:active:not(:disabled) {
-    transform: scale(0.97);
-    transition: transform 100ms ease-out;
-  }
-  .lens-frame > .lens {
-    scale: none;
-    background: revert-layer;
-    box-shadow: revert-layer;
-  }
-  .volume::-webkit-slider-thumb {
-    appearance: auto;
-    width: auto;
-    height: auto;
-    background: revert-layer;
-    box-shadow: none;
-    scale: none;
-  }
-  .volume::-moz-range-thumb {
-    width: auto;
-    height: auto;
-    background: revert-layer;
-    box-shadow: none;
-    scale: none;
-  }
-  .knob {
-    top: 4px;
-    left: 4px;
-    width: 20px;
-    height: 20px;
-    background: var(--color-white);
-    box-shadow: var(--shadow-raised);
-    scale: none;
-    transition:
-      translate 300ms var(--ease-spring),
-      background-color 300ms;
-  }
-  :checked ~ .knob {
-    translate: 20px 0;
-    background: var(--color-on-accent);
-  }
-  .drop {
-    width: 14px;
-    height: 14px;
-    background: var(--color-fg);
-    box-shadow: var(--shadow-raised);
-    scale: 0;
-    transition: scale 100ms ease-out;
-    & > * {
-      display: none;
-    }
-  }
-  .group\/seek:is(:hover, :focus-visible) .drop {
-    scale: 1;
-  }
-  .group\/seek:active .drop {
-    scale: 1.3;
   }
 }
 
@@ -1197,8 +988,15 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     opacity: 0;
     transition: opacity 140ms ease-out;
   }
+  .lens-frame > .lens {
+    transition: scale 650ms var(--ease-jelly);
+  }
   .lens-frame[data-bending] {
     z-index: 2;
+    & > .lens {
+      scale: 1.18 1.3;
+      transition: scale 180ms var(--ease-snappy);
+    }
     & .lens-bend {
       opacity: 1;
     }

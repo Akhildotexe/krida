@@ -21,7 +21,7 @@ import { useUpdateProfile } from "../../data/profile";
 import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
-import { useBubbleGlass, useSolidSurfaces } from "../../ui/surfaces";
+import { useBubbleGlass, useBubbleLive, useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
@@ -292,6 +292,8 @@ const DESKTOP = "(min-width: 48rem)";
  * section beside it; a phone shows the list, and a section on its own page with a way back to it.
  */
 export function SettingsPage() {
+  // Bubble glass bounces buttons, too much for a row this wide, so its rows give gently.
+  const row = useBubbleLive() ? "press-soft" : "press";
   const { me } = useAuthed();
   const { signOut } = useSession();
   const { section } = useParams();
@@ -321,7 +323,7 @@ export function SettingsPage() {
         {groups.map((g, i) => (
           <nav key={i} aria-label={i === 0 ? "Your settings" : "This device and account"} className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">
             {g.map((s) => (
-              <Link key={s.id} to={`/settings/${s.id}`} className="press-soft flex min-h-14 items-center gap-4 px-5 text-subhead">
+              <Link key={s.id} to={`/settings/${s.id}`} className={cx(row, "flex min-h-14 items-center gap-4 px-5 text-subhead")}>
                 <span className="text-[20px] text-fg-muted">{s.icon}</span>
                 <span className="flex-1 font-medium">{s.title}</span>
                 {s.value && <span className="text-body text-fg-faint">{s.value}</span>}
@@ -330,7 +332,7 @@ export function SettingsPage() {
             ))}
           </nav>
         ))}
-        <button onClick={() => void signOut()} className="press-soft flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead font-medium text-danger shadow-raised">
+        <button onClick={() => void signOut()} className={cx(row, "flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead font-medium text-danger shadow-raised")}>
           <SignOutIcon className="text-[20px]" />
           Sign out
         </button>

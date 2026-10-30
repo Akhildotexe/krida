@@ -37,7 +37,7 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
   Panels float with a margin and rounded corners (sheets, the Party panel), with artwork running on beneath them.
   Over video the glass is clearer and the controls are two small capsules, never a bar across the picture.
-- Glass is bubble glass (Settings → Bubble glass, on by default; off brings back the earlier glass exactly). Floating
+- Glass is bubble glass (Settings → Bubble glass, on by default; off brings back Krida from before any bubble work: frosted glass and plain controls). Floating
   controls (`refract`) bend the picture at their rim and stay straight in the middle, with a faint rainbow film and two
   glints, in every browser: Safari and Firefox bend a copy of what's behind (`data-glass-scene`: the page, or the
   artwork for buttons on it) and frost over video. Panels you read stay heavily frosted, with the same rim. Every other

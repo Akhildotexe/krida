@@ -31,6 +31,7 @@ import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
 import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
 import { detent, tick } from "../ui/haptics";
+import { useBubbleLive } from "../ui/surfaces";
 import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
 const links = [
@@ -563,7 +564,8 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
   const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place), rail ? "y" : "x");
   const drag = useRef<{ at: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
-  const tab = "press relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium";
+  const bubbleLive = useBubbleLive();
+  const tab = cx(bubbleLive && "press", "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium");
 
   const itemAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-lens]") ?? null;
 

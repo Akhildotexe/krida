@@ -3,7 +3,6 @@ import { motion } from "motion/react";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { offsetIn } from "../../ui/anchor";
 import { formatTime, languageName } from "../../ui/format";
-import { useElastic } from "../../ui/elastic";
 import { BubbleSlider } from "../../ui/glass/controls";
 import { Knob } from "../../ui/glass/knob";
 import { Velocity } from "../../ui/glass/motion";
@@ -100,7 +99,6 @@ export function Seekbar({
   const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
-  const drop = useElastic<HTMLDivElement>();
   const shown = drag ?? time;
   const live = useBubbleLive();
   const line = useRef<HTMLDivElement>(null);
@@ -192,7 +190,6 @@ export function Seekbar({
         e.currentTarget.setPointerCapture(e.pointerId);
         const p = at(e);
         setDrag(p.t);
-        drop.grab(p.along);
         speed.current.reset(p.along);
         knob.current?.hold();
         knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
@@ -205,7 +202,6 @@ export function Seekbar({
         point(p);
         if (drag === null) return;
         setDrag(p.t);
-        drop.move(p.along);
         knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
         knob.current?.moved(speed.current.push(p.along));
       }}
@@ -216,13 +212,11 @@ export function Seekbar({
         }
         landing.current = performance.now() + 500;
         setDrag(null);
-        drop.release();
         knob.current?.release();
         if (e.pointerType !== "mouse") away();
       }}
       onPointerCancel={() => {
         setDrag(null);
-        drop.release();
         knob.current?.release();
         away();
       }}
@@ -242,17 +236,15 @@ export function Seekbar({
         {/* In bubble glass the knob's spring drives the fill, so the two never part. */}
         <div ref={fill} className="absolute inset-y-0 left-0 bg-accent" style={live ? undefined : { width: `${pct(shown)}%` }} />
       </div>
-      {/* In bubble glass the knob is a lens on the line (ui/glass/knob.ts). Otherwise it's a bubble that balloons and
-          stretches under a drag (ui/elastic.ts), with the line inside it drawn thicker, so it reads as a lens. */}
+      {/* In bubble glass the knob is a lens on the line (ui/glass/knob.ts). Otherwise it comes out of the line on hover
+          and grows while you drag. Seeking is frequent, so it's quick. */}
       {live ? (
         <div ref={thumb} className="knob-glass pointer-events-none absolute top-[calc(50%-12px)] left-0 h-6 w-[38px] rounded-full" />
       ) : (
-        <div className="pointer-events-none absolute -translate-x-1/2" style={{ left: `${pct(shown)}%` }}>
-          <div ref={drop.ref} className="drop bubble relative h-5 w-8 overflow-hidden rounded-full">
-            <span className="absolute top-1/2 left-0 h-2 w-1/2 -translate-y-1/2 bg-accent" />
-            <span className="absolute top-1/2 right-0 h-2 w-1/2 -translate-y-1/2 bg-white/30" />
-          </div>
-        </div>
+        <div
+          className="absolute size-3.5 -translate-x-1/2 scale-0 rounded-full bg-fg shadow-raised transition-[scale] duration-100 ease-out group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
+          style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1.3 : undefined }}
+        />
       )}
       {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
           re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until
@@ -327,7 +319,7 @@ export function Volume({
           value={level}
           aria-label="Volume"
           onChange={(e) => onVolume(Number(e.target.value))}
-          className="volume h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
+          className="h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
           style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
         />
       )}

@@ -13,6 +13,7 @@ const BUBBLE: Spring = { stiffness: MOTION.stiffness, damping: 2 * MOTION.dampin
 const FRAME = 1000 / 60;
 /** How long the lens stays a lens after a release, so a tap still shows it travelling. */
 const HOLD_MS = 160;
+const TOUCH_DELAY_MS = 60;
 
 /** A spring from `from` (moving at `velocity` px/s) to `to`, sampled once per 60 Hz frame until it rests. */
 function spring(from: number, to: number, velocity: number, { stiffness, damping }: Spring) {
@@ -202,9 +203,23 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       g.requestSync();
       syncing = requestAnimationFrame(sync);
     };
-    const end = () => {
+    const startBending = () => {
+      frame.dataset.bending = "";
+      g.resume();
+      if (!syncing) sync();
+    };
+    let delay = 0;
+    const end = (e: PointerEvent) => {
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
+      const waiting = delay;
+      window.clearTimeout(delay);
+      delay = 0;
+      const cancelled = e.type === "pointercancel";
+      // A scroll took the finger before the lens showed, and an earlier press isn't still fading: there's nothing to undo.
+      if (waiting && cancelled && !syncing) return;
+      // A tap quicker than the delay still shows the lens travel.
+      if (waiting && !cancelled) startBending();
       timer = window.setTimeout(() => {
         delete frame.dataset.bending;
         // After the fade (styles.css).
@@ -218,9 +233,15 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     const down = (e: PointerEvent) => {
       if (e.button > 0 || !(e.target instanceof Element) || !e.target.closest("[data-lens]") || !shown) return;
       window.clearTimeout(timer);
-      frame.dataset.bending = "";
-      g.resume();
-      if (!syncing) sync();
+      window.clearTimeout(delay);
+      delay = 0;
+      // A finger that starts a scroll shouldn't flash it.
+      if (e.pointerType === "mouse") startBending();
+      else
+        delay = window.setTimeout(() => {
+          delay = 0;
+          startBending();
+        }, TOUCH_DELAY_MS);
       addEventListener("pointerup", end);
       addEventListener("pointercancel", end);
     };
@@ -230,6 +251,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
       window.clearTimeout(timer);
+      window.clearTimeout(delay);
       cancelAnimationFrame(syncing);
       delete frame.dataset.bending;
       glassOf(bend)?.destroy();

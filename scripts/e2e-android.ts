@@ -1,6 +1,6 @@
 // Krida for Android on an emulator, against the QA app: the app opens the QA app, signs in, hears its bridge
 // (window.KridaAndroid) and isn't taken for the desktop app, a film plays in the page's <video> (the stand-in's test
-// file), the controls have the same elastic feel as the web, and Settings has no desktop app section. Pictures come from
+// file), the controls have the same feel as the web, and Settings has no desktop app section. Pictures come from
 // the emulator's own screen, as a person sees it.
 // It wipes the app's data on the emulator first, so each run starts signed out.
 // Usage: npm run qa -- up; cd android && bash gradlew assembleDebug -PkridaUrl=http://localhost:<QA app port>;
@@ -91,11 +91,11 @@ const hold = async (selector: string, read: (el: Element) => unknown) => {
 };
 const widthWhileHeld = (el: Element) => {
   const m = new DOMMatrix(getComputedStyle(el).transform);
-  return { pressed: el.hasAttribute("data-pressed"), scaleX: +m.a.toFixed(3) };
+  return { scaleX: +m.a.toFixed(3) };
 };
-check("the app has elastic glass with Bubble glass on", (await page.evaluate(() => document.documentElement.dataset.elastic)) === "on");
-const grown = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { pressed: boolean; scaleX: number };
-check("a finger held on a glass button grows on its spring", grown.pressed && grown.scaleX > 1.05, JSON.stringify(grown));
+check("the app has the spring press with Bubble glass on", await page.evaluate(() => document.documentElement.hasAttribute("data-spring-press")));
+const grown = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { scaleX: number };
+check("a finger held on a glass button grows on its spring", grown.scaleX > 1.05, JSON.stringify(grown));
 const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-lg-mode="rim"]').length);
 check("the selected tab's lens has the bubble rim", rims > 0, `${rims} lenses`);
 await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });
@@ -109,11 +109,11 @@ const knob = (await hold("label:has(input[role=switch]) input[role=switch]", (el
 check("a switch's knob turns into a lens when held", knob.mode === "backdrop" && knob.width === 38 && parseFloat(knob.scale) > 1.3, JSON.stringify(knob));
 await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
 await sleep(600);
-const classic = await page.evaluate(() => ({ elastic: document.documentElement.dataset.elastic, knob: document.querySelector<HTMLElement>(".knob")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));
-check("Bubble glass off goes back to the plain controls", classic.elastic === "off" && classic.knob === 20 && classic.engine === 0, JSON.stringify(classic));
+const classic = await page.evaluate(() => ({ spring: document.documentElement.hasAttribute("data-spring-press"), knob: document.querySelector<HTMLElement>("input[role=switch] ~ span:last-child")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));
+check("Bubble glass off goes back to the plain controls", !classic.spring && classic.knob === 20 && classic.engine === 0, JSON.stringify(classic));
 await page.evaluate(() => (document.documentElement.dataset.glass = "bubble"));
 await sleep(600);
-check("and on brings the feel back", (await page.evaluate(() => document.documentElement.dataset.elastic)) === "on");
+check("and on brings the feel back", await page.evaluate(() => document.documentElement.hasAttribute("data-spring-press")));
 
 await page.goto(`${url}/watch/${room}`, { waitUntil: "domcontentloaded" });
 let video = { t: 0, paused: true };

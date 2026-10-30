@@ -289,14 +289,17 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "switch-track h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+          "h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
           checked ? "bg-accent" : "bg-white/15",
         )}
       />
-      {/* The knob is a clear bubble over the track; held, it balloons past it (`knob` in styles.css). */}
       <span
         aria-hidden
-        className={cx("knob bubble pointer-events-none absolute top-px left-px h-[26px] w-[30px] rounded-full", checked && "translate-x-4")}
+        className={cx(
+          "pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised transition-[translate,background-color] duration-300 ease-spring",
+          // On the lit track the knob goes dark, so it stays visible.
+          checked ? "translate-x-5 bg-on-accent" : "bg-white",
+        )}
       />
     </span>
   );
