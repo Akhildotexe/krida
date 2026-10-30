@@ -239,7 +239,7 @@ export function SourceRow({
   // Codecs, bitrates and where it was found are in the details.
   return (
     // Open, the row and its details are one card, so it's clear which file they describe.
-    <li className={cx("source-row rounded-card", open && "bg-white/4")}>
+    <li className={cx("rounded-card", open && "bg-white/4")}>
       <div className={cx("flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
         <button
           onClick={onPick}

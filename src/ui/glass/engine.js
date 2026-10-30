@@ -365,6 +365,7 @@ function bake(w, h, r, o, axis = [1, 1], pad = 0, res = 1) {
     maxPx,
     disp: toDataURL(dispOut),
     spec: hasRim ? toDataURL(spec) : '',
+    dpr,
     ms: performance.now() - t0,
   };
   mapCache.set(key, result);
@@ -860,29 +861,62 @@ export class Glass {
   resized() {
     clearTimeout(this.settleSize);
     if (!this.size) return this.update();
-    // The rim map is drawn for the old shape and would stretch with the new one (a round button's rim smeared into
-    // an oval as it widens into a field), so it hides until the new one is drawn (`data-lg-resizing`, styles.css).
-    this.el.dataset.lgResizing = '';
-    if (this.mode === 'backdrop' && !this.suspended) this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
+    // The look holds while the shape changes (frosting meanwhile flashed the glass): the rim is sliced so only its
+    // middle stretches (paintRim), and the bend, in bounding-box units, stretches with the element until the new
+    // size's maps are drawn and loaded. Past half again its size a stretched bend warps the picture (a round button's
+    // bend across a whole field), so the glass holds the same frost without it until then.
+    const { W, H } = this.maps ?? {};
+    const w = this.el.offsetWidth;
+    const h = this.el.offsetHeight;
+    if (W && w && h && !this.suspended && Math.max(w / W, W / w, h / H, H / h) > 1.5) {
+      if (this.mode === 'backdrop') this.el.style.backdropFilter = this.flat();
+      else if (this.mode === 'mirror' && this.fx) this.fx.style.filter = this.flat();
+    }
     this.settleSize = setTimeout(() => this.update(true), SETTLE_MS);
   }
 
+  /** The glass's own frost without its bend. */
+  flat() {
+    return `${this.o.blur > 0 ? `blur(${this.o.blur}px) ` : ''}saturate(${this.o.saturate})`;
+  }
+
   /**
-   * Backdrop glass bends through its filter once the filter's map has loaded, and frosts until then; glass with no
-   * size yet has no filter and leaves the stylesheet's blur.
+   * The rim map as a nine-slice: its corners and round ends keep their shape and only the middle stretches, so a
+   * glass that widens (a search button into a field) doesn't smear its rim and glints while its new map is drawn.
+   */
+  paintRim(w, h, r) {
+    const st = this.specEl.style;
+    if (!this.maps?.spec) {
+      st.borderImage = '';
+      st.borderWidth = '0';
+      return;
+    }
+    // A round button has no straight run to stretch, so the slices always leave 2px of middle: the rim's top and
+    // bottom run on from there as it widens.
+    const s = Math.max(1, Math.min(Math.max(r, this.o.bezel), (w - 2) / 2, (h - 2) / 2));
+    st.borderStyle = 'solid';
+    st.borderColor = 'transparent';
+    st.borderWidth = `${s}px`;
+    st.borderImage = `url(${this.maps.spec}) ${+(s * this.maps.dpr).toFixed(2)} fill / ${s}px stretch`;
+  }
+
+  /**
+   * Backdrop glass bends through its filter once the filter's map has loaded. Until then a resized glass keeps the
+   * look it has, and new glass holds its frost; glass with no size yet has no filter and leaves the stylesheet's blur.
    */
   applyBackdrop() {
     const f = this.filter;
-    if (this.suspended) this.el.style.backdropFilter = 'none';
-    else if (!f) this.el.style.backdropFilter = '';
-    else if (f.loaded) this.el.style.backdropFilter = `url(#${f.id})`;
+    const st = this.el.style;
+    if (this.suspended) st.backdropFilter = 'none';
+    else if (!f) st.backdropFilter = '';
+    else if (f.loaded) st.backdropFilter = `${this.o.blur > 0 ? `blur(${this.o.blur}px) ` : ''}url(#${f.id})`;
     else {
-      this.el.style.backdropFilter = this.frost();
+      if (!st.backdropFilter.includes('url(')) st.backdropFilter = this.flat();
       f.ready.then(() => requestAnimationFrame(() => this.filter === f && this.mode === 'backdrop' && this.applyBackdrop()));
     }
   }
 
-  /** Plain frost: where nothing can be bent, and while a resized control waits for its new map. */
+  /** Plain frost, where nothing can be bent. */
   frost() {
     return `blur(${Math.max(this.o.blur, 8)}px) saturate(${this.o.saturate})`;
   }
@@ -899,7 +933,6 @@ export class Glass {
   /** Rebuild the maps and filter when the element's layout size (not its transform) changes. */
   update(force = false) {
     this.ensureLayers();
-    delete this.el.dataset.lgResizing;
     if (force) this.size = '';
     const w = this.el.offsetWidth;
     const h = this.el.offsetHeight;
@@ -916,7 +949,8 @@ export class Glass {
       releaseFilter(this.filter);
       this.filter = null;
       this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = '';
-      this.specEl.style.backgroundImage = 'none';
+      this.maps = null;
+      this.paintRim(w, h, r);
       return;
     }
 
@@ -924,7 +958,7 @@ export class Glass {
       releaseFilter(this.filter);
       this.filter = null;
       this.maps = bake(w, h, r, { ...o, thickness: 0.0001, zoom: 0 });
-      this.specEl.style.backgroundImage = this.maps.spec ? `url(${this.maps.spec})` : 'none';
+      this.paintRim(w, h, r);
       return;
     }
 
@@ -933,14 +967,14 @@ export class Glass {
       this.filter = null;
       if (!this.suspended) this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
       this.maps = bake(w, h, r, { ...o, thickness: 0.0001, zoom: 0 });
-      this.specEl.style.backgroundImage = this.maps.spec ? `url(${this.maps.spec})` : 'none';
+      this.paintRim(w, h, r);
       return;
     }
 
     const prev = this.filter;
     if (this.mode === 'backdrop') {
-      this.maps = bake(w, h, r, o);
-      this.filter = acquireFilter(this.maps, o, { units: 'px', owner: this.owner });
+      this.maps = bake(w, h, r, o, bboxAxis(w, h));
+      this.filter = acquireFilter(this.maps, o, { units: 'bbox', FW: w, FH: h, pad: 0, owner: this.owner });
       this.applyBackdrop();
     } else {
       // Pad the filtered layer so CSS blur has real pixels to pull in at the edges.
@@ -970,7 +1004,8 @@ export class Glass {
       if (this.filter.loaded) this.fx.style.filter = this.moving ? this.fxFast : this.fxFull;
       else {
         const f = this.filter;
-        this.fx.style.filter = `${blur}saturate(${o.saturate})`;
+        // A resized glass keeps its copy's look until the new one loads; new glass holds its frost.
+        if (!this.fx.style.filter.includes('url(')) this.fx.style.filter = this.flat();
         f.ready.then(() => requestAnimationFrame(() => this.filter === f && this.fx && (this.fx.style.filter = this.moving ? this.fxFast : this.fxFull)));
       }
       if (IS_WEBKIT) {
@@ -985,7 +1020,7 @@ export class Glass {
         );
       }
     }
-    this.specEl.style.backgroundImage = this.maps.spec ? `url(${this.maps.spec})` : 'none';
+    this.paintRim(w, h, r);
     releaseFilter(prev);
     if (this.strength !== 1) this.applyStrength();
     this.sync();
@@ -1165,7 +1200,6 @@ export class Glass {
     this.el.classList.remove('lg');
     delete this.el.dataset.lgMode;
     delete this.el.dataset.lgSuspended;
-    delete this.el.dataset.lgResizing;
     all.delete(this);
     visible.delete(this);
     instances.delete(this.el);

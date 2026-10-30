@@ -1008,23 +1008,16 @@ html[data-glass="bubble"] {
     display: none;
   }
 }
+.lg {
+  isolation: isolate;
+}
 .lg > .lg-spec {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  /* Over the glass and its bent copy, under its label: a glint never sits on the text. */
+  z-index: -1;
   border-radius: inherit;
-  background: no-repeat center / 100% 100%;
   pointer-events: none;
-  transition: opacity 160ms ease-out;
-}
-/* While glass changes shape its rim map is for the old shape: it hides at once, the plain CSS rim stands in, and the
-   new map fades in once it's drawn (engine.js, resized). */
-.lg[data-lg-resizing] > .lg-spec {
-  opacity: 0;
-  transition: none;
-}
-:is(.glass, .glass-thick).lg[data-lg-resizing]::before {
-  display: block;
 }
 /* Safari and Firefox: the bent copy of the page sits over the glass's own background, so it repeats it on top. */
 .lg > .lg-mirror {
@@ -1073,23 +1066,23 @@ html[data-glass="bubble"] .img-outline::after {
     inset 0 -3px 6px -3px oklch(0.92 0.08 100 / 0.22);
   pointer-events: none;
 }
-/* Sliders: the volume knob is the seek thumb's bubble, a clear pill the line shows through, drawn thicker. Written
-   out, not nested: Firefox ignored its thumb nested under the role block. Krida for Android keeps its knob. */
+/* Sliders: the volume knob is the seek thumb's milky white pill. Written out, not nested, as pseudo-element rules.
+   Krida for Android keeps its knob. */
 html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-webkit-slider-thumb {
   width: 32px;
   height: 20px;
-  background:
-    var(--bubble-glints),
-    linear-gradient(90deg, var(--color-fg) 50%, oklch(1 0 0 / 0.3) 50%) center / 100% 8px no-repeat,
-    oklch(1 0 0 / 0.07);
+  background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
+    0 3px 8px -2px oklch(0 0 0 / 0.6);
 }
 html[data-glass="bubble"]:not([data-surfaces="solid"], [data-elastic="off"], [data-reduced-transparency]) .volume::-moz-range-thumb {
   width: 32px;
   height: 20px;
-  background:
-    var(--bubble-glints),
-    linear-gradient(90deg, var(--color-fg) 50%, oklch(1 0 0 / 0.3) 50%) center / 100% 8px no-repeat,
-    oklch(1 0 0 / 0.07);
+  background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
+    0 3px 8px -2px oklch(0 0 0 / 0.6);
 }
 /* Progress on cards and the hero: a glass groove the white fill glows in. */
 html[data-glass="bubble"] .progress-groove {
@@ -1100,7 +1093,7 @@ html[data-glass="bubble"] .progress-groove {
   }
 }
 /* The source picker: Krida's pick is a pane of glass over the title's art with its facts on small bubbles, and each
-   file is a bubble of its own in a loose list rather than a line in a table. */
+   file is a plain row, and the one under the pointer and the one playing are the bubbles. */
 html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
   .pick-card {
     box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 12px 32px -14px oklch(0 0 0 / 0.7);
@@ -1117,11 +1110,7 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     }
   }
   .source-list {
-    gap: 6px;
-  }
-  .source-row {
-    background: var(--bubble-milk);
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+    gap: 2px;
   }
 }
 /* The role surfaces. Not with solid surfaces or reduced transparency (`data-reduced-transparency`, set by
@@ -1175,12 +1164,12 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1.5px 0 oklch(0 0 0 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.5);
     color: var(--color-fg);
   }
-  /* A switch's track is a groove the bubble rides in; on, it's lit from above. */
+  /* A switch's track is a groove the bubble rides in: soft grey off, black glass on, where the knob lights up. */
   .switch-track {
-    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.08);
+    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.1);
     &.bg-accent {
-      background: linear-gradient(oklch(0.99 0.003 60), oklch(0.86 0.005 60));
-      box-shadow: inset 0 1px 0 oklch(1 0 0), inset 0 -1px 3px oklch(0 0 0 / 0.18);
+      background: linear-gradient(oklch(0.17 0.004 60), oklch(0.07 0.003 60));
+      box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(1 0 0 / 0.16), 0 0 0 0.5px oklch(1 0 0 / 0.1);
     }
   }
   /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. Krida for
@@ -1195,7 +1184,17 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
       box-shadow: var(--bubble-edge), 0 3px 8px -2px oklch(0 0 0 / 0.5);
     }
     :checked ~ .knob {
-      background: oklch(0 0 0 / 0.1);
+      background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+    }
+    /* Slider thumbs (the seek thumb here, the volume knob above): a milky white pill on the line. */
+    .drop {
+      background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
+      box-shadow:
+        inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15), 0 0 0 0.5px oklch(0 0 0 / 0.4),
+        0 3px 8px -2px oklch(0 0 0 / 0.6);
+      & > span {
+        display: none;
+      }
     }
   }
 }
