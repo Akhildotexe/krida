@@ -64,42 +64,45 @@ export function Hero({ slides }: { slides: Slide[] }) {
       aria-roledescription="carousel"
       aria-label="Featured"
     >
-      {/* Backdrops crossfade; each stays mounted so returning to it is instant. */}
-      {slides.map((s, i) => (
-        <Art
-          key={s.key}
-          src={backdropFor(s)}
-          alt=""
-          eager={i <= 1}
-          className={cx(
-            "absolute inset-0 -z-20 bg-page transition-opacity duration-700 ease-out motion-reduce:duration-150",
-            s === current ? "opacity-100" : "opacity-0",
-          )}
-          imgClassName="object-[center_25%]"
-        />
-      ))}
-      {/* Paused while a poster below plays its own, while scrolled away, and while the tab is hidden; the slide waits for it to end. */}
-      {!!sources?.length && (
-        <AmbientTrailer
-          key={current.key}
-          kind="banner"
-          sources={sources}
-          active={!hidden && inView && !previewOpen}
-          muted={!sound}
-          delay={HERO_TRAILER_DELAY_MS}
-          onShown={(on) => {
-            setTrailer(on);
-            if (on) setHeldFor(current.key);
-          }}
-          onEnded={() => {
-            setHeldFor(undefined);
-            next();
-          }}
-          className="-z-20"
-        />
-      )}
-      <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/45 to-page/0" />
-      <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent" />
+      {/* What the glass buttons bend in Safari and Firefox: a copy of the artwork, not of the whole page. */}
+      <div data-glass-scene className="absolute inset-0 -z-10">
+        {/* Backdrops crossfade; each stays mounted so returning to it is instant. */}
+        {slides.map((s, i) => (
+          <Art
+            key={s.key}
+            src={backdropFor(s)}
+            alt=""
+            eager={i <= 1}
+            className={cx(
+              "absolute inset-0 -z-20 bg-page transition-opacity duration-700 ease-out motion-reduce:duration-150",
+              s === current ? "opacity-100" : "opacity-0",
+            )}
+            imgClassName="object-[center_25%]"
+          />
+        ))}
+        {/* Paused while a poster below plays its own, while scrolled away, and while the tab is hidden; the slide waits for it to end. */}
+        {!!sources?.length && (
+          <AmbientTrailer
+            key={current.key}
+            kind="banner"
+            sources={sources}
+            active={!hidden && inView && !previewOpen}
+            muted={!sound}
+            delay={HERO_TRAILER_DELAY_MS}
+            onShown={(on) => {
+              setTrailer(on);
+              if (on) setHeldFor(current.key);
+            }}
+            onEnded={() => {
+              setHeldFor(undefined);
+              next();
+            }}
+            className="-z-20"
+          />
+        )}
+        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/45 to-page/0" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent" />
+      </div>
 
       <div className="flex w-full items-end gap-6 px-4 pt-32 pb-8 md:px-12 md:pb-12 short:pt-16 short:pb-6">
         <AnimatePresence mode="wait" initial={false}>

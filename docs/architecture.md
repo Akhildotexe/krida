@@ -74,7 +74,7 @@ reads the database.
 | Pages kept between visits (Home and Library stay mounted, hidden with `<Activity>`) | `src/app/Pages.tsx`, `src/app/places.ts` |
 | Pages loaded after start-up (Title, Search, Library, Settings) | `src/ui/lazyPage.ts`, `src/features/<name>/page.ts` |
 | Shared UI | `src/ui/ui.tsx` (Button, IconButton, Segmented, EmptyState…), `artwork.tsx`, `rail.tsx`, `sheet.tsx` |
-| Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; refraction (an SVG displacement map per size, Chromium only) in `src/ui/refraction.ts`; Settings → Solid surfaces in `src/ui/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/ui/sound.ts`. The accent is white, not a hue. (Pricing a glass change: `docs/performance.md`.) |
+| Liquid glass | `glass`, `glass-thick`, `glass-hover`, `refract`, `lens`, `fold` and `--ease-spring` in `src/styles.css`; bubble glass (`refract`: the engine in `src/ui/glass/engine.js`, copied from `~/dev/liquid-glass`, bends the backdrop in Chromium and a copy of the nearest `data-glass-scene` in Safari and Firefox) driven by `src/ui/refraction.ts`, checked by `scripts/e2e-glass.ts`; Settings → Solid surfaces in `src/ui/surfaces.ts`; scroll edges (`BottomEdge`, the top scrim) in `nav.tsx`; glass interface sounds in `src/ui/sound.ts`. The accent is white, not a hue. (Pricing a glass change: `docs/performance.md`.) |
 
 ## How a stream starts
 

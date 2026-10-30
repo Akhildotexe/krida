@@ -264,13 +264,14 @@ html[data-desktop-video] body {
  * menus, sheets and toasts. Rows, cards and Play stay solid, so the picture leads and the white pill still means
  * the main action. `glass` is clear enough to see the artwork move behind it; `glass-thick` is for panels
  * you read. Grain keeps the blur from banding. Never put glass inside glass: the inner one can't see the page.
- * Add `refract` to small glass controls and, in Chromium, the backdrop bends at their rim (lib/refraction.ts).
+ * Add `refract` to small glass controls and they become bubbles: the picture bends at their rim, with a faint
+ * rainbow film and two glints, in every browser (ui/refraction.ts, ui/glass/engine.js).
  *
  * Glass costs the GPU whenever what's behind it or inside it changes, roughly by its area: keep it off
  * anything repeated (cards get a scrim), and keep big panes still (see lens.tsx, and the rule for sheets below).
  */
 :root {
-  --glass-tint: oklch(0.23 0.008 60 / 0.34);
+  --glass-tint: oklch(0.23 0.008 60 / 0.26);
   --glass-thick-tint: oklch(0.2 0.008 60 / 0.72);
   --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   /* The rim: light catches the top-left curve hardest and glints again at the bottom right, like a drop. */
@@ -331,34 +332,84 @@ html[data-desktop-video] body {
   :where(.glass-thick)::before {
     opacity: 0.6;
   }
+  /* Panels you read stay frosted, with a bubble's edge: a faint rainbow film inside the rim. */
+  :where(.glass-thick) {
+    box-shadow: var(--panel-film), var(--shadow-glass);
+  }
 }
 /*
- * Refracting glass blurs less than frosted glass, so the bend at the rim shows. `--lens` and `data-lensed`
- * are set by lib/refraction.ts only where the browser can draw it.
+ * Bubble glass (`.lg`, set by ui/glass/engine.js on `refract` glass): its filter is inline, so it can't be overridden
+ * here; refraction.ts turns it off where these rules turn glass off. It's clearer than frosted glass, a milky middle
+ * thinning toward the rim like a soap bubble, and its rim and glints come from the engine's rim map, so the CSS rim
+ * steps aside. In Safari and Firefox the bent copy of the page (`.lg-mirror`) sits over the glass's own background,
+ * so the mirror repeats that background on top of the copy.
  */
-.glass.refract[data-lensed] {
-  -webkit-backdrop-filter: var(--lens) blur(9px) saturate(1.7) brightness(1.04);
-  backdrop-filter: var(--lens) blur(9px) saturate(1.7) brightness(1.04);
+.glass.lg {
+  isolation: isolate;
+  background:
+    radial-gradient(80% 75% at 50% 45%, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0.03) 70%, oklch(1 0 0 / 0.015)),
+    var(--glass-grain) 0 0 / 160px,
+    var(--glass-tint);
+  box-shadow: var(--shadow-glass);
+  &::before {
+    display: none;
+  }
+}
+.lg > .lg-spec {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: no-repeat center / 100% 100%;
+  pointer-events: none;
+}
+.lg > .lg-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  overflow-anchor: none;
+  border-radius: inherit;
+  background: inherit;
+  pointer-events: none;
+  contain: strict;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: inherit;
+  }
+}
+.lg-mirror > .lg-mirror-fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.lg[data-lg-suspended] > .lg-mirror {
+  display: none;
+}
+/* A copy of the page never shows the glass floating on it: glass never bends other glass. */
+.lg-clone :is(.lg, .glass, .glass-thick) {
+  visibility: hidden !important;
 }
 /*
  * Under an open sheet the page is dimmed and inert, so its glass stops blurring: otherwise every frame the
  * sheet scrolls, the nav behind it is blurred again for nothing.
  */
-html[data-modal] :is(.glass, .glass-thick, .glass.refract[data-lensed]):not(dialog, dialog *) {
+html[data-modal] :is(.glass, .glass-thick):not(dialog, dialog *) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 /* Solid rungs: the system's reduced transparency, or Settings → Solid surfaces (lib/surfaces.ts). */
 @media (prefers-reduced-transparency: reduce) {
   .glass,
-  .glass-thick,
-  .glass.refract[data-lensed] {
+  .glass-thick {
     background: var(--color-overlay);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
-html[data-surfaces="solid"] :is(.glass, .glass-thick, .glass.refract[data-lensed]) {
+html[data-surfaces="solid"] :is(.glass, .glass-thick) {
   background: var(--color-overlay);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -540,8 +591,9 @@ html[data-dock] {
  * (`bubble`); pressed, the knob balloons past its track and the thumb balloons and stretches as it's dragged
  * (ui/elastic.ts). Every button squashes under a press and rings back round (`press`; rows, cards and tiles keep the
  * gentler `press-soft`), and a bar's lens swells into a bubble while one of its items is pressed (lens.tsx).
- * Nothing bends the backdrop: that made Android drop frames while the thumb was dragged over a film, and Safari, iOS
- * and the desktop apps can't do it. The thumb draws the line inside it thicker instead, so it reads as a lens.
+ * Knobs that move don't bend the backdrop: a bending thumb dragged over a film made Android drop frames, and Safari
+ * and Firefox would have to copy the page on every move. The thumb draws the line inside it thicker instead, so it
+ * reads as a lens.
  * Scale only, so hover colours stay instant. `data-pressed` comes from ui/elastic.ts, so a quick tap shows on Android
  * too. Reduced motion keeps the plain press; solid surfaces and reduced transparency make the bubbles solid.
  */
@@ -552,6 +604,10 @@ html[data-dock] {
     inset 2px 0 3px -1px oklch(0.85 0.09 350 / 0.5), inset -2px 0 3px -1px oklch(0.88 0.08 210 / 0.5),
     inset 0 -2px 3px -1px oklch(0.92 0.08 100 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.35),
     0 4px 10px -3px oklch(0 0 0 / 0.55);
+  /* A panel's film: the bubble's rainbow edge, fainter and wider, since a panel is a flat pane, not a drop. */
+  --panel-film:
+    inset 3px 0 6px -3px oklch(0.85 0.09 350 / 0.22), inset -3px 0 6px -3px oklch(0.88 0.08 210 / 0.22),
+    inset 0 -3px 6px -3px oklch(0.92 0.08 100 / 0.16), inset 0 1px 0 oklch(1 0 0 / 0.14);
   /* Two glints, where light catches the top left and the bottom right of the curve. */
   --bubble-glints:
     radial-gradient(26% 16% at 27% 22%, oklch(1 0 0 / 0.9), oklch(1 0 0 / 0) 70%),
@@ -583,7 +639,7 @@ html[data-dock] {
   box-shadow: var(--bubble-rim);
   transition: scale 650ms var(--ease-jelly);
 }
-:where(html:not([data-elastic="off"]) .glass.press) {
+:where(html:not([data-elastic="off"]) .glass.press:not(.lg)) {
   background:
     var(--bubble-glints),
     radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),

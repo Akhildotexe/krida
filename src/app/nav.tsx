@@ -146,7 +146,7 @@ function BackButton() {
     <IconButton
       label="Back"
       tone="glass"
-      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.5)]"
+      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.38)]"
       onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
       <ArrowLeftIcon />
     </IconButton>
@@ -257,7 +257,7 @@ export function NavDock() {
       className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
       {/* A little darker than buttons on artwork, so its icons read over the brightest poster in a row. */}
-      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.38)]">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -267,7 +267,7 @@ export function NavDock() {
         <PartyNavButton />
         <ProfileMenu />
       </div>
-      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.38)]">
         <NavSearch anchor={search} />
       </div>
     </nav>
@@ -613,7 +613,7 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       <ul
         ref={ref}
         className={cx(
-          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]",
+          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.38)]",
           rail ? "w-16 touch-none grid-rows-5 gap-1" : "h-16 touch-pan-y grid-cols-5",
         )}
       >

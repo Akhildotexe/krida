@@ -95,59 +95,59 @@ export function SearchPage() {
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="sr-only">Search</h1>
-      <div className="flex flex-col gap-3">
-        <form
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setParams(paramsFor(input.trim()), { replace: true });
-            inputRef.current?.blur();
+      {/* The field floats: once you scroll it stays at the top where the wordmark was, and the results bend through
+          its glass as they pass under it. */}
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setParams(paramsFor(input.trim()), { replace: true });
+          inputRef.current?.blur();
+        }}
+        className={cx(
+          // The page's own field, at every size (the dock's Search comes here): a bubble of glass.
+          "glass refract group/search sticky top-[calc(var(--inset-top)+12px)] z-45 flex h-14 w-full max-w-3xl items-center gap-3 rounded-full pr-2 pl-5 md:top-[calc(var(--inset-top)+16px)]",
+          // The field is focused on arrival, so its focus is a soft edge, not a ring. The transparent outline still
+          // paints in forced-colors mode.
+          "outline-2 outline-transparent focus-within:outline-white/25",
+        )}
+      >
+        <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
+        <input
+          ref={inputRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && input) {
+              e.preventDefault();
+              setQuery("");
+            }
           }}
-          className={cx(
-            // The page's own field, at every size (the dock's Search comes here): the toolbar fields' look, larger.
-            "group/search flex h-14 w-full max-w-3xl items-center gap-3 rounded-full bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset",
-            // The field is focused on arrival, so its focus is a lighter fill and edge, not a ring.
-            // The transparent outline still paints in forced-colors mode.
-            "outline-2 outline-transparent focus-within:bg-white/8 focus-within:ring-white/25",
-          )}
-        >
-          <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
-          <input
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && input) {
-                e.preventDefault();
-                setQuery("");
-              }
+          data-search-field
+          // Short enough to show whole on a phone.
+          placeholder="Titles, people, or “telugu comedy”"
+          aria-label="Search titles, people, genres and languages"
+          aria-keyshortcuts="/"
+          enterKeyHint="search"
+          autoComplete="off"
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent text-subhead text-fg outline-hidden placeholder:text-fg-faint"
+        />
+        {input && (
+          <IconButton
+            type="button"
+            label="Clear search"
+            size="sm"
+            onClick={() => {
+              setQuery("");
+              inputRef.current?.focus();
             }}
-            data-search-field
-            // Short enough to show whole on a phone.
-            placeholder="Titles, people, or “telugu comedy”"
-            aria-label="Search titles, people, genres and languages"
-            aria-keyshortcuts="/"
-            enterKeyHint="search"
-            autoComplete="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-subhead text-fg outline-hidden placeholder:text-fg-faint"
-          />
-          {input && (
-            <IconButton
-              type="button"
-              label="Clear search"
-              size="sm"
-              onClick={() => {
-                setQuery("");
-                inputRef.current?.focus();
-              }}
-            >
-              <XIcon />
-            </IconButton>
-          )}
-        </form>
-        {underField}
-      </div>
+          >
+            <XIcon />
+          </IconButton>
+        )}
+      </form>
+      {underField && <div className="-mt-5">{underField}</div>}
 
       {browsing ? (
         <BrowseAll onEdit={editTags} />

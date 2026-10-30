@@ -37,8 +37,10 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
   Panels float with a margin and rounded corners (sheets, the Party panel), with artwork running on beneath them.
   Over video the glass is clearer and the controls are two small capsules, never a bar across the picture.
-- Small glass controls refract (`refract`): the picture bends at their rim and stays straight in the middle. Panels
-  you read stay frosted. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a
+- Small glass controls are bubbles (`refract`): the picture bends at their rim and stays straight in the middle, with
+  a faint rainbow film on the rim and two glints, in every browser. Safari and Firefox bend a copy of what's behind
+  (`data-glass-scene`: the page, or the artwork for buttons on it) and frost over video. Panels you read stay frosted,
+  with a bubble's faint film on their edge. Search's field is a bubble that floats at the top as results pass under it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a
   row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
   Settings → Solid surfaces turns all glass into the plain overlay surface.
 - Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use
