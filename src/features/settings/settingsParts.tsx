@@ -3,22 +3,34 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { cx, Toggle } from "../../ui/ui";
 
 /** A setting's name and what it does, at the left of its row. */
-function RowText({ label, hint, htmlFor }: { label: string; hint?: string; htmlFor?: string }) {
+function RowText({ label, hint, htmlFor, badge }: { label: string; hint?: string; htmlFor?: string; badge?: string }) {
   const Label = htmlFor ? "label" : "span";
   return (
     <span className="min-w-0 flex-1">
       <Label htmlFor={htmlFor} className="block text-body font-medium">
         {label}
+        {/* A setting still being tried out says so beside its name. */}
+        {badge && (
+          <span className="fill-quiet ml-2 inline-flex h-5 items-center rounded-full bg-white/8 px-2 align-[1px] text-caption font-medium text-fg-muted">
+            {badge}
+          </span>
+        )}
       </Label>
       {hint && <span className="block max-w-[60ch] text-body text-fg-faint">{hint}</span>}
     </span>
   );
 }
 
-export function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }) {
+export function Switch({
+  label,
+  hint,
+  badge,
+  checked,
+  onChange,
+}: { label: string; hint?: string; badge?: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4">
-      <RowText label={label} hint={hint} />
+      <RowText label={label} hint={hint} badge={badge} />
       <Toggle checked={checked} onChange={onChange} />
     </label>
   );

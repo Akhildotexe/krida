@@ -1134,6 +1134,7 @@ export class Glass {
     this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = '';
     this.el.classList.remove('lg');
     delete this.el.dataset.lgMode;
+    delete this.el.dataset.lgSuspended;
     all.delete(this);
     visible.delete(this);
     instances.delete(this.el);

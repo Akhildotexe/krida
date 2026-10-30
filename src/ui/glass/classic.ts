@@ -201,7 +201,7 @@ export function startClassic() {
       // a page switch or a scroll can't.
       timers.set(
         el,
-        window.setTimeout(() => requestIdleCallback(() => el.isConnected && fit(el, w, h), { timeout: 500 }), SETTLE_MS),
+        window.setTimeout(() => requestIdleCallback(() => el.isConnected && watched.has(el) && fit(el, w, h), { timeout: 500 }), SETTLE_MS),
       );
     }
   });

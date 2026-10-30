@@ -188,6 +188,7 @@ function DisplaySection() {
       {/* Kept on this device, not the profile: it's about the screen and the machine. */}
       <Switch
         label="Bubble glass"
+        badge="Beta"
         hint="Glass bends what's behind it at the edges, like a soap bubble. Off goes back to Krida's earlier glass. Just on this device."
         checked={bubble}
         onChange={setBubble}
