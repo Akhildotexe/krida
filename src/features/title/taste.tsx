@@ -20,7 +20,7 @@ import { toolbarItem } from "./watchStatus";
 
 type Item = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
 // Fields sit inside glass sheets, so they're plain fills: glass inside glass can't see the page.
-const fieldClass = "min-h-11 w-full rounded-control bg-white/6 px-3 py-2 text-body text-fg outline-offset-2 hover:bg-white/10";
+const fieldClass = "min-h-11 w-full rounded-control fill-quiet bg-white/6 px-3 py-2 text-body text-fg outline-offset-2 hover:bg-white/10";
 const SCORES = Array.from({ length: 10 }, (_, i) => i + 1);
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest("input, textarea, select");
 
@@ -82,7 +82,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
               variant === "inline" ? cx("size-11 rounded-control text-body",
                 preview === n ? "bg-white/12 text-fg" : preview !== null && n < preview ? "text-fg" : "text-fg-faint hover:text-fg")
                 : cx(size === "lg" ? "h-14 rounded-card text-title" : "h-11 rounded-control text-subhead",
-                  picked ? "text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
+                  picked ? "text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
               disabled && "cursor-default opacity-60")}>
             {n}
           </button>

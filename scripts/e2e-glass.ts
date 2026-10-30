@@ -1,10 +1,13 @@
-// Bubble glass (ui/refraction.ts, ui/glass/engine.js) in Chrome, Firefox and WebKit: every `refract` control is glass
-// on Home and stays glass when React rewrites its classes (a row's arrows on hover); Chrome bends the backdrop and
-// Firefox and WebKit bend a copy of the page that lines up with the page within a pixel and holds no video, iframe,
-// audio or form names; Solid surfaces and an open sheet turn it off and back on without leaving a filter behind; and
-// over the player's video Chrome bends while Firefox and WebKit frost. Firefox is skipped, saying so, until Playwright's
-// build is installed (node node_modules/playwright-core/cli.js install firefox).
-// Runs on the QA app (`npm run qa -- up`).
+// Bubble glass (ui/glass/bubble.ts, ui/glass/engine.js) in Chrome, Firefox and WebKit:
+// - every `refract` control on Home is glass and stays glass when React rewrites its classes (a row's arrows on hover);
+// - Chrome bends the backdrop; Firefox and WebKit bend a copy of the page that lines up within a pixel (also with a row
+//   scrolled sideways and with the dock's search open beside the dock) and holds no video, iframes, ids or form names;
+// - menus are bubble glass; hidden glass holds no copy, even after a sheet closes;
+// - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
+// - Bubble glass off brings back classic glass (bending in Chrome only), and on brings bubble glass back;
+// - over the player's video Chrome bends while Firefox and WebKit frost.
+// Firefox is skipped, saying so, until Playwright's build is installed (node node_modules/playwright-core/cli.js
+// install firefox). Runs on the QA app (`npm run qa -- up`).
 // Usage: node scripts/e2e-glass.ts [chrome,firefox,webkit]
 import { existsSync, readFileSync } from "node:fs";
 import { firefox, webkit, type Browser, type Page } from "playwright-core";
@@ -36,13 +39,23 @@ const glassState = (page: Page) =>
       // A filter set inline on glass that has no size (and so no map): it would block the stylesheet's blur.
       strayFilters: live.filter((el) => el.style.backdropFilter && el.offsetWidth === 0).length,
       inline: live.filter((el) => el.style.backdropFilter).length,
+      // Glass nobody can see that holds a copy of the page anyway.
+      hiddenCopies: live.filter((el) => el.offsetWidth === 0 && el.querySelector(":scope > .lg-mirror .lg-clone")).length,
     };
   });
 
 /** Every copy of the page inside glass: how far it sits from the real page, and anything it must not hold. */
 const copies = (page: Page) =>
   page.evaluate(() => {
-    const out: { off: number; media: number; named: number }[] = [];
+    const out: { off: number; media: number; named: number; scroll: number }[] = [];
+    // Elements scrolled differently in the copy than on the page (a row scrolled sideways), stopping at glass.
+    const scrollMismatches = (a: Element, b: Element | undefined): number => {
+      if (!b || a.nodeName !== b.nodeName) return 0;
+      let n = Math.abs(a.scrollLeft - b.scrollLeft) > 1 || Math.abs(a.scrollTop - b.scrollTop) > 1 ? 1 : 0;
+      if (a.classList.contains("lg")) return n;
+      for (let i = 0; i < a.children.length; i++) n += scrollMismatches(a.children[i]!, b.children[i]);
+      return n;
+    };
     for (const g of document.querySelectorAll<HTMLElement>(".lg[data-lg-mode='mirror']")) {
       const clone = g.querySelector<HTMLElement>(":scope > .lg-mirror .lg-clone");
       if (!clone || g.offsetWidth === 0 || g.closest(".lg-clone")) continue;
@@ -59,6 +72,7 @@ const copies = (page: Page) =>
         off: Math.max(Math.abs(c.left - s.left), Math.abs(c.top - s.top)),
         media: clone.querySelectorAll("video, audio, iframe, object, embed").length,
         named: clone.querySelectorAll("[name], [id]").length,
+        scroll: [...scene.children].reduce((n, child, i) => n + scrollMismatches(child, clone.children[i]), 0),
       });
     }
     return out;
@@ -71,7 +85,10 @@ for (const name of wanted) {
     continue;
   }
   const mirror = name !== "chrome";
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // Bubble glass is the default; saying so keeps the run independent of it.
+  await context.addInitScript(() => localStorage.setItem("krida.glass", "bubble"));
+  const page = await context.newPage();
   watch(page, name);
   await signIn(page, base, profile);
   await page.getByRole("navigation").first().waitFor();
@@ -89,6 +106,9 @@ for (const name of wanted) {
   await page.waitForTimeout(600);
   s = await glassState(page);
   check(`${name}: glass stays glass when React rewrites its classes`, s.notGlass.length === 0, s.notGlass.join(", "));
+  // Scrolling the row sideways: the copies must scroll with it, or the glass bends posters that aren't there.
+  await row.getByRole("button", { name: "Scroll forward" }).click();
+  await page.waitForTimeout(900);
 
   if (mirror) {
     // Scrolling moves the page under the dock; give the copies a frame to follow.
@@ -98,7 +118,39 @@ for (const name of wanted) {
     check(`${name}: glass on Home holds copies of the page`, c.length > 0, `${c.length} copies`);
     check(`${name}: every copy lines up with the page within 1px`, c.every((x) => x.off <= 1), JSON.stringify(c.map((x) => +x.off.toFixed(2))));
     check(`${name}: no copy holds video, audio, iframes, ids or form names`, c.every((x) => x.media === 0 && x.named === 0), JSON.stringify(c));
+    check(`${name}: a row scrolled sideways is scrolled the same in every copy`, c.every((x) => x.scroll === 0), JSON.stringify(c.map((x) => x.scroll)));
+    // The dock's search widens and slides the dock aside without resizing it: its copy must follow.
+    await page.keyboard.press("/");
+    await page.waitForTimeout(900);
+    const moved = await copies(page);
+    check(`${name}: with the dock's search open, every copy still lines up within 1px`, moved.length > 0 && moved.every((x) => x.off <= 1), JSON.stringify(moved.map((x) => +x.off.toFixed(2))));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
   }
+
+  // Menus and sheets are bubble glass too.
+  await page.getByRole("button", { name: /profile menu/ }).click();
+  await page.waitForTimeout(600);
+  const panel = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".glass-thick")].filter((el) => el.offsetWidth && !el.closest(".lg-clone")).map((el) => el.dataset.lgMode ?? "none"));
+  check(`${name}: an open menu is bubble glass`, panel.length > 0 && panel.every((m) => m !== "none"), panel.join(","));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  // Settings → Bubble glass off brings back classic glass, which only Chrome bends; on brings bubble glass back.
+  await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
+  await page.waitForTimeout(1500);
+  const classic = await page.evaluate(() => ({
+    engineGlass: document.querySelectorAll(".lg, .lg-spec, .lg-mirror").length,
+    inline: [...document.querySelectorAll<HTMLElement>(".refract, .glass-thick")].filter((el) => el.style.backdropFilter).length,
+    lensed: document.querySelectorAll("[data-lensed]").length,
+  }));
+  check(`${name}: Bubble glass off leaves no engine glass behind`, classic.engineGlass === 0 && classic.inline === 0, JSON.stringify(classic));
+  check(`${name}: and classic glass ${mirror ? "stays frosted" : "bends again, its old way"}`, mirror ? classic.lensed === 0 : classic.lensed > 0, JSON.stringify(classic));
+  await page.evaluate(() => (document.documentElement.dataset.glass = "bubble"));
+  await page.waitForTimeout(800);
+  s = await glassState(page);
+  const lensedAfter = await page.evaluate(() => document.querySelectorAll("[data-lensed]").length);
+  check(`${name}: Bubble glass on brings it back`, s.notGlass.length === 0 && lensedAfter === 0, JSON.stringify({ ...s, lensedAfter }));
 
   await page.evaluate(() => (document.documentElement.dataset.surfaces = "solid"));
   await page.waitForTimeout(300);
@@ -117,6 +169,7 @@ for (const name of wanted) {
   await page.waitForTimeout(300);
   s = await glassState(page);
   check(`${name}: closing it resumes them, leaving no stray filter`, s.suspended === 0 && s.strayFilters === 0, JSON.stringify(s));
+  check(`${name}: glass nobody can see holds no copy of the page`, s.hiddenCopies === 0, JSON.stringify(s));
 
   // Over the player's video: Chrome bends it; Firefox and WebKit can't copy a video, so they frost.
   await page.goto(`${base}/title/movie/${film.id}`, { waitUntil: "domcontentloaded" });

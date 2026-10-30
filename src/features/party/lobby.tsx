@@ -90,7 +90,7 @@ function NowRow({ room, media }: { room: RoomData; media: Media }) {
       <span
         aria-hidden
         title="Back to the player"
-        className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent group-hover:bg-accent-hover"
+        className="grid size-10 shrink-0 place-items-center rounded-full fill-primary bg-accent text-[18px] text-on-accent group-hover:bg-accent-hover"
       >
         <PlayIcon weight="fill" />
       </span>
@@ -200,7 +200,7 @@ function SuggestionRow({ room, item, index, here }: { room: RoomData; item: Sugg
           size="sm"
           className={cx(
             "size-9 shrink-0 text-[16px] pointer-coarse:size-11",
-            alone && !someoneElseStarting ? "bg-accent text-on-accent hover:bg-accent-hover!" : "bg-white/10 hover:bg-white/15!",
+            alone && !someoneElseStarting ? "fill-primary bg-accent text-on-accent hover:bg-accent-hover!" : "fill-raised bg-white/10 hover:bg-white/15!",
           )}
           onClick={() => void play({ token, roomId: room._id, suggestionId: item.id })}
         >

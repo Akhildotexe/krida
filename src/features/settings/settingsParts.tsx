@@ -79,7 +79,7 @@ export function Field({
 
 // The same field as the Library's and Search's: 44px, a faint fill and a hairline edge that lights on focus.
 export const inputClass =
-  "h-11 w-full rounded-full bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint ring-1 ring-line ring-inset hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent";
+  "h-11 w-full rounded-full fill-quiet bg-white/6 px-4 text-subhead text-fg placeholder:text-fg-faint ring-1 ring-line ring-inset hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent";
 
 export function Select({
   id,

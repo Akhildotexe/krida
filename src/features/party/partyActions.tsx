@@ -94,7 +94,7 @@ export function CardSuggest({ item }: { item: { id: string; type: MediaType } })
       disabled={busy}
       // On a card: the scrim once it's on the table, the white pill while it's the thing to do. No blur per card.
       tone={suggested ? "scrim" : "plain"}
-      className={cx("min-h-11 min-w-11", !suggested && "bg-accent text-on-accent hover:bg-accent-hover!")}
+      className={cx("min-h-11 min-w-11", !suggested && "fill-primary bg-accent text-on-accent hover:bg-accent-hover!")}
       onClick={
         suggested
           ? undefined

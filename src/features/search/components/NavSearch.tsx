@@ -187,7 +187,7 @@ export function NavSearch({
       aria-selected={i === active}
       onClick={() => choose(options[i])}
       onMouseMove={() => i !== active && setActive(i)}
-      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "bg-white/8", className)}
+      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "fill-raised bg-white/8", className)}
     >
       {children}
     </div>
@@ -374,7 +374,7 @@ export function NavSearch({
                           e.stopPropagation();
                           void resume(o.id, o.type);
                         }}
-                        className="press relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-accent pr-3 pl-2.5 text-caption font-semibold text-on-accent hover:bg-accent-hover"
+                        className="press relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full fill-primary bg-accent pr-3 pl-2.5 text-caption font-semibold text-on-accent hover:bg-accent-hover"
                       >
                         <span className={cx("inline-flex items-center gap-1.5", starting === o.id && "invisible")}>
                           <PlayIcon weight="fill" aria-hidden /> Continue

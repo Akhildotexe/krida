@@ -21,7 +21,7 @@ import { useUpdateProfile } from "../../data/profile";
 import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
-import { useSolidSurfaces } from "../../ui/surfaces";
+import { useBubbleGlass, useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
@@ -173,6 +173,7 @@ function DisplaySection() {
   const { token, me } = useAuthed();
   const update = useUpdateProfile();
   const [solid, setSolid] = useSolidSurfaces();
+  const [bubble, setBubble] = useBubbleGlass();
   const fullscreen = useFullscreen();
   const openFullscreen = useOpenFullscreen();
   return (
@@ -185,6 +186,12 @@ function DisplaySection() {
         onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
       />
       {/* Kept on this device, not the profile: it's about the screen and the machine. */}
+      <Switch
+        label="Bubble glass"
+        hint="Glass bends what's behind it at the edges, like a soap bubble. Off goes back to Krida's earlier glass. Just on this device."
+        checked={bubble}
+        onChange={setBubble}
+      />
       <Switch
         label="Solid surfaces"
         hint="Glass becomes solid, for easier reading and a lighter load on older machines. Just on this device."
@@ -361,7 +368,7 @@ export function SettingsPage() {
                 aria-current={s === open ? "page" : undefined}
                 className={cx(
                   "flex h-10 items-center gap-3 rounded-[12px] px-3 text-body font-medium",
-                  s === open ? "bg-white/8 text-fg" : "text-fg-muted hover:bg-white/5 hover:text-fg",
+                  s === open ? "fill-raised bg-white/8 text-fg" : "fill-hover text-fg-muted hover:bg-white/5 hover:text-fg",
                 )}
               >
                 <span className="text-[18px]">{s.icon}</span>

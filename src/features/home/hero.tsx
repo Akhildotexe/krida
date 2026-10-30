@@ -296,7 +296,7 @@ export function WelcomeHero() {
             navigate(`/search?q=${encodeURIComponent(query.trim())}`);
           }}
           // The same field as Search's own; the page behind is flat, so no glass.
-          className="flex h-14 max-w-xl items-center gap-3 rounded-full bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset focus-within:bg-white/8 focus-within:ring-white/25"
+          className="flex h-14 max-w-xl items-center gap-3 rounded-full fill-quiet bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset focus-within:bg-white/8 focus-within:ring-white/25"
         >
           <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
           <input

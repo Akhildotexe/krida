@@ -465,7 +465,7 @@ export function AudioMenu({
         }}
         className={cx(
           "relative -mx-2 flex h-8 max-w-[calc(100%+16px)] items-center gap-1 rounded-full px-2 text-caption font-medium whitespace-nowrap after:absolute after:-inset-y-1.5 after:inset-x-0",
-          active ? "bg-white/10 text-fg hover:bg-white/15" : "text-fg-faint hover:bg-white/6 hover:text-fg",
+          active ? "fill-raised bg-white/10 text-fg hover:bg-white/15" : "fill-hover text-fg-faint hover:bg-white/6 hover:text-fg",
         )}
       >
         <span className="truncate">{active ? `${value} audio` : "Audio"}</span>

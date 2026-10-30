@@ -274,7 +274,7 @@ export function PartyNavButton() {
         // The tab bar's lens sits here while the panel is open. The dock's stays on the page: the open panel
         // beside it says where it came from, and a second lit pill would read as a second place you're on.
         data-lens="party"
-        className={cx(base, "text-fg", panelOpen ? "bg-white/10" : "hover:bg-white/8")}
+        className={cx(base, "text-fg", panelOpen ? "fill-raised bg-white/10" : "fill-hover hover:bg-white/8")}
         aria-expanded={panelOpen}
         aria-controls="party-panel"
         aria-label={label}

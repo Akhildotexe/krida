@@ -24,7 +24,7 @@ export function SearchField({ value, onChange }: { value: string; onChange: (v: 
       <input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); onChange(""); } }}
         aria-label="Search your Library" placeholder="Search titles" autoComplete="off" spellCheck={false} enterKeyHint="search"
-        className={cx(toolbar, "w-full bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent md:text-body [&::-webkit-search-cancel-button]:hidden")} />
+        className={cx(toolbar, "w-full fill-quiet bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent md:text-body [&::-webkit-search-cancel-button]:hidden")} />
       {value && <button aria-label="Clear search" onClick={() => { onChange(""); ref.current?.focus(); }}
         className="absolute top-1/2 right-1 grid size-9 -translate-y-1/2 place-items-center rounded-full text-fg-muted hover:bg-white/10 hover:text-fg">
         <XIcon className="text-[16px]" />
@@ -42,7 +42,7 @@ export function SortSelect({ value, options, onChange, recent }: SortChoice) {
     <label className="relative shrink-0 max-md:hidden">
       <span className="sr-only">Sort by</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Sort)}
-        className={cx(toolbar, "cursor-pointer appearance-none bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>
+        className={cx(toolbar, "cursor-pointer appearance-none fill-quiet bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>
         {options.map((o) => <option key={o} value={o} className="bg-overlay text-fg">{sortLabel(o, recent)}</option>)}
       </select>
       <CaretDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[14px] text-fg-faint" />
@@ -51,7 +51,7 @@ export function SortSelect({ value, options, onChange, recent }: SortChoice) {
 }
 
 const pill = (on: boolean) => cx("press relative inline-flex h-10 cursor-pointer items-center rounded-full px-3.5 text-body font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-  on ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg");
+  on ? "lens text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg");
 const hiddenInput = "absolute inset-0 cursor-pointer opacity-0";
 
 /** One group of choices in the filter sheet. Radios give each group arrow keys for free. */
@@ -139,7 +139,7 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
         onPointerEnter={onIntent} onFocus={onIntent}
         aria-label={active ? `Filters, ${active} on` : "Filters"}
         className={cx(toolbar, "press relative inline-flex shrink-0 items-center gap-2 px-3.5 text-body font-medium md:pr-4",
-          active ? "bg-white/12 text-fg hover:bg-white/15" : "bg-white/6 text-fg-muted hover:bg-white/8 hover:text-fg")}>
+          active ? "fill-raised bg-white/12 text-fg hover:bg-white/15" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/8 hover:text-fg")}>
         <FunnelSimpleIcon aria-hidden className="text-[18px]" />
         <span className="max-md:sr-only">Filter</span>
         {active > 0 && <span aria-hidden className="grid size-5 place-items-center rounded-full bg-accent text-caption font-semibold text-on-accent tabular-nums max-md:absolute max-md:-top-0.5 max-md:-right-0.5">{active}</span>}

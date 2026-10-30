@@ -146,7 +146,7 @@ function BackButton() {
     <IconButton
       label="Back"
       tone="glass"
-      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.38)]"
+      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.5)]"
       onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
       <ArrowLeftIcon />
     </IconButton>
@@ -257,7 +257,7 @@ export function NavDock() {
       className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
       {/* A little darker than buttons on artwork, so its icons read over the brightest poster in a row. */}
-      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.38)]">
+      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -267,7 +267,7 @@ export function NavDock() {
         <PartyNavButton />
         <ProfileMenu />
       </div>
-      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.38)]">
+      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         <NavSearch anchor={search} />
       </div>
     </nav>
@@ -289,7 +289,7 @@ function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[nu
         onPress(id);
       }}
       className={({ isActive }) =>
-        cx("dock-item press relative grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg")
+        cx("dock-item press relative grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg")
       }
     >
       {({ isActive }) => (
@@ -419,7 +419,7 @@ function ProfileMenu() {
         aria-expanded={open}
         aria-label={`${me.name}${me.prefs.private ? ", private mode on" : ""}, profile menu`}
         onClick={() => setOpen(!open)}
-        className={cx("dock-item press relative grid size-13 place-items-center rounded-full", open ? "bg-white/10" : "hover:bg-white/8")}
+        className={cx("dock-item press relative grid size-13 place-items-center rounded-full", open ? "fill-raised bg-white/10" : "fill-hover hover:bg-white/8")}
       >
         <YouAvatar size={30} />
         {!open && <DockTip>{me.prefs.private ? `${me.name} · Private` : me.name}</DockTip>}
@@ -534,7 +534,7 @@ function MenuItem({
       )}
       {hint && <span className="ml-auto text-caption text-fg-faint tabular-nums">{hint}</span>}
       {checked !== undefined && (
-        <span aria-hidden className={cx("relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
+        <span aria-hidden className={cx("switch-track relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
           <span
             className={cx(
               "absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
@@ -613,7 +613,7 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       <ul
         ref={ref}
         className={cx(
-          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.38)]",
+          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]",
           rail ? "w-16 touch-none grid-rows-5 gap-1" : "h-16 touch-pan-y grid-cols-5",
         )}
       >

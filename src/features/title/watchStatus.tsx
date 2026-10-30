@@ -17,7 +17,7 @@ export type StatusItem = { id: string; type: "movie" | "series"; name: string; p
  */
 export const toolbarItem =
   "press relative inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-body font-medium " +
-  "whitespace-nowrap text-fg select-none hover:bg-white/10 disabled:opacity-40 after:absolute after:inset-x-0 after:-inset-y-1";
+  "fill-hover whitespace-nowrap text-fg select-none hover:bg-white/10 disabled:opacity-40 after:absolute after:inset-x-0 after:-inset-y-1";
 const icons = { plantowatch: BookmarkSimpleIcon, watching: PlayCircleIcon, completed: CheckCircleIcon,
   rewatching: ArrowClockwiseIcon, hold: PauseCircleIcon, dropped: XCircleIcon };
 

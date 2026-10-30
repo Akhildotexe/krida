@@ -37,11 +37,14 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
   Panels float with a margin and rounded corners (sheets, the Party panel), with artwork running on beneath them.
   Over video the glass is clearer and the controls are two small capsules, never a bar across the picture.
-- Small glass controls are bubbles (`refract`): the picture bends at their rim and stays straight in the middle, with
-  a faint rainbow film on the rim and two glints, in every browser. Safari and Firefox bend a copy of what's behind
-  (`data-glass-scene`: the page, or the artwork for buttons on it) and frost over video. Panels you read stay frosted,
-  with a bubble's faint film on their edge. Search's field is a bubble that floats at the top as results pass under it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a
-  row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
+- Glass is bubble glass (Settings → Bubble glass, on by default; off brings back the earlier glass exactly). Floating
+  controls (`refract`) bend the picture at their rim and stay straight in the middle, with a faint rainbow film and two
+  glints, in every browser: Safari and Firefox bend a copy of what's behind (`data-glass-scene`: the page, or the
+  artwork for buttons on it) and frost over video. Panels you read stay heavily frosted, with the same rim. Every other
+  surface is a bubble too, by its role class (`fill-primary` for the one white action, `fill-raised`, `fill-quiet`,
+  `fill-hover`, `fill-scrim`, `keycap`, `switch-track`): milky in the middle, a light inner edge and a dark hairline.
+  Use those classes for new surfaces rather than a raw fill. Search's field floats at the top as results pass under
+  it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
   Settings → Solid surfaces turns all glass into the plain overlay surface.
 - Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use
   a scrim), hidden glass isn't drawn (`hidden`/`invisible`, never just `opacity-0`), fades go on the glass itself

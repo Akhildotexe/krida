@@ -29,7 +29,7 @@ export function TemporaryProfile({ roomId }: { roomId: Id<"rooms"> }) {
             <p className="break-words text-body text-fg-muted">Send this link to {name.trim()} to join the party.</p>
             <label htmlFor="temporary-link" className="text-body font-medium">Join link</label>
             <input id="temporary-link" readOnly value={link} onFocus={(e) => e.target.select()}
-              className="h-12 w-full rounded-control bg-white/8 px-4 text-body" />
+              className="h-12 w-full rounded-control fill-quiet bg-white/8 px-4 text-body" />
             <Button className="min-h-11" onClick={() => void navigator.clipboard.writeText(link).then(() => {
               setCopied(true); setError(null);
             }).catch(() => setError("Couldn't copy. Select the link and copy it manually."))}>
@@ -49,7 +49,7 @@ export function TemporaryProfile({ roomId }: { roomId: Id<"rooms"> }) {
             <label htmlFor="temporary-name" className="text-body font-medium">Profile name</label>
             <input id="temporary-name" autoComplete="off" maxLength={24} required value={name}
               onChange={(e) => setName(e.target.value)} aria-describedby="temporary-error"
-              className="h-12 w-full rounded-control bg-white/8 px-4 text-body" />
+              className="h-12 w-full rounded-control fill-quiet bg-white/8 px-4 text-body" />
             <Button type="submit" loading={busy} disabled={busy || !name.trim()} className="min-h-11">Create join link</Button>
           </form>
         )}

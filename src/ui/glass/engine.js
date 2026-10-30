@@ -196,7 +196,7 @@ function bake(w, h, r, o, axis = [1, 1], pad = 0, res = 1) {
   const H = Math.max(1, Math.round(h));
   const bezel = Math.max(1, Math.min(o.bezel, W / 2, H / 2));
   const R = Math.min(Math.max(r, bezel), W / 2, H / 2);
-  const key = [W, H, R, bezel, o.thickness, o.ior, o.curve, o.zoom, o.spec, o.light, o.refraction, o.iridescence, o.rimGlow, o.outline, o.glints, dpr, axis[0].toFixed(2), axis[1].toFixed(2), pad, res].join();
+  const key = [W, H, R, bezel, o.thickness, o.ior, o.curve, o.zoom, o.maxShift, o.spec, o.light, o.refraction, o.iridescence, o.rimGlow, o.outline, o.glints, dpr, axis[0].toFixed(2), axis[1].toFixed(2), pad, res].join();
   const hit = mapCache.get(key);
   if (hit) {
     mapCache.delete(key);
@@ -239,6 +239,17 @@ function bake(w, h, r, o, axis = [1, 1], pad = 0, res = 1) {
   // Express offsets in filter-scale units per axis, so one map decodes to the right pixels.
   let maxPx = 0;
   for (let k = 0; k < MW * MH; k++) maxPx = Math.max(maxPx, Math.abs(dx[k]), Math.abs(dy[k]));
+  // No glass may shift pixels more than a sixth of its short side. Beyond that the rim samples
+  // content from across the element and paints a torn second copy of it.
+  const limit = Math.max(2, Math.min(W, H) * (o.maxShift ?? 0.16));
+  if (maxPx > limit) {
+    const k = limit / maxPx;
+    for (let i = 0; i < MW * MH; i++) {
+      dx[i] *= k;
+      dy[i] *= k;
+    }
+    maxPx = limit;
+  }
   let max = 0;
   for (let k = 0; k < MW * MH; k++) {
     dx[k] /= axis[0];
@@ -516,6 +527,19 @@ class Scene {
     });
   }
 
+  /** Something inside the scene scrolled (a row sideways): scroll the same element in every copy. */
+  scrolled(target) {
+    if (this.isOwnNoise(target)) return;
+    const path = this.pathTo(target);
+    if (!path) return;
+    for (const g of this.users) {
+      const node = g.clone && nodeAt(g.clone, path);
+      if (node?.nodeName !== target.nodeName) continue;
+      node.scrollLeft = target.scrollLeft;
+      node.scrollTop = target.scrollTop;
+    }
+  }
+
   /** Child-index path from the scene root to node, or null if it's no longer in the scene. */
   pathTo(node) {
     const path = [];
@@ -587,6 +611,30 @@ function cleanClone(node) {
   return node;
 }
 
+/** The node at a child-index path from root, or null. */
+function nodeAt(root, path) {
+  let node = root;
+  for (const i of path) {
+    node = node?.childNodes[i];
+    if (!node) return null;
+  }
+  return node;
+}
+
+/**
+ * Scroll offsets don't clone: a row scrolled sideways would show its first posters in every copy. Copy them across,
+ * stopping at glass, which copies hide.
+ */
+function copyScroll(src, dst) {
+  if (src.nodeType !== 1 || dst?.nodeName !== src.nodeName) return;
+  if (src.scrollLeft || src.scrollTop) {
+    dst.scrollLeft = src.scrollLeft;
+    dst.scrollTop = src.scrollTop;
+  }
+  if (src.classList.contains('lg')) return;
+  for (let i = 0; i < src.children.length; i++) copyScroll(src.children[i], dst.children[i]);
+}
+
 function syncAnimations(src, dst) {
   const mine = (a) => !a.effect?.target?.closest?.('.lg-mirror');
   const a = src.getAnimations({ subtree: true }).filter(mine);
@@ -633,6 +681,7 @@ const sizeObserver = new ResizeObserver((entries) => {
     const g = fxOwners.get(e.target);
     if (g) g.sync();
   }
+  syncVisible();
 });
 const fxOwners = new WeakMap();
 function box(el) {
@@ -641,6 +690,8 @@ function box(el) {
 
 const resizeObserver = new ResizeObserver((entries) => {
   for (const e of entries) instances.get(e.target)?.resized();
+  // Something that changes size moves what's beside it (the dock slides aside as the search next to it widens).
+  syncVisible();
 });
 
 // A control that changes shape (the dock folding) gets a new map once it holds still this long.
@@ -671,7 +722,22 @@ function syncVisible() {
   });
 }
 
-addEventListener('scroll', syncVisible, { capture: true, passive: true });
+addEventListener(
+  'scroll',
+  (e) => {
+    const t = e.target;
+    if (t instanceof Element) for (const s of scenes.values()) if (t !== s.el && s.el.contains(t)) s.scrolled(t);
+    syncVisible();
+  },
+  { capture: true, passive: true },
+);
+// Glass moved by a transition or an animation, and anything else that moves it without a scroll or a resize, catches
+// up when the motion ends, or at the latest within half a second. Each check is two measurements per visible glass.
+addEventListener('transitionend', syncVisible, { capture: true, passive: true });
+addEventListener('animationend', syncVisible, { capture: true, passive: true });
+setInterval(() => {
+  if (scenes.size && document.visibilityState === 'visible') syncVisible();
+}, 500);
 addEventListener('resize', syncVisible, { passive: true });
 
 function readOptions(el) {
@@ -720,7 +786,8 @@ export class Glass {
 
   /** Decide how this element refracts: backdrop, a mirrored scene, or plain frost. */
   applyMode() {
-    const wanted = config.engine === 'off' ? 'off' : this.o.mode === 'auto' ? config.engine : this.o.mode;
+    // Rim glass draws only the rim and glints, bending nothing: it doesn't care which engine runs.
+    const wanted = this.o.mode === 'rim' ? 'rim' : config.engine === 'off' ? 'off' : this.o.mode === 'auto' ? config.engine : this.o.mode;
     let mode = wanted;
     let sceneEl = null;
     if (mode === 'mirror') {
@@ -789,10 +856,13 @@ export class Glass {
   resized() {
     clearTimeout(this.settleSize);
     if (!this.size) return this.update();
-    if (this.mode === 'backdrop' && !this.suspended) {
-      this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = `blur(${Math.max(this.o.blur, 8)}px) saturate(${this.o.saturate})`;
-    }
+    if (this.mode === 'backdrop' && !this.suspended) this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
     this.settleSize = setTimeout(() => this.update(true), SETTLE_MS);
+  }
+
+  /** Plain frost: where nothing can be bent, and while a resized control waits for its new map. */
+  frost() {
+    return `blur(${Math.max(this.o.blur, 8)}px) saturate(${this.o.saturate})`;
   }
 
   /**
@@ -827,11 +897,18 @@ export class Glass {
       return;
     }
 
+    if (this.mode === 'rim') {
+      releaseFilter(this.filter);
+      this.filter = null;
+      this.maps = bake(w, h, r, { ...o, thickness: 0.0001, zoom: 0 });
+      this.specEl.style.backgroundImage = this.maps.spec ? `url(${this.maps.spec})` : 'none';
+      return;
+    }
+
     if (this.mode === 'frost') {
       releaseFilter(this.filter);
       this.filter = null;
-      const blur = Math.max(o.blur, 8);
-      this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = `blur(${blur}px) saturate(${o.saturate})`;
+      if (!this.suspended) this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
       this.maps = bake(w, h, r, { ...o, thickness: 0.0001, zoom: 0 });
       this.specEl.style.backgroundImage = this.maps.spec ? `url(${this.maps.spec})` : 'none';
       return;
@@ -916,7 +993,7 @@ export class Glass {
     if (this.suspended) return;
     this.suspended = true;
     this.el.dataset.lgSuspended = '';
-    if (this.mode === 'backdrop') this.el.style.backdropFilter = 'none';
+    if (this.mode === 'backdrop' || this.mode === 'frost') this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = 'none';
   }
 
   resume() {
@@ -925,9 +1002,11 @@ export class Glass {
     delete this.el.dataset.lgSuspended;
     // Glass with no size yet has no filter: clear the suspension so the stylesheet's blur shows until it gets one.
     if (this.mode === 'backdrop') this.el.style.backdropFilter = this.filter ? `url(#${this.filter.id})` : '';
+    if (this.mode === 'frost') this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = this.frost();
     if (this.mode === 'mirror') {
-      if (this.stale) this.reclone();
-      else this.sync();
+      // Hidden glass copies its scene once it's seen, as it does when it's first made.
+      if (!this.stale) this.sync();
+      else if (visible.has(this)) this.reclone();
     }
   }
 
@@ -940,12 +1019,8 @@ export class Glass {
     for (const r of records) {
       const path = scene.pathTo(r.target);
       if (!path) return false;
-      let node = root;
-      for (const i of path) {
-        node = node?.childNodes[i];
-        if (!node) return false;
-      }
-      if (node.nodeName !== r.target.nodeName) return false;
+      const node = nodeAt(root, path);
+      if (node?.nodeName !== r.target.nodeName) return false;
       if (r.type === 'characterData') node.data = r.target.data;
       else if (r.type === 'attributes') {
         // The clone root carries our positioning styles; ids and form names are stripped from clones.
@@ -956,7 +1031,9 @@ export class Glass {
         else node.setAttribute(r.attributeName, v);
       } else {
         if (node === root) return false;
-        node.replaceWith(cleanClone(r.target.cloneNode(true)));
+        const fresh = cleanClone(r.target.cloneNode(true));
+        node.replaceWith(fresh);
+        copyScroll(r.target, fresh);
         structural = true;
       }
     }
@@ -1000,6 +1077,7 @@ export class Glass {
       } catch {}
     });
     this.fx.replaceChildren(clone);
+    for (let i = 0; i < src.children.length; i++) copyScroll(src.children[i], clone.children[i]);
     this.clone = clone;
     this.lastTransform = '';
     syncAnimations(src, clone);
@@ -1044,6 +1122,8 @@ export class Glass {
   }
 
   destroy() {
+    clearTimeout(this.settleSize);
+    clearTimeout(this.settle);
     resizeObserver.unobserve(this.el);
     viewObserver.unobserve(this.el);
     releaseFilter(this.filter);

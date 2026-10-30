@@ -200,7 +200,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             maxLength={500}
             autoComplete="off"
             enterKeyHint="send"
-            className="h-11 min-w-0 flex-1 rounded-full bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid"
+            className="h-11 min-w-0 flex-1 rounded-full fill-quiet bg-white/8 px-4 text-subhead text-fg outline-none placeholder:text-fg-faint focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid"
           />
           {/* Lit only once there's something to send. */}
           <IconButton
@@ -208,7 +208,7 @@ export function ChatBody({ room }: { room: RoomData }) {
             label="Send"
             className={cx(
               "size-11",
-              text.trim() ? "bg-accent text-on-accent hover:bg-accent-hover" : "bg-white/8 text-fg-faint hover:bg-white/10",
+              text.trim() ? "fill-primary bg-accent text-on-accent hover:bg-accent-hover" : "fill-quiet bg-white/8 text-fg-faint hover:bg-white/10",
             )}
           >
             <PaperPlaneRightIcon weight="fill" />

@@ -66,7 +66,7 @@ export function Chip({
       className={cx(
         "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:h-9",
         // Lit like the selection everywhere else; white fill is kept for Play.
-        on ? "lens text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+        on ? "lens text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
         className,
       )}
     >
@@ -355,7 +355,7 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
         }}
         className={cx(
           "press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-3.5 text-body font-medium md:h-9",
-          open ? "bg-white/12 text-fg" : "bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+          open ? "fill-raised bg-white/12 text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
         )}
       >
         {value ?? label}

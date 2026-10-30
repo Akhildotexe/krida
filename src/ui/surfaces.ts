@@ -1,42 +1,53 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Solid surfaces: glass becomes the plain overlay colour, for anyone who finds it hard to read or wants the GPU
- * back. Browsers only offer prefers-reduced-transparency in Chromium, so Krida has its own switch. It's kept per
- * device, because it's about the screen and the machine, not the profile.
+ * How glass looks, kept per device, because it's about the screen and the machine, not the profile:
+ * - Solid surfaces: glass becomes the plain overlay colour, for anyone who finds it hard to read or wants the GPU
+ *   back. Browsers only offer prefers-reduced-transparency in Chromium, so Krida has its own switch.
+ * - Bubble glass: on by default; off brings back Krida's glass from before it (`data-glass="classic"`, refraction.ts).
  */
-const KEY = "krida.surfaces";
 const listeners = new Set<() => void>();
 
-const read = () => {
-  try {
-    return localStorage.getItem(KEY) === "solid";
-  } catch {
-    return false;
-  }
-};
-
-/** Applies the saved choice to the page. Call once at startup. */
-export function applySurfaces() {
-  document.documentElement.dataset.surfaces = read() ? "solid" : "glass";
-}
-
-export function useSolidSurfaces() {
-  const solid = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    read,
-  );
-  const set = (next: boolean) => {
+function devicePref(key: string, on: string, off: string, attribute: "surfaces" | "glass", fallback: boolean) {
+  const read = () => {
     try {
-      localStorage.setItem(KEY, next ? "solid" : "glass");
+      const saved = localStorage.getItem(key);
+      return saved === null ? fallback : saved === on;
     } catch {
-      // Private mode: the choice lasts for this visit.
+      return fallback;
     }
-    document.documentElement.dataset.surfaces = next ? "solid" : "glass";
-    listeners.forEach((l) => l());
   };
-  return [solid, set] as const;
+  const apply = (value: boolean) => (document.documentElement.dataset[attribute] = value ? on : off);
+  const use = () => {
+    const value = useSyncExternalStore(
+      (l) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      read,
+    );
+    const set = (next: boolean) => {
+      try {
+        localStorage.setItem(key, next ? on : off);
+      } catch {
+        // Private mode: the choice lasts for this visit.
+      }
+      apply(next);
+      listeners.forEach((l) => l());
+    };
+    return [value, set] as const;
+  };
+  return { read, apply, use };
 }
+
+const solid = devicePref("krida.surfaces", "solid", "glass", "surfaces", false);
+const bubble = devicePref("krida.glass", "bubble", "classic", "glass", true);
+
+/** Applies the saved choices to the page. Call once at startup. */
+export function applySurfaces() {
+  solid.apply(solid.read());
+  bubble.apply(bubble.read());
+}
+
+export const useSolidSurfaces = solid.use;
+export const useBubbleGlass = bubble.use;

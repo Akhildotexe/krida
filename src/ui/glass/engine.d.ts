@@ -1,6 +1,6 @@
 // Types for engine.js, the liquid-glass engine (kept as plain JavaScript so it stays a copy of the library).
 
-export type GlassMode = "backdrop" | "mirror" | "frost" | "off";
+export type GlassMode = "backdrop" | "mirror" | "frost" | "rim" | "off";
 
 export type GlassOptions = {
   /** Width of the curved rim, in px. */

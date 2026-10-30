@@ -163,7 +163,7 @@ function PasswordStep({
             // The same field as Search's and Settings': it's focused on arrival, so focus lights its fill and edge
             // rather than drawing a ring. A wrong password turns the edge red until you type again.
             className={cx(
-              "h-12 min-w-0 flex-1 rounded-full bg-white/6 px-5 text-subhead text-fg ring-1 ring-inset placeholder:text-fg-faint",
+              "h-12 min-w-0 flex-1 rounded-full fill-quiet bg-white/6 px-5 text-subhead text-fg ring-1 ring-inset placeholder:text-fg-faint",
               "outline-2 outline-transparent hover:bg-white/8 focus:bg-white/8",
               error ? "ring-danger/70" : "ring-line focus:ring-white/25",
             )}
@@ -172,7 +172,7 @@ function PasswordStep({
             type="submit"
             label="Sign in"
             size="lg"
-            className="bg-accent text-on-accent hover:bg-accent-hover"
+            className="fill-primary bg-accent text-on-accent hover:bg-accent-hover"
             aria-busy={busy || undefined}
           >
             {busy ? <Spinner /> : <ArrowRightIcon weight="bold" />}

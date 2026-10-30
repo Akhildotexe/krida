@@ -74,7 +74,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
         ref={trigger}
         label={label}
         size="sm"
-        className={cx(HEADER_ICON, open && "bg-white/10 text-fg")}
+        className={cx(HEADER_ICON, open && "fill-raised bg-white/10 text-fg")}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}

@@ -497,7 +497,7 @@ function PreviewPlay({ name, onPlay, media }: { name: string; onPlay: () => Prom
         await onPlay();
         setBusy(false);
       }}
-      className="press grid size-11 shrink-0 place-items-center rounded-full bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
+      className="press grid size-11 shrink-0 place-items-center rounded-full fill-primary bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
     >
       {busy ? <Spinner /> : <PlayIcon weight="fill" />}
     </button>

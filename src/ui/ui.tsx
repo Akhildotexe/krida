@@ -12,10 +12,10 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay" | "glass
 type Size = "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-on-accent hover:bg-accent-hover",
-  secondary: "bg-white/10 text-fg hover:bg-white/15",
-  ghost: "text-fg-muted hover:bg-white/8 hover:text-fg",
-  danger: "bg-danger/15 text-danger hover:bg-danger/25",
+  primary: "fill-primary bg-accent text-on-accent hover:bg-accent-hover",
+  secondary: "fill-raised bg-white/10 text-fg hover:bg-white/15",
+  ghost: "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg",
+  danger: "fill-danger bg-danger/15 text-danger hover:bg-danger/25",
   // Sits on top of video: glass a shade darker than the controls, readable on bright and dark frames alike.
   overlay: "glass refract text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
   // On artwork, beside glass IconButtons: liquid glass with a label.
@@ -117,10 +117,10 @@ export const IconButton = forwardRef<
         size === "sm" && "size-8 text-[16px]",
         size === "md" && "size-10 text-[20px]",
         size === "lg" && "size-12 text-[24px]",
-        tone === "plain" && "hover:bg-white/10",
+        tone === "plain" && "fill-hover hover:bg-white/10",
         tone === "glass" && "glass refract glass-hover",
         // On every card in a row: dark and edged like glass, without a blur per card.
-        tone === "scrim" && "bg-black/60 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)] hover:bg-black/75",
+        tone === "scrim" && "fill-scrim bg-black/60 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)] hover:bg-black/75",
         className,
       )}
       {...rest}
@@ -248,7 +248,7 @@ export function Segmented<T extends string>({
             }}
             className={cx(
               "press relative h-11 shrink-0 rounded-full px-4 text-body font-medium",
-              active ? "text-fg" : "text-fg-muted hover:bg-white/8 hover:text-fg",
+              active ? "text-fg" : "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg",
             )}
           >
             {o.label}
@@ -264,7 +264,7 @@ export function Segmented<T extends string>({
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-grid h-5 min-w-5 place-items-center rounded-[5px] bg-white/10 px-1 font-sans text-caption text-fg-muted">
+    <kbd className="keycap inline-grid h-5 min-w-5 place-items-center rounded-[5px] bg-white/10 px-1 font-sans text-caption text-fg-muted">
       {children}
     </kbd>
   );
@@ -285,7 +285,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       <span
         aria-hidden
         className={cx(
-          "h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+          "switch-track h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
           checked ? "bg-accent" : "bg-white/15",
         )}
       />

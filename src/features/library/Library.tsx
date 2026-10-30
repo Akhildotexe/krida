@@ -272,7 +272,7 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 const rowClass = (active: boolean, page: boolean) => cx(
   "group/row flex min-h-11 items-center gap-3 font-medium",
   page ? "min-h-16 border-t border-line px-4 py-2 text-subhead first:border-t-0 hover:bg-white/4"
-    : cx("rounded-control px-3 text-body", active ? "bg-white/8 text-fg" : "text-fg-muted hover:bg-white/5 hover:text-fg"),
+    : cx("rounded-control px-3 text-body", active ? "fill-raised bg-white/8 text-fg" : "fill-hover text-fg-muted hover:bg-white/5 hover:text-fg"),
 );
 
 /** Every row starts on the same edge: an icon in the column, a poster stack (or an icon in its place) on the phone page. */
