@@ -9,11 +9,14 @@ import { getFunctionName, type FunctionArgs, type FunctionReference, type Functi
  * results only in memory, and its cache provider only for a few minutes after a page unmounts.
  *
  * Results are kept per session (the key hashes the arguments, token included, so it never stores the token) and
- * per build: this module's URL carries the bundle's hash, and a new build may read a result differently.
+ * per build: this module's URL carries the bundle's hash, and a new build may read a result differently. A result
+ * whose shape rarely changes can outlive builds instead (`acrossBuilds`), so the first open after a deploy still has it.
  */
 
 const PREFIX = "krida.q.";
 const BUILD = hash(import.meta.url);
+// Kept across builds. "_" never appears in a build's hash, so these never pass for one.
+const ANY_BUILD = `${PREFIX}_.`;
 // localStorage holds about 5 MB per site; a result bigger than this isn't worth the parse on every open.
 const MAX_CHARS = 1_500_000;
 
@@ -32,7 +35,7 @@ function drop(which: (key: string) => boolean) {
   }
 }
 // Results from an older build are dropped once per load.
-drop((key) => !key.startsWith(`${PREFIX}${BUILD}.`));
+drop((key) => !key.startsWith(`${PREFIX}${BUILD}.`) && !key.startsWith(ANY_BUILD));
 
 function read(key: string): unknown {
   try {
@@ -73,9 +76,12 @@ export function useStoredQuery<Q extends FunctionReference<"query">>(query: Q, a
   return useStored(getFunctionName(query), args, live);
 }
 
-/** The same for a value built from queries in the browser: `name` and `args` say which one it is. */
-export function useStored<T>(name: string, args: unknown, live: T | undefined): T | undefined {
-  const key = `${PREFIX}${BUILD}.${hash(`${name}:${JSON.stringify(args)}`)}`;
+/**
+ * The same for a value built from queries in the browser: `name` and `args` say which one it is. With `acrossBuilds`,
+ * a new build reads what an older one kept, so `name` must change whenever the value's shape does.
+ */
+export function useStored<T>(name: string, args: unknown, live: T | undefined, { acrossBuilds = false } = {}): T | undefined {
+  const key = `${acrossBuilds ? ANY_BUILD : `${PREFIX}${BUILD}.`}${hash(`${name}:${JSON.stringify(args)}`)}`;
   const kept = useMemo(() => read(key) as T | undefined, [key]);
   useEffect(() => {
     if (live === undefined) return;

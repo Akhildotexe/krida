@@ -25,7 +25,8 @@ export function track(event: string, properties: Properties, profileId?: string)
   return send({
     event,
     distinct_id: profileId ?? "krida-backend",
-    properties: { ...properties, source: "convex", ...(profileId ? {} : { $process_person_profile: false }) },
+    // Only production sends; saying so puts these events on the dashboards and alerts, which filter on it.
+    properties: { ...properties, source: "convex", environment: "production", ...(profileId ? {} : { $process_person_profile: false }) },
   });
 }
 

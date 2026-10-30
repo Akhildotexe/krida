@@ -35,7 +35,7 @@ describe("Convex actions' PostHog events", () => {
           timestamp: expect.any(String),
           event: "play_build",
           distinct_id: "profile1",
-          properties: { videoId: "tt0111161", ms: 4210, attempts: [{ source: 0, failed: "bad link https://x.dev/f?apikey=<redacted>" }], source: "convex" },
+          properties: { videoId: "tt0111161", ms: 4210, attempts: [{ source: 0, failed: "bad link https://x.dev/f?apikey=<redacted>" }], source: "convex", environment: "production" },
         },
       },
     ]);
@@ -55,6 +55,7 @@ describe("Convex actions' PostHog events", () => {
           $exception_list: [{ type: "TypeError", value: "TorBox answered 500", stack: error.stack }],
           stack: error.stack,
           source: "convex",
+          environment: "production",
           $process_person_profile: false,
         },
       ],

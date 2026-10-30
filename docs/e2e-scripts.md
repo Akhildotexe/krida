@@ -28,6 +28,7 @@ with exit code 1. Each script's header says what it checks, what it needs and ho
 | --- | --- | --- | --- |
 | `e2e-light` | The general check: Home from `/api/rows`, the synced copy in IndexedDB, search, a title's ratings and More like this, a rating surviving a reload, Library, Settings, no old whole-library queries | QA app | `[base] [profile]` |
 | `e2e-home-rows` | Rows fill in without moving anything (desktop and phone), every card reachable, Back returns to the same spot, Play prepared only after resting on it, a title fetching its sources once | QA app (`Regress-QA-one` has 31 titles in Plan to watch), or a dev profile with 14 or more | `[base] [profile]` |
+| `e2e-home-new-build` | The first open after a deploy shows the catalog rows this browser kept while a slow `/api/rows` rebuilds, and the new answer replaces them; answers `/api/rows` itself, so no catalog keys | QA app | `[base] [profile]` |
 | `e2e-home-trailers` | Banner trailer, a poster widening in place into its trailer, the row making room and scrolling back, brushing past opening nothing, phones getting neither; records a video | QA app | `[base] [profile] [outDir]` |
 | `e2e-card-actions` | Save and rate from a poster, the Plan to watch badge, Undo, keyboard focus, touch screens never showing the buttons; cleans up after itself | QA app | `[base] [profile] [outDir]` |
 | `e2e-ratings` | Exact scores, episode and season scores kept apart, stable Settings cards, rating an untracked movie adding it to Watched, the phone sheet | QA app | `[base] [profile]` |

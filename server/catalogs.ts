@@ -197,6 +197,7 @@ function rowTitle(c: Row, all: Row[]) {
   return both ? `${c.title} · ${kind}` : c.title;
 }
 
+// Browsers keep the last answer across deploys (`useHome`'s "api.rows"): a change to its shape needs a new name there.
 export type ShownRow = { key: string; title: string; style: "poster" | "top10"; source: string; updatedAt: number; items: RecItem[] };
 
 /** TMDB's poster (and backdrop) for titles a catalog gave none, by IMDb id, else by name. Kept a month. */

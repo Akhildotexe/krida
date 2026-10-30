@@ -91,7 +91,8 @@ export function useHome(token: string): HomeData | undefined {
   const [tracked, progress, viewing] = [t?.tracked, t?.progress, t?.viewing];
   const simkl = useMemo(() => (tracked && progress && viewing ? simklRows({ tracked, progress, viewing }) : undefined), [tracked, progress, viewing]);
   const fetched = useCatalogRows();
-  const catalog = useStored("api.rows", {}, fetched ?? undefined);
+  // Kept across deploys: a deploy empties Vercel's cache too, and rebuilding the catalogs takes 5 to 15 s.
+  const catalog = useStored("api.rows", {}, fetched ?? undefined, { acrossBuilds: true });
   const rows = catalog?.rows ?? (fetched === null ? NO_ROWS : undefined);
   return useMemo(() => {
     if (!personal || !simkl || !friends || !rows) return undefined;

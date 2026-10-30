@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Every Play worked; Home lagged after deploys</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#56565b; --bg:#fbfbfa; --line:#dcdcd8; --good:#1d6b34; --warn:#8a5a00; --bad:#a3271d; --accent:#0b57d0; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --good:#7fd197; --warn:#f0c060; --bad:#ff9d8f; --accent:#8ab4f8; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2.4rem; line-height:1.15; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 1.3rem; margin: 52px 0 10px; text-wrap: balance; }
+p, li { max-width: 55ch; text-wrap: pretty; }
+.lede { color: var(--muted); margin: 0 0 28px; }
+dl.facts { display:grid; grid-template-columns: repeat(4, 1fr); gap: 20px 28px; margin: 0 0 32px; }
+dl.facts dt { color: var(--muted); font-size: 0.9rem; }
+dl.facts dd { margin: 2px 0 0; font-size: 1.6rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
+dl.facts dd small { display:block; font-size: 0.88rem; font-weight: 400; color: var(--muted); margin-top: 4px; }
+@media (max-width: 40rem) { dl.facts { grid-template-columns: 1fr 1fr; } h1 { font-size: 2rem; } }
+ol.asks { padding-left: 1.4em; margin: 8px 0 0; }
+ol.asks li { margin-bottom: 8px; }
+ol.asks li::marker { color: var(--accent); font-weight: 600; }
+.wide { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--accent); padding: 10px 0; min-height: 44px; }
+details > :not(summary) { margin-top: 6px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+@media print { :root { color-scheme: light; } h2 { break-after: avoid; } table { break-inside: avoid; } }
+</style></head><body><main>
+
+<h1>Every Play worked; Home lagged after deploys</h1>
+<p class="lede">Production, <time datetime="2026-10-28">28</time> to <time datetime="2026-10-30">30 Oct</time>, the first 48 hours of PostHog. Two people, so samples are small.</p>
+
+<dl class="facts">
+  <div><dt>Plays started</dt><dd>18 of 19<small>the other was left open 8 h, not an error</small></dd></div>
+  <div><dt>Production errors</dt><dd>1<small>MDBList didn't answer, 29 Oct</small></dd></div>
+  <div><dt>Stalls</dt><dd>5<small>in 1,062 min watched, 6 s stalled</small></dd></div>
+  <div><dt>Longest Home wait</dt><dd>15.2 s<small>launch to Home, first open after a deploy</small></dd></div>
+</dl>
+
+<p>Three things, the first two now fixed:</p>
+<ol class="asks">
+  <li>Tag Convex events with <code>environment</code>, so the dashboard and error alert see them. Fixed.</li>
+  <li>Keep Home's catalog rows across deploys, so the first open after one doesn't wait 5 to 15&nbsp;s. Fixed.</li>
+  <li>Ignore 344 refused <code>/api</code> calls on 29 Oct, unless a test of yours calls production.</li>
+</ol>
+
+<h2>Play is fast when warm</h2>
+<p>First frame takes 2.3&nbsp;s typically. The slow tail matches the 16 streams built from scratch.</p>
+<div class="wide"><table>
+  <tr><th scope="col">Where</th><th scope="col" class="num">Plays</th><th scope="col" class="num">First frame p50</th><th scope="col" class="num">p90</th></tr>
+  <tr><td>Windows 0.1.7</td><td class="num">9</td><td class="num">2.3&nbsp;s</td><td class="num">12.0&nbsp;s</td></tr>
+  <tr><td>Windows 0.1.8</td><td class="num">6</td><td class="num">2.2&nbsp;s</td><td class="num">10.1&nbsp;s</td></tr>
+  <tr><td>Android</td><td class="num">2</td><td class="num">4.5&nbsp;s</td><td class="num">7.2&nbsp;s</td></tr>
+  <tr><td>Web</td><td class="num">1</td><td class="num">10.2&nbsp;s</td><td class="num">one play</td></tr>
+  <tr><td>Server, stream warm</td><td class="num">24</td><td class="num">0.3&nbsp;s</td><td class="num">0.3&nbsp;s</td></tr>
+  <tr><td>Server, stream built</td><td class="num">16</td><td class="num">5.1&nbsp;s</td><td class="num">9.0&nbsp;s</td></tr>
+</table></div>
+
+<h2>Home waited only after deploys</h2>
+<p>Home shows the rows it kept last time while <code>/api/rows</code> refreshes. A new build threw them away, and its first call missed Vercel's cache.</p>
+<div class="wide"><table>
+  <tr><th scope="col">Open (UTC)</th><th scope="col">Where</th><th scope="col" class="num">Launch to Home</th></tr>
+  <tr><td>28 Oct 08:09, new build</td><td>Windows 0.1.7</td><td class="num warn">15.2&nbsp;s</td></tr>
+  <tr><td>29 Oct 23:47, new build</td><td>Windows 0.1.8</td><td class="num warn">12.2&nbsp;s</td></tr>
+  <tr><td>29 Oct 22:09, new build</td><td>Windows 0.1.8</td><td class="num warn">5.7&nbsp;s</td></tr>
+  <tr><td>11 other opens</td><td>All</td><td class="num good">0.5 to 2.4&nbsp;s</td></tr>
+</table></div>
+<details><summary>The 168 s miss, and the fix</summary>
+<p>The slowest <code>/api/rows</code> call took 168.7&nbsp;s on 29 Oct at 14:46, but Home had been ready from kept rows 3 minutes earlier, so nobody waited. Misses inside a build (4 for <code>26eee7c</code>) were the same: background refreshes.</p>
+<p>The fix keeps the catalog rows across builds (<code>useStored</code>'s <code>acrossBuilds</code>). <code>scripts/e2e-home-new-build.mjs</code> plays a deploy with a 12&nbsp;s <code>/api/rows</code>: Home shows the kept rows in 0.7&nbsp;s, and fails without the fix.</p>
+</details>
+
+<h2>Backend events miss the dashboard</h2>
+<p>All 40 <code>play_build</code> events arrived with no <code>environment</code>. Every tile on <a href="https://us.posthog.com/project/692685/dashboard/2269215">Krida health</a> filters on <code>environment = production</code>, so "Server build time" is empty.</p>
+<p>The "Krida errors" alert has the same filter, so a Convex error would never email you.</p>
+<details><summary>How I know: 3 checks</summary>
+<ul>
+  <li>SQL over <code>play_build</code> since 28 Oct: 40 events, 0 with an environment.</li>
+  <li><code>convex/lib/telemetry.ts</code>: <code>track()</code> adds <code>source: "convex"</code> and nothing else; it only sends from production.</li>
+  <li><code>~/box/jobs/posthog-signup/dashboards.mjs</code> line 12: every tile and the hourly errors insight use the <code>prod</code> filter.</li>
+</ul>
+<p>The fix is one line, <code>environment: "production"</code> in <code>track()</code>. No Convex errors arrived in these two days, so nothing was missed yet.</p>
+</details>
+
+<h2>The refused calls hurt no one</h2>
+<p>Between 15:09 and 19:30 UTC on 29 Oct, production <code>/api</code> refused 344 calls to <code>title</code>, <code>more-like</code> and <code>frames</code>. No browser reported a refusal.</p>
+<details><summary>Evidence and the likely caller</summary>
+<p>Every refusal took 0&nbsp;ms, so <code>requireSession</code> rejected it before asking Convex: no session token, or a backend production doesn't trust. That was the afternoon of the 0.1.8 desktop release and its e2e runs, so a test without a production session is the likely caller. Inferred; the server event doesn't record who asked.</p>
+</details>
+
+<details><summary>Five smaller things, none urgent</summary>
+<div class="wide"><table>
+  <tr><th scope="col">What</th><th scope="col">Seen</th><th scope="col">Verdict</th></tr>
+  <tr><td>Web vitals, p75</td><td>LCP 1.1–1.8&nbsp;s, CLS under 0.1; INP 270&nbsp;ms (Windows 0.1.7) and 470&nbsp;ms (0.1.8)</td><td><span class="good">Good</span>, INP <span class="warn">fair</span> on 6 samples</td></tr>
+  <tr><td>Android 4K HEVC, 28 Oct</td><td>124 waits after seeking, 52&nbsp;s waiting, 122 dropped frames in 18&nbsp;min</td><td><span class="warn">Worth a replay look</span></td></tr>
+  <tr><td>Recommender <code>/api/recs</code></td><td>15 runs, 43&nbsp;s p50, 101&nbsp;s max</td><td>Runs in the background; nobody waits</td></tr>
+  <tr><td>Cinemeta</td><td>4 of 297 loads needed a second try</td><td><span class="good">Fine</span></td></tr>
+  <tr><td>Headless Chrome</td><td>18 page views, all Vercel preview checks</td><td>Not people; left out above</td></tr>
+</table></div>
+</details>
+
+<details><summary>Not checked: 3 things</summary>
+<ul>
+  <li>Session replays: I watched none, including the Android seek session.</li>
+  <li>Mac app: it sent no production events in this window.</li>
+  <li>QA data from 28 Oct, before launch: 66 <code>removeChild</code>/<code>insertBefore</code> errors on Android QA and 40 <code>/api</code> 502s. None reached production.</li>
+</ul>
+</details>
+
+<details><summary>Method: PostHog MCP, 19 SQL queries</summary>
+<p>Read through the PostHog MCP (project 692685) with <code>execute-sql</code>, after checking each event's properties with <code>read-data-schema</code>. No saved metric covered these, so every number is a one-off query. Window: <code>timestamp &gt;= 2026-10-27</code>, <code>environment = 'production'</code> except <code>play_build</code>, which has none. Percentiles are ClickHouse <code>quantile</code> over raw events.</p>
+</details>
+
+<script>
+addEventListener("beforeprint", () => document.querySelectorAll("details").forEach((d) => { d.dataset.wasOpen = d.open; d.open = true; }));
+addEventListener("afterprint", () => document.querySelectorAll("details").forEach((d) => (d.open = d.dataset.wasOpen === "true")));
+</script>
+</main></body></html>
