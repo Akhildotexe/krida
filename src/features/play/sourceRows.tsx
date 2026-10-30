@@ -86,7 +86,7 @@ export function PickCard({
     ["Size", formatSize(o.size) ?? "Unknown"],
   ].filter((fact): fact is [string, string] => !!fact[1]);
   return (
-    <section aria-label="Krida’s pick" className="relative isolate shrink-0 overflow-hidden rounded-menu bg-surface">
+    <section aria-label="Krida’s pick" className="pick-card relative isolate shrink-0 overflow-hidden rounded-menu bg-surface">
       {art && !artFailed && (
         <img
           src={art}
@@ -127,7 +127,7 @@ export function PickCard({
         </div>
         {/* The gaps between the cells are the dividers. Each cell is as wide as its value, so a long language list
             takes the room short sizes leave; on phones they sit two by two. */}
-        <dl className="mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 narrow:grid narrow:grid-cols-2">
+        <dl className="pick-facts mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 narrow:grid narrow:grid-cols-2">
           {facts.map(([label, value]) => (
             <div key={label} className="min-w-0 flex-auto bg-page/85 px-3 py-2">
               <dt className="text-caption text-fg-faint">{label}</dt>
@@ -239,8 +239,8 @@ export function SourceRow({
   // Codecs, bitrates and where it was found are in the details.
   return (
     // Open, the row and its details are one card, so it's clear which file they describe.
-    <li className={cx("rounded-card", open && "bg-white/4")}>
-      <div className={cx("flex rounded-card", current ? "lens" : "hover:bg-white/6")}>
+    <li className={cx("source-row rounded-card", open && "bg-white/4")}>
+      <div className={cx("flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
         <button
           onClick={onPick}
           disabled={o.unavailable}

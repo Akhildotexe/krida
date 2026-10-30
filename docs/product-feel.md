@@ -43,7 +43,9 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   artwork for buttons on it) and frost over video. Panels you read stay heavily frosted, with the same rim. Every other
   surface is a bubble too, by its role class (`fill-primary` for the one white action, `fill-raised`, `fill-quiet`,
   `fill-hover`, `fill-scrim`, `keycap`, `switch-track`): milky in the middle, a light inner edge and a dark hairline.
-  Use those classes for new surfaces rather than a raw fill. Search's field floats at the top as results pass under
+  Use those classes for new surfaces rather than a raw fill. Bubble glass reacts to the content: while a title's
+  artwork leads the page, the page, its surfaces and the glass take a trace of its hue (`useArtTint`), and posters sit
+  under a pane of glass. Text and controls stay black and white; the colour is always the artwork's. Search's field floats at the top as results pass under
   it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
   Settings → Solid surfaces turns all glass into the plain overlay surface.
 - Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use

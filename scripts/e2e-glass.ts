@@ -5,6 +5,7 @@
 // - menus are bubble glass; hidden glass holds no copy, even after a sheet closes;
 // - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
 // - Bubble glass off brings back classic glass (bending in Chrome only), and on brings bubble glass back;
+// - a title page gives the page its artwork's colour;
 // - over the player's video Chrome bends while Firefox and WebKit frost.
 // Firefox is skipped, saying so, until Playwright's build is installed (node node_modules/playwright-core/cli.js
 // install firefox). Runs on the QA app (`npm run qa -- up`).
@@ -170,6 +171,14 @@ for (const name of wanted) {
   s = await glassState(page);
   check(`${name}: closing it resumes them, leaving no stray filter`, s.suspended === 0 && s.strayFilters === 0, JSON.stringify(s));
   check(`${name}: glass nobody can see holds no copy of the page`, s.hiddenCopies === 0, JSON.stringify(s));
+
+  // A title page gives the page its artwork's colour (ui/artTint.ts): Breaking Bad's yellow, not the neutral rest.
+  await page.goto(`${base}/title/series/tt0903747`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { level: 1 }).first().waitFor();
+  await page.waitForTimeout(2500);
+  const art = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--art").trim());
+  const [, chroma, hue] = /oklch\(\S+ (\S+) (\S+)\)/.exec(art) ?? [];
+  check(`${name}: a title page takes its artwork's colour`, Number(chroma) > 0.05 && Number(hue) > 70 && Number(hue) < 120, art);
 
   // Over the player's video: Chrome bends it; Firefox and WebKit can't copy a video, so they frost.
   await page.goto(`${base}/title/movie/${film.id}`, { waitUntil: "domcontentloaded" });

@@ -11,6 +11,7 @@ import { useTitleTrailer, useAmbientTrailers, usePreviewOpen, useTrailerSound, A
 import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
+import { useArtTint } from "../../ui/artTint";
 import type { ProgressRow, RowItem } from "./Home";
 import { type Slide, resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
 
@@ -27,6 +28,7 @@ export function Hero({ slides }: { slides: Slide[] }) {
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
   const current = slides[Math.min(index, slides.length - 1)];
+  useArtTint(backdropFor(current));
   const next = () => setIndex((i) => (i + 1) % slides.length);
 
   // Don't rotate while the tab is hidden.

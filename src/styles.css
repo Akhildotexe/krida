@@ -961,9 +961,24 @@ html[data-sideways] dialog[data-sheet][data-tall] {
  * dark outer hairline, so it holds over white and black; engine glass adds the rainbow film and the glints from its
  * rim map. The glint here is a fixed size, so a small chip and a wide button catch the light alike.
  */
+/*
+ * Bubble glass reacts to what's on screen. `--art` is the colour of the artwork leading the page (ui/artTint.ts); the
+ * page, its surfaces and the glass take a trace of its hue at their own lightness, so the frame shifts from one title
+ * to the next while text and controls stay black and white. Without artwork it rests on Krida's neutral.
+ */
+@property --art {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: oklch(0.55 0.006 60);
+}
 html[data-glass="bubble"] {
-  --glass-tint: oklch(0.23 0.008 60 / 0.3);
-  --glass-thick-tint: oklch(0.2 0.008 60 / 0.62);
+  transition: --art 700ms var(--ease-snappy);
+  --color-page: oklch(from var(--art) 0.145 calc(c * 0.16) h);
+  --color-surface: oklch(from var(--art) 0.18 calc(c * 0.18) h);
+  --color-raised: oklch(from var(--art) 0.215 calc(c * 0.2) h);
+  --color-overlay: oklch(from var(--art) 0.25 calc(c * 0.2) h);
+  --glass-tint: oklch(from var(--art) 0.22 calc(c * 0.3) h / 0.3);
+  --glass-thick-tint: oklch(from var(--art) 0.19 calc(c * 0.25) h / 0.62);
   --bubble-milk: radial-gradient(80% 75% at 50% 40%, oklch(1 0 0 / 0.11), oklch(1 0 0 / 0.035) 70%, oklch(1 0 0 / 0.02));
   --bubble-edge:
     inset 0 1px 0 oklch(1 0 0 / 0.24), inset 0 -1px 0 oklch(1 0 0 / 0.07), inset 0 0 0 1px oklch(1 0 0 / 0.07),
@@ -1030,6 +1045,44 @@ html[data-glass="bubble"] {
 /* A copy of the page never shows the glass floating on it: glass never bends other glass. */
 .lg-clone :is(.lg, .glass, .glass-thick) {
   visibility: hidden !important;
+}
+/* Artwork everywhere (posters, backdrops, stills) sits under a pane of glass: a light top edge and one glint. */
+html[data-glass="bubble"] .img-outline::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: radial-gradient(40% 18% at 22% 0%, oklch(1 0 0 / 0.16), oklch(1 0 0 / 0) 70%);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+  pointer-events: none;
+}
+/* The source picker: Krida's pick is a pane of glass over the title's art with its facts on small bubbles, and each
+   file is a bubble of its own in a loose list rather than a line in a table. */
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-glass="bubble"]:not([data-surfaces="solid"]) {
+    .pick-card {
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 12px 32px -14px oklch(0 0 0 / 0.7);
+    }
+    .pick-facts {
+      gap: 6px;
+      background: none;
+      overflow: visible;
+      & > div {
+        border-radius: var(--radius-control);
+        background: var(--bubble-milk), oklch(0.12 0.006 60 / 0.55);
+        box-shadow: var(--bubble-edge);
+        backdrop-filter: blur(10px);
+      }
+    }
+    .source-list {
+      gap: 6px;
+    }
+    .source-row {
+      background: var(--bubble-milk);
+      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.1), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+    }
+  }
 }
 /* The role surfaces. Not with solid surfaces or reduced transparency, which keep their solid fills. */
 @media not (prefers-reduced-transparency: reduce) {

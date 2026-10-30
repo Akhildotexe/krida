@@ -3,7 +3,7 @@ import { glass, glassOf, type GlassOptions } from "./engine.js";
 
 /**
  * Bubble glass: every piece of Krida's glass becomes engine glass (engine.js) while it's on the page.
- * - Floating controls (`refract`): the picture bends at the rim and stays straight in the middle, with a faint rainbow
+ * - Floating controls (`refract`, and every other `glass`: the player's pills, notes and toasts): the picture bends at the rim and stays straight in the middle, with a faint rainbow
  *   film and two glints. Chrome, Edge and the Windows and Android apps bend the live backdrop; Safari, Firefox,
  *   iPhones and the Mac app bend a copy of the page (`data-glass-scene`) and frost where there's none, as over video.
  * - Panels you read (`glass-thick`: menus, sheets, the Party panel): heavy frost with the same rim, bending a little
@@ -16,7 +16,7 @@ const RIM_LOOK = { spec: 0.5, iridescence: 0.4, rimGlow: 0.22, glints: 1, light:
 
 const KINDS: { selector: string; options: GlassOptions }[] = [
   {
-    selector: ".refract",
+    selector: ".refract, .glass",
     options: {
       ...RIM_LOOK,
       bezel: 16,

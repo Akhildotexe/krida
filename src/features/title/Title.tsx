@@ -28,6 +28,7 @@ import { useTitleInfo } from "./titleInfo";
 import { Episodes } from "./titleEpisodes";
 import { MoreLikeThis } from "./moreLikeThis";
 import { lookupOf } from "./lookup";
+import { useArtTint } from "../../ui/artTint";
 
 export function TitlePage() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
@@ -86,6 +87,7 @@ function TitleSkeleton() {
 
 function Backdrop({ meta, filling }: { meta: Meta; filling: boolean }) {
   const src = meta.background ?? art.backgroundLarge(meta.id);
+  useArtTint(src ?? meta.poster);
   if (!src && !filling && meta.id.startsWith("kitsu:") && meta.poster)
     return (
       <Art

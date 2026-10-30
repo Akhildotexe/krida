@@ -280,7 +280,7 @@ function SourceList({
           />
         ) : (
           <>
-            <ul className="-mx-2 flex flex-col">{likely.map(row)}</ul>
+            <ul className="source-list -mx-2 flex flex-col">{likely.map(row)}</ul>
             {odd.length > 0 && (
               <>
                 <button
@@ -291,7 +291,7 @@ function SourceList({
                   <CaretDownIcon className={cx("transition-transform duration-150 ease-out", showOdd && "rotate-180")} />
                   {showOdd ? "Hide" : "Show"} {plural(odd.length, "file", "files")} that look like another episode
                 </button>
-                {showOdd && <ul className="-mx-2 flex flex-col">{odd.map(row)}</ul>}
+                {showOdd && <ul className="source-list -mx-2 flex flex-col">{odd.map(row)}</ul>}
               </>
             )}
             {audio !== ANY && (
