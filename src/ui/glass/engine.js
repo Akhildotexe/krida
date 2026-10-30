@@ -1156,6 +1156,8 @@ export class Glass {
     viewObserver.unobserve(this.el);
     releaseFilter(this.filter);
     releaseFilter(this.filterFast);
+    // A map still loading finds no filter of its own here, so it can't put the bend back on destroyed glass.
+    this.filter = this.filterFast = null;
     this.scene?.release(this);
     this.mirror?.remove();
     this.specEl.remove();
