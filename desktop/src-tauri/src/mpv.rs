@@ -166,6 +166,9 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
             "--vo=gpu-next".into(),
             "--hwdec=auto-safe".into(),
             "--target-colorspace-hint=auto".into(),
+            // mpv otherwise assumes an SDR screen is 1000:1 and raises everything near black to meet that black, three
+            // times the light the film holds on an OLED. An LCD's own glow adds its black either way.
+            "--target-contrast=inf".into(),
             // Sharper than mpv's default when a film is smaller than the screen (1080p on a 1440p one), as Nuvio and
             // Stremio Kai scale, and deband evens out the stepped colour compression leaves in skies and dark scenes.
             // The page turns deband off when the Picture setting is off.

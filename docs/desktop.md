@@ -83,6 +83,13 @@ discrete GPU. "Smooth colour banding" in the Picture menu and Settings turns deb
 smoothing and Anime4K, which cost a laptop's integrated GPU more than they give. Settings has a Krida for Windows
 section with the version, where updates stand, and the same picture settings as the Picture menu.
 
+Blacks: with Windows in SDR, mpv targets gamma 2.2 and assumes a 1000:1 screen unless told otherwise. True black stays
+0, but it raises everything just above it, which an OLED shows plainly. `--target-contrast=inf` (from 0.1.9) stops
+that. Measured on a Dolby Vision frame of Beef S2 E4 against the file's own light: the darkest pixels 3x too bright
+before, the median 1.45x; both within 8% after. An LCD adds its own black on top either way. With Windows in SDR the
+picture is still mapped to BT.709 and SDR brightness, so a Dolby Vision or HDR film needs Windows' HDR on (Win+Alt+B)
+to use an OLED's highlights and colour.
+
 Black bars built into a film: many widescreen films are stored in a 16:9 frame with black bands above and below, so
 on a screen wider than 16:9 the picture is boxed in on all four sides. While a film plays, `MpvVideo` asks the app
 how lit each row and column of the frame is every 2 seconds of film (`mpv_frame_light`: mpv's own screenshot of the

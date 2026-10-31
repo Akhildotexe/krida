@@ -205,6 +205,9 @@ try {
   }));
   check("the page's <video> loads nothing: no HLS", page.hls === "", JSON.stringify(page));
   check("the page is see-through over the picture", page.see && page.body === "rgba(0, 0, 0, 0)" && page.html === "rgba(0, 0, 0, 0)", JSON.stringify(page));
+  // Above a target's black of 0, mpv raises everything near black, which an OLED shows (docs/desktop.md, "Blacks").
+  const { "video-target-params": target } = await mpvProps(["video-target-params"]);
+  check("mpv doesn't raise the picture's blacks", (target as { "min-luma"?: number })["min-luma"] === 0, JSON.stringify(target));
   await showControls(a);
   await sleep(600);
   capture("solo-playing.png");
