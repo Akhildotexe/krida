@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Claude's lists match what you rate highest</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#55555a; --bg:#fbfbfa; --line:#dcdcd8; --accent:#0b57d0; --art:#e8e8e4; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --accent:#8ab4f8; --art:#2a2a28; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 40px 16px 64px; }
+h1 { font-size: 2.5rem; line-height:1.15; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 1.5rem; line-height:1.3; margin: 56px 0 12px; }
+p { margin: 0 0 12px; max-width: 55ch; text-wrap: pretty; }
+.lede { color: var(--muted); margin-bottom: 20px; }
+.ask { padding-left: 1.4em; margin: 0 0 12px; } .ask li { margin-bottom: 6px; }
+.ask li, details li { max-width: 55ch; }
+.ask li::marker { color: var(--accent); font-weight: 600; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+th { font-weight: 500; color: var(--muted); }
+.numbers tr.num td { text-align: right; }
+.numbers tr:first-child th:not(:first-child) { text-align: right; }
+.note { color: var(--muted); margin-top: 12px; }
+.heads, .sides > li { display: grid; grid-template-columns: 1.6rem 1fr 1fr; gap: 12px; }
+.heads { position: sticky; top: 0; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; z-index: 1; }
+.heads b { font-weight: 600; }
+.sides { list-style: none; margin: 0; padding: 0; }
+.sides > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rank { color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.card { display: flex; gap: 10px; min-width: 0; }
+.card img, .noart { flex: none; width: 56px; height: 84px; border-radius: 4px; background: var(--art); object-fit: cover; display: block; }
+.text { min-width: 0; }
+.text p { margin: 0; }
+.name { font-weight: 500; overflow-wrap: anywhere; line-height: 1.3; }
+.meta, .why { font-size: 0.875rem; line-height: 1.35; }
+.meta { color: var(--muted); margin-top: 2px !important; }
+.why { margin-top: 4px !important; }
+.both { font-weight: 500; color: var(--accent); white-space: nowrap; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--accent); padding: 12px 0; }
+@media (max-width: 40rem) {
+  h1 { font-size: 2rem; }
+  main { padding-inline: 12px; }
+  .heads, .sides > li { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .rank, .heads > span { display: none; }
+  .card { flex-direction: column; gap: 6px; }
+}
+@media print { .heads { position: static; } summary { color: var(--fg); } }
+</style></head><body><main>
+<h1>Claude's lists match what you rate highest</h1>
+<p class="lede">A dry run on real data, 1 Nov 2026, and nothing has reached Home. Nobody has watched these yet, so this shows fit, not results.</p>
+<div class="wide"><table>
+<tr><th scope="col">What your 9s and 10s show</th><th scope="col">Algorithm</th><th scope="col">Claude</th></tr>
+<tr><td>Kausthubh: Telugu is 19 of 87 top-rated titles, second to Japanese</td><td>0 Telugu of 24</td><td>5 Telugu of 24</td></tr>
+<tr><td>Sahir: Telugu 10 and Hindi 9 of 29, Tamil only 3</td><td>Telugu 4, Hindi 8, Tamil 8</td><td>Telugu 7, Hindi 8, Tamil 1</td></tr>
+<tr><td>For you and Sahir: reasons shown under the posters</td><td>One reason on 9 of 20 titles</td><td>20 different reasons</td></tr>
+</table></div>
+<p class="note">The algorithm scores higher in one place: For you and Sahir has a median IMDb of 8.45, against Claude's 8.05.</p>
+<ol class="ask">
+<li>Read your list and show Sahir theirs. Say go and I'll build the step that puts these on Home.</li>
+<li>Say what's off, and I'll change the prompt and run it again.</li>
+</ol>
+<details><summary>How I checked this: runs, cost and what isn't verified</summary>
+<ul>
+<li>All 68 shown picks passed the checks, and none is in the history of whoever it's for. Claude couldn't see the algorithm's lists.</li>
+<li>All 20 ratings quoted in reasons match the history.</li>
+<li>Plot and director claims in reasons were not checked. Title pages for these ids were not opened yet.</li>
+<li>Two runs, 7.4 and 8.0 minutes, used about 900k and 1.7M tokens. Claude Code priced them at $1.95 and $2.71, which your plan covers.</li>
+<li>Lists change between runs. The first run and this one share 7 of 24, 10 of 24 and 8 of 20 titles, so this page is one sample of what Claude picks.</li>
+<li>Algorithm lists are what's stored on prod: Kausthubh's from 1 Nov, Sahir's from 31 Oct. For you and Sahir shows Kausthubh's copy.</li>
+</ul>
+</details>
+
+<section><h2>Top picks for Kausthubh</h2>
+<div class="wide"><table class="numbers"><tr><th scope="col"></th><th scope="col">Algorithm</th><th scope="col">Claude</th></tr>
+<tr class="num"><th scope="row">Median IMDb</th><td>7.9</td><td>8.2</td></tr>
+<tr class="num"><th scope="row">Median year</th><td>2018</td><td>2014</td></tr>
+<tr class="num"><th scope="row">Films, shows, anime</th><td>8, 3, 13</td><td>12, 3, 9</td></tr>
+<tr><th scope="row">Languages</th><td>Japanese 13, Hindi 6, Tamil 3, English 2</td><td>Japanese 10, Telugu 5, English 4, Malayalam 2, Hindi 2, Korean 1</td></tr>
+</table></div>
+<p class="note">1 of 24 titles are on both lists.</p>
+<div class="heads"><span></span><b>Algorithm, on Home today</b><b>Claude</b></div>
+<ol class="sides"><li><span class="rank">1</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/yNAdyqOwROeKf82iyzGGnNbvHDr.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Sasaki and Miyano</p>
+<p class="meta">2022, Japanese, IMDb 7.8</p>
+<p class="why">Fans of My Love Story!! love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/wfMgsfDrtouYOM6MbrkHtU96Xij.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Premam</p>
+<p class="meta">2015, Malayalam, IMDb 8.3</p>
+<p class="why">You rated Premalu 10. Three loves, same small-town ache.</p></div></div></li>
+<li><span class="rank">2</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/lq3OJQiJ8hlCr23LAdHbeU3eqBF.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Mary and The Witch's Flower</p>
+<p class="meta">2017, Japanese, IMDb 6.8</p>
+<p class="why">Fans of Spirited Away love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/kvRKSYYF9KR3mMAGU1qUvR5aw5q.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Monthly Girls' Nozaki-kun</p>
+<p class="meta">2014, Japanese, IMDb 7.5</p>
+<p class="why">My Love Story!! got your 10. Just as sweet, far sillier.</p></div></div></li>
+<li><span class="rank">3</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt11858104/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Dragon Quest: The Adventure of Dai</p>
+<p class="meta">2020–2022, Japanese, IMDb 7.9</p>
+<p class="why">Fans of Naruto love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/655MownSWwplhvVlXERRJ4OSOG2.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Reply 1988</p>
+<p class="meta">2015, Korean, IMDb 9</p>
+<p class="why">A whole neighborhood of Modern Family warmth, in Seoul.</p></div></div></li>
+<li><span class="rank">4</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt15529074/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Shikimori's Not Just a Cutie</p>
+<p class="meta">2022, Japanese, IMDb 6.7</p>
+<p class="why">Fans of The Dangers in My Heart love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3SDynWhHwPrQ3pjouFgTKqBrI02.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Godavari</p>
+<p class="meta">2006, Telugu, IMDb 8</p>
+<p class="why">Sekhar Kammula before Happy Days: gentle love on a river.</p></div></div></li>
+<li><span class="rank">5</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt1853614/img" alt="" width="56" height="84">
+<div class="text"><p class="name">A Letter to Momo</p>
+<p class="meta">2012, Japanese, IMDb 7.2</p>
+<p class="why">Fans of Spirited Away love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/7fn624j5lj3xTme2SgiLCeuedmO.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Whiplash</p>
+<p class="meta">2014, English, IMDb 8.5</p>
+<p class="why">Marty Supreme's obsession, with a drum kit and a tyrant.</p></div></div></li>
+<li><span class="rank">6</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt0878036/img" alt="" width="56" height="84">
+<div class="text"><p class="name">School Rumble</p>
+<p class="meta">2004–2010, Japanese, IMDb 7.8</p>
+<p class="why">Fans of The Dangers in My Heart love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/61EwFPqc0r1uJo6la49J55F8bQ8.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Violet Evergarden</p>
+<p class="meta">2018, Japanese, IMDb 8.4</p>
+<p class="why">For the part of you that gave Your Lie in April a 10.</p></div></div></li>
+<li><span class="rank">7</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt2205948/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Puella Magi Madoka Magica the Movie Part 1: Beginnings</p>
+<p class="meta">2012, Japanese, IMDb 7.6</p>
+<p class="why">Fantasy · Drama</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/pGcyyvixbsJpgMngSCULFvbnpBK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">SHIROBAKO</p>
+<p class="meta">2014, Japanese, IMDb 7.9</p>
+<p class="why">You keep saving Bakuman. This is the anime-making one.</p></div></div></li>
+<li><span class="rank">8</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cDThx8yRYbdPOSgHbjihS4q7GYc.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Ranma1/2</p>
+<p class="meta">2024, Japanese, IMDb 7.9</p>
+<p class="why">Fans of Naruto love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/aKeZsdUDIhXddTrLzraNsrCHcxn.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Aha Naa Pellanta!</p>
+<p class="meta">1987, Telugu, IMDb 8.9</p>
+<p class="why">Jandhyala's comedy classic, for your Sudigaadu 10.</p></div></div></li>
+<li><span class="rank">9</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt2377452/img" alt="" width="56" height="84">
+<div class="text"><p class="name">K: Return of Kings</p>
+<p class="meta">2012–2015, Japanese, IMDb 7</p>
+<p class="why">Drama · Action</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/w7ri7byEYLdciSZOwWHj6TUAX7j.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Scrubs</p>
+<p class="meta">2001, English, IMDb 8.4</p>
+<p class="why">HIMYM's jokes plus real grief. No mockumentary in sight.</p></div></div></li>
+<li><span class="rank">10</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt2716982/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Nura: Rise of the Yokai Clan</p>
+<p class="meta">2010–2014, Japanese, IMDb 7.3</p>
+<p class="why">Like Rooster Fighter</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/xHVy0gnLNpkNAdtd3DHsUVYYEDN.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Skip and Loafer</p>
+<p class="meta">2023, Japanese, IMDb 7.8</p>
+<p class="why">As kind as Dangers in My Heart, with a small-town lead.</p></div></div></li>
+<li><span class="rank">11</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt0093603/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Nayakan</p>
+<p class="meta">1987, Tamil, IMDb 8.6</p>
+<p class="why">Fans of Dorothy love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/oPdcOInH8TqR5udDTDPiDuLSN90.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Kapoor &amp; Sons</p>
+<p class="meta">2016, Hindi, IMDb 7.7</p>
+<p class="why">Bommarillu's family fights, with sharper wounds.</p></div></div></li>
+<li><span class="rank">12</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt0899258/img" alt="" width="56" height="84">
+<div class="text"><p class="name">D.Gray-man</p>
+<p class="meta">2006–2008, Japanese, IMDb 7.6</p>
+<p class="why">Fans of Ranking of Kings love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/hmK9QUWpOaSs1H7tarzlMNqT60H.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Maheshinte Prathikaaram</p>
+<p class="meta">2016, Malayalam, IMDb 8.3</p>
+<p class="why">A petty vow in a tiny town, as lived-in as Kancharapalem.</p></div></div></li>
+<li><span class="rank">13</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt1839494/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Children Who Chase Lost Voices</p>
+<p class="meta">2025, Japanese, IMDb 7.1</p>
+<p class="why">Drama · Adventure</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/6XN1vxHc7kUSqNWtaQKN45J5x2v.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Uncut Gems</p>
+<p class="meta">2019, English, IMDb 7.4</p>
+<p class="why">The Safdie panic of Marty Supreme, turned up to 11.</p></div></div></li>
+<li><span class="rank">14</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt0290223/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Inuyasha</p>
+<p class="meta">2000–2004, Japanese, IMDb 7.9</p>
+<p class="why">Like Ranking of Kings</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/hKTG76a11adML9ecbJt07D3jH8i.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Kaiji</p>
+<p class="meta">2007, Japanese, IMDb 8.2</p>
+<p class="why">Classroom of the Elite's mind games, with real despair.</p></div></div></li>
+<li><span class="rank">15</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/wHTNsZxvlfRAndc52hGlbdCUXKS.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Main Vaapas Aaunga</p>
+<p class="meta">2026, Hindi, IMDb 7.9</p>
+<p class="why">Like Modern Family</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/vHMvBkr42Gh3OORcnmfCFfqJ1E.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Wolf Children</p>
+<p class="meta">2012, Japanese, IMDb 8.1</p>
+<p class="why">Hi Nanna's parent love, in Spirited Away's gentle spirit.</p></div></div></li>
+<li><span class="rank">16</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/dy3K6hNvwE05siGgiLJcEiwgpdO.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Andhadhun</p>
+<p class="meta">2018, Hindi, IMDb 8.2 <b class="both">On both</b></p>
+<p class="why">Like Agent Sai Srinivasa Athreya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/1jpjT3cj1UuaRNAV0pnjndyMPzz.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Mental Madhilo</p>
+<p class="meta">2017, Telugu, IMDb 7.4</p>
+<p class="why">Vivek Athreya's debut. You gave Brochevarevarura 8.</p></div></div></li>
+<li><span class="rank">17</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/7F33yqUYIzmFQwDibEjPoJxxTXg.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Yeh Meri Family</p>
+<p class="meta">2018, Hindi, IMDb 8.9</p>
+<p class="why">Like Like Stars on Earth</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3KUjDt8XY7w2Ku70UE0SECmv1zP.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Community</p>
+<p class="meta">2009, English, IMDb 8.5</p>
+<p class="why">From Rick and Morty's co-creator: a study-group sitcom.</p></div></div></li>
+<li><span class="rank">18</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt34888646/img" alt="" width="56" height="84">
+<div class="text"><p class="name">I Can Only Imagine 2</p>
+<p class="meta">2026, English, IMDb 7.1</p>
+<p class="why">Fans of Michael love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/e2shFe5YRvzvUrjHpZgAxLNpIT7.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Kids on the Slope</p>
+<p class="meta">2012, Japanese, IMDb 8.1</p>
+<p class="why">Your Lie in April's music, but about friendship and jazz.</p></div></div></li>
+<li><span class="rank">19</span><div class="card">
+<img src="https://images.justwatch.com/poster/273060035/s332/img" alt="" width="56" height="84">
+<div class="text"><p class="name">What We Do in the Shadows</p>
+<p class="meta">2019–2024, English, IMDb 8.5</p>
+<p class="why">Like Sudigaadu</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/rws34k2bqYVo2B5MkhKAbV8925j.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">One Cut of the Dead</p>
+<p class="meta">2017, Japanese, IMDb 7.6</p>
+<p class="why">Sudigaadu-level film jokes. Go in knowing nothing.</p></div></div></li>
+<li><span class="rank">20</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3gN32gdxdXd96Usl1vEzg7RFMQ7.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Gargi</p>
+<p class="meta">2022, Tamil, IMDb 8.1</p>
+<p class="why">Like Happy Days</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/pMvT7VjCMlVE0dShi8A9HYV7xZV.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Swati Muthyam</p>
+<p class="meta">1986, Telugu, IMDb 8.5</p>
+<p class="why">Your first K. Viswanath: Kamal at his most tender.</p></div></div></li>
+<li><span class="rank">21</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/vyezjSvSdLO0bvr6jSNuFi6yuiw.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Homebound</p>
+<p class="meta">2025, Hindi, IMDb 7.9</p>
+<p class="why">Like Happy Days</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/dy3K6hNvwE05siGgiLJcEiwgpdO.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Andhadhun</p>
+<p class="meta">2018, Hindi, IMDb 8.2 <b class="both">On both</b></p>
+<p class="why">A blind pianist sees a murder. Maharaja-level turns.</p></div></div></li>
+<li><span class="rank">22</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/sQ7A7jyTbkK90vjd8yCRuoyL9CK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jab We Met</p>
+<p class="meta">2007, Hindi, IMDb 7.9</p>
+<p class="why">Like Modern Family</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/jPBMYp4ddXkGJDSxxmaKBjzv2r3.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Clannad</p>
+<p class="meta">2007, Japanese, IMDb 8.2</p>
+<p class="why">Starts silly, then hits as hard as A Silent Voice.</p></div></div></li>
+<li><span class="rank">23</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/ehybiOtBUtrMkmtB39zQEtq1Jie.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jai Bhim</p>
+<p class="meta">2021, Tamil, IMDb 8.6</p>
+<p class="why">Like Michael</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/kY5BFcSodBPz3P2KVNLaT6DZyLW.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Malliswari</p>
+<p class="meta">2004, Telugu, IMDb 7.8</p>
+<p class="why">Trivikram's pen and Venkatesh, as in Nuvvu Naaku Nachav.</p></div></div></li>
+<li><span class="rank">24</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/b4YbLCWGeaY0YTy2vawNccLmTE6.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Sarabhai vs Sarabhai</p>
+<p class="meta">2004, Hindi, IMDb 8.8</p>
+<p class="why">Like Sudigaadu</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/sG0Z0yWJmzr7UW6183cmz5DAjqm.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Gurren Lagann</p>
+<p class="meta">2007, Japanese, IMDb 8.3</p>
+<p class="why">Naruto's never-give-up heart, at galaxy scale.</p></div></div></li></ol>
+<details><summary>Claude's titles the checks removed: 0</summary>
+<p>None.</p>
+</details></section>
+<section><h2>Top picks for Sahir</h2>
+<div class="wide"><table class="numbers"><tr><th scope="col"></th><th scope="col">Algorithm</th><th scope="col">Claude</th></tr>
+<tr class="num"><th scope="row">Median IMDb</th><td>8.2</td><td>8.2</td></tr>
+<tr class="num"><th scope="row">Median year</th><td>2019</td><td>2019</td></tr>
+<tr class="num"><th scope="row">Films, shows, anime</th><td>20, 4, 0</td><td>19, 2, 3</td></tr>
+<tr><th scope="row">Languages</th><td>Tamil 8, Hindi 8, Telugu 4, English 3, Italian 1</td><td>Hindi 8, Telugu 7, Malayalam 3, Japanese 3, English 2, Tamil 1</td></tr>
+</table></div>
+<p class="note">2 of 24 titles are on both lists.</p>
+<div class="heads"><span></span><b>Algorithm, on Home today</b><b>Claude</b></div>
+<ol class="sides"><li><span class="rank">1</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt34915705/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Tourist Family</p>
+<p class="meta">2025, Tamil, IMDb 8.2 <b class="both">On both</b></p>
+<p class="why">Fans of Modha Rathri love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/fDsN0xMM7OUJohZbCxjMB3JXu8h.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">C/o Kancharapalem</p>
+<p class="meta">2018, Telugu, IMDb 8.8</p>
+<p class="why">Venkatesh Maha made your 10s Uma Maheswara and Rao Bahadur.</p></div></div></li>
+<li><span class="rank">2</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/em39H81XLCDgXsI7V4IcBZseEO6.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Yeh Jawaani Hai Deewani</p>
+<p class="meta">2013, Hindi, IMDb 7.3</p>
+<p class="why">Fans of Zindagi Na Milegi Dobara love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/t1O94ZBzsQXJihtVkrsStRLyUDR.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Sita Ramam</p>
+<p class="meta">2022, Telugu, IMDb 8.5 <b class="both">On both</b></p>
+<p class="why">Lucky Baskhar's Dulquer as a soldier in love. Major's soul.</p></div></div></li>
+<li><span class="rank">3</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/21sC2assImQIYCEDA84Qh9d1RsK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Bāhubali 2: The Conclusion</p>
+<p class="meta">2017, Telugu, IMDb 8.2</p>
+<p class="why">Like Dorothy</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/rEffPihtdQXiXfRdfq7pPM5JDqa.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Tourist Family</p>
+<p class="meta">2025, Tamil, IMDb 8.2 <b class="both">On both</b></p>
+<p class="why">As warm as your Meiyazhagan 10, and much funnier.</p></div></div></li>
+<li><span class="rank">4</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/grRYMAxmfk9VHXY30gm6vfiwyoN.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">DC</p>
+<p class="meta">2026, Tamil, IMDb 7.8</p>
+<p class="why">Like Pearl Harbor</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/bswrtewwthpsh6nABiqKevU4UBI.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Manjummel Boys</p>
+<p class="meta">2024, Malayalam, IMDb 8.2</p>
+<p class="why">Goat Life's survival grit, but with a gang of friends.</p></div></div></li>
+<li><span class="rank">5</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3Mkx7h2NqMHFKezc0uuZUxqeiwD.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Visaranai</p>
+<p class="meta">2016, Tamil, IMDb 8.4</p>
+<p class="why">Like Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/yNX9lFRAFeNLNRIXdqZK9gYrYKa.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Lagaan: Once Upon a Time in India</p>
+<p class="meta">2001, Hindi, IMDb 8.1</p>
+<p class="why">Baahubali scale with Chhichhore's underdog team spirit.</p></div></div></li>
+<li><span class="rank">6</span><div class="card">
+<img src="https://images.justwatch.com/poster/273060035/s332/img" alt="" width="56" height="84">
+<div class="text"><p class="name">What We Do in the Shadows</p>
+<p class="meta">2019–2024, English, IMDb 8.5</p>
+<p class="why">Like Subham</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/5ZFUEOULaVml7pQuXxhpR2SmVUw.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Fullmetal Alchemist: Brotherhood</p>
+<p class="meta">2009, Japanese, IMDb 9.1</p>
+<p class="why">After Attack on Titan, this is the next big anime to try.</p></div></div></li>
+<li><span class="rank">7</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/tE1NUJqw9gV6AVjQ1GTK78LbWJ9.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">The Family Man</p>
+<p class="meta">2019, Hindi, IMDb 8.6</p>
+<p class="why">Like Dorothy</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/7MzvmgHRmhbJH1UZJhRCkAtxvEy.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jathi Ratnalu</p>
+<p class="meta">2021, Telugu, IMDb 7.4</p>
+<p class="why">Anaganaga Oka Raju's Naveen in pure MAD-style chaos.</p></div></div></li>
+<li><span class="rank">8</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/pX7fn4EZrg2YFlV4GNMIfHDOQZ6.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Eega</p>
+<p class="meta">2012, Telugu, IMDb 7.7</p>
+<p class="why">Fans of Uma Maheswara Ugra Roopasya love it</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/m4Bpse0BJAWzK6LSqBAiIUHkvyi.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Ee Nagaraniki Emaindi?</p>
+<p class="meta">2018, Telugu, IMDb 8</p>
+<p class="why">Zindagi Na Milegi Dobara, but Telugu and scruffier.</p></div></div></li>
+<li><span class="rank">9</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/ehybiOtBUtrMkmtB39zQEtq1Jie.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jai Bhim</p>
+<p class="meta">2021, Tamil, IMDb 8.6</p>
+<p class="why">Like Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/kLMLaZa0Mu4BqPhA2eYbduFjcD0.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Superboys of Malegaon</p>
+<p class="meta">2025, Hindi, IMDb 7.7</p>
+<p class="why">Cinema Bandi got your 9. A town makes its own movies here.</p></div></div></li>
+<li><span class="rank">10</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/iXUtd6fpt15vMZSO6du1uXQjcmv.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">The Court</p>
+<p class="meta">2026, Tamil, IMDb 7.5</p>
+<p class="why">Like Meiyazhagan</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/lUpMckVHaB55YJ3SMK0arwxKmCt.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">M.S. Dhoni: The Untold Story</p>
+<p class="meta">2016, Hindi, IMDb 8</p>
+<p class="why">Dangal and Jersey's sports heart, true story this time.</p></div></div></li>
+<li><span class="rank">11</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/dy3K6hNvwE05siGgiLJcEiwgpdO.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Andhadhun</p>
+<p class="meta">2018, Hindi, IMDb 8.2</p>
+<p class="why">Crime · Thriller</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/uz9qc6lNGyqS2xvuXUfpJh2eP6b.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">2018</p>
+<p class="meta">2023, Malayalam, IMDb 8.3</p>
+<p class="why">Kerala floods, ordinary heroes. Goat Life-level will.</p></div></div></li>
+<li><span class="rank">12</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/t1O94ZBzsQXJihtVkrsStRLyUDR.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Sita Ramam</p>
+<p class="meta">2022, Telugu, IMDb 8.5 <b class="both">On both</b></p>
+<p class="why">Like The Boy Who Harnessed the Wind</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3Z8lLFzPOBfOO4w3CykRaCeh9h.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Rocket Singh: Salesman of the Year</p>
+<p class="meta">2009, Hindi, IMDb 7.5</p>
+<p class="why">Lucky Baskhar's hustle with a conscience. Quietly funny.</p></div></div></li>
+<li><span class="rank">13</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/puHRt6Raovm5ujGCdwLWvRv4NHU.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Like Stars on Earth</p>
+<p class="meta">2007, Hindi, IMDb 8.3</p>
+<p class="why">Like Jersey</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/arn3mvRYSrEqO7vaKbH8QxM8EEK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Gullak</p>
+<p class="meta">2019, Hindi, IMDb 9.1</p>
+<p class="why">Panchayat's 9-worthy warmth, in one squabbling home.</p></div></div></li>
+<li><span class="rank">14</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/8Hcq3HoJE4shH7BWkp9UNSFCE3O.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Paatal Lok</p>
+<p class="meta">2020, Hindi, IMDb 8.2</p>
+<p class="why">Crime · Drama</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/vUHlpA5c1NXkds59reY3HMb4Abs.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Vinland Saga</p>
+<p class="meta">2019, Japanese, IMDb 8.9</p>
+<p class="why">You gave Attack on Titan a 10. War gets even more human.</p></div></div></li>
+<li><span class="rank">15</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/yNySAgpAnWmPpYinim9E0tUzJWG.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Uri: The Surgical Strike</p>
+<p class="meta">2019, Hindi, IMDb 8.2</p>
+<p class="why">Like Bāhubali: The Beginning</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/iFMyZw1DTGvZ8hPa0eTseSFiRT1.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Bangalore Days</p>
+<p class="meta">2014, Malayalam, IMDb 8.3</p>
+<p class="why">Three cousins, big-city dreams: your ZNMD 9 in Malayalam.</p></div></div></li>
+<li><span class="rank">16</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/78YoIO3gzkZPC1jotfDmolNDmgT.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Pariyerum Perumal</p>
+<p class="meta">2018, Tamil, IMDb 8.6</p>
+<p class="why">Like Chhichhore</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/txF7kvjr9lAbGCsykvsqhkvD6LI.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Tholi Prema</p>
+<p class="meta">2018, Telugu, IMDb 7.2</p>
+<p class="why">Venky Atluri of Lucky Baskhar, on first love.</p></div></div></li>
+<li><span class="rank">17</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt36307021/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Hadestown: The Musical</p>
+<p class="meta">2026, English, IMDb 8.4</p>
+<p class="why">Like Saiyaara</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/zGvFnwoXJKrYnKhoVPytqkqCJ8V.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Shershaah</p>
+<p class="meta">2021, Hindi, IMDb 8.3</p>
+<p class="why">Major and Dhurandhar fan? This Kargil story is for you.</p></div></div></li>
+<li><span class="rank">18</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/h6Pd89ngvl9quPVsx3KoJlQsvk9.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Pushpa: The Rise</p>
+<p class="meta">2021, Telugu, IMDb 7.6</p>
+<p class="why">Like Bāhubali: The Beginning</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cBVPwBSVNSVtQocQfyHPFqoIohj.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Scam 1992: The Harshad Mehta Story</p>
+<p class="meta">2020, Hindi, IMDb 9.2</p>
+<p class="why">What if Lucky Baskhar were real and ran for 10 episodes?</p></div></div></li>
+<li><span class="rank">19</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/nrVloCa2hCFOztRF1DZU2jnWIiQ.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">96</p>
+<p class="meta">2018, Tamil, IMDb 8.4</p>
+<p class="why">Like Little Hearts</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/fnOMP6mjmOmZwmlC1n0K7ivrzt1.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Hacksaw Ridge</p>
+<p class="meta">2016, English, IMDb 8.1</p>
+<p class="why">Pearl Harbor got your 9. A true soldier, unarmed.</p></div></div></li>
+<li><span class="rank">20</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/ccEVR8sf18psGH5daio9y7OGu93.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">English Vinglish</p>
+<p class="meta">2012, Hindi, IMDb 7.8</p>
+<p class="why">Like Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/baD2hCtJ1NWrit8u2jOvg8uMKVr.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Mallesham</p>
+<p class="meta">2019, Telugu, IMDb 8.2</p>
+<p class="why">The Boy Who Harnessed the Wind, on a Telangana loom.</p></div></div></li>
+<li><span class="rank">21</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/6xNhnyKm2M5FEOY7xv5iKiQ5P3.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Pink</p>
+<p class="meta">2016, Hindi, IMDb 8</p>
+<p class="why">Drama · Thriller</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/m5Wtp4BcMm6Z03rjik11AS5UYhd.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Balagam</p>
+<p class="meta">2023, Telugu, IMDb 7.9</p>
+<p class="why">A family funeral turns funny and moving. Very Meiyazhagan.</p></div></div></li>
+<li><span class="rank">22</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/4B2NFKN713AdXJExc8Kayr6qofu.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Super Deluxe</p>
+<p class="meta">2019, Tamil, IMDb 8.2</p>
+<p class="why">Crime · Drama</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/8WEr48swcqe89Zsy5sdrGCASlIg.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Haikyu!!</p>
+<p class="meta">2014, Japanese, IMDb 8.7</p>
+<p class="why">Chhichhore's team spirit on a school volleyball court.</p></div></div></li>
+<li><span class="rank">23</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt32916440/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Marty Supreme</p>
+<p class="meta">2025, English, IMDb 7.5</p>
+<p class="why">Like Jersey</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cJZC9riwrdATBUonkZJZD6y9g40.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Rockstar</p>
+<p class="meta">2011, Hindi, IMDb 7.8</p>
+<p class="why">Saiyaara got your 9. This is that heartbreak, amplified.</p></div></div></li>
+<li><span class="rank">24</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt14561712/img" alt="" width="56" height="84">
+<div class="text"><p class="name">La Chimera</p>
+<p class="meta">2024, Italian, IMDb 7.3</p>
+<p class="why">Like Zindagi Na Milegi Dobara</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/n0YuM4f5lvGAP6MAW2kBIzugXnc.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Top Gun: Maverick</p>
+<p class="meta">2022, English, IMDb 8.2</p>
+<p class="why">War Machine got your 9; this is military action done best.</p></div></div></li></ol>
+<details><summary>Claude's titles the checks removed: 0</summary>
+<p>None.</p>
+</details></section>
+<section><h2>For you and Sahir</h2>
+<div class="wide"><table class="numbers"><tr><th scope="col"></th><th scope="col">Algorithm</th><th scope="col">Claude</th></tr>
+<tr class="num"><th scope="row">Median IMDb</th><td>8.45</td><td>8.05</td></tr>
+<tr class="num"><th scope="row">Median year</th><td>2018.5</td><td>2019</td></tr>
+<tr class="num"><th scope="row">Films, shows, anime</th><td>10, 10, 0</td><td>15, 2, 3</td></tr>
+<tr><th scope="row">Languages</th><td>Hindi 12, Tamil 5, English 3</td><td>Tamil 7, Hindi 5, Malayalam 4, Japanese 3, English 1</td></tr>
+</table></div>
+<p class="note">2 of 20 titles are on both lists.</p>
+<div class="heads"><span></span><b>Algorithm, on Home today</b><b>Claude</b></div>
+<ol class="sides"><li><span class="rank">1</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/w0A288hXCytNIi9Kh7VkKE8MQ1W.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">TVF Pitchers</p>
+<p class="meta">2015, Hindi, IMDb 9 <b class="both">On both</b></p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/jNyLZjIgaYVkBli2JihHwABlAPY.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Lubber Pandhu</p>
+<p class="meta">2024, Tamil, IMDb 8.1</p>
+<p class="why">You both gave Jersey a 10. Gully cricket, same big heart.</p></div></div></li>
+<li><span class="rank">2</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/Elnp3XrAlMM30dil8rbL7D9XeP.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Asuran</p>
+<p class="meta">2019, Tamil, IMDb 8.4</p>
+<p class="why">Like Bāhubali: The Epic and Sahir’s Bāhubali: The Beginning</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/5DbCWsIRUC1j2EG7oxQhoDOhPh2.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Thanneer Mathan Dinangal</p>
+<p class="meta">2019, Malayalam, IMDb 7.8</p>
+<p class="why">Sahir's Little Hearts meets Kausthubh's Premalu, at school.</p></div></div></li>
+<li><span class="rank">3</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/78YoIO3gzkZPC1jotfDmolNDmgT.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Pariyerum Perumal</p>
+<p class="meta">2018, Tamil, IMDb 8.6</p>
+<p class="why">Like Modern Family and Sahir’s Chhichhore</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/5uimlxPCgAei8JfQUDFEUQLoyyh.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Soorarai Pottru</p>
+<p class="meta">2020, Tamil, IMDb 8.6</p>
+<p class="why">You both liked Lucky Baskhar. Now a real airline fight.</p></div></div></li>
+<li><span class="rank">4</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/hm4ou83RwLVwNj3HsmQuqC1qkWy.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Satluj</p>
+<p class="meta">2026, Hindi, IMDb 8.8</p>
+<p class="why">Like Michael and Sahir’s Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/lJ3RvIirE2C7gdBKvPRaoQ3iCo2.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Kumbalangi Nights</p>
+<p class="meta">2019, Malayalam, IMDb 8.5</p>
+<p class="why">Four messy brothers, Panchayat warmth, Malayalam laughs.</p></div></div></li>
+<li><span class="rank">5</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/7F33yqUYIzmFQwDibEjPoJxxTXg.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Yeh Meri Family</p>
+<p class="meta">2018, Hindi, IMDb 8.9</p>
+<p class="why">Like Like Stars on Earth and Sahir’s Meiyazhagan</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cckTZXVpchMrljPouFf7u2wqUTX.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Rock On!!</p>
+<p class="meta">2008, Hindi, IMDb 7.7</p>
+<p class="why">You both just watched Dil Chahta Hai. Now start a band.</p></div></div></li>
+<li><span class="rank">6</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/vyezjSvSdLO0bvr6jSNuFi6yuiw.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Homebound</p>
+<p class="meta">2025, Hindi, IMDb 7.9</p>
+<p class="why">Like Happy Days and Sahir’s Jersey</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/9p8ux2AGYn3U2mEAbKmizAh6PL1.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Romancham</p>
+<p class="meta">2023, Malayalam, IMDb 7.5</p>
+<p class="why">Subham's ghost gags, but with seven broke bachelors.</p></div></div></li>
+<li><span class="rank">7</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/5JdoPaXlLt4fYu2V8Ug12QRiQ89.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Chithha</p>
+<p class="meta">2023, Tamil, IMDb 8.2</p>
+<p class="why">Like Happy Days and Sahir’s Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/em8sXeAUjNyWHEK2eG5rpYdoQfn.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Ayothi</p>
+<p class="meta">2023, Tamil, IMDb 8.2</p>
+<p class="why">Meiyazhagan got 10 from both. Just as gentle and humane.</p></div></div></li>
+<li><span class="rank">8</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/sQ7A7jyTbkK90vjd8yCRuoyL9CK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jab We Met</p>
+<p class="meta">2007, Hindi, IMDb 7.9 <b class="both">On both</b></p>
+<p class="why">Like Modern Family and Sahir’s Chhichhore</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/roo8RgxJaXCeqI4GbcmT852xRnL.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Run with the Wind</p>
+<p class="meta">2018, Japanese, IMDb 8.3</p>
+<p class="why">Kausthubh's Haikyu!! and Sahir's Chhichhore go running.</p></div></div></li>
+<li><span class="rank">9</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/ccEVR8sf18psGH5daio9y7OGu93.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">English Vinglish</p>
+<p class="meta">2012, Hindi, IMDb 7.8</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cAlv5vmDXzpVmTCk4DmggUbW7cd.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Kai Po Che!</p>
+<p class="meta">2013, Hindi, IMDb 7.8</p>
+<p class="why">Both rated Chhichhore 8+. Friends, cricket, real stakes.</p></div></div></li>
+<li><span class="rank">10</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/uEbNtFbK4At9WBDGap23lt1qO9n.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Sacred Games</p>
+<p class="meta">2018, Hindi, IMDb 8.5</p>
+<p class="why">Like Dorothy, which you both watched</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/w0A288hXCytNIi9Kh7VkKE8MQ1W.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">TVF Pitchers</p>
+<p class="meta">2015, Hindi, IMDb 9 <b class="both">On both</b></p>
+<p class="why">From Panchayat's makers: friends, jobs quit, a startup.</p></div></div></li>
+<li><span class="rank">11</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cBVPwBSVNSVtQocQfyHPFqoIohj.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Scam 1992: The Harshad Mehta Story</p>
+<p class="meta">2020, Hindi, IMDb 9.2</p>
+<p class="why">Like Happy Days and Sahir’s Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/wuQwtFEm4DlzK3EnZ5VWefVXZvG.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Oh My Kadavule</p>
+<p class="meta">2020, Tamil, IMDb 8</p>
+<p class="why">Sahir's Dragon director, Kausthubh's Love Today spark.</p></div></div></li>
+<li><span class="rank">12</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt10183988/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Julie and the Phantoms</p>
+<p class="meta">2020, English, IMDb 8.4</p>
+<p class="why">Like 3 Idiots and Sahir’s Zindagi Na Milegi Dobara</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cXBfjZSdJelu2r0wKD7qCxS71kb.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Parasyte -the maxim-</p>
+<p class="meta">2014, Japanese, IMDb 8.2</p>
+<p class="why">You both loved Attack on Titan. Smaller, creepier, smart.</p></div></div></li>
+<li><span class="rank">13</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/kLMLaZa0Mu4BqPhA2eYbduFjcD0.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Superboys of Malegaon</p>
+<p class="meta">2025, Hindi, IMDb 7.7</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/ofTPB176uIsjGTdsZbQrVE86yxA.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Panchatanthiram</p>
+<p class="meta">2002, Tamil, IMDb 8.2</p>
+<p class="why">Kausthubh's Hangover 9 meets Sahir's MAD 9, with Kamal.</p></div></div></li>
+<li><span class="rank">14</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/dmhPnvYQVtx4xS1dkA9trCpQXvY.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Nanban</p>
+<p class="meta">2012, Tamil, IMDb 7.8</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/sQ7A7jyTbkK90vjd8yCRuoyL9CK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Jab We Met</p>
+<p class="meta">2007, Hindi, IMDb 7.9 <b class="both">On both</b></p>
+<p class="why">Wake Up Sid night two: a train, and Geet talking nonstop.</p></div></div></li>
+<li><span class="rank">15</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/3gN32gdxdXd96Usl1vEzg7RFMQ7.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Gargi</p>
+<p class="meta">2022, Tamil, IMDb 8.1</p>
+<p class="why">Like Happy Days and Sahir’s Lucky Baskhar</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/xcKk5IILXOzAfY69lvKhhGcIt9J.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Parking</p>
+<p class="meta">2023, Tamil, IMDb 7.8</p>
+<p class="why">One parking spot, two neighbors. Maharaja-level tension.</p></div></div></li>
+<li><span class="rank">16</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/i8Nq7YiYcgbLdcBMbxUmHfcYBwM.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">FLAMES</p>
+<p class="meta">2018, Hindi, IMDb 8.8</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/a0GV2V3yif2DbsMCSBrivvSHUWQ.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Andaz Apna Apna</p>
+<p class="meta">1994, Hindi, IMDb 8</p>
+<p class="why">Hindi comedy's cult classic, for your next old-film night.</p></div></div></li>
+<li><span class="rank">17</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/nnW7gEhZB3CcJkRgWgoQTfPDaIO.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">TVF Tripling</p>
+<p class="meta">2016, Hindi, IMDb 8.5</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/yq4tSiYvfGw150Ntq8NbsFZ12En.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">The First Slam Dunk</p>
+<p class="meta">2022, Japanese, IMDb 8</p>
+<p class="why">Sports anime sized for both: Haikyu!! craft, Jersey heart.</p></div></div></li>
+<li><span class="rank">18</span><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/A2JJkGOy9SUtLHnG1AdViM7i3MD.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Hostel Daze</p>
+<p class="meta">2019, Hindi, IMDb 8.5</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/cdXS0DcshLFUpuKQAU5dW7Qk1A2.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Ponman</p>
+<p class="meta">2025, Malayalam, IMDb 7.5</p>
+<p class="why">A gold-loan hustle with teeth, for your Lucky Baskhar side.</p></div></div></li>
+<li><span class="rank">19</span><div class="card">
+<img src="https://images.justwatch.com/poster/143350045/s332/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Mr Inbetween</p>
+<p class="meta">2018–2021, English, IMDb 8.7</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/gxctFZomHuWDhmCpi57g87eooeK.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Naduvula Konjam Pakkatha Kaanom</p>
+<p class="meta">2012, Tamil, IMDb 8.2</p>
+<p class="why">A friend loses a year of memory. The wedding's tomorrow.</p></div></div></li>
+<li><span class="rank">20</span><div class="card">
+<img src="https://images.metahub.space/poster/small/tt38504111/img" alt="" width="56" height="84">
+<div class="text"><p class="name">Small Prophets</p>
+<p class="meta">2026–, English, IMDb 8.1</p>
+<p class="why">Like 3 Idiots and Sahir’s Uma Maheswara Ugra Roopasya</p></div></div><div class="card">
+<img src="https://image.tmdb.org/t/p/w154/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg" alt="" width="56" height="84">
+<div class="text"><p class="name">Arcane</p>
+<p class="meta">2021, English, IMDb 9</p>
+<p class="why">Two sisters, one war. Your next after Attack on Titan.</p></div></div></li></ol>
+<details><summary>Claude's titles the checks removed: 0</summary>
+<p>None.</p>
+</details></section>
+</main>
+<script>
+addEventListener("beforeprint", () => document.querySelectorAll("details").forEach((d) => { d.dataset.wasOpen = d.open; d.open = true; }));
+addEventListener("afterprint", () => document.querySelectorAll("details").forEach((d) => (d.open = d.dataset.wasOpen === "true")));
+</script>
+</body></html>
