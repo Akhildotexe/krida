@@ -191,6 +191,27 @@ for (const name of wanted) {
   await page.keyboard.type("du", { delay: 100 });
   const wobbled = await typed;
   check(`${name}: and wobbles as it's typed in`, wobbled > 3, String(wobbled));
+  // Anything that changes size jiggles, not only the search.
+  const resized = await page.evaluate(async () => {
+    const host = document.createElement("button");
+    host.className = "fill-raised fixed top-20 left-20 h-10 w-32";
+    host.textContent = "Test";
+    document.body.append(host);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    let n = 0;
+    const proto = CanvasRenderingContext2D.prototype;
+    const real = proto.drawImage;
+    proto.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if ((this.canvas as HTMLCanvasElement).parentElement === host) n++;
+      return (real as (...a: unknown[]) => void).apply(this, args);
+    } as typeof proto.drawImage;
+    host.style.width = "11rem";
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    proto.drawImage = real;
+    host.remove();
+    return n;
+  });
+  check(`${name}: a bubble that changes size keeps moving after it, wobbling`, resized > 8, String(resized));
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.mouse.move(10, 10);
@@ -416,12 +437,25 @@ for (const name of wanted) {
     return menu?.style.clipPath ? { clip: menu.style.clipPath, transform: getComputedStyle(menu).transform } : null;
   }, null, { polling: "raf", timeout: 3000 }).then((h) => h.jsonValue()).catch(() => null);
   check(`${name}: a menu grows out of its button, without stretching`, !!growing && growing.clip.startsWith("inset(") && growing.transform === "none", JSON.stringify(growing));
+  const swell = await page.waitForFunction(() => {
+    const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]');
+    return parseFloat(menu?.style.scale ?? "") > 1 ? menu!.style.scale : null;
+  }, null, { polling: "raf", timeout: 2000 }).then((h) => h.jsonValue()).catch(() => null);
+  check(`${name}: and goes a little past its size before settling`, !!swell && parseFloat(swell) < 1.06, String(swell));
   await page.waitForTimeout(1000);
   const grown = await page.evaluate(() => {
     const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]')!;
-    return { clip: menu.style.clipPath, translate: menu.style.translate, width: menu.getBoundingClientRect().width, laid: menu.offsetWidth };
+    return { clip: menu.style.clipPath, translate: menu.style.translate, scale: menu.style.scale, width: menu.getBoundingClientRect().width, laid: menu.offsetWidth };
   });
-  check(`${name}: and rests at its full size`, grown.clip === "" && grown.translate === "" && Math.abs(grown.width - grown.laid) < 0.5, JSON.stringify(grown));
+  check(`${name}: and rests at its full size`, grown.clip === "" && grown.translate === "" && grown.scale === "" && Math.abs(grown.width - grown.laid) < 0.5, JSON.stringify(grown));
+  // Under the pointer it gives, gently.
+  const menuBox = (await page.locator('[role="menu"][data-grow]').boundingBox())!;
+  await page.waitForTimeout(2500);
+  const menuGives = draws(page, 500);
+  await page.waitForTimeout(100);
+  await page.mouse.move(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2, { steps: 5 });
+  const gave = await menuGives;
+  check(`${name}: and it wobbles under the pointer`, gave > 3, String(gave));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
 

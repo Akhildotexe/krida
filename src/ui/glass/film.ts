@@ -15,6 +15,8 @@ type Kind = {
   material?: (el: HTMLElement) => Partial<SoapBubbleTuning>;
   /** Doesn't answer the pointer. */
   calm?: boolean;
+  /** Answers the pointer with a wobble, but its oil doesn't flow: a film this big would cost too much to keep redrawing. */
+  noFlow?: boolean;
   /** Only shows while the pointer's on it: there can be one on every card or row. */
   onDemand?: boolean;
   /** Always gets a canvas, whatever else is on the page. */
@@ -71,14 +73,16 @@ const MENU = ".glass-thick[popover], .glass-thick[data-grow]";
 /** A bubble inside a menu or sheet anyway, because it has to read as a button at rest: a panel's close. */
 const ALWAYS = ".film-always";
 
+const MENU_WOBBLE = 0.25;
+
 const KINDS: Kind[] = [
   { selector: ALWAYS, always: true },
   // A small switch's knob, in the profile menu. The big ones are knob.ts.
   { selector: ".switch-pip", calm: true, always: true, over: true, bevel: 7 },
   // The one white action, as ReactDrops tints its green +: a solid base, the oil only on the rim and no extra coat of it.
   { selector: ".fill-primary", always: true, material: () => ({ tint: "oklch(0.97 0.004 60 / 0.8)", windowLight: true, windowIntensity: 1.1, reflectivity: 1.6, ...BASE_ONLY }) },
-  // The oil stays on the rim, and a film this big only moves as it opens.
-  { selector: MENU, calm: true, always: true, material: () => ({ wobble: 0, iridescence: 1.2, clearCenter: 1, oilEdge: 12, oilEdgeFade: 2, reflectivity: 1, bottomShade: false }) },
+  // The oil stays on the rim. It's a big bubble, so a small wobble in radii is still a few pixels: it gives, gently.
+  { selector: MENU, noFlow: true, always: true, material: () => ({ wobble: MENU_WOBBLE, iridescence: 1.2, clearCenter: 1, oilEdge: 12, oilEdgeFade: 2, reflectivity: 1, bottomShade: false }) },
   // Krida's pick: a big pane of the title's art, and the small facts floating on it, each bending the art under it.
   { selector: ".pick-bubble", calm: true, always: true, material: () => ({ wobble: 0, iridescence: 1.4, clearCenter: 1, oilEdge: 10, oilEdgeFade: 2, refraction: 0.2, bevel: 18, bottomShade: false }) },
   { selector: ".pick-fact", calm: true, always: true, bevel: 8, material: () => ({ tint: "oklch(0.12 0.006 60 / 0.55)", ...BASE_ONLY, refraction: 0.35, iridescence: 1.4 }) },
@@ -101,7 +105,7 @@ const kindOf = (el: Element) => {
   return kind && !el.matches(`${MENU}, ${ALWAYS}, .switch-pip`) && el.closest(MENU) ? undefined : kind;
 };
 /** `film-answers` is for a wrapper that's one control, like the dock's search around its field. */
-const HOST = "button, a, label, summary, form, [role=button], [role=tab], .press, .film-answers, span.fill-scrim";
+const HOST = `button, a, label, summary, form, [role=button], [role=tab], .press, .film-answers, span.fill-scrim, ${MENU}`;
 
 /** Canvases beyond the ones that always get one. Past this a surface stays its CSS self until one's free. */
 const BUDGET = android ? 12 : 40;
@@ -113,6 +117,10 @@ const KEEP_MS = 30_000;
 const REST_MS = 3000;
 /** How hard a bubble's pushed as the pointer arrives: about 1.5 px of wobble on a 44 px button. */
 const ENTER_NUDGE = 1;
+/** A bubble that changes size jiggles in proportion: this much change is the hardest push, this often at most. */
+const RESIZE_FULL_PX = 40;
+const RESIZE_NUDGE = 0.6;
+const RESIZE_EVERY_MS = 120;
 /** A pointer crossing a card on its way past doesn't build its buttons' films. */
 const CARD_DELAY_MS = 80;
 /** A driver that hasn't linked the shader by now isn't going to. */
@@ -128,6 +136,8 @@ type Entry = {
   flowing: boolean;
   short: number;
   wide: number;
+  tall: number;
+  nudged: number;
   positioned: boolean;
   syncScroll: () => void;
   drop: number;
@@ -201,7 +211,7 @@ function run(
   let card: Element | null = null;
   let cardTimer = 0;
 
-  const flowingOf = (e: Pick<Entry, "kind" | "hot">) => e.hot && !e.kind.calm && !resting && !android;
+  const flowingOf = (e: Pick<Entry, "kind" | "hot">) => e.hot && !e.kind.calm && !e.kind.noFlow && !resting && !android;
   const tuning = (e: Pick<Entry, "el" | "kind" | "flowing">) => {
     const { el, kind } = e;
     const style = getComputedStyle(el);
@@ -273,7 +283,7 @@ function run(
     // A film stays put in a panel that scrolls, as the panel's own edge does.
     const syncScroll = () => (canvas.style.transform = `translate(${el.scrollLeft}px, ${el.scrollTop}px)`);
     if (tight) el.addEventListener("scroll", syncScroll, { passive: true });
-    live.set(el, { el, kind, canvas, renderer, hot: false, flowing: false, short: Math.min(el.clientWidth, el.clientHeight), wide: el.clientWidth, positioned, syncScroll, drop: 0 });
+    live.set(el, { el, kind, canvas, renderer, hot: false, flowing: false, short: Math.min(el.clientWidth, el.clientHeight), wide: el.clientWidth, tall: el.clientHeight, nudged: 0, positioned, syncScroll, drop: 0 });
     size.observe(el);
   };
   const detach = (el: HTMLElement) => {
@@ -314,11 +324,19 @@ function run(
     for (const { target } of entries) {
       const e = live.get(target as HTMLElement);
       if (!e) continue;
-      // A bubble that changes shape jiggles, like the dock's search as its text grows.
+      // A bubble that changes shape jiggles, in proportion to how much: the dock's search as its text grows, a menu as its
+      // results arrive. Not one that's only appearing, which is going from nothing.
       const wide = e.el.clientWidth;
-      if (e.el.matches(".film-answers") && e.wide && Math.abs(wide - e.wide) >= 4) e.renderer.nudge(Math.min(0.5, Math.abs(wide - e.wide) / 60));
+      const tall = e.el.clientHeight;
+      const change = Math.max(Math.abs(wide - e.wide), Math.abs(tall - e.tall));
+      const now = performance.now();
+      if (e.wide && e.tall && wide && tall && change >= 2 && now - e.nudged >= RESIZE_EVERY_MS) {
+        e.nudged = now;
+        e.renderer.nudge(Math.min(1, change / RESIZE_FULL_PX) * RESIZE_NUDGE);
+      }
       e.wide = wide;
-      const short = Math.min(e.el.clientWidth, e.el.clientHeight);
+      e.tall = tall;
+      const short = Math.min(wide, tall);
       if (short === 0 || Math.abs(short - e.short) < 2) continue;
       e.short = short;
       retune(e);
