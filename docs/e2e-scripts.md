@@ -5,6 +5,11 @@ The scripts in `scripts/` drive Chrome through playwright-core, or call Convex d
 names like `Regress-QA-one` or `Ratings-QA-x`) and, for scripts that call Convex, any backend but a local one or dev. A failed check or an uncaught page error ends the run
 with exit code 1. Each script's header says what it checks, what it needs and how to run it; this page collects them.
 
+## Claude's picks
+
+`node scripts/e2e-picks.ts` needs the QA app: publishing fills Top picks and "For you and…" in an open tab, the lists
+survive a reload, stay per profile, and the off switch empties them.
+
 ## Where they point
 
 - App: the first argument, else `KRIDA_URL`, else the QA app in `.qa/session.json`, else `http://localhost:$PORT`

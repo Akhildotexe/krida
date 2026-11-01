@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as aiPicks from "../aiPicks.js";
 import type * as catalogs from "../catalogs.js";
 import type * as crons from "../crons.js";
 import type * as desktop from "../desktop.js";
@@ -18,6 +19,7 @@ import type * as functions from "../functions.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as legacy from "../legacy.js";
+import type * as lib_aiPicks from "../lib/aiPicks.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_deployment from "../lib/deployment.js";
 import type * as lib_episodes from "../lib/episodes.js";
@@ -37,6 +39,7 @@ import type * as lib_stats from "../lib/stats.js";
 import type * as lib_statsCache from "../lib/statsCache.js";
 import type * as lib_statsShape from "../lib/statsShape.js";
 import type * as lib_synced from "../lib/synced.js";
+import type * as lib_telemetry from "../lib/telemetry.js";
 import type * as lib_titleIds from "../lib/titleIds.js";
 import type * as lib_unwatched from "../lib/unwatched.js";
 import type * as lib_watchStatus from "../lib/watchStatus.js";
@@ -64,6 +67,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  aiPicks: typeof aiPicks;
   catalogs: typeof catalogs;
   crons: typeof crons;
   desktop: typeof desktop;
@@ -73,6 +77,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   invites: typeof invites;
   legacy: typeof legacy;
+  "lib/aiPicks": typeof lib_aiPicks;
   "lib/auth": typeof lib_auth;
   "lib/deployment": typeof lib_deployment;
   "lib/episodes": typeof lib_episodes;
@@ -92,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   "lib/statsCache": typeof lib_statsCache;
   "lib/statsShape": typeof lib_statsShape;
   "lib/synced": typeof lib_synced;
+  "lib/telemetry": typeof lib_telemetry;
   "lib/titleIds": typeof lib_titleIds;
   "lib/unwatched": typeof lib_unwatched;
   "lib/watchStatus": typeof lib_watchStatus;

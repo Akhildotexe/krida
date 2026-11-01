@@ -1,7 +1,7 @@
 // A picks run: exports the two profiles to the taste repo, adds title facts, lets Claude write the lists, checks them,
-// and saves them next to the algorithm's current lists. Run with node --import ./scripts/picks/resolve.mjs. Nothing here
-// writes to Krida; publishing is a separate step.
-//   node --import ./scripts/picks/resolve.mjs scripts/picks/run.ts --repo ~/box/jobs/krida-picks/taste [--skip-claude]
+// saves them next to what the algorithm would show, and with --publish puts them on Home. Scheduled on the Mac mini as
+// box.krida-picks (docs/ops.md, "Claude's picks").
+//   node --import ./scripts/picks/resolve.mjs scripts/picks/run.ts [--repo ~/box/jobs/krida-picks/taste] [--skip-claude] [--publish]
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,11 +9,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allRows, languageRow } from "../../server/catalogs.ts";
 import { featuresFor } from "../../server/meta.ts";
+import { computeRows } from "../../server/recs.ts";
+import { toRec } from "../../server/score.ts";
 import { langsFor, ratingsFor, scoresFrom } from "../../server/titles.ts";
-import { mapLimit, tmdb, tmdbImage, yearOf, type TmdbItem } from "../../shared/tmdb.ts";
+import { genreNames, mapLimit, tmdb, tmdbImage, yearOf, type TmdbItem } from "../../shared/tmdb.ts";
 import { tasteOf } from "../../shared/taste.ts";
 import { findById } from "./find.ts";
-import { historyFor, historyLines, type Tables } from "./people.ts";
+import { historyFor, historyLines, outcomeOf, type Tables } from "./people.ts";
 import { validate, type Facts, type Pick } from "./validate.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +27,8 @@ const main = join(homedir(), "dev/krida");
 const now = Date.now();
 const date = new Date(now).toISOString().slice(0, 10);
 const PEOPLE = ["Kausthubh", "Sahir"] as const;
+// A list this short means something went wrong; Home keeps what it has.
+const MIN_TO_PUBLISH = 12;
 const say = (text: string) => console.log(`[picks ${new Date().toISOString().slice(11, 19)}] ${text}`);
 
 // ---------------------------------------------------------------------------------------------
@@ -53,6 +57,10 @@ function loadKeys() {
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true });
   writeFileSync(join(repo, path), text);
+};
+const commit = (message: string) => {
+  spawnSync("git", ["add", "-A"], { cwd: repo });
+  spawnSync("git", ["commit", "-q", "-m", message], { cwd: repo });
 };
 const jsonl = (rows: unknown[]) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 const read = (path: string) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "");
@@ -160,14 +168,51 @@ async function askClaude(): Promise<{ answer: Answer; usage: unknown }> {
 /** TMDB's name and year and MDBList's IMDb score for every id Claude named; null when TMDB has no such id. */
 async function factsForPicks(picks: Pick[]) {
   const ids = [...new Map(picks.map((p) => [p.id, p])).values()];
-  const details = await mapLimit(ids, 6, (p) => (p.id.startsWith("tt") ? findById(p.id) : Promise.resolve(null)));
-  const { ratings } = await ratingsFor(ids, 2);
+  const found = await mapLimit(ids, 6, (p) => (p.id.startsWith("tt") ? findById(p.id) : Promise.resolve(null)));
+  const { ratings, trailers } = await ratingsFor(ids, 2);
   const facts = new Map<string, Facts | null>();
+  const details = new Map<string, TmdbItem>();
   ids.forEach((p, i) => {
-    const d = details[i];
+    // The id has to be a title of the kind Claude said, or its page wouldn't open.
+    const d = p.type === "movie" ? found[i]?.movie : found[i]?.series;
+    if (d) details.set(p.id, d);
     facts.set(p.id, d ? { name: d.title ?? d.name ?? "", year: yearOf(d), imdb: ratings.get(p.id)?.imdb ?? (d.vote_count && d.vote_count >= 20 ? d.vote_average : undefined) } : null);
   });
-  return { facts, details: new Map(ids.flatMap((p, i) => (details[i] ? [[p.id, details[i]!] as const] : []))), ratings };
+  return { facts, details, ratings, trailers };
+}
+
+/** What each person's past picks turned into, for Claude to learn from. Lists from today are still untested. */
+function writeOutcomes(people: { slug: string; lines: ReturnType<typeof historyLines> }[]) {
+  const runs = spawnSync("git", ["ls-files", "runs"], { cwd: repo, encoding: "utf8" }).stdout.split("\n").filter((f) => f.endsWith("/lists.json")).sort();
+  for (const p of people) {
+    const past = runs.flatMap((file) => {
+      const run = file.split("/")[1]!;
+      if (run >= date) return [];
+      return (JSON.parse(read(file)) as { key: string; title: string; claude: Pick[] }[])
+        .filter((l) => l.key === p.slug || l.key === "together")
+        .flatMap((l) => l.claude.map((c) => ({ run, list: l.title, id: c.id, name: c.name, reason: c.reason, outcome: outcomeOf(c.id, p.lines) })));
+    });
+    write(`people/${p.slug}/past-picks.jsonl`, past.length ? jsonl(past) : "");
+  }
+}
+
+/** A pick as a row on Home shows it: the same fields as the algorithm's, from the same sources. */
+async function homeItems(picks: Pick[], lookup: Awaited<ReturnType<typeof factsForPicks>>) {
+  return await mapLimit(picks, 8, async (p) => {
+    const d = lookup.details.get(p.id);
+    const f = await featuresFor(p.id, p.type).catch(() => null);
+    return toRec({
+      id: p.id, type: p.type, name: p.name, year: p.year ?? f?.year,
+      poster: f?.poster ?? tmdbImage(d?.poster_path, "w500"), background: f?.background ?? tmdbImage(d?.backdrop_path, "w1280"), logo: f?.logo,
+      description: f?.description ?? d?.overview?.slice(0, 280), genres: f?.genres.length ? f.genres : genreNames(d?.genre_ids),
+      rating: f?.rating, ratingSource: f?.ratingSource, cast: [], director: [], writer: [],
+    }, p.reason, scoresFrom(lookup.ratings.get(p.id)), lookup.trailers.get(p.id));
+  });
+}
+
+function publish(args: unknown) {
+  const r = spawnSync("npx", ["convex", "run", "--prod", "aiPicks:publish", JSON.stringify(args)], { cwd: main, encoding: "utf8", maxBuffer: 1e8 });
+  if (r.status !== 0) throw new Error(`Publishing failed (exit ${r.status}): ${r.stderr.slice(0, 500)}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -196,10 +241,10 @@ async function run() {
     write(`people/${p.slug}/history.jsonl`, jsonl(p.lines));
     say(`${p.name}: ${p.lines.length} titles in history, ${p.taste.exclude.length} can't be picked`);
   }
+  writeOutcomes(people);
   await addTitleFacts(people.flatMap((p) => p.lines.map((l) => ({ id: l.id, imdb: l.imdb, type: l.type }))));
   await writeNow([...new Set(recs.filter((r) => r.kind === "taste").flatMap((r) => r.langs ?? []))].filter((l) => l !== "anime").slice(0, 6));
-  spawnSync("git", ["add", "-A"], { cwd: repo });
-  spawnSync("git", ["commit", "-q", "-m", `Export ${date}`], { cwd: repo });
+  commit(`Export ${date}`);
   if (flag("--skip-claude")) return;
 
   say("asking Claude");
@@ -208,11 +253,21 @@ async function run() {
   write(`runs/${date}/answer.json`, JSON.stringify(answer, null, 1));
   say("checking the lists");
   const lists = [
-    { key: "kausthubh", title: "Top picks for Kausthubh", picks: answer.kausthubh.picks, size: 24, people: [people[0]!], franchises: true, algorithmOf: people[0]! , kind: "picks" },
-    { key: "sahir", title: "Top picks for Sahir", picks: answer.sahir.picks, size: 24, people: [people[1]!], franchises: true, algorithmOf: people[1]!, kind: "picks" },
-    { key: "together", title: "For you and Sahir", picks: answer.together.picks, size: 20, people, franchises: false, algorithmOf: people[0]!, kind: "together" },
+    { key: "kausthubh", title: "Top picks for Kausthubh", picks: answer.kausthubh.picks, size: 24, people: [people[0]!], franchises: true, algorithmOf: 0, kind: "picks" },
+    { key: "sahir", title: "Top picks for Sahir", picks: answer.sahir.picks, size: 24, people: [people[1]!], franchises: true, algorithmOf: 1, kind: "picks" },
+    { key: "together", title: "For you and Sahir", picks: answer.together.picks, size: 20, people, franchises: false, algorithmOf: 0, kind: "together" },
   ];
-  const { facts, details, ratings } = await factsForPicks(lists.flatMap((l) => l.picks));
+  const lookup = await factsForPicks(lists.flatMap((l) => l.picks));
+  const { facts, details, ratings } = lookup;
+  // What the algorithm would show today: the rows in Krida hold Claude's lists once they're published, so it's worked
+  // out here. A failure costs the comparison, never the run.
+  const algorithm = await Promise.all(people.map((p, i) => {
+    const other = people[1 - i]!;
+    return computeRows(p.taste, [{ name: other.name, taste: other.taste }]).catch((error) => {
+      say(`algorithm's rows for ${p.name} failed: ${error}`);
+      return [];
+    });
+  }));
   const out = lists.map((l) => {
     const { kept, dropped } = validate(l.picks, facts, {
       exclude: new Set(l.people.flatMap((p) => p.taste.exclude)),
@@ -227,16 +282,28 @@ async function run() {
         return { ...p, poster: tmdbImage(d?.poster_path, "w342"), lang: d?.original_language, genres: d?.genre_ids, votes: d?.vote_count, scores: scoresFrom(ratings.get(p.id)) };
       }),
       dropped,
-      algorithm: recs.find((r) => r.profileId === l.algorithmOf.id && r.kind === l.kind)?.items ?? [],
-      algorithmAt: recs.find((r) => r.profileId === l.algorithmOf.id && r.kind === l.kind)?.computedAt,
+      algorithm: algorithm[l.algorithmOf]!.find((r) => r.kind === l.kind)?.items ?? [],
+      algorithmAt: now,
     };
   });
   write(`runs/${date}/lists.json`, JSON.stringify(out, null, 1));
   write(`runs/${date}/usage.json`, JSON.stringify(usage, null, 1));
   write("people/kausthubh/notes.md", answer.kausthubh.notes + "\n");
   write("people/sahir/notes.md", answer.sahir.notes + "\n");
-  spawnSync("git", ["add", "-A"], { cwd: repo });
-  spawnSync("git", ["commit", "-q", "-m", `Picks ${date}`], { cwd: repo });
+  commit(`Picks ${date}`);
+  if (flag("--publish")) {
+    const [mine, theirs, both] = out as [(typeof out)[number], (typeof out)[number], (typeof out)[number]];
+    for (const list of out) if (list.claude.length < MIN_TO_PUBLISH) throw new Error(`${list.title} has only ${list.claude.length} titles; nothing published`);
+    const sharedItems = await homeItems(both.claude, lookup);
+    const [me, friend] = people as [(typeof people)[number], (typeof people)[number]];
+    publish({ profileId: me.id, picks: await homeItems(mine.claude, lookup), together: { friend: friend.id, items: sharedItems }, runAt: now });
+    publish({ profileId: friend.id, picks: await homeItems(theirs.claude, lookup), together: { friend: me.id, items: sharedItems }, runAt: now });
+    say("published to Home");
+  }
+  if (spawnSync("git", ["remote"], { cwd: repo, encoding: "utf8" }).stdout.trim()) {
+    const pushed = spawnSync("git", ["push", "-q", "origin", "main"], { cwd: repo, encoding: "utf8" });
+    if (pushed.status !== 0) say(`couldn't push the taste repo: ${pushed.stderr.slice(0, 300)}`);
+  }
   say(`done: ${join(repo, "runs", date)}`);
 }
 

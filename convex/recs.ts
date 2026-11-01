@@ -3,6 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { action, query, type MutationCtx } from "./_generated/server";
 import { mutation } from "./functions";
 import { fromApi } from "./legacy";
+import { overlay } from "./lib/aiPicks";
 import { publicProfile, requireProfile } from "./lib/auth";
 import { recItemValidator, seedValidator, tasteValidator } from "./schema";
 
@@ -23,7 +24,7 @@ const builtRowValidator = v.object({
   langs: v.optional(v.array(v.string())),
   items: v.array(recItemValidator),
 });
-type Built = typeof builtRowValidator.type;
+export type Built = typeof builtRowValidator.type;
 
 /** JSON with keys in a fixed order, so a stored row compares equal to the same row built again. */
 const stable = (x: unknown): string =>
@@ -36,7 +37,7 @@ const stable = (x: unknown): string =>
  * Replaces a profile's rows. Unchanged picks aren't rewritten, so Home doesn't fetch the same rows again; only the taste
  * row's time (and digest) moves, which says when they were last worked out.
  */
-async function storeRows(ctx: MutationCtx, profileId: Id<"profiles">, rows: Built[], digests: { digest: string; othersDigest: string }) {
+export async function storeRows(ctx: MutationCtx, profileId: Id<"profiles">, rows: Built[], digests: { digest: string; othersDigest: string }) {
   const old = (await ctx.db.query("recs").withIndex("by_profile", (q) => q.eq("profileId", profileId)).collect()).sort((a, b) => a.order - b.order);
   const now = Date.now();
   const fields = (r: Built) => stable([r.kind, r.title, r.seedId, r.seed, r.genres, r.langs, r.items]);
@@ -62,7 +63,7 @@ export const save = mutation({
   handler: async (ctx, { token, rows, taste, digest, othersDigest = "" }) => {
     const me = await requireProfile(ctx, token);
     if (rows.length > 12 || rows.some((r) => r.items.length > 30)) throw new ConvexError("Too many rows");
-    await storeRows(ctx, me._id, rows, { digest, othersDigest });
+    await storeRows(ctx, me._id, await overlay(ctx, me._id, rows, new Set(taste.exclude)), { digest, othersDigest });
     const kept = await ctx.db.query("tastes").withIndex("by_profile", (q) => q.eq("profileId", me._id)).first();
     if (kept?.digest === digest) return null;
     if (kept) await ctx.db.replace(kept._id, { profileId: me._id, taste, digest, at: Date.now() });

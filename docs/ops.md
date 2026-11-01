@@ -24,6 +24,21 @@ node scripts/logs.mjs --prod         # what failed in people's browsers and apps
 gave a standing go (2026-10-23) to run it whenever a bug someone saw needs looking into. Rows are written by
 `src/data/log.ts` when something fails (Cinemeta, `/api`, Play, the player, uncaught errors) and kept 14 days.
 
+## Claude's picks
+
+The owner gave a standing go (2026-11-01, "alright push, this ship") for this job alone: it reads the Kausthubh and
+Sahir profiles' tables on production and writes only their `aiPicks` and `recs` rows. How it works:
+`docs/recommendations.md`. Log: `~/box/logs/krida-picks.log` and the box dashboard.
+
+```sh
+launchctl kickstart -k gui/$(id -u)/box.krida-picks      # run it now
+npx convex run --prod aiPicks:clear '{"confirmProd":true}'   # off: the algorithm's rows return within 6 hours
+launchctl bootout gui/$(id -u)/box.krida-picks           # stop the schedule
+```
+
+A failed run changes nothing on Home and tries again at the next slot. The job runs from the main checkout, so a ship
+that changes `scripts/picks/` takes effect once that checkout is updated.
+
 ## PostHog
 
 Production and previews send everything to PostHog's US cloud, project "Krida" in the "Krida" organization, free plan

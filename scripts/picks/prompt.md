@@ -12,6 +12,7 @@ Only 24, 24 and 20 of them will be shown. The extras cover anything a later chec
 
 - `people/<name>/history.jsonl`: every title the person has watched, tracked, rated, dropped or saved, newest first. `score` is 1 to 10. `state` is completed, watching, hold, dropped, rewatching or plantowatch. `episodes` is watched/total. `plays` is what they played in Krida.
 - `people/<name>/notes.md`: notes on their taste from earlier runs, if any. Follow any line the person added themselves.
+- `people/<name>/past-picks.jsonl`: what you picked for them before and what became of each title: ignored, saved, started, finished, dropped or rated. It's empty on a first run. A pick that was ignored several runs running didn't land, so try something else; don't repeat it. A pick that's still ignored after a few days may just not have been reached yet.
 - `catalog/titles.jsonl`: facts about the titles in their histories: synopsis, year, language, genres, cast, director and scores.
 - `catalog/now.jsonl`: what's on Krida's catalog rows today: trending, new, popular and each person's languages. Use it for what's newer than your own knowledge.
 - `./lookup "Title (Year)" "Another (Year)"`: finds titles by name and returns the real id, type, language, genres, votes, scores and synopsis. It takes up to 40 titles at a time.
@@ -35,7 +36,7 @@ Every pick needs its `id`, `type` and exact `name` from `./lookup`. Never write 
 
 ## Reasons
 
-Each pick gets a reason of at most 60 characters, shown under the poster. Make it specific to this person and this title, naming one of their titles when that helps. Write to the person as "you": "You rated Mother 10. Same dread, more humor." For the shared list both people read the same line, so use their names or "you both": "Sahir's Oldboy meets Kausthubh's Memories of Murder". Never start a reason with "Like ", and don't repeat the same reason shape down a list.
+Each pick gets a reason of at most 45 characters, shown in two short lines under a poster, so a phone cuts anything longer. Make it specific to this person and this title, naming one of their titles when that helps. Write to the person as "you": "You rated Mother 10. Same dread." For the shared list both people read the same line, so use their names or "you both": "Sahir's Jersey meets Kausthubh's Premalu". Never start a reason with "Like ", and don't repeat the same reason shape down a list.
 
 ## Notes
 

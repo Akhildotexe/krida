@@ -30,7 +30,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `src/data/` | What every feature reads: session, backend URL, `/api` client (`api.ts`), the synced copy of a profile's tables (`sync.tsx`, `mine.ts`, `rows.ts`) |
 | `src/styles.css` | Tokens (oklch), liquid glass, card sizes |
 | `tests/` | vitest with convex-test, `tests/*.test.ts` |
-| `scripts/` | Playwright e2e and screenshot scripts, `doctor.mjs`, `perf.mjs`, `usage.mjs` |
+| `scripts/` | Playwright e2e and screenshot scripts, `doctor.mjs`, `perf.mjs`, `usage.mjs`, `picks/` (the job behind Claude's picks) |
 
 Deeper docs, read the one that matches your task:
 

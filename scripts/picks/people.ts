@@ -130,3 +130,14 @@ export function historyLines(tables: Tables, profileId: string): HistoryLine[] {
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
     .map(({ at, ...l }) => ({ ...l, ...(at === undefined ? {} : { last: day(at) }) }));
 }
+
+/** What became of a pick, from the person's history now. */
+export function outcomeOf(id: string, lines: HistoryLine[]) {
+  const line = lines.find((l) => l.id === id || l.imdb === id);
+  if (!line) return "ignored";
+  if (line.score !== undefined) return `rated ${line.score}`;
+  if (line.state === "dropped") return "dropped";
+  if (line.state === "completed" || line.plays?.finished) return "finished";
+  if (line.state === "plantowatch") return "saved";
+  return "started";
+}

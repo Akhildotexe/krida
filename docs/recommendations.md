@@ -34,3 +34,26 @@ rows and the taste (`recs.save`, which rewrites nothing when they're unchanged).
 changes (a minute after the last change, at least two minutes apart), when another profile's taste changes (for "For
 you and…"), and when picks are 6 hours old (the catalogs move on), a few seconds after Krida opens. Nothing reads a
 profile's history from the database for this.
+
+## Claude's picks
+
+On the two real profiles, Top picks and "For you and…" come from Claude. The job `scripts/picks/run.ts` runs on the Mac
+mini on Mondays and Thursdays (`box.krida-picks`, commands in `docs/ops.md`). It exports both profiles to a private repo
+(`kausthubh-coder/krida-taste`, cloned at `~/box/jobs/krida-picks/taste`), adds title facts, and asks Claude Code for
+three lists. Claude runs with `--restricted`: it reads the repo and may run only `./lookup`, which finds titles by name
+and returns their real ids. Its instructions are `scripts/picks/prompt.md`.
+
+Claude only writes an answer. The job checks every pick (`scripts/picks/validate.ts`: TMDB knows the id and the name
+matches, unseen, IMDb 6.5 or higher, one title per franchise) and publishes the first 24, 24 and 20 with
+`aiPicks.publish`. The repo keeps each run's lists next to what the algorithm would have shown (`runs/<date>/`), what
+became of each past pick (`people/<name>/past-picks.jsonl`) and taste notes Claude rewrites each run
+(`people/<name>/notes.md`; add a line and it follows it).
+
+The browser's refresher still works out the algorithm's rows. `recs.save` lays the stored lists over them
+(`convex/lib/aiPicks.ts`), dropping what the person has seen since, and Because you watched rows skip those titles.
+Under 6 titles left, or after `aiPicks.clear`, the algorithm's row shows again. Profiles the job doesn't name, QA
+included, never have a list.
+
+Private plays never reach the repo, though they still count as seen. To see a run: `node --import
+./scripts/picks/resolve.mjs scripts/picks/compare.ts --lists <lists.json>` prints the numbers, and with `--head` and
+`--out` it builds the side-by-side page.

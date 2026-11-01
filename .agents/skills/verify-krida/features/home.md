@@ -11,6 +11,7 @@ picks, Plan to watch, what friends watch, and catalog rows (Netflix and Disney+ 
 - `home-friends` shows what the other profile watched, unless they turned on Private mode.
 - `home-card` widens a poster you rest on and plays its trailer (desktop, trailers on).
 - `home-phone` shows a tab bar instead of the dock under 768px.
+- `home-claude` shows Claude's lists in Top picks and "For you and…" on the real profiles (`docs/recommendations.md`). Drive it with `node scripts/e2e-picks.ts`.
 
 ## How to get to it (user POV)
 

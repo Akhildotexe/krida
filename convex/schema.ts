@@ -256,6 +256,14 @@ export default defineSchema({
     othersDigest: v.optional(v.string()),
   }).index("by_profile", ["profileId", "order"]),
 
+  // Claude's lists for a profile (scripts/picks), laid over the algorithm's Top picks and "For you and…" rows.
+  aiPicks: defineTable({
+    profileId: v.id("profiles"),
+    picks: v.array(recItemValidator),
+    together: v.optional(v.object({ friend: v.id("profiles"), items: v.array(recItemValidator) })),
+    runAt: v.number(),
+  }).index("by_profile", ["profileId"]),
+
   // Each profile's taste from its last recompute, for the "For you and…" rows of the others.
   tastes: defineTable({ profileId: v.id("profiles"), taste: tasteValidator, digest: v.string(), at: v.number() })
     .index("by_profile", ["profileId"]),

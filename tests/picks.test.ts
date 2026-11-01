@@ -1,6 +1,10 @@
+import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import { sha256 } from "../convex/lib/auth";
+import schema from "../convex/schema";
 import { findById } from "../scripts/picks/find";
-import { historyFor, historyLines, type Tables } from "../scripts/picks/people";
+import { historyFor, historyLines, outcomeOf, type HistoryLine, type Tables } from "../scripts/picks/people";
 import { validate, type Facts, type Pick } from "../scripts/picks/validate";
 import { tasteOf } from "../shared/taste";
 
@@ -127,7 +131,7 @@ describe("asking TMDB about a picked id", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(answer({ movie_results: [heat], tv_results: [] }));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await findById("tt0113277", noWait)).toEqual(heat);
+    expect(await findById("tt0113277", noWait)).toEqual({ movie: heat, series: undefined });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -140,5 +144,109 @@ describe("asking TMDB about a picked id", () => {
   test("only TMDB saying it has nothing makes a title unknown", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer({ movie_results: [], tv_results: [] })));
     expect(await findById("tt9999999", noWait)).toBe(null);
+  });
+});
+
+describe("Claude's lists on Home", () => {
+  const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
+  const NOW_MS = Date.UTC(2026, 10, 1);
+  const rec = (id: string, reason?: string) => ({ id, type: "movie" as const, name: id, genres: [], reason });
+  const list = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => rec(`${prefix}${i}`, `why ${i}`));
+  const taste = (exclude: string[] = []) => ({ seeds: [], exclude, disliked: [], seenFranchises: [] });
+  const built = [
+    { kind: "taste" as const, title: "Taste", genres: ["Drama"], items: [] },
+    { kind: "picks" as const, title: "Top picks for you", items: list("algo", 8) },
+    { kind: "because" as const, title: "Because you watched Heat", items: [rec("claude0"), rec("algo9"), rec("algo10"), rec("algo11"), rec("algo12")] },
+    { kind: "together" as const, title: "For you and Sahir", items: list("two", 8) },
+  ];
+
+  async function world() {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const add = async (name: string, token: string, order: number) => {
+        const id = await ctx.db.insert("profiles", { name, hue: 1, passwordHash: "x", salt: "x", order, failedAttempts: 0, prefs: { audioLang: "en", sounds: false } });
+        await ctx.db.insert("sessions", { profileId: id, tokenHash: await sha256(token), createdAt: NOW_MS });
+        return id;
+      };
+      return { me: await add("Kausthubh", "me", 0), sahir: await add("Sahir", "friend", 1) };
+    });
+    return { t, ...ids };
+  }
+  const shown = async (t: Awaited<ReturnType<typeof world>>["t"], token = "me") =>
+    Object.fromEntries((await t.query(api.recs.rows, { token })).rows.map((r) => [r.key, r.items.map((i) => i.id)]));
+
+  test("a browser's recompute keeps Claude's lists in place of the algorithm's", async () => {
+    const { t, me, sahir } = await world();
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), together: { friend: sahir, items: list("both", 7) }, runAt: NOW_MS });
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(), digest: "a" });
+    const rows = await shown(t);
+    expect(rows.picks).toEqual(["claude0", "claude1", "claude2", "claude3", "claude4", "claude5", "claude6"]);
+    expect(rows.together).toEqual(["both0", "both1", "both2", "both3", "both4", "both5", "both6"]);
+    expect(rows["because:2"]).toEqual(["algo9", "algo10", "algo11", "algo12"]);
+    const top = (await t.query(api.recs.rows, { token: "me" })).rows.find((r) => r.key === "picks");
+    expect(top?.title).toBe("Top picks for you");
+    expect(top?.items[0]?.reason).toBe("why 0");
+  });
+
+  test("publishing shows the lists at once and keeps the digest, so nothing recomputes for it", async () => {
+    const { t, me, sahir } = await world();
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(["claude1"]), digest: "a", othersDigest: "o" });
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), together: { friend: sahir, items: list("both", 7) }, runAt: NOW_MS });
+    const after = await t.query(api.recs.rows, { token: "me" });
+    expect((await shown(t)).picks).toEqual(["claude0", "claude2", "claude3", "claude4", "claude5", "claude6"]);
+    expect([after.digest, after.othersDigest]).toEqual(["a", "o"]);
+  });
+
+  test("what you've watched since leaves the list, and under 6 left the algorithm's row returns", async () => {
+    const { t, me } = await world();
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), runAt: NOW_MS });
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(["claude0"]), digest: "a" });
+    expect((await shown(t)).picks).toEqual(["claude1", "claude2", "claude3", "claude4", "claude5", "claude6"]);
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(["claude0", "claude1"]), digest: "b" });
+    expect((await shown(t)).picks).toEqual(list("algo", 8).map((i) => i.id));
+  });
+
+  test("the shared list skips what the friend has seen too", async () => {
+    const { t, me, sahir } = await world();
+    await t.mutation(api.recs.save, { token: "friend", rows: [built[0]!], taste: taste(["both0"]), digest: "f" });
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), together: { friend: sahir, items: list("both", 7) }, runAt: NOW_MS });
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(), digest: "a" });
+    expect((await shown(t)).together).toEqual(["both1", "both2", "both3", "both4", "both5", "both6"]);
+  });
+
+  test("a profile with no lists keeps the algorithm's rows", async () => {
+    const { t, me, sahir } = await world();
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), together: { friend: sahir, items: list("both", 7) }, runAt: NOW_MS });
+    await t.mutation(api.recs.save, { token: "friend", rows: built.map((r) => (r.kind === "together" ? { ...r, title: "For you and Kausthubh" } : r)), taste: taste(), digest: "f" });
+    expect((await shown(t, "friend")).picks).toEqual(list("algo", 8).map((i) => i.id));
+  });
+
+  test("a profile with no rows yet still gets its lists, in a row of their own", async () => {
+    const { t, me, sahir } = await world();
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), together: { friend: sahir, items: list("both", 7) }, runAt: NOW_MS });
+    const rows = await shown(t);
+    expect(rows.picks).toEqual(list("claude", 7).map((i) => i.id));
+    expect(rows.together).toEqual(list("both", 7).map((i) => i.id));
+  });
+
+  test("the off switch hands the rows back to the algorithm on the next refresh", async () => {
+    const { t, me } = await world();
+    await t.mutation(internal.aiPicks.publish, { profileId: me, picks: list("claude", 7), runAt: NOW_MS });
+    expect(await t.mutation(internal.aiPicks.clear, {})).toBe(1);
+    await t.mutation(api.recs.save, { token: "me", rows: built, taste: taste(), digest: "a" });
+    expect((await shown(t)).picks).toEqual(list("algo", 8).map((i) => i.id));
+  });
+});
+
+describe("how past picks did", () => {
+  const lines: HistoryLine[] = [
+    { id: "kitsu:1", imdb: "tt1", name: "Frieren", type: "series", score: 9, state: "completed" },
+    { id: "tt2", name: "Heat", type: "movie", state: "completed" },
+    { id: "tt3", name: "Dune", type: "movie", plays: { finished: false, watched: 0.2 } },
+    { id: "tt4", name: "Her", type: "movie", state: "plantowatch" },
+    { id: "tt5", name: "Up", type: "movie", state: "dropped" },
+  ];
+  test("reads each pick's outcome from the history, by either id", () => {
+    expect(["tt1", "tt2", "tt3", "tt4", "tt5", "tt6"].map((id) => outcomeOf(id, lines))).toEqual(["rated 9", "finished", "started", "saved", "dropped", "ignored"]);
   });
 });
