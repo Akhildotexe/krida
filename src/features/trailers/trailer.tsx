@@ -74,7 +74,7 @@ export function TrailerDialog({
           <span className="truncate text-subhead font-semibold">{name}</span>
           <span className="shrink-0 text-body text-fg-faint">Trailer</span>
         </p>
-        <IconButton label="Close trailer" onClick={onClose} className="size-11">
+        <IconButton label="Close trailer" onClick={onClose} className="film-always size-11">
           <XIcon />
         </IconButton>
       </header>

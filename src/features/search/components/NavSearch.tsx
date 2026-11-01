@@ -7,6 +7,7 @@ import { art } from "../../../data/cinemeta";
 import { allEntries, libraryFilter, useOverview } from "../../library";
 import { addRecent, clearRecent, removeRecent, useRecentSearches } from "../recentSearches";
 import { Art } from "../../../ui/artwork";
+import { useBubbleLive } from "../../../ui/surfaces";
 import { cx, Kbd, Spinner } from "../../../ui/ui";
 import { useAnchorRect } from "../../../ui/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
@@ -62,6 +63,7 @@ export function NavSearch({
   /** The search capsule: suggestions rise above it, lined up with its right edge. */
   anchor: RefObject<HTMLElement | null>;
 }) {
+  const growing = useBubbleLive();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [stored, setDraft] = useSearchDraft();
@@ -312,8 +314,9 @@ export function NavSearch({
           key="panel"
           // Keeps the cursor in the field while rows are clicked.
           onMouseDown={(e) => e.preventDefault()}
-          initial={{ opacity: 0, scale: 0.97, y: 8 }}
-          animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+          // In bubble glass it grows out of the field (ui/glass/grow.ts).
+          initial={growing ? false : { opacity: 0, scale: 0.97, y: 8 }}
+          animate={growing ? undefined : { opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
           exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
           data-grow
           className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"

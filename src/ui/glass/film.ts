@@ -68,14 +68,20 @@ const BASE_ONLY = { soapColor: CLEAR, soapShadeColor: CLEAR, soapHighlightColor:
 
 /** Menus grow out of a bubble, so they're one too, but there's only one bubble: what's inside them is a shade. */
 const MENU = ".glass-thick[popover], .glass-thick[data-grow]";
+/** A bubble inside a menu or sheet anyway, because it has to read as a button at rest: a panel's close. */
+const ALWAYS = ".film-always";
 
 const KINDS: Kind[] = [
-  // Knobs ride a track, and a press changes their size, not their film.
-  { selector: ".knob-glass, .switch-pip", calm: true, always: true, over: true, bevel: 7 },
+  { selector: ALWAYS, always: true },
+  // A small switch's knob, in the profile menu. The big ones are knob.ts.
+  { selector: ".switch-pip", calm: true, always: true, over: true, bevel: 7 },
   // The one white action, as ReactDrops tints its green +: a solid base, the oil only on the rim and no extra coat of it.
-  { selector: ".fill-primary", always: true, material: () => ({ tint: "oklch(0.97 0.004 60 / 0.96)", ...BASE_ONLY }) },
+  { selector: ".fill-primary", always: true, material: () => ({ tint: "oklch(0.97 0.004 60 / 0.8)", windowLight: true, windowIntensity: 1.1, reflectivity: 1.6, ...BASE_ONLY }) },
   // The oil stays on the rim, and a film this big only moves as it opens.
-  { selector: MENU, calm: true, always: true, material: () => ({ wobble: 0.2, iridescence: 1.2, clearCenter: 1, oilEdge: 12, oilEdgeFade: 2, reflectivity: 1, bottomShade: false }) },
+  { selector: MENU, calm: true, always: true, material: () => ({ wobble: 0, iridescence: 1.2, clearCenter: 1, oilEdge: 12, oilEdgeFade: 2, reflectivity: 1, bottomShade: false }) },
+  // Krida's pick: a big pane of the title's art, and the small facts floating on it, each bending the art under it.
+  { selector: ".pick-bubble", calm: true, always: true, material: () => ({ wobble: 0, iridescence: 1.4, clearCenter: 1, oilEdge: 10, oilEdgeFade: 2, refraction: 0.2, bevel: 18, bottomShade: false }) },
+  { selector: ".pick-fact", calm: true, always: true, bevel: 8, material: () => ({ tint: "oklch(0.12 0.006 60 / 0.55)", ...BASE_ONLY, refraction: 0.35, iridescence: 1.4 }) },
   { selector: ".lens", calm: true, always: true },
   { selector: ".refract, .glass", always: true },
   { selector: ".fill-raised", material: () => ({ iridescence: 1.2, clearCenter: 0.9, reflectivity: 1 }) },
@@ -86,26 +92,27 @@ const KINDS: Kind[] = [
   },
   { selector: ".fill-hover, .fill-scrim", onDemand: true },
 ];
-const KNOB = KINDS[0]!;
 const SELECTOR = KINDS.map((k) => k.selector).join(", ");
 const ON_DEMAND = ".fill-hover, .fill-scrim";
 // Fields can't hold a canvas. `film-none` is for a surface as wide as a list, where a bubble's rim only gets in the way.
 const kindOf = (el: Element) => {
   if (el.matches("input, select, textarea, .film-none")) return undefined;
   const kind = KINDS.find((k) => el.matches(k.selector));
-  return kind && kind !== KNOB && !el.matches(MENU) && el.closest(MENU) ? undefined : kind;
+  return kind && !el.matches(`${MENU}, ${ALWAYS}, .switch-pip`) && el.closest(MENU) ? undefined : kind;
 };
 /** `film-answers` is for a wrapper that's one control, like the dock's search around its field. */
-const HOST = "button, a, label, summary, form, [role=button], [role=tab], .press, .film-answers";
+const HOST = "button, a, label, summary, form, [role=button], [role=tab], .press, .film-answers, span.fill-scrim";
 
 /** Canvases beyond the ones that always get one. Past this a surface stays its CSS self until one's free. */
 const BUDGET = android ? 12 : 40;
-/** Wider than this, a hover is a plain shade: a row in a list, not a button. */
-const WIDEST_HOVER = 160;
+/** Wider than this, a hover is a plain shade: a row across a page, not a button or a row in a side list. */
+const WIDEST_HOVER = 320;
 /** A canvas is kept this long after it's scrolled away or its page is hidden, so coming back doesn't rebuild it. */
 const KEEP_MS = 30_000;
 /** How long a film keeps flowing after the pointer stops on it. */
 const REST_MS = 3000;
+/** How hard a bubble's pushed as the pointer arrives: about 1.5 px of wobble on a 44 px button. */
+const ENTER_NUDGE = 1;
 /** A pointer crossing a card on its way past doesn't build its buttons' films. */
 const CARD_DELAY_MS = 80;
 /** A driver that hasn't linked the shader by now isn't going to. */
@@ -120,6 +127,7 @@ type Entry = {
   hot: boolean;
   flowing: boolean;
   short: number;
+  wide: number;
   positioned: boolean;
   syncScroll: () => void;
   drop: number;
@@ -140,6 +148,20 @@ const nearScreen = (el: Element) => {
 
 /** WebGL gone for good this visit (context lost, no shader): the CSS bubble stays. */
 let dead = false;
+
+/** The renderer on a host, for what draws it at an in-between size as it opens (grow.ts). */
+const renderers = new WeakMap<Element, SoapBubbleRenderer>();
+export const filmOn = (el: Element) => renderers.get(el);
+
+/** What a control with its own canvas needs to make a film (knob.ts). Null without WebGL 2. */
+export async function filmKit() {
+  const [{ createSoapBubbleRenderer, normalizeSoapBubble }, { soapBubbleContext }] = await Promise.all([
+    import("./soap/soap-bubble-renderer"),
+    import("./soap/soap-bubble-gl"),
+  ]);
+  if (dead || !soapBubbleContext()) return null;
+  return { create: createSoapBubbleRenderer, tuning: (own: Partial<SoapBubbleTuning>) => normalizeSoapBubble({ ...RAINBOW, ...own }) };
+}
 
 /** Puts the film on the page's controls until the returned stop, which takes it off. */
 export function film() {
@@ -193,6 +215,9 @@ function run(
       radius: (corner.endsWith("%") ? 9999 : Number.parseFloat(corner) || 0) / em,
       seed: seedOf(el),
       paused: !e.flowing,
+      // ReactDrops' wobble is in radii, tuned on its catalog's 77 px buttons. On a 44 px one the same amount moves a
+      // fraction of a pixel, so the small ones get enough to see.
+      wobble: Math.min(1.3, ((RAINBOW.wobble ?? 0.4) * 38) / half),
       maxDpr: android ? 1.5 : kind.over ? 3 : 2,
       ...kind.material?.(el),
     });
@@ -240,12 +265,16 @@ function run(
     // It guesses the theme from the system's, but Krida is dark whatever the system says, and a light theme's oil coats
     // the whole surface instead of keeping to the rim.
     renderer.setLightTheme(false);
+    renderers.set(el, renderer);
+    // A pane with a picture of its own: its film, and the small ones floating on it, bend that picture. The canvas it's on
+    // says it's drawn by changing an attribute, which is what makes the renderer capture it again.
+    const scene = el.closest("[data-film-within]")?.querySelector<HTMLCanvasElement>("canvas[data-film-scene]");
+    if (scene) renderer.setBackdrop(scene);
     // A film stays put in a panel that scrolls, as the panel's own edge does.
     const syncScroll = () => (canvas.style.transform = `translate(${el.scrollLeft}px, ${el.scrollTop}px)`);
     if (tight) el.addEventListener("scroll", syncScroll, { passive: true });
-    live.set(el, { el, kind, canvas, renderer, hot: false, flowing: false, short: Math.min(el.clientWidth, el.clientHeight), positioned, syncScroll, drop: 0 });
+    live.set(el, { el, kind, canvas, renderer, hot: false, flowing: false, short: Math.min(el.clientWidth, el.clientHeight), wide: el.clientWidth, positioned, syncScroll, drop: 0 });
     size.observe(el);
-    if (el.matches(MENU)) renderer.rebound();
   };
   const detach = (el: HTMLElement) => {
     waiting.delete(el);
@@ -257,6 +286,7 @@ function run(
     if (over === e) over = null;
     if (pressed === e) pressed = null;
     el.removeEventListener("scroll", e.syncScroll);
+    renderers.delete(el);
     e.renderer.dispose();
     e.canvas.remove();
     for (const mark of ["soap", "soapReady", "soapTight", "soapOver", "soapCold"]) delete el.dataset[mark];
@@ -284,6 +314,10 @@ function run(
     for (const { target } of entries) {
       const e = live.get(target as HTMLElement);
       if (!e) continue;
+      // A bubble that changes shape jiggles, like the dock's search as its text grows.
+      const wide = e.el.clientWidth;
+      if (e.el.matches(".film-answers") && e.wide && Math.abs(wide - e.wide) >= 4) e.renderer.nudge(Math.min(0.5, Math.abs(wide - e.wide) / 60));
+      e.wide = wide;
       const short = Math.min(e.el.clientWidth, e.el.clientHeight);
       if (short === 0 || Math.abs(short - e.short) < 2) continue;
       e.short = short;
@@ -318,10 +352,9 @@ function run(
     detach(el);
   };
   const each = (node: Node, f: (el: HTMLElement) => void) => {
-    // Copies inside glass aren't surfaces.
-    if (!(node instanceof HTMLElement) || node.closest(".lg-mirror")) return;
+    if (!(node instanceof HTMLElement)) return;
     if (node.matches(SELECTOR)) f(node);
-    node.querySelectorAll<HTMLElement>(SELECTOR).forEach((el) => !el.closest(".lg-mirror") && f(el));
+    node.querySelectorAll<HTMLElement>(SELECTOR).forEach(f);
   };
   const reclass = (el: HTMLElement) => {
     const kind = kindOf(el);
@@ -348,7 +381,7 @@ function run(
         } else each(n, remove);
       });
       record.addedNodes.forEach((n) => each(n, add));
-      if (record.type === "attributes" && record.target instanceof HTMLElement && !record.target.closest(".lg-mirror")) reclass(record.target);
+      if (record.type === "attributes" && record.target instanceof HTMLElement) reclass(record.target);
     }
   });
 
@@ -363,7 +396,7 @@ function run(
     e.hot = false;
     // Gone at once, but kept: the next hover only has to show it. Hidden, it has no reason to go on wobbling.
     if (e.kind.onDemand) {
-      if (!e.el.closest("[data-card-actions]")) e.el.dataset.soapCold = "";
+      if (!e.el.closest("[data-card]")) e.el.dataset.soapCold = "";
       e.renderer.settle();
       dropLater(e);
     } else {
@@ -386,10 +419,11 @@ function run(
     return e ?? null;
   };
   // A card's buttons are bubbles from the moment they show, not only the one under the pointer.
+  const CARD_BUTTONS = `:is([data-card-actions], [data-hover-reveal]) :is(${ON_DEMAND}), span.fill-scrim`;
   const overCard = (next: Element | null) => {
     if (next === card) return;
     window.clearTimeout(cardTimer);
-    card?.querySelectorAll<HTMLElement>("[data-card-actions] [data-soap]").forEach((el) => {
+    card?.querySelectorAll<HTMLElement>(CARD_BUTTONS).forEach((el) => {
       const e = live.get(el);
       if (e?.kind.onDemand && e !== over) {
         el.dataset.soapCold = "";
@@ -397,16 +431,17 @@ function run(
       }
     });
     card = next;
-    if (next) cardTimer = window.setTimeout(() => next.querySelectorAll<HTMLElement>(`[data-card-actions] :is(${ON_DEMAND})`).forEach(warm), CARD_DELAY_MS);
+    if (next) cardTimer = window.setTimeout(() => next.querySelectorAll<HTMLElement>(CARD_BUTTONS).forEach(warm), CARD_DELAY_MS);
   };
   const enter = (ev: PointerEvent) => {
     if (!(ev.target instanceof Element)) return;
     if (ev.pointerType !== "touch") overCard(ev.target.closest("[data-card]"));
-    const el = ev.target.closest<HTMLElement>(`[data-soap], ${ON_DEMAND}`);
+    // Continue watching's play sits in the middle of its card as a picture of a button, and the whole card is the button.
+    const el = ev.target.closest<HTMLElement>(`[data-soap], ${ON_DEMAND}`) ?? ev.target.closest("[data-card]")?.querySelector<HTMLElement>("span.fill-scrim") ?? null;
     if (over?.el === el) return;
     if (over) leave(over, ev);
     over = null;
-    if (!el || el.closest(".lg-mirror") || el.matches(":disabled")) return;
+    if (!el || el.matches(":disabled")) return;
     // Touch has no hover, and a finger that's passing through shouldn't light anything.
     if (ev.pointerType !== "touch") warm(el);
     const e = live.get(el);
@@ -416,6 +451,8 @@ function run(
     follow(e);
     const [x, y] = local(ev, el);
     e.renderer.pointer(x, y, true);
+    // The pointer's own push is tuned for the catalog's big buttons. This is what makes a small one visibly give.
+    e.renderer.nudge(ENTER_NUDGE);
   };
   const move = (ev: PointerEvent) => {
     if (!over) return;
@@ -434,6 +471,12 @@ function run(
   const down = (ev: PointerEvent) => {
     if (ev.button > 0 || !(ev.target instanceof Element)) return;
     const e = live.get(ev.target.closest<HTMLElement>("[data-soap]")!);
+    // Pressing a tab: its hover bubble steps aside, so the selected tab's bubble has somewhere to travel to.
+    if (e?.kind.onDemand && e.el.matches("[data-lens]")) {
+      e.el.dataset.soapCold = "";
+      e.renderer.settle();
+      return;
+    }
     if (!e || !answers(e) || e.el.matches(":disabled")) return;
     pressed = e;
     e.renderer.press(true);
@@ -451,11 +494,11 @@ function run(
     if (!ev.repeat) keyHost(ev)?.renderer.press(true);
   };
   const keyUp = (ev: KeyboardEvent) => keyHost(ev)?.renderer.press(false);
-  // The dock's search widening into a field, or folding back: the bubble jiggles as it changes shape.
-  const morph = (ev: FocusEvent) => {
+  // The dock's search widening into a field, or folding back: the bubble jiggles as it changes shape, and as it's typed in.
+  const morph = (ev: Event) => {
     if (!(ev.target instanceof HTMLInputElement)) return;
     const el = ev.target.closest<HTMLElement>(".film-answers");
-    if (el) live.get(el)?.renderer.rebound();
+    if (el) live.get(el)?.renderer.nudge(ev.type === "input" ? 0.3 : 1);
   };
 
   const stop = () => {
@@ -474,6 +517,7 @@ function run(
     removeEventListener("keyup", keyUp, true);
     document.removeEventListener("focusin", morph);
     document.removeEventListener("focusout", morph);
+    document.removeEventListener("input", morph);
     gl?.canvas.removeEventListener("webglcontextlost", lost);
     [...live.keys()].forEach(detach);
     known.clear();
@@ -500,6 +544,7 @@ function run(
   addEventListener("keyup", keyUp, true);
   document.addEventListener("focusin", morph);
   document.addEventListener("focusout", morph);
+  document.addEventListener("input", morph);
   each(document.body, add);
   return stop;
 }

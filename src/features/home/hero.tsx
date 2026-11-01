@@ -67,7 +67,7 @@ export function Hero({ slides }: { slides: Slide[] }) {
       aria-label="Featured"
     >
       {/* What the glass buttons bend in Safari and Firefox: a copy of the artwork, not of the whole page. */}
-      <div data-glass-scene className="absolute inset-0 -z-10">
+      <div className="absolute inset-0 -z-10">
         {/* Backdrops crossfade; each stays mounted so returning to it is instant. */}
         {slides.map((s, i) => (
           <Art

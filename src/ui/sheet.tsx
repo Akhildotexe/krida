@@ -120,7 +120,7 @@ export function Sheet({
             </div>
           )}
         </div>
-        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2 min-h-11 min-w-11">
+        <IconButton label="Close" size="sm" onClick={onClose} className="film-always -mt-1 -mr-2 min-h-11 min-w-11">
           <XIcon />
         </IconButton>
       </div>

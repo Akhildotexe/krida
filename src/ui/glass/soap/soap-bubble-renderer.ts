@@ -346,7 +346,10 @@ export type SoapBubbleLayer = {
 export type SoapBubbleRenderer = {
   update: (tuning: SoapBubbleTuning) => void;
   setBackdrop: (element: HTMLElement | null) => void;
-  setLayer: (layer: SoapBubbleLayer | null) => void;
+  /** Krida: quiet leaves the draw to whatever comes next, for a thumb whose track and shape change in the same frame. */
+  setLayer: (layer: SoapBubbleLayer | null, quiet?: boolean) => void;
+  /** Krida: a push on the fluid's modes, as small as a keystroke or as large as a change of shape. */
+  nudge: (strength: number) => void;
   setLightTheme: (light: boolean) => void;
   /** Draw now, for example after the bubble moved. */
   invalidate: () => void;
@@ -517,21 +520,13 @@ export function createSoapBubbleRenderer(
     const [ex, ey] = extent();
     const cssRadius = Math.min(hostWidth, hostHeight) / 2;
     const radius = cssRadius * dpr;
-    // The bubble may move inside its canvas (a sliding thumb), so its centre
-    // is measured every frame.
-    const area = canvas.getBoundingClientRect();
-    const box = host.getBoundingClientRect();
-    // Krida: each axis has its own scale. ReactDrops used the width's for both, which puts the bubble too high or low
-    // inside its canvas when a transform stretches one way more than the other, as a bar's selected item does in flight.
-    const scaleX = area.width ? width / area.width : 1;
-    const scaleY = area.height ? height / area.height : 1;
-    // Screen pixels per layout pixel, should the host be transformed.
-    const zoomX = box.width / boxWidth;
-    const zoomY = box.height / boxHeight;
     const middleX = shape ? shape.x + shape.width / 2 : boxWidth / 2;
     const middleY = shape ? shape.y + shape.height / 2 : boxHeight / 2;
-    const centerX = (box.left + middleX * zoomX - area.left) * scaleX;
-    const centerY = (box.top + middleY * zoomY - area.top) * scaleY;
+    // Krida: a canvas inside its host moves with it, so where the bubble sits in the canvas needs no measuring. ReactDrops
+    // measures both boxes on every draw, which forces a layout, and puts the bubble in the wrong place under a transform
+    // that stretches one way more than the other (a bar's selected item in flight) or turns it (a sideways player).
+    const centerX = (width - boxWidth) / 2 + middleX;
+    const centerY = (height - boxHeight) / 2 + middleY;
     let part: SoapBubbleRect | null = null;
     if (filmOnly) {
       // The resting outline sits in the host's box; two pixels more for its
@@ -648,6 +643,7 @@ export function createSoapBubbleRenderer(
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, captured ? captured.texture : context.emptyTexture);
     if (captured) {
+      const box = host.getBoundingClientRect();
       const page = frameRect(captured.element);
       set.f2(
         u.uBackdropOrigin,
@@ -834,9 +830,9 @@ export function createSoapBubbleRenderer(
       dirtyFrame = true;
       request();
     },
-    setLayer(next) {
+    setLayer(next, quiet) {
       layer = next;
-      draw();
+      if (!quiet) draw();
     },
     invalidate() {
       // Batched into the shared frame: a sliding bubble carries its canvas
@@ -901,6 +897,9 @@ export function createSoapBubbleRenderer(
       kick(1.4, Math.PI / 5);
       squash.velocity -= 0.7 * tuning.wobble;
       request();
+    },
+    nudge(strength) {
+      kick(strength, Math.random() * Math.PI * 2);
     },
     settle() {
       for (const mode of [...modes, squash]) {

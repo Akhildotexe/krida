@@ -8,17 +8,15 @@ import { clamp, rubber, Velocity } from "./motion";
 const TOUCH_DELAY_MS = 60;
 
 /**
- * The library's switch: drag the knob across or tap it. Held, the knob is a lens and the black runs only to its middle,
- * so you see the edge between on and off bending inside it. It's still a real checkbox underneath, so keys, labels and
- * screen readers work as ever.
+ * ReactDrops' switch, which you can also drag across: a clear bubble that magnifies the track under it. Held, it swells and
+ * the fill runs only to its middle, so you see the edge between on and off bending inside it. It's still a real checkbox
+ * underneath, so keys, labels and screen readers work as ever.
  */
 export function BubbleToggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   const host = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const track = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLSpanElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
-  const face = useRef<HTMLSpanElement>(null);
   const knob = useRef<Knob | null>(null);
   const drag = useRef<{ x0: number; from: number; moved: boolean } | null>(null);
   const vel = useRef(new Velocity());
@@ -29,16 +27,18 @@ export function BubbleToggle({ checked, onChange, label }: { checked: boolean; o
   const along = (e: { clientX: number; clientY: number }) => pointIn(host.current!, e.clientX, e.clientY).x;
 
   useLayoutEffect(() => {
+    const fillAt = (kn: Knob) => {
+      const center = kn.x.value + thumb.current!.offsetLeft + thumb.current!.offsetWidth / 2;
+      const rest = shownOn.current ? host.current!.offsetWidth : 0;
+      return rest + (center - rest) * clamp(kn.press.value, 0, 1);
+    };
     const k = new Knob(thumb.current!, {
-      scene: track.current!,
-      face: face.current,
-      grow: 1.5,
+      root: host.current!,
+      grow: 1.55,
       growY: 1.6,
-      onRender: (kn) => {
-        const center = kn.x.value + thumb.current!.offsetLeft + thumb.current!.offsetWidth / 2;
-        const rest = shownOn.current ? host.current!.offsetWidth : 0;
-        fill.current!.style.width = `${(rest + (center - rest) * clamp(kn.press.value, 0, 1)).toFixed(1)}px`;
-      },
+      bevel: 9,
+      track: { height: 28, fill: (kn) => fillAt(kn) / (host.current!.offsetWidth || 1) },
+      onRender: (kn) => (fill.current!.style.width = `${fillAt(kn).toFixed(1)}px`),
     });
     knob.current = k;
     k.x.set(shownOn.current ? travel() : 0);
@@ -141,22 +141,19 @@ export function BubbleToggle({ checked, onChange, label }: { checked: boolean; o
         className="peer absolute inset-0 z-1 m-0 size-full cursor-pointer touch-pan-y opacity-0"
       />
       <span
-        ref={track}
         aria-hidden
         className="switch-groove absolute inset-0 overflow-hidden rounded-full bg-white/15 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
       >
         <span ref={fill} className="switch-on absolute inset-y-0 left-0" />
       </span>
-      <span ref={thumb} aria-hidden className="knob-glass pointer-events-none absolute top-0.5 left-0.5 h-6 w-[38px] rounded-full">
-        <span ref={face} className="knob-face absolute inset-0 rounded-full" />
-      </span>
+      <span ref={thumb} aria-hidden className="knob-glass pointer-events-none absolute top-0.5 left-0.5 h-6 w-[38px] rounded-full" />
     </span>
   );
 }
 
 /**
- * The library's slider: a thin track and a knob of clear glass that swells into a lens as it's held. The knob chases the
- * pointer on a spring, stretched by how fast it's going, and rubber-bands past the ends.
+ * ReactDrops' slider: a thin track and a clear bubble that bends it, swelling as it's held. The bubble chases the pointer
+ * on a spring, stretched by how fast it's going, and rubber-bands past the ends.
  */
 export function BubbleSlider({
   value,
@@ -178,7 +175,6 @@ export function BubbleSlider({
   className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const track = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLSpanElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const knob = useRef<Knob | null>(null);
@@ -193,11 +189,14 @@ export function BubbleSlider({
   const pointer = (e: { clientX: number; clientY: number }) => pointIn(root.current!, e.clientX, e.clientY).x - thumb.current!.offsetWidth / 2;
 
   useLayoutEffect(() => {
+    const fillAt = (kn: Knob) => kn.x.value + thumb.current!.offsetWidth / 2;
     const k = new Knob(thumb.current!, {
-      scene: track.current!,
-      grow: 1.5,
-      growY: 1.4,
-      onRender: (kn) => (fill.current!.style.width = `${(kn.x.value + thumb.current!.offsetWidth / 2).toFixed(1)}px`),
+      root: root.current!,
+      grow: 1.45,
+      growY: 1.45,
+      bevel: 8,
+      track: { height: 6, fill: (kn) => fillAt(kn) / (root.current!.offsetWidth || 1) },
+      onRender: (kn) => (fill.current!.style.width = `${fillAt(kn).toFixed(1)}px`),
     });
     knob.current = k;
     k.x.set(xFor(latest.current));
@@ -277,7 +276,7 @@ export function BubbleSlider({
       onKeyDown={key}
       className={`relative h-7 cursor-pointer touch-pan-y select-none outline-offset-4 ${className}`}
     >
-      <span ref={track} className="slider-groove absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-white/25">
+      <span className="slider-groove absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-white/25">
         <span ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-accent" />
       </span>
       <span ref={thumb} className="knob-glass pointer-events-none absolute top-[calc(50%-12px)] left-0 h-6 w-[38px] rounded-full" />

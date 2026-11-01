@@ -114,12 +114,16 @@ export function Seekbar({
   useLayoutEffect(() => {
     const el = thumb.current;
     if (!live || !el || !line.current) return;
+    const fillAt = (kn: Knob) => kn.x.value + el.offsetWidth / 2;
     const k = new Knob(el, {
-      scene: line.current,
-      grow: 1.5,
-      growY: 1.4,
+      root: bar.current!,
+      grow: 1.45,
+      growY: 1.45,
+      bevel: 8,
+      // The line keeps its buffer and intro marks in the page; the shader draws only what's been watched, over them.
+      track: { height: 6, groove: "underneath", fill: (kn) => fillAt(kn) / (bar.current?.offsetWidth || 1) },
       onRender: (kn) => {
-        if (fill.current) fill.current.style.width = `${(kn.x.value + el.offsetWidth / 2).toFixed(1)}px`;
+        if (fill.current) fill.current.style.width = `${fillAt(kn).toFixed(1)}px`;
       },
     });
     knob.current = k;
@@ -234,9 +238,9 @@ export function Seekbar({
           />
         ))}
         {/* In bubble glass the knob's spring drives the fill, so the two never part. */}
-        <div ref={fill} className="absolute inset-y-0 left-0 bg-accent" style={live ? undefined : { width: `${pct(shown)}%` }} />
+        <div ref={fill} className="seek-fill absolute inset-y-0 left-0 bg-accent" style={live ? undefined : { width: `${pct(shown)}%` }} />
       </div>
-      {/* In bubble glass the knob is a lens on the line (ui/glass/knob.ts). Otherwise it comes out of the line on hover
+      {/* In bubble glass the knob is a bubble on the line (ui/glass/knob.ts). Otherwise it comes out of the line on hover
           and grows while you drag. Seeking is frequent, so it's quick. */}
       {live ? (
         <div ref={thumb} className="knob-glass pointer-events-none absolute top-[calc(50%-12px)] left-0 h-6 w-[38px] rounded-full" />
@@ -357,6 +361,7 @@ export function Popover({
   }, [onClose]);
   // It grows out of the button that opened it.
   const [origin, setOrigin] = useState<string | undefined>(undefined);
+  const bubble = useBubbleLive();
   useLayoutEffect(() => {
     const menu = ref.current;
     const frame = menu?.offsetParent as HTMLElement | null;
@@ -372,8 +377,9 @@ export function Popover({
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, scale: 0.95 }}
-      animate={{ opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
+      // In bubble glass it grows out of its button (ui/glass/grow.ts).
+      initial={bubble ? false : { opacity: 0, scale: 0.95 }}
+      animate={bubble ? undefined : { opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
       style={{ transformOrigin: origin }}
       data-grow
       className="pointer-events-auto absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"

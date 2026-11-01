@@ -813,6 +813,13 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
       background: oklch(1 0 0 / 0.08);
       box-shadow: none;
     }
+    & :is(button, a, label) {
+      border-radius: 9999px;
+    }
+  }
+  /* ReactDrops' controls are pills, whatever their width. A text box of several lines can't be one. */
+  :is(.fill-raised, .fill-hover, .fill-quiet, .fill-danger):not(textarea) {
+    border-radius: 9999px;
   }
   /* A wrapper that's the field: the film's on it, so the input inside is only its text. */
   .fill-quiet > :is(input, select) {
@@ -838,19 +845,8 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     scale: none !important;
   }
 }
-.lg {
-  isolation: isolate;
-}
-.lg > .lg-spec {
-  position: absolute;
-  inset: 0;
-  /* Over the glass and its bent copy, under its label: a glint never sits on the text. */
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-}
 /* The soap film (ui/glass/film.ts): a canvas under the host's children, with room around it for the wobble. A scroller's
-   has no such room, or the room would scroll. A knob's sits over its white face. */
+   has no such room, or the room would scroll. The profile menu's small switch has its film over its white knob. */
 [data-soap] {
   isolation: isolate;
 }
@@ -879,39 +875,20 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
 [data-soap-cold] > .soap-film {
   opacity: 0;
 }
-/* The engine's rim only stood in for the film. */
-[data-soap-ready] > .lg-spec {
-  display: none;
-}
-/* Safari and Firefox: the bent copy of the page sits over the glass's own background, so it repeats it on top. */
-.lg > .lg-mirror {
+/* A slider's or switch's canvas (ui/glass/knob.ts). Once it has drawn, it's the track and the thumb both. */
+.knob-film {
   position: absolute;
-  inset: 0;
-  z-index: -2;
-  overflow: hidden;
-  overflow-anchor: none;
-  border-radius: inherit;
-  background: inherit;
+  z-index: 0;
+  max-width: none;
   pointer-events: none;
-  contain: strict;
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: inherit;
-  }
 }
-.lg-mirror > .lg-mirror-fx {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
+[data-knob-film] > :is(.switch-groove, .slider-groove, .knob-glass),
+[data-knob-film] .seek-fill {
+  visibility: hidden;
 }
-.lg[data-lg-suspended] > .lg-mirror {
-  display: none;
-}
-/* A copy of the page never shows the glass floating on it: glass never bends other glass. */
-.lg-clone :is(.lg, .glass, .glass-thick) {
-  visibility: hidden !important;
+/* A ring as hard as the rim would only compete with it. */
+[data-soap-ready]:focus-visible {
+  outline-color: oklch(1 0 0 / 0.55);
 }
 /* Keeps a press's glow (ui/glass/press.ts) inside it and under its label. In the base layer so any positioning a control
    has wins. */
@@ -929,25 +906,60 @@ html[data-glass="bubble"] .progress-groove {
     box-shadow: 0 0 8px oklch(1 0 0 / 0.55);
   }
 }
-/* The source picker: Krida's pick is a pane of glass over the title's art with its facts on small bubbles, and each
-   file is a plain row, and the one under the pointer and the one playing are the bubbles. */
+/* The source picker: each file is a plain row, and the one under the pointer and the one playing are a shade. */
 html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
-  .pick-card {
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2), 0 12px 32px -14px oklch(0 0 0 / 0.7);
-  }
-  .pick-facts {
-    gap: 6px;
-    background: none;
-    overflow: visible;
-    & > div {
-      border-radius: var(--radius-control);
-      background: var(--bubble-milk), oklch(0.12 0.006 60 / 0.55);
-      box-shadow: var(--bubble-edge);
-      backdrop-filter: blur(10px);
-    }
-  }
   .source-list {
     gap: 2px;
+  }
+  /* Krida's pick and the facts floating on it (sourceRows.tsx). Until their film draws, or without WebGL 2, the facts frost. */
+  .pick-fact {
+    background: oklch(0.12 0.006 60 / 0.6);
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.12);
+    &[data-soap-ready] {
+      background: none;
+      backdrop-filter: none;
+      box-shadow: none;
+    }
+  }
+  .pick-bubble[data-soap-ready] {
+    background: none;
+  }
+  .playing-bars > i {
+    display: block;
+    width: 3px;
+    height: 100%;
+    border-radius: 1px;
+    background: currentColor;
+    transform-origin: bottom;
+    animation: playing-bar 900ms ease-in-out infinite alternate;
+    &:nth-child(2) {
+      animation-delay: -300ms;
+    }
+    &:nth-child(3) {
+      animation-delay: -600ms;
+    }
+  }
+  /* A bubble that has to read as a button at rest: a panel's close, and the episode you're on. */
+  .film-always[data-soap-ready]:not(.pick-fact) {
+    background: oklch(1 0 0 / 0.05);
+    box-shadow: none;
+    &:hover:not(:disabled) {
+      background: oklch(1 0 0 / 0.09);
+    }
+  }
+}
+@keyframes playing-bar {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .playing-bars > i {
+    animation: none;
   }
 }
 /* The role surfaces. Not with solid surfaces or reduced transparency (`data-reduced-transparency`, set by
@@ -1049,39 +1061,35 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     background: var(--bubble-milk), oklch(1 0 0 / 0.05);
     box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
     &[data-soap-ready] {
-      background: oklch(1 0 0 / 0.05);
+      background: oklch(1 0 0 / 0.09);
       box-shadow: 0 4px 12px -4px oklch(0 0 0 / 0.45);
     }
   }
-  /* Knobs (ui/glass/knob.ts): clear glass, milky in the middle, that the track shows through. A switch's has a white
-     face at rest, which fades as it's held to show the glass. */
+  /* Pressed or travelling, the bar's bubble has body, so its stretch and swell read as a drop of something moving. */
+  .lens-frame > .lens[data-soap-ready] {
+    transition: scale 650ms var(--ease-jelly), background-color 220ms ease-out;
+  }
+  .lens-frame:is([data-bending], [data-flying]) > .lens[data-soap-ready] {
+    background: oklch(1 0 0 / 0.24);
+    box-shadow: 0 6px 18px -6px oklch(0 0 0 / 0.6);
+    transition: scale 180ms var(--ease-snappy), background-color 80ms ease-out;
+  }
+  /* What a knob and its track are before their film draws, and without WebGL 2 (ui/glass/knob.ts). */
   .knob-glass {
     will-change: translate, scale;
-    background: radial-gradient(ellipse 80% 70% at 50% 40%, oklch(1 0 0 / 0.24), oklch(1 0 0 / 0.05));
-    box-shadow: 0 2px 8px oklch(0 0 0 / 0.4), 0 0 0 0.5px oklch(0 0 0 / 0.4);
-    &[data-soap-ready] {
-      background: none;
-    }
-  }
-  .knob-face {
     background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-    box-shadow: inset 0 1px 0 oklch(1 0 0), inset 0 -1px 2px oklch(0 0 0 / 0.15);
+    box-shadow: 0 2px 8px oklch(0 0 0 / 0.4), 0 0 0 0.5px oklch(0 0 0 / 0.4);
   }
   .switch-groove {
     box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.1), 0 0 0 0.5px oklch(1 0 0 / 0.1);
   }
   .switch-on {
-    background: linear-gradient(oklch(0.17 0.004 60), oklch(0.07 0.003 60));
+    background: var(--color-accent);
   }
   .slider-groove {
     box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.35);
   }
-  /* The pressed lens (ui/lens.tsx) rides over the labels. In Safari and Firefox it shows a copy of them, so it covers
-     the real ones under it. */
-  .lens-bend {
-    opacity: 0;
-    transition: opacity 140ms ease-out;
-  }
+  /* The pressed lens (ui/lens.tsx) swells over the labels. */
   .lens-frame > .lens {
     transition: scale 650ms var(--ease-jelly);
   }
@@ -1090,15 +1098,6 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     & > .lens {
       scale: 1.18 1.3;
       transition: scale 180ms var(--ease-snappy);
-    }
-    & .lens-bend {
-      opacity: 1;
-    }
-  }
-  .lens-bend > .lg-mirror {
-    background: var(--color-surface);
-    &::after {
-      display: none;
     }
   }
   /* The glow that starts under a press and spreads through it (ui/glass/press.ts). */

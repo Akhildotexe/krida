@@ -424,7 +424,7 @@ export function createSoapBubbleContext(
     // buffer over whole, so it need not be kept: the hand-over then moves it
     // instead of copying it.
     preserveDrawingBuffer: !paced,
-  });
+  }) as WebGL2RenderingContext | null;
   if (!gl) return null;
   // The driver compiles and links on its own thread while the lookup tables
   // are built here; nothing asks for the result until both are done. Paced,
@@ -757,8 +757,8 @@ async function capture(entry: BackdropEntry) {
     } else if (element instanceof HTMLCanvasElement) {
       source = element;
     } else {
-      // Krida: the one change to this copy. ReactDrops rasterises other elements with html-to-image; Krida's page scrolls
-      // and plays video, so film.ts passes no backdrop and engine.js does the bending.
+      // Krida: ReactDrops rasterises other elements with html-to-image, which fails on Krida's page and can't follow video,
+      // so a backdrop here is only ever a canvas Krida has drawn (Krida's pick) or an image.
       throw new Error('Krida backdrops are images or canvases');
     }
     if (backdrops.get(element) !== entry) return;

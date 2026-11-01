@@ -104,9 +104,9 @@ await sleep(1000);
 shot("settings-feel.png");
 const knob = (await hold("label:has(input[role=switch]) input[role=switch]", (el) => {
   const k = el.parentElement!.querySelector<HTMLElement>(".knob-glass")!;
-  return { mode: k.dataset.lgMode, scale: k.style.scale, width: k.offsetWidth };
-})) as { mode: string; scale: string; width: number };
-check("a switch's knob turns into a lens when held", knob.mode === "backdrop" && knob.width === 38 && parseFloat(knob.scale) > 1.3, JSON.stringify(knob));
+  return { film: "knobFilm" in el.parentElement!.dataset, scale: k.style.scale, width: k.offsetWidth };
+})) as { film: boolean; scale: string; width: number };
+check("a switch's thumb is a drawn bubble that swells when held", knob.film && knob.width === 38 && parseFloat(knob.scale) > 1.3, JSON.stringify(knob));
 await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
 await sleep(600);
 const classic = await page.evaluate(() => ({ spring: document.documentElement.hasAttribute("data-spring-press"), knob: document.querySelector<HTMLElement>("input[role=switch] ~ span:last-child")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));

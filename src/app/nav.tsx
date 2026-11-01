@@ -358,6 +358,7 @@ function UpdateItem({ close }: { close: () => void }) {
 }
 
 function ProfileMenu() {
+  const growing = useBubbleLive();
   const { token, me, signOut } = useSession();
   const update = useUpdateProfile();
   const navigate = useNavigate();
@@ -433,8 +434,9 @@ function ProfileMenu() {
               role="menu"
               aria-label={me.name}
               onKeyDown={onKeyDown}
-              initial={{ opacity: 0, scale: 0.96, y: 6 }}
-              animate={{ opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+              // In bubble glass it grows out of its button (ui/glass/grow.ts).
+              initial={growing ? false : { opacity: 0, scale: 0.96, y: 6 }}
+              animate={growing ? undefined : { opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
               exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
               data-grow
               className="glass-thick fixed z-50 w-64 origin-bottom rounded-sheet p-1.5"

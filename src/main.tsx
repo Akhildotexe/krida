@@ -148,7 +148,7 @@ function Shell() {
           clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. The top
           starts below the status bar; artwork at the top of a page pulls back up under it (-mt-(--inset-top)).
           The page is the scene the nav's glass bends in Safari and Firefox (ui/refraction.ts). */}
-      <div data-glass-scene className="pt-(--inset-top) pr-(--dock-width) pb-[calc(76px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
+      <div className="pt-(--inset-top) pr-(--dock-width) pb-[calc(76px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
         <Pages />
       </div>
       <PartyDock />

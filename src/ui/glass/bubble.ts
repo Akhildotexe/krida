@@ -1,17 +1,13 @@
-import * as engine from "./engine.js";
 import { film } from "./film";
 import { panelAppeared, startGrow } from "./grow";
-import { handOverEngine } from "./live";
 import { startSpringPress } from "./press";
 
 /**
  * Bubble glass: Krida's controls are ReactDrops' soap film (film.ts), clear enough to see the artwork through. Panels you
- * read (`glass-thick`: menus, sheets, the Party panel) stay plain and nearly solid, with bubbles on the buttons inside
- * them. The library's springs drive presses (press.ts) and menus (grow.ts), and the engine's lens (engine.js) is only for
- * the moment something's held: a knob on its track (knob.ts), a bar's selected item over its labels (ui/lens.tsx).
+ * read that cover the page (`glass-thick` in a sheet) are solid, with bubbles on the buttons inside them; a menu or panel
+ * that grows out of a button (`data-grow`, `popover`) is a frosted bubble of its own. Springs drive presses (press.ts),
+ * menus (grow.ts) and the knobs on sliders and switches (knob.ts).
  */
-
-handOverEngine(engine);
 
 /** Turns the page's controls into bubbles until the returned stop, which turns them back. */
 export function startBubble() {

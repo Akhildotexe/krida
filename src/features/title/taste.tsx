@@ -15,6 +15,7 @@ import { art, getMeta, useAsync } from "../../data/cinemeta";
 import { Art } from "../../ui/artwork";
 import { Sheet } from "../../ui/sheet";
 import { useLiquidLens } from "../../ui/lens";
+import { useBubbleLive } from "../../ui/surfaces";
 import { Button, buttonClass, cx, IconButton, Spinner, EmptyState } from "../../ui/ui";
 import { toolbarItem } from "./watchStatus";
 
@@ -44,7 +45,9 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   variant?: "tiles" | "inline";
   className?: string;
 }) {
-  const { ref, lens } = useLiquidLens<HTMLDivElement>(variant === "tiles" && value !== null ? String(value) : null);
+  // In bubble glass the score you pick is its own bubble; a lens flying across two rows only looks lost.
+  const bubble = useBubbleLive();
+  const { ref, lens } = useLiquidLens<HTMLDivElement>(variant === "tiles" && !bubble && value !== null ? String(value) : null);
   const [at, setAt] = useState<number | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const show = (n: number | null) => { setPreview(n); onPreview?.(n); };
@@ -71,7 +74,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
     <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
       onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
       className={cx("relative", variant === "tiles" ? cx("grid grid-cols-5 gap-1.5", size === "lg" ? "[&>.lens-frame>.lens]:rounded-card" : "[&>.lens-frame>.lens]:rounded-control") : "flex", className)}>
-      {variant === "tiles" && lens}
+      {variant === "tiles" && !bubble && lens}
       {SCORES.map((n) => {
         const picked = value === n;
         return (
@@ -81,6 +84,8 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
             className={cx("press relative grid place-items-center font-medium tabular-nums outline-offset-2 select-none",
               variant === "inline" ? cx("size-11 rounded-control text-body",
                 preview === n ? "bg-white/12 text-fg" : preview !== null && n < preview ? "text-fg" : "text-fg-faint hover:text-fg")
+                : bubble ? cx("justify-self-center rounded-full", size === "lg" ? "size-14 text-title" : "size-11 text-subhead",
+                  picked ? "fill-primary bg-accent text-on-accent" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")
                 : cx(size === "lg" ? "h-14 rounded-card text-title" : "h-11 rounded-control text-subhead",
                   picked ? "text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
               disabled && "cursor-default opacity-60")}>

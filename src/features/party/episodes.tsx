@@ -103,7 +103,7 @@ export function EpisodesView({
           </IconButton>
         )}
         <h2 className="flex-1 text-title font-semibold">Episodes</h2>
-        <IconButton label="Close" size="sm" className={HEADER_ICON} onClick={onClose}>
+        <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "film-always")} onClick={onClose}>
           <XIcon />
         </IconButton>
       </div>
@@ -154,6 +154,7 @@ export function EpisodesView({
               className={cx(
                 "rounded-card [contain-intrinsic-size:auto_70px] [content-visibility:auto]",
                 (isCurrent || expanded) && "bg-white/6",
+                isCurrent && "film-always episode-now",
               )}
             >
               <button

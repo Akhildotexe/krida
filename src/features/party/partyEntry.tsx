@@ -290,7 +290,7 @@ export function PartyNavButton() {
     // Watching alone, they're asked first (askToJoin).
     const label = `${names(room.members.map((m) => m.name))} ${doing}. ${room.kind === "party" ? "Join" : "Ask to join"}`;
     return (
-      <button onClick={go} aria-label={label} className={cx(base, "text-fg hover:bg-white/8")}>
+      <button onClick={go} aria-label={label} className={cx(base, "fill-hover text-fg hover:bg-white/8")}>
         {icon(false, "live")}
         <DockTip>{label}</DockTip>
       </button>
@@ -299,7 +299,7 @@ export function PartyNavButton() {
   const friend = entry.others.length === 1 ? entry.others[0] : undefined;
   const label = friend ? `Watch with ${friend.name}` : "Watch together";
   return (
-    <button onClick={go} aria-label={label} className={cx(base, "text-fg-muted hover:bg-white/8 hover:text-fg")}>
+    <button onClick={go} aria-label={label} className={cx(base, "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg")}>
       {icon(false)}
       <DockTip>{label}</DockTip>
     </button>

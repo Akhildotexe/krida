@@ -1,28 +1,9 @@
-import { glassOf } from "./engine.js";
-import { clamp, MOTION, reducedMotion, Spring } from "./motion";
+import { filmOn } from "./film";
+import { clamp, reducedMotion } from "./motion";
 
-const FRAME = 1000 / 60;
-const STIFFNESS = MOTION.stiffness * 0.7;
-
-/** A spring from 0 to 1, sampled once per 60 Hz frame, to play on the compositor. */
-function samples() {
-  const damping = 2 * MOTION.dampingRatio * Math.sqrt(STIFFNESS);
-  const out = [0];
-  const dt = FRAME / 4 / 1000;
-  let x = 0;
-  let v = 0;
-  while (out.length < 60) {
-    for (let i = 0; i < 4; i++) {
-      v += (-STIFFNESS * (x - 1) - damping * v) * dt;
-      x += v * dt;
-    }
-    out.push(x);
-    if (Math.abs(x - 1) < 0.002 && Math.abs(v) < 0.02) break;
-  }
-  out[out.length - 1] = 1;
-  return out;
-}
-const SPRING = samples();
+/** ReactDrops' menu spring: quick, with a little give, and no bounce past the open size. */
+const STIFFNESS = 420;
+const DAMPING = 34;
 
 /** What was just pressed, which is what a menu that opens now grows out of. */
 let pressed: { el: Element; at: number } | null = null;
@@ -31,48 +12,76 @@ const remember = (e: Event) => {
 };
 const trigger = () => (pressed && performance.now() - pressed.at < 500 && pressed.el.isConnected ? pressed.el : document.activeElement !== document.body ? document.activeElement : null);
 
-/** The lensing builds up as the glass appears, instead of the glass fading in. */
-function materialize(panel: HTMLElement) {
-  const g = glassOf(panel);
-  if (!g || g.mode === "frost" || g.mode === "rim") return;
-  const strength = new Spring(0, { stiffness: STIFFNESS, precision: 0.002 }, (v) => g.setStrength(clamp(v, 0, 1)));
-  strength.set(0);
-  strength.to(1);
-}
-
 /**
- * The library's menu opening: the panel grows out of the control that opened it, from that control's own size, on a
- * spring, and what's in it fades in once there's room. Plays as an animation over whatever the menu's own code set, so
- * it needs nothing from it.
+ * A menu opening, as ReactDrops' does: the button swells into the panel. The panel has its open size from the start, so
+ * nothing lays out again, and shows only a shape that grows from the button's size to its own: the film is drawn at that
+ * shape rather than stretched, and the actions come into focus inside it. So its rim and corners stay crisp all the way.
  */
 function grow(panel: HTMLElement) {
-  materialize(panel);
   const from = trigger();
   if (reducedMotion() || !from || panel.contains(from)) return;
   const t = from.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
-  if (!p.width || !p.height) return;
-  const sx = Math.min(1, t.width / p.width);
-  const sy = Math.min(1, t.height / p.height);
-  const origin = `${(t.left + t.width / 2 - p.left).toFixed(1)}px ${(t.top + t.height / 2 - p.top).toFixed(1)}px`;
-  const duration = (SPRING.length - 1) * FRAME;
-  panel.animate(
-    SPRING.map((v) => ({
-      transformOrigin: origin,
-      transform: `scale(${(sx + (1 - sx) * v).toFixed(4)}, ${(sy + (1 - sy) * v).toFixed(4)})`,
-      opacity: clamp(v * 5, 0, 1),
-    })),
-    { duration, easing: "linear" },
-  );
-  for (const child of panel.querySelectorAll<HTMLElement>(":scope > :not(.lg-spec, .lg-mirror, .soap-film)")) {
-    child.animate(SPRING.map((v) => ({ opacity: clamp((v - 0.35) / 0.5, 0, 1) })), { duration, easing: "linear" });
+  const W = panel.offsetWidth;
+  const H = panel.offsetHeight;
+  if (!W || !H) return;
+  // It starts at the button's size, at the spot in the panel nearest the button, moved over the button itself.
+  const w0 = Math.min(t.width, W);
+  const h0 = Math.min(t.height, H);
+  const x0 = clamp(t.left - p.left, 0, W - w0);
+  const y0 = clamp(t.top - p.top, 0, H - h0);
+  const dx = t.left - (p.left + x0);
+  const dy = t.top - (p.top + y0);
+  const corner = Number.parseFloat(getComputedStyle(panel).borderTopLeftRadius) || 0;
+
+  const place = (v: number) => {
+    const k = clamp(v, 0, 1);
+    const w = w0 + (W - w0) * k;
+    const h = h0 + (H - h0) * k;
+    const x = x0 * (1 - k);
+    const y = y0 * (1 - k);
+    const r = Math.min(h0, w0) / 2 + (corner - Math.min(h0, w0) / 2) * k;
+    panel.style.clipPath = `inset(${y.toFixed(1)}px ${(W - x - w).toFixed(1)}px ${(H - y - h).toFixed(1)}px ${x.toFixed(1)}px round ${r.toFixed(1)}px)`;
+    panel.style.translate = `${(dx * (1 - v)).toFixed(1)}px ${(dy * (1 - v)).toFixed(1)}px`;
+    // The film may not be on it yet in the first frame.
+    filmOn(panel)?.setShape(k === 1 ? null : { x, y, width: w, height: h });
+  };
+  const finish = () => {
+    panel.style.removeProperty("clip-path");
+    panel.style.removeProperty("translate");
+    filmOn(panel)?.setShape(null);
+  };
+
+  let v = 0;
+  let speed = 0;
+  let last = 0;
+  place(0);
+  const step = (now: number) => {
+    if (!panel.isConnected) return;
+    const dt = last ? Math.min(1 / 30, (now - last) / 1000) : 1 / 60;
+    last = now;
+    speed += ((1 - v) * STIFFNESS - speed * DAMPING) * dt;
+    v += speed * dt;
+    if (Math.abs(1 - v) + Math.abs(speed) < 2e-3) return finish();
+    place(v);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  for (const child of panel.querySelectorAll<HTMLElement>(":scope > :not(.soap-film)")) {
+    child.animate(
+      [
+        { opacity: 0, filter: "blur(4px)", offset: 0 },
+        { opacity: 0, filter: "blur(4px)", offset: 0.25 },
+        { opacity: 1, filter: "blur(0)", offset: 1 },
+      ],
+      { duration: 260, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" },
+    );
   }
 }
 
-/** Sheets don't grow out of anything, but their lensing still builds up as they arrive. */
+/** A panel that arrives on the page rather than toggling. */
 export function panelAppeared(el: HTMLElement) {
   if (el.matches("[data-grow]")) grow(el);
-  else if (el.matches("dialog")) materialize(el);
 }
 
 /** Menus that are popovers open by toggling rather than by arriving on the page. Runs until the returned stop. */

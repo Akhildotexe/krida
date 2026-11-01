@@ -11,9 +11,11 @@
 //   glass (bending in Chrome only), a plain press, a solid switch knob and no shine on glass buttons; without WebGL 2 the
 //   frosted CSS stays;
 // - a title page gives the page its artwork's colour;
-// - the library's controls and motion: a press bounces on a spring and lets go clean, a menu grows out of its button, a
-//   held bar's lens is real glass, a switch flips once by tap, drag, row or key, sliders follow pointer and keys with the
-//   fill tied to the knob's middle, and reduced motion holds all of it still.
+// - the dock's items, Party's included, are bubbles under the pointer, a card's buttons wobble, the search wobbles as it's
+//   typed in, a sheet's close is a bubble at rest, ratings are circles, and Krida's pick is a bubble of the title's art;
+// - motion: a press bounces on a spring and lets go clean, a menu grows out of its button without stretching, a held bar's
+//   bubble swells, a switch flips once by tap, drag, row or key, sliders follow pointer and keys with the fill tied to the
+//   thumb's middle, and reduced motion holds all of it still.
 // Firefox is skipped, saying so, until Playwright's build is installed (node node_modules/playwright-core/cli.js
 // install firefox). Runs on the QA app (`npm run qa -- up`).
 // Usage: node scripts/e2e-glass.ts [chrome,firefox,webkit]
@@ -38,7 +40,7 @@ const launchers: Record<string, () => Promise<Browser | undefined>> = {
 /** The controls on the page, with what's wrong with any that are in view. */
 const glassState = (page: Page) =>
   page.evaluate(() => {
-    const live = [...document.querySelectorAll<HTMLElement>(".refract")].filter((el) => !el.closest(".lg-clone"));
+    const live = [...document.querySelectorAll<HTMLElement>(".refract")];
     const inView = live.filter((el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
@@ -52,7 +54,6 @@ const glassState = (page: Page) =>
       inView: inView.length,
       bare: inView.filter((el) => !("soapReady" in el.dataset)).map((el) => el.getAttribute("aria-label") ?? el.className.slice(0, 40)),
       blurred: inView.filter(blurs).length,
-      engine: live.filter((el) => el.classList.contains("lg")).length,
     };
   });
 
@@ -123,7 +124,7 @@ for (const name of wanted) {
 
   let s = await glassState(page);
   check(`${name}: every control in view wears a film`, s.inView > 0 && s.bare.length === 0, JSON.stringify(s));
-  check(`${name}: and the picture shows clear through it: no blur, no bending`, s.blurred === 0 && s.engine === 0, JSON.stringify(s));
+  check(`${name}: and the picture shows clear through it: no blur, no bending`, s.blurred === 0, JSON.stringify(s));
 
   // A row's arrows show on hover by a class change, which React writes as a whole new class list.
   await page.mouse.wheel(0, 700);
@@ -171,6 +172,25 @@ for (const name of wanted) {
     return { width: el.clientWidth, canvas: c.offsetWidth - 24, ready: "soapReady" in (el as HTMLElement).dataset };
   });
   check(`${name}: and stays one bubble as it widens into the field`, widened.ready && widened.width > closedWidth + 100 && Math.abs(widened.width - widened.canvas) <= 1, JSON.stringify({ closedWidth, ...widened }));
+  // It's alive as it's typed in and as it changes size, even with the pointer away.
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(3500);
+  const typed = page.evaluate(() => new Promise<number>((resolve) => {
+    let n = 0;
+    const proto = CanvasRenderingContext2D.prototype;
+    const real = proto.drawImage;
+    proto.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if ((this.canvas as HTMLCanvasElement).parentElement?.matches(".film-answers")) n++;
+      return (real as (...a: unknown[]) => void).apply(this, args);
+    } as typeof proto.drawImage;
+    setTimeout(() => {
+      proto.drawImage = real;
+      resolve(n);
+    }, 900);
+  }));
+  await page.keyboard.type("du", { delay: 100 });
+  const wobbled = await typed;
+  check(`${name}: and wobbles as it's typed in`, wobbled > 3, String(wobbled));
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.mouse.move(10, 10);
@@ -180,6 +200,23 @@ for (const name of wanted) {
     const c = el.querySelector(":scope > .soap-film");
     return !!c && getComputedStyle(c).opacity !== "0";
   };
+  // Every plain item in the dock, Party's included, is a bubble under the pointer.
+  const dockItems = page.locator('nav[aria-label="Main"] .dock-item:visible');
+  const dockHover: { label: string | null; film: boolean }[] = [];
+  for (let i = 0; i < (await dockItems.count()); i++) {
+    const item = dockItems.nth(i);
+    if (await item.evaluate((el) => el.matches(".lens-frame ~ [aria-current=page], [aria-current=page]"))) continue;
+    await item.hover();
+    await page.waitForTimeout(250);
+    dockHover.push(await item.evaluate((el, label) => {
+      const c = el.querySelector(":scope > .soap-film");
+      return { label, film: !!c && getComputedStyle(c).opacity !== "0" };
+    }, await item.getAttribute("aria-label") ?? await item.innerText()));
+  }
+  check(`${name}: every item in the dock is a bubble under the pointer`, dockHover.length >= 3 && dockHover.every((d) => d.film), JSON.stringify(dockHover));
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(300);
+
   const hover = page.locator('nav[aria-label="Main"] .fill-hover:visible').first();
   await hover.hover();
   await page.waitForTimeout(400);
@@ -202,6 +239,15 @@ for (const name of wanted) {
     return { all: all.length, filmed: all.filter((b) => "soapReady" in b.dataset && !("soapCold" in b.dataset)).length };
   });
   check(`${name}: a card's buttons are bubbles as soon as they show`, cardButtons.all > 0 && cardButtons.filmed === cardButtons.all, JSON.stringify(cardButtons));
+  const cardButton = card.locator("[data-card-actions] :is(.fill-scrim, .fill-hover)").first();
+  const cb = (await cardButton.boundingBox())!;
+  await page.mouse.move(cb.x - 30, cb.y + cb.height / 2);
+  await page.waitForTimeout(600);
+  const cardMoves = draws(page, 500);
+  await page.waitForTimeout(100);
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2, { steps: 5 });
+  const moved = await cardMoves;
+  check(`${name}: and wobble under the pointer`, moved > 3, String(moved));
   await page.mouse.move(10, 10);
   await page.waitForTimeout(300);
 
@@ -266,7 +312,8 @@ for (const name of wanted) {
     const frames = await watching;
     check(`${name}: ${label}: every control keeps its film in every frame`, frames.frames > 10 && frames.bareFrames === 0, JSON.stringify(frames));
     await page.mouse.move(10, 10);
-    await page.waitForTimeout(500);
+    // The bubble jiggles as it lands, which is meant to reach outside its box. Once it has settled, nothing should.
+    await page.waitForTimeout(3000);
     const stray = await strayPixels(page);
     // Firefox and WebKit leave 2 pixels; the arc this catches was 2,694.
     check(`${name}: ${label}: nothing's left painted outside the selected tab`, stray <= 8, String(stray));
@@ -285,7 +332,7 @@ for (const name of wanted) {
   const lit = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('nav[aria-label="Library"] .fill-hover > .soap-film')].filter((c) => getComputedStyle(c).opacity !== "0").length,
   );
-  check(`${name}: sweeping a list leaves nothing lit`, lit === 0, String(lit));
+  check(`${name}: sweeping a list leaves only the row under the pointer lit`, lit <= 1, String(lit));
   await main.getByRole("link", { name: /^Home/ }).first().click();
   await page.waitForTimeout(800);
 
@@ -334,52 +381,47 @@ for (const name of wanted) {
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
   await page.getByRole("navigation").first().waitFor();
   await page.waitForTimeout(3000);
-  const homeItem = page.locator('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)').first();
+  const homeItem = page.locator('nav[aria-label="Main"] [data-lens="home"]').first();
   const hb = (await homeItem.boundingBox())!;
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(350);
   const held = await page.evaluate(() => {
-    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!;
-    const frame = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-frame:not(.lg-clone *)')!;
-    const bend = frame.querySelector<HTMLElement>(".lens-bend")!;
+    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]')!;
+    const frame = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-frame')!;
     return {
       scale: new DOMMatrix(getComputedStyle(item).transform).a,
       glow: Number(item.style.getPropertyValue("--press-glow")),
       bending: "bending" in frame.dataset,
-      bendSuspended: "lgSuspended" in bend.dataset,
-      bendMode: bend.dataset.lgMode,
-      bendOpacity: Number(getComputedStyle(bend).opacity),
+      lens: new DOMMatrix(getComputedStyle(frame.querySelector(".lens")!).transform).a,
+      lensScale: getComputedStyle(frame.querySelector(".lens")!).scale,
     };
   });
   check(`${name}: a held button grows on its spring, glowing under the pointer`, held.scale > 1.05 && held.scale < 1.15 && held.glow > 0.5, JSON.stringify(held));
-  check(`${name}: a held bar's lens is real glass over the labels`, held.bending && !held.bendSuspended && held.bendMode === (mirror ? "mirror" : "backdrop") && held.bendOpacity > 0.9, JSON.stringify(held));
+  check(`${name}: a held bar's bubble swells over the labels`, held.bending && parseFloat(held.lensScale) > 1.1, JSON.stringify(held));
   await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!.style.transform === "", null, { timeout: 3000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]')!.style.transform === "", null, { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(300);
   const letGo = await page.evaluate(() => {
-    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]:not(.lg-clone *)')!;
-    const bend = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-bend:not(.lg-clone *)')!;
-    return { transform: item.style.transform, bendSuspended: "lgSuspended" in bend.dataset, bending: "bending" in bend.parentElement!.parentElement!.dataset };
+    const item = document.querySelector<HTMLElement>('nav[aria-label="Main"] [data-lens="home"]')!;
+    const frame = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-frame')!;
+    return { transform: item.style.transform, bending: "bending" in frame.dataset };
   });
-  check(`${name}: let go, it leaves nothing inline and the lens stops bending`, letGo.transform === "" && letGo.bendSuspended && !letGo.bending, JSON.stringify(letGo));
+  check(`${name}: let go, it leaves nothing inline and the bubble settles`, letGo.transform === "" && !letGo.bending, JSON.stringify(letGo));
 
-  // A menu grows out of the button that opened it, playing as an animation that ends clean.
+  // A menu grows out of the button that opened it, as a shape that widens rather than a picture that stretches.
   await page.getByRole("button", { name: /profile menu/ }).click();
-  await page.waitForTimeout(40);
-  const growing = await page.evaluate(() => {
-    const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]')!;
-    const a = menu.getAnimations().find((x) => (x.effect as KeyframeEffect).getKeyframes().some((k) => k.transformOrigin));
-    const first = a && (a.effect as KeyframeEffect).getKeyframes()[0];
-    return { running: !!a, firstScale: first ? new DOMMatrix(String(first.transform)).a : null, origin: first?.transformOrigin ?? null };
-  });
-  check(`${name}: a menu grows out of its button`, growing.running && growing.firstScale! < 0.5, JSON.stringify(growing));
+  const growing = await page.waitForFunction(() => {
+    const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]');
+    return menu?.style.clipPath ? { clip: menu.style.clipPath, transform: getComputedStyle(menu).transform } : null;
+  }, null, { polling: "raf", timeout: 3000 }).then((h) => h.jsonValue()).catch(() => null);
+  check(`${name}: a menu grows out of its button, without stretching`, !!growing && growing.clip.startsWith("inset(") && growing.transform === "none", JSON.stringify(growing));
   await page.waitForTimeout(1000);
   const grown = await page.evaluate(() => {
     const menu = document.querySelector<HTMLElement>('[role="menu"][data-grow]')!;
-    return { animations: menu.getAnimations().filter((x) => x.playState === "running").length, width: menu.getBoundingClientRect().width, laid: menu.offsetWidth };
+    return { clip: menu.style.clipPath, translate: menu.style.translate, width: menu.getBoundingClientRect().width, laid: menu.offsetWidth };
   });
-  check(`${name}: and rests at its full size`, grown.animations === 0 && Math.abs(grown.width - grown.laid) < 0.5, JSON.stringify(grown));
+  check(`${name}: and rests at its full size`, grown.clip === "" && grown.translate === "" && Math.abs(grown.width - grown.laid) < 0.5, JSON.stringify(grown));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
 
@@ -403,9 +445,12 @@ for (const name of wanted) {
   await page.waitForTimeout(250);
   const knobHeld = await page.evaluate(() => {
     const k = document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!;
-    return { mode: k.dataset.lgMode, suspended: "lgSuspended" in k.dataset, face: Number(k.querySelector<HTMLElement>(".knob-face")!.style.opacity), scale: k.style.scale };
+    const root = k.parentElement!;
+    const c = root.querySelector<HTMLCanvasElement>(":scope > .knob-film")!;
+    const rim = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((_, i, d) => i % 4 === 3 && d[i]! > 60);
+    return { film: "knobFilm" in root.dataset, rim, scale: k.style.scale };
   });
-  check(`${name}: a held knob turns from a white face into a lens`, knobHeld.mode === (mirror ? "mirror" : "backdrop") && !knobHeld.suspended && knobHeld.face < 0.1 && parseFloat(knobHeld.scale) > 1.3, JSON.stringify(knobHeld));
+  check(`${name}: a held switch's thumb is a drawn bubble that swells over its track`, knobHeld.film && knobHeld.rim && parseFloat(knobHeld.scale) > 1.3, JSON.stringify(knobHeld));
   await page.mouse.move(to, midY, { steps: 6 });
   await page.mouse.up();
   await page.waitForTimeout(700);
@@ -417,13 +462,16 @@ for (const name of wanted) {
   await page.mouse.move(box.x + box.width / 2 + 5, midY);
   await page.mouse.move(afterDrag ? box.x + box.width - 8 : box.x + 8, midY, { steps: 3 });
   await page.mouse.up();
-  await page.waitForFunction(() => "lgSuspended" in document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.dataset, null, { timeout: 3000 }).catch(() => {});
+  // A press only starts swelling on its next frame, so it has to have begun before asking if it's over.
+  await page.waitForTimeout(500);
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.style.scale === "1", null, { timeout: 3000 }).catch(() => {});
   check(`${name}: a drag that ends where it was flips nothing`, (await on()) === afterDrag, String(await on()));
-  const rest = await page.evaluate(() => {
-    const k = document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!;
-    return { suspended: "lgSuspended" in k.dataset, scale: k.style.scale, face: k.querySelector<HTMLElement>(".knob-face")!.style.opacity };
-  });
-  check(`${name}: at rest the knob is its face again, not bending`, rest.suspended && rest.scale === "1" && rest.face === "1", JSON.stringify(rest));
+  const rest = await page.evaluate(() => document.querySelector<HTMLElement>("input[role=switch] ~ .knob-glass")!.style.scale);
+  check(`${name}: at rest the thumb is back to its size`, Math.abs(parseFloat(rest) - 1) < 0.002, rest);
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(2500);
+  const switchRest = await draws(page, 800);
+  check(`${name}: and draws nothing`, switchRest === 0, String(switchRest));
   await sw.focus();
   await page.keyboard.press("Space");
   await page.waitForTimeout(500);
@@ -452,9 +500,13 @@ for (const name of wanted) {
       blur: c.backdropFilter || c.webkitBackdropFilter || "none",
       film: "soap" in (el as HTMLElement).dataset,
       bubbles: el.querySelectorAll("[data-soap-ready]").length,
+      close: "soapReady" in (el.querySelector<HTMLElement>('[aria-label="Close"]')?.dataset ?? {}),
+      circles: [...el.querySelectorAll<HTMLElement>('[role="radio"]')].filter((r) => r.offsetWidth === r.offsetHeight && parseFloat(getComputedStyle(r).borderRadius) >= r.offsetWidth / 2).length,
+      lens: el.querySelectorAll(".lens-frame").length,
     };
   });
   check(`${name}: a sheet is solid, with bubbles only on what's inside it`, sheet.alpha === 255 && sheet.blur === "none" && !sheet.film && sheet.bubbles > 0, JSON.stringify(sheet));
+  check(`${name}: its close is a bubble at rest, and the scores are ten circles with no lens flying between them`, sheet.close && sheet.circles === 10 && sheet.lens === 0, JSON.stringify(sheet));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
 
@@ -476,7 +528,23 @@ for (const name of wanted) {
   });
   check(`${name}: and its film holds still over the picture`, playerFilm.drawn && !playerFilm.moved, JSON.stringify(playerFilm));
 
-  // The sliders are the library's: the knob is a lens on its own track, with the fill ending at the knob's middle.
+  // Krida's pick is a bubble of the title's art, with its facts floating on it.
+  await page.mouse.move(700, 690);
+  await page.getByRole("button", { name: "Change source" }).click();
+  await page.waitForTimeout(1500);
+  const pick = await page.getByRole("dialog", { name: "Choose a source" }).locator(".pick-bubble").first().evaluate((el) => ({
+    film: "soapReady" in (el as HTMLElement).dataset,
+    facts: el.querySelectorAll(".pick-fact[data-soap-ready]").length,
+    playing: !!el.querySelector(".playing-bars"),
+    closeBubble: "soapReady" in (document.querySelector<HTMLElement>('dialog [aria-label="Close"]')?.dataset ?? {}),
+  }));
+  check(`${name}: Krida's pick is a bubble with its facts floating on it`, pick.film && pick.facts >= 4 && pick.playing && pick.closeBubble, JSON.stringify(pick));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  await page.mouse.move(700, 700);
+  await page.waitForTimeout(300);
+
+  // The sliders are ReactDrops': a bubble on a track drawn in its own canvas, with the fill ending at its middle.
   await page.getByRole("button", { name: /^Pause/ }).click();
   await page.waitForTimeout(600);
   const tied = (label: string) =>
@@ -485,14 +553,14 @@ for (const name of wanted) {
       const knob = root.querySelector<HTMLElement>(".knob-glass")!;
       const fill = knob.parentElement!.querySelector<HTMLElement>(".bg-accent")!;
       const k = knob.getBoundingClientRect();
-      return { mode: knob.dataset.lgMode, off: Math.abs(fill.getBoundingClientRect().right - (k.left + k.width / 2)), knobHeight: knob.offsetHeight, now: Number(root.getAttribute("aria-valuenow")) };
+      return { film: "knobFilm" in root.dataset, off: Math.abs(fill.getBoundingClientRect().right - (k.left + k.width / 2)), knobHeight: knob.offsetHeight, now: Number(root.getAttribute("aria-valuenow")) };
     }, label);
   const seekBox = (await page.getByRole("slider", { name: "Seek" }).boundingBox())!;
   await page.mouse.click(seekBox.x + seekBox.width * 0.3, seekBox.y + seekBox.height / 2);
   await page.waitForTimeout(800);
   const seek = await tied("Seek");
   const duration = await page.evaluate(() => document.querySelector("video")!.duration);
-  check(`${name}: a click on the seek bar seeks there, the fill tied to the knob`, Math.abs(seek.now - duration * 0.3) < 2 && seek.off < 1 && seek.mode !== "none", JSON.stringify(seek));
+  check(`${name}: a click on the seek bar seeks there, the fill tied to the knob`, Math.abs(seek.now - duration * 0.3) < 2 && seek.off < 1 && seek.film, JSON.stringify(seek));
   // A key right after a seek: paused, no later time arrives to bring the knob along, so it has to catch up by itself.
   await page.mouse.click(seekBox.x + seekBox.width * 0.3, seekBox.y + seekBox.height / 2);
   await page.keyboard.press("ArrowRight");
@@ -517,7 +585,7 @@ for (const name of wanted) {
   await page.mouse.up();
   await page.waitForTimeout(500);
   const v = await tied("Volume");
-  check(`${name}: dragging the volume knob sets the volume, the fill tied to the knob`, Math.abs(dragged - 0.5) < 0.1 && v.off < 1 && v.knobHeight === seek.knobHeight, JSON.stringify({ dragged, ...v }));
+  check(`${name}: dragging the volume knob sets the volume, the fill tied to the knob`, Math.abs(dragged - 0.5) < 0.1 && v.off < 1 && v.film && v.knobHeight === seek.knobHeight, JSON.stringify({ dragged, ...v }));
   await volume.focus();
   await page.keyboard.press("ArrowLeft");
   await page.waitForTimeout(100);

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
-import { liveEngine } from "./glass/live";
+import { filmOn } from "./glass/film";
 import { MOTION } from "./glass/motion";
 import { useBubbleLive } from "./surfaces";
 
@@ -14,6 +14,7 @@ const FRAME = 1000 / 60;
 /** How long the lens stays a lens after a release, so a tap still shows it travelling. */
 const HOLD_MS = 160;
 const TOUCH_DELAY_MS = 60;
+const LAND_NUDGE = 1.2;
 
 /** A spring from `from` (moving at `velocity` px/s) to `to`, sampled once per 60 Hz frame until it rests. */
 function spring(from: number, to: number, velocity: number, { stiffness, damping }: Spring) {
@@ -55,7 +56,6 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const reduce = useReducedMotion();
   const live = useBubbleLive();
   const frameRef = useRef<HTMLSpanElement>(null);
-  const bendRef = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(false);
   // Where the edges are at rest, and the flight in progress, if any.
   const rest = useRef<{ start: number; end: number } | null>(null);
@@ -100,6 +100,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     const land = (s: number, e: number) => {
       flight.current?.animation.cancel();
       flight.current = null;
+      delete lens.dataset.flying;
       rest.current = { start: s, end: e };
       lens.style.transform = transform(s, e);
     };
@@ -150,6 +151,8 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
             transform: transform(starts[Math.min(i, starts.length - 1)], ends[Math.min(i, ends.length - 1)]),
           }));
           lens.style.transform = transform(s, e);
+          // A clear bubble moving is hard to see: it has more body on the way (styles.css).
+          lens.dataset.flying = "";
           const animation = lens.animate(frames, { duration: (frames.length - 1) * FRAME, easing: "linear" });
           const mine = { starts, ends, t0: performance.now(), animation };
           flight.current = mine;
@@ -157,8 +160,10 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
           animation.onfinish = () => {
             if (flight.current !== mine) return;
             flight.current = null;
-            // Land on where the item is now, in case it changed size on the way.
+            // Land on where the item is now, in case it changed size on the way. The bubble jiggles as it stops.
             follow();
+            const landed = lens.querySelector(".lens");
+            if (landed) filmOn(landed)?.nudge(LAND_NUDGE);
           };
         })
       : 0;
@@ -173,62 +178,25 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     };
   }, [active, axis, reduce, live]);
 
-  // Held, the lens is real glass that bends the labels under it, and it rides over them to do it. The library's lens.
+  // Held, the bubble swells over the labels (styles.css), and stays swollen a beat so a tap still shows it travelling.
   useEffect(() => {
     const root = ref.current;
     const frame = frameRef.current;
-    const bend = bendRef.current;
-    if (!live || reduce || !root || !frame || !bend) return;
-    const { glass, glassOf, presets } = liveEngine();
-    const rowHeight = root.querySelector<HTMLElement>("[data-lens]")?.offsetHeight ?? 32;
-    // Tall items carry a label near the edge, where a strong bend stretches it.
-    const tall = rowHeight > 44;
-    const g = glass(bend, {
-      ...presets.lens,
-      scene: root,
-      zoom: tall ? 0.06 : 0.05,
-      bezel: Math.max(5, rowHeight * (tall ? 0.14 : 0.28)),
-      thickness: Math.max(6, rowHeight * (tall ? 0.22 : 0.4)),
-      maxShift: tall ? 0.07 : 0.12,
-      iridescence: 0.45,
-      rimGlow: 0.5,
-      spec: 0.35,
-      glints: 1,
-      light: -135,
-    });
-    g.suspend();
+    if (!live || reduce || !root || !frame) return;
     let timer = 0;
-    let syncing = 0;
-    const sync = () => {
-      g.requestSync();
-      syncing = requestAnimationFrame(sync);
-    };
-    const startBending = () => {
-      frame.dataset.bending = "";
-      g.resume();
-      if (!syncing) sync();
-    };
     let delay = 0;
+    const hold = () => (frame.dataset.bending = "");
     const end = (e: PointerEvent) => {
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
       const waiting = delay;
       window.clearTimeout(delay);
       delay = 0;
-      const cancelled = e.type === "pointercancel";
-      // A scroll took the finger before the lens showed, and an earlier press isn't still fading: there's nothing to undo.
-      if (waiting && cancelled && !syncing) return;
-      // A tap quicker than the delay still shows the lens travel.
-      if (waiting && !cancelled) startBending();
-      timer = window.setTimeout(() => {
-        delete frame.dataset.bending;
-        // After the fade (styles.css).
-        timer = window.setTimeout(() => {
-          g.suspend();
-          cancelAnimationFrame(syncing);
-          syncing = 0;
-        }, 140);
-      }, HOLD_MS);
+      // A scroll took the finger before the bubble swelled: there's nothing to undo.
+      if (waiting && e.type === "pointercancel") return;
+      // A tap quicker than the delay still shows it.
+      if (waiting) hold();
+      timer = window.setTimeout(() => delete frame.dataset.bending, HOLD_MS);
     };
     const down = (e: PointerEvent) => {
       if (e.button > 0 || !(e.target instanceof Element) || !e.target.closest("[data-lens]") || !shown) return;
@@ -236,11 +204,11 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       window.clearTimeout(delay);
       delay = 0;
       // A finger that starts a scroll shouldn't flash it.
-      if (e.pointerType === "mouse") startBending();
+      if (e.pointerType === "mouse") hold();
       else
         delay = window.setTimeout(() => {
           delay = 0;
-          startBending();
+          hold();
         }, TOUCH_DELAY_MS);
       addEventListener("pointerup", end);
       addEventListener("pointercancel", end);
@@ -252,9 +220,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       removeEventListener("pointercancel", end);
       window.clearTimeout(timer);
       window.clearTimeout(delay);
-      cancelAnimationFrame(syncing);
       delete frame.dataset.bending;
-      glassOf(bend)?.destroy();
     };
   }, [live, reduce, shown]);
 
@@ -268,7 +234,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       aria-hidden
       className={`lens-frame pointer-events-none absolute top-0 left-0 origin-top-left transition-opacity duration-150 will-change-transform ${shown ? "opacity-100" : "opacity-0"}`}
     >
-      <span className="lens block size-full rounded-full">{live && <span ref={bendRef} className="lens-bend absolute inset-0 block rounded-[inherit]" />}</span>
+      <span className="lens block size-full rounded-full" />
     </span>
   );
   return { ref, lens };
