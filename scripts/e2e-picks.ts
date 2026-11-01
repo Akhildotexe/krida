@@ -51,6 +51,8 @@ const reason = page.getByText("Picked for one: you rated Mother 10").first();
 await reason.waitFor({ state: "attached", timeout: 15_000 });
 const topPicks = page.getByRole("heading", { level: 2, name: "Top picks for you" });
 check("Top picks for you is on Home once", await topPicks.count() === 1);
+const clipped = await reason.evaluate((el) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth);
+check("a long reason shows in full, on two lines", !clipped);
 await topPicks.scrollIntoViewIfNeeded();
 await page.waitForTimeout(800);
 await page.screenshot({ path: join(out, "published-row.png") });

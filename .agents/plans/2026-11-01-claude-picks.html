@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Claude picks for you twice a week</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d1d1f; --muted:#55555a; --bg:#fbfbfa; --line:#dcdcd8; --accent:#0b57d0; }
+@media (prefers-color-scheme: dark) { :root { --fg:#ececea; --muted:#a8a8a4; --bg:#151515; --line:#333331; --accent:#8ab4f8; } }
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 2.5rem; line-height:1.15; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 1.3rem; line-height:1.3; margin: 48px 0 12px; text-wrap: balance; }
+p, li { max-width: 55ch; text-wrap: pretty; }
+p { margin: 0 0 12px; }
+.lede { color: var(--muted); margin: 0 0 28px; }
+figure { margin: 0 0 28px; }
+figcaption { color: var(--muted); font-size: 0.875rem; margin-top: 10px; max-width: 60ch; }
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.flow li { border-top: 2px solid var(--line); padding-top: 8px; font-size: 0.875rem; color: var(--muted); }
+.flow b { display: block; font-size: 1rem; font-weight: 500; color: var(--fg); }
+.flow .claude { border-top-color: var(--fg); color: var(--fg); }
+@media (max-width: 40rem) { .flow { grid-template-columns: 1fr; gap: 10px; } }
+.ask { margin: 0; padding-left: 1.4em; }
+.ask li { margin-bottom: 6px; }
+.ask li::marker { color: var(--accent); font-weight: 600; }
+.steps { margin: 0; padding-left: 1.4em; }
+.steps li { margin-bottom: 6px; }
+.plain { margin: 0; padding-left: 1.2em; }
+.plain li { margin-bottom: 4px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.pair h3 { font-size: 1rem; font-weight: 600; margin: 0 0 6px; }
+@media (max-width: 40rem) { .pair { grid-template-columns: 1fr; gap: 16px; } }
+code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+details { margin-top: 12px; border-top: 1px solid var(--line); }
+summary { cursor: pointer; color: var(--accent); padding: 12px 0; }
+details > *:not(summary) { margin-bottom: 12px; }
+@media print { summary { color: var(--fg); } .flow { grid-template-columns: repeat(5, 1fr); } }
+</style></head><body><main>
+
+<h1>Claude picks for you twice a week</h1>
+<p class="lede">A plan, nothing built. Claude takes over Top picks and For you and Sahir on your two profiles, with the algorithm as fallback.</p>
+
+<figure>
+<ol class="flow">
+<li><b>Export</b>Ratings, history, Plan to watch to a private repo</li>
+<li><b>Add facts</b>Synopsis, language, genres, scores</li>
+<li class="claude"><b>Claude picks</b>Reads the repo and how past picks did</li>
+<li><b>Validate</b>Real id, unseen, IMDb 6.5 or higher</li>
+<li><b>Publish</b>Commit the lists, update Home</li>
+</ol>
+<figcaption>Claude only writes a file. A plain script checks it and writes to Krida.</figcaption>
+</figure>
+
+<ol class="ask">
+<li>Say go, or change a decision below.</li>
+<li>Give this job a standing go to read your two profiles on prod and write their picks, which <code>AGENTS.md</code> otherwise forbids.</li>
+<li>Ask Sahir first, because their watch history goes to a private GitHub repo and to Anthropic.</li>
+</ol>
+
+<h2>Five defaults you can change</h2>
+<div class="wide"><table>
+<tr><th scope="col">Decision</th><th scope="col">Default</th><th scope="col">Alternative</th></tr>
+<tr><td>Where it runs</td><td>Mac mini, Claude Code on your plan, no new bill</td><td>Convex and the API: runs with the Mac off, about $21 a month</td></tr>
+<tr><td>Where picks show</td><td>Inside the two existing rows</td><td>New rows beside them, easier to compare</td></tr>
+<tr><td>Schedule</td><td>Monday and Thursday 05:00, plus one at launch</td><td>Other days</td></tr>
+<tr><td>Model</td><td>Opus 5.5 at high effort</td><td>Sonnet 5.5, if runs hit plan limits</td></tr>
+<tr><td>First run</td><td>You both read it before it reaches Home</td><td>Straight to Home</td></tr>
+</table></div>
+
+<h2>The repo adds a memory</h2>
+<p>Krida deletes old picks when it replaces them, so it can't tell whether a pick worked. The repo keeps each list and each pick's outcome, plus taste notes you can edit, and Claude reads them next run.</p>
+<details><summary>What the repo holds: 5 folders and files</summary>
+<div class="wide"><table>
+<tr><th scope="col">Path</th><th scope="col">Contents</th></tr>
+<tr><td><code>people/&lt;name&gt;/history.jsonl</code></td><td>Each title: status, episodes, last watched, Krida and Simkl rating. Private plays are left out.</td></tr>
+<tr><td><code>people/&lt;name&gt;/notes.md</code></td><td>Taste notes Claude rewrites each run. Add a line like "no more isekai" and it follows it.</td></tr>
+<tr><td><code>catalog/titles.jsonl</code></td><td>Facts for every title: synopsis, year, language, genres, cast, director, IMDb, Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList.</td></tr>
+<tr><td><code>catalog/now.jsonl</code></td><td>What Claude's training can't know: trending, new releases, each person's language rows, the algorithm's own picks.</td></tr>
+<tr><td><code>runs/&lt;date&gt;/</code></td><td>The three lists with reasons, the algorithm's lists for comparison, and outcomes filled in later.</td></tr>
+</table></div>
+<p>Plan to watch is part of each history file. Git history shows what changed between runs. Fields are copied from an allow list, so tokens and passwords can't reach the repo.</p>
+</details>
+
+<h2>Done when</h2>
+<ul class="plain">
+<li>A Monday run with nobody at the Mac changes both profiles' rows on the live site.</li>
+<li>Every pick opens its title page, and its viewer hasn't seen it.</li>
+<li>A failed run leaves the current rows and shows on the box dashboard.</li>
+<li><code>npm run regress</code> shows QA profiles unchanged.</li>
+</ul>
+
+<details><summary>The 6 steps, with one gate at the dry run</summary>
+<ol class="steps">
+<li>Export. Check that a QA profile's files match its tables.</li>
+<li>Add title facts. Check that any title without facts gets listed.</li>
+<li>Dry run on real data, next to the algorithm's lists. I stop here until you both have read it and you say go.</li>
+<li>Convex table, publish step and row swap, with vitest asserting exact rows.</li>
+<li>Schedule the job as <code>box.krida-picks</code>, run it once, then Monday and Thursday.</li>
+<li>Report after 4 weeks: starts, finishes and ratings, Claude's lists against the algorithm's.</li>
+</ol>
+</details>
+<details><summary>How picks reach Home: 7 details from the code</summary>
+<ul class="plain">
+<li>The browser rewrites <code>recs</code> whenever picks are 6 hours old or taste changes (<code>recsRefresh.ts</code>), so Claude's lists get their own table, <code>aiPicks</code>.</li>
+<li><code>recs.save</code> swaps the items of the picks and together rows for the stored lists. Home's query and old tabs need no change.</li>
+<li><code>recs.save</code> already receives the taste, so it drops anything watched since the run. Under 6 titles left, the algorithm's row returns.</li>
+<li>Publish also patches the current rows, so a new list shows without waiting for a browser.</li>
+<li>Off switch: clear <code>aiPicks</code>. The algorithm's rows return on the next refresh, at most 6 hours later.</li>
+<li>Reasons must not start with "Like ", because the hero rewrites that prefix to "Because you watched" (<code>slides.ts:38</code>). Because rows must also skip titles in Claude's list, since they currently dedupe against the algorithm's.</li>
+<li>No new <code>/api</code> endpoint, which matters because <code>api/</code> is at its limit of 12. No public Convex function changes its arguments.</li>
+</ul>
+</details>
+<details><summary>What Claude does in a run: 3 lists, limited tools</summary>
+<ul class="plain">
+<li>It writes 24 Top picks per person and one shared list of 20 for For you and Sahir, each with a one-line reason.</li>
+<li>It suggests from what it knows about films, then uses <code>catalog/now.jsonl</code> for anything newer.</li>
+<li>A <code>lookup</code> script takes a name and year and returns the real id, ratings, synopsis and tags. A pick needs an id from that script.</li>
+<li>Its tools are Read, Grep and <code>lookup</code>. Synopses are outside text, so it gets no network, no deploy key and no way to run other commands.</li>
+<li>Shared-list reasons name only titles both of you could already see, so private plays stay private.</li>
+</ul>
+</details>
+<details><summary>Cost estimate: $21 a month on the API, not measured</summary>
+<p>Assumes 3 lists per run, 150k tokens in and 10k out per list, at Opus 5.5's $4 and $20 per million (prices as of 6 Oct 2026), over 8.7 runs a month. Prompt caching would lower it. On your plan it costs no money and counts toward your limits. The dry run gives the real token count.</p>
+</details>
+
+<h2>Out of scope</h2>
+<p>Algorithm scoring, Because you watched and genre rows, new UI, and any other profile.</p>
+
+<h2>Three things not checked yet</h2>
+<p>How much history Sahir has, real token use, and whether <code>claude -p</code> stays signed in under launchd, since no box job runs Claude today. The dry run answers all three.</p>
+
+<details><summary>What could go wrong: 4 risks and responses</summary>
+<div class="wide"><table>
+<tr><th scope="col">Risk</th><th scope="col">Response</th></tr>
+<tr><td>Claude invents a title or picks the wrong film of that name</td><td>Picks without a <code>lookup</code> id get dropped</td></tr>
+<tr><td>A pick has no stream</td><td>Today's picks aren't checked either. Count failures through <code>play_timing</code> and add a check if they appear</td></tr>
+<tr><td>Login expires or limits run out</td><td>Rows stay as they are, the dashboard logs it, the next slot retries</td></tr>
+<tr><td>Two people give small numbers</td><td>The report gives counts, no statistics. Your opinion decides</td></tr>
+</table></div>
+</details>
+<details><summary>Files I expect to touch: 5 in Krida, 2 outside</summary>
+<ul class="plain">
+<li><code>convex/schema.ts</code>: new <code>aiPicks</code> table</li>
+<li><code>convex/aiPicks.ts</code>: internal export query and publish mutation</li>
+<li><code>convex/recs.ts</code>: the swap in <code>save</code></li>
+<li><code>scripts/picks/</code>: export, facts, lookup, validate, publish</li>
+<li><code>docs/recommendations.md</code> and <code>docs/ops.md</code>: how it works and the standing go</li>
+<li>Outside: a private GitHub repo <code>krida-taste</code>, and <code>~/box/jobs/krida-picks/</code> with its LaunchAgent</li>
+</ul>
+</details>
+
+</main>
+<script>
+addEventListener("beforeprint", () => document.querySelectorAll("details").forEach((d) => { d.dataset.wasOpen = d.open; d.open = true; }));
+addEventListener("afterprint", () => document.querySelectorAll("details").forEach((d) => (d.open = d.dataset.wasOpen === "true")));
+</script>
+</body></html>

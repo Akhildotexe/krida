@@ -402,7 +402,7 @@ export function ExpandingPoster({
             <p className="truncate text-body font-medium text-fg" title={item.name}>
               {item.name}
             </p>
-            {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
+            {subtitle && <p className="line-clamp-2 text-caption text-fg-faint">{subtitle}</p>}
           </div>
         </Link>
         {/* Over the artwork, outside the link: shown while hovered, while a key has focus inside, and while a menu is open.

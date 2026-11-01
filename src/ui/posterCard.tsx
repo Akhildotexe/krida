@@ -71,7 +71,7 @@ export function PosterCard({
             <p className="truncate text-body font-medium text-fg" title={title}>
               {title}
             </p>
-            {subtitle && <p className="line-clamp-2 text-caption text-fg-faint">{subtitle}</p>}
+            {subtitle && <p className="truncate text-caption text-fg-faint">{subtitle}</p>}
           </div>
         </Link>
         {(actions || hasScores) && (
