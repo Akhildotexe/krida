@@ -268,7 +268,8 @@ for (const name of wanted) {
     await page.mouse.move(10, 10);
     await page.waitForTimeout(500);
     const stray = await strayPixels(page);
-    check(`${name}: ${label}: nothing's left painted outside the selected tab`, stray === 0, String(stray));
+    // Firefox and WebKit leave 2 pixels; the arc this catches was 2,694.
+    check(`${name}: ${label}: nothing's left painted outside the selected tab`, stray <= 8, String(stray));
   }
 
   // A sweep down Library's list: it's a list, so its rows are plain shades, and nothing stays lit behind the pointer.
