@@ -64,7 +64,7 @@ function grow(panel: HTMLElement) {
     })),
     { duration, easing: "linear" },
   );
-  for (const child of panel.querySelectorAll<HTMLElement>(":scope > :not(.lg-spec, .lg-mirror)")) {
+  for (const child of panel.querySelectorAll<HTMLElement>(":scope > :not(.lg-spec, .lg-mirror, .soap-film)")) {
     child.animate(SPRING.map((v) => ({ opacity: clamp((v - 0.35) / 0.5, 0, 1) })), { duration, easing: "linear" });
   }
 }

@@ -189,7 +189,7 @@ function DisplaySection() {
       <Switch
         label="Bubble glass"
         badge="Beta"
-        hint="Glass bends what's behind it at the edges, like a soap bubble. Off goes back to Krida's earlier glass. Just on this device."
+        hint="Controls are soap film: they bend what's behind them at the edges and carry a moving rainbow rim. Off goes back to Krida's earlier glass. Just on this device."
         checked={bubble}
         onChange={setBubble}
       />

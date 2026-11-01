@@ -268,7 +268,7 @@ export function NavDock() {
         <PartyNavButton />
         <ProfileMenu />
       </div>
-      <div ref={search} className="glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+      <div ref={search} className="film-answers glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
         <NavSearch anchor={search} />
       </div>
     </nav>

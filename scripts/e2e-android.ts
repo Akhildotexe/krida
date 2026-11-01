@@ -96,8 +96,8 @@ const widthWhileHeld = (el: Element) => {
 check("the app has the spring press with Bubble glass on", await page.evaluate(() => document.documentElement.hasAttribute("data-spring-press")));
 const grown = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { scaleX: number };
 check("a finger held on a glass button grows on its spring", grown.scaleX > 1.05, JSON.stringify(grown));
-const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-lg-mode="rim"]').length);
-check("the selected tab's lens has the bubble rim", rims > 0, `${rims} lenses`);
+const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-soap-ready]').length);
+check("the selected tab's lens wears the film", rims > 0, `${rims} lenses`);
 await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });
 await page.getByRole("switch").first().waitFor();
 await sleep(1000);

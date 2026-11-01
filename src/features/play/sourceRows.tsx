@@ -240,7 +240,7 @@ export function SourceRow({
   return (
     // Open, the row and its details are one card, so it's clear which file they describe.
     <li className={cx("rounded-card", open && "bg-white/4")}>
-      <div className={cx("flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
+      <div className={cx("film-none flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
         <button
           onClick={onPick}
           disabled={o.unavailable}

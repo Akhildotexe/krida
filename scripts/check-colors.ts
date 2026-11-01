@@ -15,10 +15,14 @@ process.chdir(repo);
 const ALLOWED = new Set(["#191916", "#bdbbb3", "#f4f2eb"]);
 const NEUTRAL_CHROMA = 0.02;
 
+// A copy of ReactDrops' renderer, with its own defaults for a palette Krida never turns on (ui/glass/film.ts).
+const COPIED = join("src", "ui", "glass", "soap");
+
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
+    if (path === COPIED) continue;
     if (statSync(path).isDirectory()) walk(path, out);
     else if (/\.(ts|tsx)$/.test(name)) out.push(path);
   }

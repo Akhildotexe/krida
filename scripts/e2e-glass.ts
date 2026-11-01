@@ -1,14 +1,16 @@
-// Bubble glass (ui/glass/bubble.ts, ui/glass/engine.js) in Chrome, Firefox and WebKit:
-// - every `refract` control on Home is glass and stays glass when React rewrites its classes (a row's arrows on hover);
-// - Chrome bends the backdrop; Firefox and WebKit bend a copy of the page that lines up within a pixel (also with a row
-//   scrolled sideways and with the dock's search open beside the dock) and holds no video, iframes, ids or form names;
-// - glass that changes shape (the dock's search widening) holds its frost and sliced rim, never flashing;
-// - menus are bubble glass; hidden glass holds no copy, even after a sheet closes;
-// - Solid surfaces and an open sheet turn it off and back on without leaving a filter behind;
-// - Bubble glass off brings back Krida from before any bubble work: classic glass (bending in Chrome only), a plain press,
-//   a solid switch knob, no bubble in the bar's lens and no shine on glass buttons; on brings bubble glass back;
+// Bubble glass (ui/glass/bubble.ts, ui/glass/film.ts) in Chrome, Firefox and WebKit:
+// - every control near the screen wears ReactDrops' soap film, with the picture clear through it and no blur, and stays
+//   filmed when React rewrites its classes or its text; its middle is clear even on a system set to light;
+// - a film only draws when something happens to it: nothing at rest or over a playing video, and only the control under the
+//   pointer moves, for as long as the pointer does;
+// - a plain control's film shows only under the pointer and never two at once, and a row as wide as a list has none;
+// - a tab switch keeps every control filmed in every frame and leaves nothing painted outside the selected tab;
+// - the dock's search is a bubble that answers the pointer and stays one as it widens; a card's buttons are bubbles as soon
+//   as they show; a menu is a frosted bubble with shades inside it; a sheet is solid with bubbles on its buttons;
+// - Solid surfaces and Bubble glass off take every film away; off brings back Krida from before any bubble work: classic
+//   glass (bending in Chrome only), a plain press, a solid switch knob and no shine on glass buttons; without WebGL 2 the
+//   frosted CSS stays;
 // - a title page gives the page its artwork's colour;
-// - over the player's video Chrome bends while Firefox and WebKit frost;
 // - the library's controls and motion: a press bounces on a spring and lets go clean, a menu grows out of its button, a
 //   held bar's lens is real glass, a switch flips once by tap, drag, row or key, sliders follow pointer and keys with the
 //   fill tied to the knob's middle, and reduced motion holds all of it still.
@@ -33,56 +35,75 @@ const launchers: Record<string, () => Promise<Browser | undefined>> = {
   webkit: async () => (existsSync(webkit.executablePath()) ? webkit.launch() : undefined),
 };
 
-/** The live glass on the page (copies inside other glass don't count), with what each is doing. */
+/** The controls on the page, with what's wrong with any that are in view. */
 const glassState = (page: Page) =>
   page.evaluate(() => {
     const live = [...document.querySelectorAll<HTMLElement>(".refract")].filter((el) => !el.closest(".lg-clone"));
+    const inView = live.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+    });
+    const blurs = (el: Element) => {
+      const c = getComputedStyle(el);
+      return (c.backdropFilter || c.webkitBackdropFilter || "none") !== "none";
+    };
     return {
       refract: live.length,
-      notGlass: live.filter((el) => !el.classList.contains("lg")).map((el) => el.getAttribute("aria-label") ?? el.className.slice(0, 40)),
-      modes: [...new Set(live.map((el) => el.dataset.lgMode ?? "none"))].sort(),
-      suspended: live.filter((el) => "lgSuspended" in el.dataset).length,
-      // A filter set inline on glass that has no size (and so no map): it would block the stylesheet's blur.
-      strayFilters: live.filter((el) => el.style.backdropFilter && el.offsetWidth === 0).length,
-      inline: live.filter((el) => el.style.backdropFilter).length,
-      // Glass nobody can see that holds a copy of the page anyway.
-      hiddenCopies: live.filter((el) => el.offsetWidth === 0 && el.querySelector(":scope > .lg-mirror .lg-clone")).length,
+      inView: inView.length,
+      bare: inView.filter((el) => !("soapReady" in el.dataset)).map((el) => el.getAttribute("aria-label") ?? el.className.slice(0, 40)),
+      blurred: inView.filter(blurs).length,
+      engine: live.filter((el) => el.classList.contains("lg")).length,
     };
   });
 
-/** Every copy of the page inside glass: how far it sits from the real page, and anything it must not hold. */
-const copies = (page: Page) =>
+/** How many times films were drawn over the next stretch. */
+const draws = (page: Page, ms: number) =>
+  page.evaluate(async (wait) => {
+    let n = 0;
+    const proto = CanvasRenderingContext2D.prototype;
+    const real = proto.drawImage;
+    proto.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if ((this.canvas as HTMLCanvasElement).classList?.contains("soap-film")) n++;
+      return (real as (...a: unknown[]) => void).apply(this, args);
+    } as typeof proto.drawImage;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    proto.drawImage = real;
+    return n;
+  }, ms);
+
+/** Pixels the selected tab's film has painted outside its box. */
+const strayPixels = (page: Page) =>
   page.evaluate(() => {
-    const out: { off: number; media: number; named: number; scroll: number }[] = [];
-    // Elements scrolled differently in the copy than on the page (a row scrolled sideways), stopping at glass.
-    const scrollMismatches = (a: Element, b: Element | undefined): number => {
-      if (!b || a.nodeName !== b.nodeName) return 0;
-      let n = Math.abs(a.scrollLeft - b.scrollLeft) > 1 || Math.abs(a.scrollTop - b.scrollTop) > 1 ? 1 : 0;
-      if (a.classList.contains("lg")) return n;
-      for (let i = 0; i < a.children.length; i++) n += scrollMismatches(a.children[i]!, b.children[i]);
-      return n;
-    };
-    for (const g of document.querySelectorAll<HTMLElement>(".lg[data-lg-mode='mirror']")) {
-      const clone = g.querySelector<HTMLElement>(":scope > .lg-mirror .lg-clone");
-      if (!clone || g.offsetWidth === 0 || g.closest(".lg-clone")) continue;
-      // The scene is the nearest [data-glass-scene] beside an ancestor, or an ancestor.
-      let scene: Element | null = null;
-      for (let a = g.parentElement; a && !scene; a = a.parentElement) {
-        const s = a.querySelector(":scope > [data-glass-scene]");
-        scene = s && !s.contains(g) ? s : a.hasAttribute("data-glass-scene") ? a : null;
+    const lens = document.querySelector<HTMLElement>('nav[aria-label="Main"] .lens-frame .lens[data-soap-ready]');
+    const c = lens?.querySelector<HTMLCanvasElement>(":scope > .soap-film");
+    if (!lens || !c) return -1;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    const scale = c.width / c.offsetWidth;
+    const margin = ((c.offsetWidth - lens.clientWidth) / 2) * scale;
+    let stray = 0;
+    for (let y = 0; y < c.height; y++)
+      for (let x = 0; x < c.width; x++) {
+        const inside = x >= margin && x < c.width - margin && y >= margin && y < c.height - margin;
+        if (!inside && d[(y * c.width + x) * 4 + 3]! > 8) stray++;
       }
-      if (!scene) continue;
-      const c = clone.getBoundingClientRect();
-      const s = scene.getBoundingClientRect();
-      out.push({
-        off: Math.max(Math.abs(c.left - s.left), Math.abs(c.top - s.top)),
-        media: clone.querySelectorAll("video, audio, iframe, object, embed").length,
-        named: clone.querySelectorAll("[name], [id]").length,
-        scroll: [...scene.children].reduce((n, child, i) => n + scrollMismatches(child, clone.children[i]), 0),
-      });
-    }
-    return out;
+    return stray;
   });
+
+/** A host's soap film: whether it has drawn, and how opaque it is at its middle and, at most, along its top edge. */
+const filmOf = (page: Page, host: string) =>
+  page.evaluate((selector) => {
+    const el = document.querySelector<HTMLElement>(selector);
+    const canvas = el?.querySelector<HTMLCanvasElement>(":scope > .soap-film");
+    if (!el || !canvas) return { ready: false, middleAlpha: 0, rimAlpha: 0 };
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    const alpha = (x: number, y: number) => pixels[(Math.round(y) * canvas.width + Math.round(x)) * 4 + 3]!;
+    const scale = canvas.width / canvas.offsetWidth;
+    const margin = (canvas.offsetWidth - el.clientWidth) / 2;
+    const top = margin * scale;
+    let rimAlpha = 0;
+    for (let d = 0; d < 6 * scale; d++) rimAlpha = Math.max(rimAlpha, alpha(canvas.width / 2, top + d));
+    return { ready: "soapReady" in el.dataset, middleAlpha: alpha(canvas.width / 2, canvas.height / 2), rimAlpha };
+  }, host);
 
 for (const name of wanted) {
   const browser = await launchers[name]?.();
@@ -91,7 +112,7 @@ for (const name of wanted) {
     continue;
   }
   const mirror = name !== "chrome";
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   // Bubble glass is the default; saying so keeps the run independent of it.
   await context.addInitScript(() => localStorage.setItem("krida.glass", "bubble"));
   const page = await context.newPage();
@@ -101,8 +122,8 @@ for (const name of wanted) {
   await page.waitForTimeout(3000);
 
   let s = await glassState(page);
-  check(`${name}: every refract control on Home is glass`, s.refract > 0 && s.notGlass.length === 0, JSON.stringify(s));
-  check(`${name}: Home's glass ${mirror ? "bends a copy of the page" : "bends the backdrop"}`, s.modes.includes(mirror ? "mirror" : "backdrop") && !s.modes.includes("off"), s.modes.join(","));
+  check(`${name}: every control in view wears a film`, s.inView > 0 && s.bare.length === 0, JSON.stringify(s));
+  check(`${name}: and the picture shows clear through it: no blur, no bending`, s.blurred === 0 && s.engine === 0, JSON.stringify(s));
 
   // A row's arrows show on hover by a class change, which React writes as a whole new class list.
   await page.mouse.wheel(0, 700);
@@ -111,72 +132,161 @@ for (const name of wanted) {
   await row.hover();
   await page.waitForTimeout(600);
   s = await glassState(page);
-  check(`${name}: glass stays glass when React rewrites its classes`, s.notGlass.length === 0, s.notGlass.join(", "));
-  // Scrolling the row sideways: the copies must scroll with it, or the glass bends posters that aren't there.
-  await row.getByRole("button", { name: "Scroll forward" }).click();
-  await page.waitForTimeout(900);
-
-  if (mirror) {
-    // Scrolling moves the page under the dock; give the copies a frame to follow.
-    await page.mouse.move(10, 10);
-    await page.waitForTimeout(400);
-    const c = await copies(page);
-    check(`${name}: glass on Home holds copies of the page`, c.length > 0, `${c.length} copies`);
-    check(`${name}: every copy lines up with the page within 1px`, c.every((x) => x.off <= 1), JSON.stringify(c.map((x) => +x.off.toFixed(2))));
-    check(`${name}: no copy holds video, audio, iframes, ids or form names`, c.every((x) => x.media === 0 && x.named === 0), JSON.stringify(c));
-    check(`${name}: a row scrolled sideways is scrolled the same in every copy`, c.every((x) => x.scroll === 0), JSON.stringify(c.map((x) => x.scroll)));
-    // The dock's search widens and slides the dock aside without resizing it: its copy must follow.
-    await page.keyboard.press("/");
-    await page.waitForTimeout(900);
-    const moved = await copies(page);
-    check(`${name}: with the dock's search open, every copy still lines up within 1px`, moved.length > 0 && moved.every((x) => x.off <= 1), JSON.stringify(moved.map((x) => +x.off.toFixed(2))));
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-  }
-
-  // The dock's search widens from a round button into a field. The glass must not flash while it changes shape: its
-  // frost holds throughout (the same blur in every value it passes through, ending bent), and its rim is sliced.
-  await page.evaluate(() => {
-    const glass = document.querySelectorAll<HTMLElement>('nav[aria-label="Main"] > .glass')[1]!;
-    const seen: string[] = [];
-    (window as unknown as { seen: string[] }).seen = seen;
-    const read = () => {
-      const fx = glass.querySelector<HTMLElement>(":scope > .lg-mirror > .lg-mirror-fx");
-      seen.push(fx ? fx.style.filter : glass.style.backdropFilter);
-    };
-    read();
-    new MutationObserver(read).observe(glass, { subtree: true, attributes: true, attributeFilter: ["style"] });
-  });
-  await page.keyboard.press("/");
-  await page.waitForTimeout(1200);
-  const widening = await page.evaluate(() => {
-    const glass = document.querySelectorAll<HTMLElement>('nav[aria-label="Main"] > .glass')[1]!;
-    const seen = (window as unknown as { seen: string[] }).seen;
-    return {
-      frostChanged: seen.filter((v) => !v.includes("blur(6px)")).length,
-      changes: seen.length,
-      endsBent: seen.at(-1)!.includes("url("),
-      rim: glass.querySelector<HTMLElement>(":scope > .lg-spec")!.style.borderImageSource.startsWith("url("),
-    };
-  });
-  check(`${name}: a widening search holds its frost, ends bent and keeps its sliced rim`, widening.frostChanged === 0 && widening.endsBent && widening.rim, JSON.stringify(widening));
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(400);
+  check(`${name}: a control stays filmed when React rewrites its classes`, s.bare.length === 0, s.bare.join(", "));
 
   // The role surfaces are bubbles in every engine (Firefox once kept the old flat fills: their media query was false).
+  // Its film replaces the CSS bubble once drawn, so either counts; a flat fill doesn't.
   const roles = await page.evaluate(() => {
-    const primary = document.querySelector(".fill-primary");
-    return { primary: primary ? getComputedStyle(primary).backgroundImage.includes("radial-gradient") : null };
+    const primary = document.querySelector<HTMLElement>(".fill-primary");
+    return { primary: primary ? "soapReady" in primary.dataset || getComputedStyle(primary).backgroundImage.includes("radial-gradient") : null };
   });
   check(`${name}: the primary button is a bubble`, roles.primary === true, JSON.stringify(roles));
 
-  // Menus and sheets are bubble glass too.
+  // In a browser that says it prefers light: Krida is dark anyway, and a light theme's oil would coat the whole surface.
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(300);
+  const dock = await filmOf(page, 'nav[aria-label="Main"] > .glass');
+  check(`${name}: the dock wears a drawn film`, dock.ready && dock.rimAlpha > 60, JSON.stringify(dock));
+  check(`${name}: and its middle stays clear on a system set to light`, dock.middleAlpha < dock.rimAlpha / 2, JSON.stringify(dock));
+
+  // A film only draws when something happens to it.
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(2500);
+  const atRest = await draws(page, 1000);
+  check(`${name}: nothing draws at rest`, atRest === 0, String(atRest));
+  // The dock's search is a bubble that answers the pointer, and stops once the pointer does.
+  const search = page.getByTitle("Search (/)").first();
+  const sb = (await search.boundingBox())!;
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2, { steps: 4 });
+  const answering = await draws(page, 600);
+  check(`${name}: the dock's search answers the pointer`, answering > 0, String(answering));
+  await page.waitForTimeout(5500);
+  const resting = await draws(page, 1000);
+  check(`${name}: and draws nothing once the pointer's been still`, resting === 0, String(resting));
+  const closedWidth = await page.locator(".film-answers").first().evaluate((el) => el.clientWidth);
+  await search.click();
+  await page.waitForTimeout(900);
+  const widened = await page.locator(".film-answers").first().evaluate((el) => {
+    const c = el.querySelector<HTMLCanvasElement>(":scope > .soap-film")!;
+    return { width: el.clientWidth, canvas: c.offsetWidth - 24, ready: "soapReady" in (el as HTMLElement).dataset };
+  });
+  check(`${name}: and stays one bubble as it widens into the field`, widened.ready && widened.width > closedWidth + 100 && Math.abs(widened.width - widened.canvas) <= 1, JSON.stringify({ closedWidth, ...widened }));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(600);
+
+  const shows = (el: Element) => {
+    const c = el.querySelector(":scope > .soap-film");
+    return !!c && getComputedStyle(c).opacity !== "0";
+  };
+  const hover = page.locator('nav[aria-label="Main"] .fill-hover:visible').first();
+  await hover.hover();
+  await page.waitForTimeout(400);
+  const hovered = await hover.evaluate(shows);
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(60);
+  const left = await hover.evaluate(shows);
+  check(`${name}: a plain control's film shows under the pointer and goes at once`, hovered && !left, JSON.stringify({ hovered, left }));
+  // Its canvas is kept, so the next hover only has to show it.
+  const kept = await hover.evaluate((el) => !!el.querySelector(":scope > .soap-film"));
+  check(`${name}: and it keeps the canvas for next time`, kept, String(kept));
+
+  // A card's buttons are bubbles as soon as they show, not only the one under the pointer.
+  const card = page.locator("[data-card]:has([data-card-actions] :is(.fill-scrim, .fill-hover))").first();
+  await card.scrollIntoViewIfNeeded();
+  await card.hover();
+  await page.waitForTimeout(500);
+  const cardButtons = await card.locator("[data-card-actions]").first().evaluate((el) => {
+    const all = [...el.querySelectorAll<HTMLElement>(".fill-scrim, .fill-hover")];
+    return { all: all.length, filmed: all.filter((b) => "soapReady" in b.dataset && !("soapCold" in b.dataset)).length };
+  });
+  check(`${name}: a card's buttons are bubbles as soon as they show`, cardButtons.all > 0 && cardButtons.filmed === cardButtons.all, JSON.stringify(cardButtons));
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(300);
+
+  // React sets a lone string with textContent, which would take the canvas with it.
+  const rewritten = await page.evaluate(async () => {
+    const host = document.createElement("button");
+    host.className = "fill-raised fixed top-20 left-20 h-10 w-32";
+    host.textContent = "Test";
+    document.body.append(host);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const had = !!host.querySelector(":scope > .soap-film");
+    host.textContent = "Rewritten";
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const kept = !!host.querySelector(":scope > .soap-film");
+    host.remove();
+    return { had, kept };
+  });
+  check(`${name}: a film survives its text being rewritten`, rewritten.had && rewritten.kept, JSON.stringify(rewritten));
+
+  // A menu grows out of a bubble, so it's a frosted bubble, and there's only one bubble: what's inside it is a shade.
   await page.getByRole("button", { name: /profile menu/ }).click();
   await page.waitForTimeout(600);
-  const panel = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".glass-thick")].filter((el) => el.offsetWidth && !el.closest(".lg-clone")).map((el) => el.dataset.lgMode ?? "none"));
-  check(`${name}: an open menu is bubble glass`, panel.length > 0 && panel.every((m) => m !== "none"), panel.join(","));
+  const menu = await page.evaluate(() => {
+    const el = [...document.querySelectorAll<HTMLElement>(".glass-thick[data-grow], .glass-thick[popover]")].find((p) => p.offsetWidth)!;
+    const c = getComputedStyle(el);
+    return {
+      film: "soapReady" in el.dataset,
+      blur: (c.backdropFilter || c.webkitBackdropFilter || "none").includes("blur"),
+      inner: [...el.querySelectorAll<HTMLElement>("[data-soap]")].filter((i) => !i.matches(".switch-pip, .knob-glass")).length,
+    };
+  });
+  check(`${name}: an open menu is a frosted bubble with nothing bubbled inside it`, menu.film && menu.blur && menu.inner === 0, JSON.stringify(menu));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
+
+  // Toggling Home and Library: every control has its film in every frame, and nothing's left outside the selected tab.
+  await page.evaluate(() => {
+    const w = window as unknown as { watchBare: (ms: number) => Promise<{ frames: number; bareFrames: number }> };
+    w.watchBare = (ms) =>
+      new Promise((resolve) => {
+        const t0 = performance.now();
+        let frames = 0;
+        let bareFrames = 0;
+        const tick = (now: number) => {
+          frames++;
+          const bare = [...document.querySelectorAll<HTMLElement>(".glass, .refract, .fill-primary, .lens-frame .lens")].some((el) => {
+            if (!el.offsetWidth || getComputedStyle(el).opacity === "0") return false;
+            const r = el.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight && !("soapReady" in el.dataset);
+          });
+          if (bare) bareFrames++;
+          if (now - t0 < ms) requestAnimationFrame(tick);
+          else resolve({ frames, bareFrames });
+        };
+        requestAnimationFrame(tick);
+      });
+  });
+  const main = page.getByRole("navigation", { name: "Main" });
+  for (const [link, label] of [[/^Library/, "Home to Library"], [/^Home/, "Library to Home"], [/^Library/, "Home to Library again"], [/^Home/, "back Home"]] as const) {
+    const watching = page.evaluate(() => (window as unknown as { watchBare: (ms: number) => Promise<{ frames: number; bareFrames: number }> }).watchBare(1200));
+    await main.getByRole("link", { name: link }).first().click();
+    const frames = await watching;
+    check(`${name}: ${label}: every control keeps its film in every frame`, frames.frames > 10 && frames.bareFrames === 0, JSON.stringify(frames));
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(500);
+    const stray = await strayPixels(page);
+    check(`${name}: ${label}: nothing's left painted outside the selected tab`, stray === 0, String(stray));
+  }
+
+  // A sweep down Library's list: it's a list, so its rows are plain shades, and nothing stays lit behind the pointer.
+  await main.getByRole("link", { name: /^Library/ }).first().click();
+  await page.getByRole("navigation", { name: "Library" }).first().waitFor();
+  await page.waitForTimeout(800);
+  const links = page.getByRole("navigation", { name: "Library" }).getByRole("link");
+  for (let i = 0; i < (await links.count()); i++) {
+    const b = (await links.nth(i).boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 2 });
+    await page.waitForTimeout(80);
+  }
+  const lit = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('nav[aria-label="Library"] .fill-hover > .soap-film')].filter((c) => getComputedStyle(c).opacity !== "0").length,
+  );
+  check(`${name}: sweeping a list leaves nothing lit`, lit === 0, String(lit));
+  await main.getByRole("link", { name: /^Home/ }).first().click();
+  await page.waitForTimeout(800);
 
   // Settings → Bubble glass off brings back classic glass, which only Chrome bends; on brings bubble glass back.
   await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
@@ -187,6 +297,8 @@ for (const name of wanted) {
     lensed: document.querySelectorAll("[data-lensed]").length,
   }));
   check(`${name}: Bubble glass off leaves no engine glass behind`, classic.engineGlass === 0 && classic.inline === 0, JSON.stringify(classic));
+  const classicFilm = await page.evaluate(() => document.querySelectorAll(".soap-film, [data-soap], [data-soap-ready]").length);
+  check(`${name}: and no film`, classicFilm === 0, String(classicFilm));
   // The prototype's two glints are the gradient sized 26% by 16%; Krida's own glass has soft gradients of its own.
   const plain = await page.evaluate(() => {
     const lens = document.querySelector<HTMLElement>(".lens-frame > .lens")!;
@@ -206,26 +318,16 @@ for (const name of wanted) {
   await page.waitForTimeout(800);
   s = await glassState(page);
   const lensedAfter = await page.evaluate(() => document.querySelectorAll("[data-lensed]").length);
-  check(`${name}: Bubble glass on brings it back`, s.notGlass.length === 0 && lensedAfter === 0, JSON.stringify({ ...s, lensedAfter }));
+  check(`${name}: Bubble glass on brings it back`, s.bare.length === 0 && lensedAfter === 0, JSON.stringify({ ...s, lensedAfter }));
 
   await page.evaluate(() => (document.documentElement.dataset.surfaces = "solid"));
   await page.waitForTimeout(300);
-  s = await glassState(page);
-  check(`${name}: Solid surfaces turns every bubble off`, s.modes.join() === "none" && s.inline === 0, JSON.stringify(s));
+  const solidFilm = await page.evaluate(() => document.querySelectorAll(".soap-film, [data-soap]").length);
+  check(`${name}: Solid surfaces takes every film away`, solidFilm === 0, String(solidFilm));
   await page.evaluate(() => (document.documentElement.dataset.surfaces = "glass"));
-  await page.waitForTimeout(500);
-  s = await glassState(page);
-  check(`${name}: and back on`, s.notGlass.length === 0, JSON.stringify(s));
-
-  await page.evaluate(() => (document.documentElement.dataset.modal = ""));
-  await page.waitForTimeout(300);
-  s = await glassState(page);
-  check(`${name}: an open sheet suspends the glass behind it`, s.suspended === s.refract, JSON.stringify(s));
-  await page.evaluate(() => delete document.documentElement.dataset.modal);
-  await page.waitForTimeout(300);
-  s = await glassState(page);
-  check(`${name}: closing it resumes them, leaving no stray filter`, s.suspended === 0 && s.strayFilters === 0, JSON.stringify(s));
-  check(`${name}: glass nobody can see holds no copy of the page`, s.hiddenCopies === 0, JSON.stringify(s));
+  await page.waitForFunction(() => document.querySelector('nav[aria-label="Main"] > .glass[data-soap-ready]'), null, { timeout: 5000 }).catch(() => {});
+  const filmBack = await filmOf(page, 'nav[aria-label="Main"] > .glass');
+  check(`${name}: and back on, its film is drawn again`, filmBack.ready && filmBack.rimAlpha > 60, JSON.stringify(filmBack));
 
   // A press bounces bigger on the library's spring, and leaves nothing inline once it lets go.
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
@@ -336,6 +438,25 @@ for (const name of wanted) {
   const [, chroma, hue] = /oklch\(\S+ (\S+) (\S+)\)/.exec(art) ?? [];
   check(`${name}: a title page takes its artwork's colour`, Number(chroma) > 0.05 && Number(hue) > 70 && Number(hue) < 120, art);
 
+  // A sheet covers the page, so it's solid, with no film of its own and bubbles on what's inside it.
+  await page.getByRole("button", { name: /^(Rate |Your rating)/ }).first().click();
+  await page.waitForTimeout(900);
+  const sheet = await page.getByRole("dialog").first().evaluate((el) => {
+    const c = getComputedStyle(el);
+    const probe = document.createElement("canvas").getContext("2d")!;
+    probe.fillStyle = c.backgroundColor;
+    probe.fillRect(0, 0, 1, 1);
+    return {
+      alpha: probe.getImageData(0, 0, 1, 1).data[3],
+      blur: c.backdropFilter || c.webkitBackdropFilter || "none",
+      film: "soap" in (el as HTMLElement).dataset,
+      bubbles: el.querySelectorAll("[data-soap-ready]").length,
+    };
+  });
+  check(`${name}: a sheet is solid, with bubbles only on what's inside it`, sheet.alpha === 255 && sheet.blur === "none" && !sheet.film && sheet.bubbles > 0, JSON.stringify(sheet));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+
   // Over the player's video: Chrome bends it; Firefox and WebKit can't copy a video, so they frost.
   await page.goto(`${base}/title/movie/${film.id}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Play", exact: true }).first().click();
@@ -344,7 +465,15 @@ for (const name of wanted) {
   await page.mouse.move(700, 700);
   await page.waitForTimeout(600);
   s = await glassState(page);
-  check(`${name}: over the video the glass ${mirror ? "frosts" : "bends the picture"}`, s.refract > 0 && s.modes.join() === (mirror ? "frost" : "backdrop"), JSON.stringify(s));
+  check(`${name}: over the video the controls are clear film, with no blur on the picture`, s.inView > 0 && s.bare.length === 0 && s.blurred === 0, JSON.stringify(s));
+  const playerFilm = await page.evaluate(async () => {
+    const canvas = [...document.querySelectorAll<HTMLCanvasElement>(".refract > .soap-film")].find((c) => c.offsetWidth);
+    if (!canvas) return { drawn: false, moved: false };
+    const before = canvas.toDataURL();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return { drawn: "soapReady" in canvas.parentElement!.dataset, moved: before !== canvas.toDataURL() };
+  });
+  check(`${name}: and its film holds still over the picture`, playerFilm.drawn && !playerFilm.moved, JSON.stringify(playerFilm));
 
   // The sliders are the library's: the knob is a lens on its own track, with the fill ending at the knob's middle.
   await page.getByRole("button", { name: /^Pause/ }).click();
@@ -396,6 +525,34 @@ for (const name of wanted) {
   await context.close();
 
   // Reduced motion: controls still work, nothing swells or bounces.
+  // No WebGL 2: no film, and the CSS bubble and the engine's rim stay.
+  const noGl = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await noGl.addInitScript(() => {
+    localStorage.setItem("krida.glass", "bubble");
+    for (const type of [HTMLCanvasElement, OffscreenCanvas]) {
+      const real = type.prototype.getContext as (this: unknown, kind: string, options?: unknown) => unknown;
+      type.prototype.getContext = function (this: unknown, kind: string, options?: unknown) {
+        return kind === "webgl2" ? null : real.call(this, kind, options);
+      } as never;
+    }
+  });
+  const flat = await noGl.newPage();
+  watch(flat, `${name} without WebGL`);
+  await signIn(flat, base, profile);
+  await flat.getByRole("navigation").first().waitFor();
+  await flat.waitForTimeout(3000);
+  const fallback = await flat.evaluate(() => {
+    const primary = document.querySelector(".fill-primary");
+    const dock = getComputedStyle(document.querySelector('nav[aria-label="Main"] > .glass')!);
+    return {
+      film: document.querySelectorAll(".soap-film, [data-soap]").length,
+      primary: primary ? getComputedStyle(primary).backgroundImage.includes("radial-gradient") : null,
+      frost: dock.backdropFilter || dock.webkitBackdropFilter || "none",
+    };
+  });
+  check(`${name}: without WebGL 2 there's no film, and the CSS bubble and the frost stay`, fallback.film === 0 && fallback.primary !== false && fallback.frost.includes("blur"), JSON.stringify(fallback));
+  await noGl.close();
+
   const still = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const stillPage = await still.newPage();
   await signIn(stillPage, base, profile);

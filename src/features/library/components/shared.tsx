@@ -19,12 +19,12 @@ export function SearchField({ value, onChange }: { value: string; onChange: (v: 
   const ref = useRef<HTMLInputElement>(null);
   useBlurOnLeave(ref);
   return (
-    <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
+    <div className="fill-quiet relative min-w-0 flex-1 rounded-full lg:w-64 lg:flex-none">
       <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[18px] text-fg-faint" />
       <input ref={ref} type="search" value={value} onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); onChange(""); } }}
         aria-label="Search your Library" placeholder="Search titles" autoComplete="off" spellCheck={false} enterKeyHint="search"
-        className={cx(toolbar, "w-full fill-quiet bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent md:text-body [&::-webkit-search-cancel-button]:hidden")} />
+        className={cx(toolbar, "w-full bg-white/6 pr-10 pl-10 text-subhead text-fg placeholder:text-fg-faint hover:bg-white/8 focus:bg-white/8 focus:ring-white/25 focus-visible:outline-transparent md:text-body [&::-webkit-search-cancel-button]:hidden")} />
       {value && <button aria-label="Clear search" onClick={() => { onChange(""); ref.current?.focus(); }}
         className="absolute top-1/2 right-1 grid size-9 -translate-y-1/2 place-items-center rounded-full text-fg-muted hover:bg-white/10 hover:text-fg">
         <XIcon className="text-[16px]" />
@@ -39,10 +39,10 @@ const sortLabel = (s: Sort, recent: string) => ({ recent, score: "Your score", t
 /** Beside search from 768px. Phones sort from the filter sheet, so the search keeps its width. */
 export function SortSelect({ value, options, onChange, recent }: SortChoice) {
   return (
-    <label className="relative shrink-0 max-md:hidden">
+    <label className="fill-quiet relative shrink-0 rounded-full max-md:hidden">
       <span className="sr-only">Sort by</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Sort)}
-        className={cx(toolbar, "cursor-pointer appearance-none fill-quiet bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>
+        className={cx(toolbar, "cursor-pointer appearance-none bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>
         {options.map((o) => <option key={o} value={o} className="bg-overlay text-fg">{sortLabel(o, recent)}</option>)}
       </select>
       <CaretDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[14px] text-fg-faint" />

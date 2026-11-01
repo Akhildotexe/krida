@@ -507,7 +507,7 @@ class Scene {
   /** Mutations inside glass that lives in this scene never show up in clones, so ignore them. */
   isOwnNoise(node) {
     const el = node.nodeType === 1 ? node : node.parentElement;
-    const glassEl = el?.closest('.lg, .lg-mirror');
+    const glassEl = el?.closest('.lg, .lg-mirror, .soap-film');
     return !!glassEl && glassEl !== this.el && this.el.contains(glassEl);
   }
 
@@ -607,7 +607,7 @@ function placeholder(media) {
 function cleanClone(node) {
   if (node.nodeType !== 1) return node;
   if (node.matches(MEDIA)) return placeholder(node);
-  for (const n of node.querySelectorAll('.lg-mirror, .lg-spec')) n.remove();
+  for (const n of node.querySelectorAll('.lg-mirror, .lg-spec, .soap-film')) n.remove();
   for (const n of node.querySelectorAll(MEDIA)) n.replaceWith(placeholder(n));
   for (const a of UNSAFE) {
     for (const n of node.querySelectorAll(`[${a}]`)) n.removeAttribute(a);

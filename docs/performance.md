@@ -102,6 +102,17 @@ about two and a half rows in view. Grids use the same sizes (`grid-posters`, `gr
 ## Liquid glass
 
 To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way. The glass classes, tokens and files are in the Liquid glass row of the map in `docs/architecture.md`.
+
+The soap film, measured on 2026-11-01: production builds on the QA backend, Home at 1440×900 at 2×, Chrome on the Mac mini at a load of about 17 on 10 cores, median of 5 alternating runs. Busy time per second on the page, GPU and compositor threads, with Bubble glass off, the engine-glass bubble it replaced, and the film:
+
+| | Off | Engine glass | Film |
+| --- | --- | --- | --- |
+| Sitting on Home | 110 ms | 122 ms | 66 ms |
+| Moving the pointer over the dock | 57 ms | 75 ms | 133 ms |
+| Scrolling Home | 278 ms | 340 ms | 304 ms |
+| Film playing, controls showing | 172 ms | 235 ms | 120 ms |
+
+Long tasks while loading Home went from 141 ms to 50 ms. Controls no longer blur, which is most likely why the film beats Bubble glass off at rest and during playback. Hover is the one place it costs more, because the control under the pointer redraws every frame. A film that draws on every surface all the time is what makes it expensive: letting every film's oil drift cost 180 draws a second, so at rest nothing draws (`film.ts`). Don't add a backdrop to it: `html-to-image` failed on Home in all 15 tries, and the first took over 3 s.
 - Libraries sit in chunks of their own (`codeSplitting` in `vite.config.ts`: react, convex, motion, hls), so a deploy
   that changes only Krida leaves them cached. Measured as bytes for one visit (sign in, Home, a title, a film
   playing): 541 KB gzipped on a first visit either way; after a one-string change to Home, 383 KB to fetch again with

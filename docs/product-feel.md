@@ -37,24 +37,11 @@ autoplay or forced pacing. Everyday Library tabs and charts stay quiet.
   chrome (`glass`, or `glass-thick` for panels you read). Rows, cards and Play stay solid. Never glass inside glass.
   Panels float with a margin and rounded corners (sheets, the Party panel), with artwork running on beneath them.
   Over video the glass is clearer and the controls are two small capsules, never a bar across the picture.
-- Glass is bubble glass (Settings → Bubble glass, on by default; off brings back Krida from before any bubble work: frosted glass and plain controls). Floating
-  controls (`refract`) bend the picture at their rim and stay straight in the middle, with a faint rainbow film and two
-  glints, in every browser: Safari and Firefox bend a copy of what's behind (`data-glass-scene`: the page, or the
-  artwork for buttons on it) and frost over video. Panels you read stay heavily frosted, with the same rim. Every other
-  surface is a bubble too, by its role class (`fill-primary` for the one white action, `fill-raised`, `fill-quiet`,
-  `fill-hover`, `fill-scrim`, `keycap`, `switch-track`): milky in the middle, a light inner edge and a dark hairline.
-  Use those classes for new surfaces rather than a raw fill. Bubble glass reacts to the content: while a title's
-  artwork leads the page, the page, its surfaces and the glass take a trace of its hue (`useArtTint`), and posters sit
-  under a pane of glass. Text and controls stay black and white; the colour is always the artwork's. Search's field floats at the top as results pass under
-  it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a row of glass pills. Floating bars get a scroll edge: what passes under them dims, so their glass can stay clear.
-  Settings → Solid surfaces turns all glass into the plain overlay surface.
-- In bubble glass the controls are the ones from `~/dev/liquid-glass`, and they move on real springs that keep their
-  speed through a change of mind (`src/ui/glass/motion.ts`), not CSS curves. A slider's or switch's knob is real glass
-  that swells into a lens over its track when held and stretches as it's dragged (`knob.ts`, `controls.tsx`); a switch's
-  knob is white at rest and clears as it's held. A press bounces bigger, leans toward the pointer and glows from under it
-  (`press.ts`). A bar's lens turns to real glass over the labels while pressed (`lens.tsx`). Menus grow out of the button
-  that opened them and their lensing builds up as they arrive (`grow.ts`). New controls should use these, not new CSS
-  animation.
+- Glass is bubble glass (Settings → Bubble glass, Beta, on by default; off brings back Krida from before any bubble work: frosted glass and plain controls). Controls are ReactDrops' soap film (`src/ui/glass/film.ts`): the picture shows clear through the middle under only a tint that keeps icons readable, with colour on the rim. A control with an always-on bubble is `refract`, `glass`, `lens` or `fill-primary` (the one white action); `fill-raised` and `fill-quiet` are quieter; `fill-hover` and `fill-scrim` show theirs only under the pointer, or as soon as a card's buttons show. Use those classes for new surfaces rather than a raw fill. Something as wide as a list gets `film-none` and a plain shade.
+- Panels depend on where they come from. A menu grows out of a bubble (`glass-thick` with `popover` or `data-grow`), so it's a frosted bubble with a thin rim, and what's inside it is a shade, never a bubble in a bubble. A sheet or a panel that covers the page is solid, so nothing behind it muddies the text, with bubbles on the buttons inside. Posters and cards have no rainbow edge, only their plain outline.
+- Bubble glass reacts to the content: while a title's artwork leads the page, the page, its surfaces and the glass take a trace of its hue (`useArtTint`). Text and controls stay black and white; the colour is the artwork's, and the film's rim. Search's field floats at the top as results pass under it. A group of secondary actions is one glass toolbar of plain buttons (the title page), not a row of glass pills. Floating bars get a scroll edge: what passes under them dims. Settings → Solid surfaces turns all glass into the plain overlay surface.
+- Controls move on real springs that keep their speed through a change of mind (`src/ui/glass/motion.ts`), not CSS curves. A slider's or switch's knob swells into a lens over its track when held and stretches as it's dragged (`knob.ts`, `controls.tsx`); a switch's knob is white at rest and clears as it's held. A press bounces bigger, leans toward the pointer and glows from under it (`press.ts`), and the film under it wobbles. A bar's lens turns to real glass over the labels while pressed (`lens.tsx`). Menus grow out of the button that opened them (`grow.ts`). The dock's search is one bubble that widens into the field. New controls should use these, not new CSS animation.
+- A film only draws when something happens to it. At rest it's a picture, only the control under the pointer moves, and only one hover shows at a time.
 - Glass is paid for on the GPU each frame something behind or inside it changes. Nothing repeated gets it (cards use
   a scrim), hidden glass isn't drawn (`hidden`/`invisible`, never just `opacity-0`), fades go on the glass itself
   (an opacity ancestor stops its blur), things that move inside glass move on transforms on their own layer (the
