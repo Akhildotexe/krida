@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { barBubble } from "../../ui/bubbles";
+import { barBubble } from "../../ui/barBubble";
 import { Glass } from "bubli";
 import { useParams } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";

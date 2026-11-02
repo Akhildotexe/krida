@@ -1,6 +1,6 @@
 // The player's bubbles: the capsules of controls, and how each piece fades.
 import { motion } from "motion/react";
-import { barBubble } from "../../ui/bubbles";
+import { barBubble } from "../../ui/barBubble";
 import { Button, cx } from "../../ui/ui";
 
 // The controls: two small capsules of glass, not a bar across the picture. Every button is 44px, touching, so

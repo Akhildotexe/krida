@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { barBubble } from "../../ui/bubbles";
+import { barBubble } from "../../ui/barBubble";
 import { useSearchParams } from "react-router";
 import { Glass } from "bubli";
 import type { Bubble } from "bubli/engine";

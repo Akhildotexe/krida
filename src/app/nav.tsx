@@ -31,7 +31,7 @@ import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
 import { detent, tick } from "../ui/haptics";
 import { useKeyboardHeight } from "../ui/keyboard";
-import { barBubble } from "../ui/bubbles";
+import { barBubble } from "../ui/barBubble";
 import { Grow } from "../ui/grow";
 import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
