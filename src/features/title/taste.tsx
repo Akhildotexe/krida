@@ -68,7 +68,8 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   return (
     <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
       onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
-      className={cx("relative", variant === "tiles" ? "grid grid-cols-5 gap-1.5" : "flex", className)}>
+      // Tiles keep to the sheet's edges, in line with what's above and below them.
+      className={cx("relative", variant === "tiles" ? "grid grid-cols-[repeat(5,auto)] justify-between gap-y-1.5" : "flex", className)}>
       {SCORES.map((n) => {
         const picked = value === n;
         return (
@@ -78,7 +79,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
             className={cx("press relative grid place-items-center font-medium tabular-nums outline-offset-2 select-none",
               variant === "inline" ? cx("size-11 rounded-control text-body",
                 preview === n ? "bg-white/12 text-fg" : preview !== null && n < preview ? "text-fg" : "text-fg-faint hover:text-fg")
-                : cx("justify-self-center rounded-full", size === "lg" ? "size-14 text-title" : "size-11 text-subhead",
+                : cx("rounded-full", size === "lg" ? "size-14 text-title" : "size-11 text-subhead",
                   picked ? "bg-accent text-on-accent" : "fill-quiet text-fg-muted hover:text-fg"),
               disabled && "cursor-default opacity-60")}>
             {n}
@@ -193,7 +194,7 @@ function RatingChoices<T extends string>({ label, value, options, disabled, shap
 }
 
 /** One sheet from the first frame: the form fills in under the same header once your rating arrives. */
-function RatingEditor({ item, instant, onClose, onSave }: { item: Item; instant: boolean; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
+export function RatingEditor({ item, instant, onClose, onSave }: { item: Item; instant: boolean; onClose: () => void; onSave: (change: RatingChange) => Promise<unknown> }) {
   const { token } = useAuthed();
   const details = useQuery(api.ratings.details, { token, id: item.id });
   const [scope, setScope] = useState<"show" | "season" | "episode">("show");

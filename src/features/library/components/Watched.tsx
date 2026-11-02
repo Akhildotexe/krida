@@ -6,7 +6,7 @@ import { factsOf, monthName, sortBy, titleLink, type Sort } from "../filters";
 import { plural } from "../../../ui/format";
 import { Art } from "../../../ui/artwork";
 import { PosterCard } from "../../../ui/posterCard";
-import { CardActions } from "../../title";
+import { CardActions, CardMenu } from "../../title";
 import { Button, ButtonLink, EmptyState } from "../../../ui/ui";
 import { Growing, POSTER_GRID, ScoreBadge, SectionHead, useGrowing } from "./shared";
 
@@ -15,9 +15,11 @@ type ListEntry = Overview["list"][number];
 
 const card = (e: Entry | ListEntry, undo?: boolean) => (
   <li key={e.id} className="min-w-0">
-    <PosterCard to={titleLink(e)} poster={e.poster ?? art.poster(e.id)} title={e.name} subtitle={factsOf(e)}
-      badge={"rating" in e && e.rating ? <ScoreBadge score={e.rating} /> : undefined}
-      actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} undo={undo} />} />
+    <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
+      <PosterCard to={titleLink(e)} poster={e.poster ?? art.poster(e.id)} title={e.name} subtitle={factsOf(e)}
+        badge={"rating" in e && e.rating ? <ScoreBadge score={e.rating} /> : undefined}
+        actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} undo={undo} />} />
+    </CardMenu>
   </li>
 );
 

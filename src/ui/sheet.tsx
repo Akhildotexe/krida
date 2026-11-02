@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BubliFlat, Glass } from "bubli";
+import { browserBend } from "bubli/engine";
 import { useModalMark } from "./modal";
 import { XIcon } from "@phosphor-icons/react";
 import { isSideways } from "./sideways";
@@ -91,7 +92,8 @@ export function Sheet({
       }}
       className={cx(
         // The dialog only places it; the bubble inside is the panel, with room around it for its rim to swing.
-        "fixed m-0 flex flex-col overflow-visible bg-transparent p-0 text-fg",
+        // Left-aligned whatever it was opened from: a title page centres its text on a phone.
+        "fixed m-0 flex flex-col overflow-visible bg-transparent p-0 text-left text-fg",
         "backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-200",
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
@@ -111,7 +113,7 @@ export function Sheet({
         look="frosted"
         preset="panel"
         family="sheet"
-        bend
+        bend={browserBend() !== "moz"}
         variant="bar"
         material={{ radius: 28 }}
         // Lists that scroll themselves leave the pane unclipped, so their menus can hang below a short one.
@@ -132,7 +134,7 @@ export function Sheet({
             </div>
           )}
         </div>
-        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2 min-h-11 min-w-11 bg-white/8">
+        <IconButton label="Close" size="sm" onClick={onClose} className="min-h-11 min-w-11 bg-white/8">
           <XIcon />
         </IconButton>
       </div>

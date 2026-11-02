@@ -97,7 +97,7 @@ export function TopNav() {
   const scrolled = useScrolled();
   const top = isTopLevel(useLocation().pathname);
   return (
-    <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
+    <header className="pointer-events-none fixed top-0 right-0 left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them.
           It runs on under a sideways phone's rail, so the artwork there dims with the rest. */}
       <div aria-hidden className="absolute top-0 right-0 left-[calc(var(--rail-pad,0px)*-1)] h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
@@ -137,7 +137,7 @@ export function BottomEdge() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-32 bg-linear-to-t from-page from-30% via-page/70 via-55% to-transparent short:hidden"
+      className="pointer-events-none fixed right-0 bottom-0 left-0 z-30 h-32 bg-linear-to-t from-page from-30% via-page/70 via-55% to-transparent short:hidden"
     />
   );
 }
@@ -260,7 +260,7 @@ export function NavDock() {
     <nav
       aria-label="Main"
       // w-max: centred with left 50%, it would otherwise get only half the window.
-      className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
+      className="fixed bottom-5 left-1/2 z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
       <Glass {...barBubble()} ref={ref as React.Ref<HTMLElement>} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
         {lens}
@@ -547,7 +547,7 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
   const place = usePlace();
   const { entry, go, panelOpen, unread } = usePartyEntry();
   const live = entry.kind !== "none";
-  const current = entry.kind === "mine" && panelOpen;
+  const current = entry.kind !== "theirs" && panelOpen;
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [pressed, press] = usePressed();
   const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place), rail ? "y" : "x");
@@ -642,8 +642,8 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
             <button
               onClick={go}
               data-lens="party"
-              aria-expanded={entry.kind === "mine" ? panelOpen : undefined}
-              aria-controls={entry.kind === "mine" ? "party-panel" : undefined}
+              aria-expanded={entry.kind !== "theirs" ? panelOpen : undefined}
+              aria-controls={entry.kind !== "theirs" ? "party-panel" : undefined}
               aria-label={unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : entry.kind === "theirs" ? "Join the party" : "Party"}
               className={cx(tab, current || live ? "text-fg" : "text-fg-muted")}
             >
@@ -677,7 +677,8 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
           {...barBubble()}
           ref={search}
           onBubble={(b: Bubble) => (searchBubble.current = b)}
-          className={cx("bubble-bar relative flex h-16 shrink-0 items-center rounded-full p-1", searching && "min-w-0 flex-1")}
+          data-expanded={searching || undefined}
+          className="dock-search bubble-bar relative flex h-16 items-center rounded-full p-1"
         >
           <NavSearch anchor={search} bubble={searchBubble} onExpanded={setSearching} phone />
         </Glass>

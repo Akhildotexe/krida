@@ -6,6 +6,7 @@ import { PosterCard } from "../../ui/posterCard";
 import { itemMeta, scoreSource } from "../../ui/scores";
 import { Rail } from "../../ui/rail";
 import { CardActions } from "./actions";
+import { CardMenu } from "./cardMenu";
 
 /** The closest titles to this one, scored the same way as your picks. */
 export function MoreLikeThis({ meta }: { meta: Meta }) {
@@ -29,15 +30,16 @@ export function MoreLikeThis({ meta }: { meta: Meta }) {
     <div className="mt-12">
       <Rail title="More like this">
         {items.map((item) => (
-          <PosterCard
-            key={item.id}
-            to={`/title/${item.type}/${item.id}`}
-            poster={item.poster ?? art.poster(item.id)}
-            title={item.name}
-            subtitle={itemMeta(item)}
-            score={scoreSource(item)}
-            actions={<CardActions item={item} />}
-          />
+          <CardMenu key={item.id} item={item} to={`/title/${item.type}/${item.id}`}>
+            <PosterCard
+              to={`/title/${item.type}/${item.id}`}
+              poster={item.poster ?? art.poster(item.id)}
+              title={item.name}
+              subtitle={itemMeta(item)}
+              score={scoreSource(item)}
+              actions={<CardActions item={item} />}
+            />
+          </CardMenu>
         ))}
       </Rail>
     </div>

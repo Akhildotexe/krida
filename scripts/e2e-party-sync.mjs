@@ -49,6 +49,7 @@ try {
 
   // A starts a party and invites B, who joins from the invite.
   await a.getByRole("button", { name: `Watch with ${pb.name}` }).click();
+  await a.locator("#party-panel").getByRole("button", { name: `Invite ${pb.name}` }).click();
   await b.getByText("invited you to a party").waitFor({ timeout: 30_000 });
   await b.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Join", exact: true }).click();
   await a.getByText(`You and ${pb.name} are here`).waitFor({ timeout: 30_000 });

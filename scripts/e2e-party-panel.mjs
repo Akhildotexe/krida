@@ -42,18 +42,11 @@ try {
 
   // Start an empty party from the header pill, inviting only B.
   await a.getByRole("button", { name: /^Watch (together|with)/ }).click();
-  const sheet = a.getByRole("dialog", { name: "Start a watch party" });
-  if (await sheet.waitFor({ timeout: 2000 }).then(() => true, () => false)) {
-    for (const box of await sheet.getByRole("checkbox").all()) {
-      const label = await box.evaluate((el) => el.closest("label")?.textContent ?? "");
-      if (label.includes(nameB) !== (await box.isChecked())) await box.evaluate((el) => el.click());
-    }
-    await sheet.getByRole("button", { name: `Start and invite ${nameB}` }).click();
-  }
-  await panel(a).waitFor();
+  await panel(a).getByRole("button", { name: `Invite ${nameB}` }).click();
+  await panel(a).getByRole("textbox", { name: "Message" }).waitFor();
   assert.equal(new URL(a.url()).pathname, "/");
-  assert.equal(await a.evaluate(() => getComputedStyle(document.querySelector("header + div")).paddingRight), "396px");
-  passed("starting an empty party stays on the page and docks the panel beside it");
+  assert.equal(await a.evaluate(() => getComputedStyle(document.querySelector("header + div")).paddingRight), "0px");
+  passed("inviting someone starts the party on the page, with the panel floating over it");
 
   // B joins from the invite and picks from where they are.
   await b.getByText("invited you to a party").waitFor({ timeout: 20000 });

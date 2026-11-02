@@ -141,6 +141,8 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       if (event.button > 0 || !(event.target instanceof Element)) return;
       const item = event.target.closest<HTMLElement>("[data-lens]");
       if (!item || !root.contains(item) || !find(latest.current)) return;
+      // A menu's button changes no selection: the lens would fly to it and straight back.
+      if (item.hasAttribute("aria-haspopup")) return;
       pressed.current = true;
       lift(true);
       aim(item, false);

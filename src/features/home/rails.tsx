@@ -4,23 +4,23 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
 import { toast } from "../../ui/toast";
-import { CaretRightIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, PlayIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { art, type MediaType } from "../../data/cinemeta";
 import { episodeLabel, timeLeft } from "../../ui/format";
-import { useWarmOnHover } from "../play";
+import { usePlayTitle, useTitleTarget, useWarmOnHover } from "../play";
 import { updatedLabel } from "./homeRows";
 import { ExpandingPoster, useWarmRow } from "../trailers";
 import { usePartyEntry } from "../party";
 import { Art, ART_FALLBACK } from "../../ui/artwork";
 import { itemMeta, scoreSource } from "../../ui/scores";
-import { CardActions } from "../title";
+import { CardActions, CardMenu } from "../title";
 import { POSTER_WIDTH, Rail } from "../../ui/rail";
 import { Avatar, cx, IconButton } from "../../ui/ui";
 import { useNow } from "../../ui/clock";
 import type { HomeRow, Person, ProgressRow, RowItem, Seed } from "./Home";
-import { resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
+import { resumeTarget, useResume } from "./slides";
 
 /**
  * Holds the shape of the first rows while they load, so nothing below jumps: a title with its reason,
@@ -166,14 +166,16 @@ function ItemPoster({ item }: { item: RowItem }) {
   const playTitle = usePlayTitle();
   const target = useTitleTarget();
   return (
-    <ExpandingPoster
-      item={item}
-      subtitle={itemMeta(item)}
-      score={scoreSource(item)}
-      actions={<CardActions item={item} />}
-      onPlay={() => playTitle(item.type, item.id)}
-      playMedia={async () => (await target(item.type, item.id)).media}
-    />
+    <CardMenu item={item} to={`/title/${item.type}/${item.id}`}>
+      <ExpandingPoster
+        item={item}
+        subtitle={itemMeta(item)}
+        score={scoreSource(item)}
+        actions={<CardActions item={item} />}
+        onPlay={() => playTitle(item.type, item.id)}
+        playMedia={async () => (await target(item.type, item.id)).media}
+      />
+    </CardMenu>
   );
 }
 
@@ -185,13 +187,15 @@ function SavedPoster({ item }: { item: SavedItem }) {
   const target = useTitleTarget();
   const title = { id: item.imdbId, type: item.type, name: item.name, poster: item.poster, year: item.year };
   return (
-    <ExpandingPoster
-      item={title}
-      subtitle={item.year}
-      actions={<CardActions undo item={title} />}
-      onPlay={() => playTitle(item.type, item.imdbId)}
-      playMedia={async () => (await target(item.type, item.imdbId)).media}
-    />
+    <CardMenu item={title} to={`/title/${item.type}/${item.imdbId}`}>
+      <ExpandingPoster
+        item={title}
+        subtitle={item.year}
+        actions={<CardActions undo item={title} />}
+        onPlay={() => playTitle(item.type, item.imdbId)}
+        playMedia={async () => (await target(item.type, item.imdbId)).media}
+      />
+    </CardMenu>
   );
 }
 
@@ -210,15 +214,17 @@ function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
       </span>
       {/* A soft shadow on the left edge lifts the poster off the numeral behind it. */}
       <div className="shrink-0 rounded-card shadow-[-10px_0_24px_-8px_oklch(0_0_0/0.7)]">
-        <ExpandingPoster
-          item={item}
-          caption={false}
-          subtitle={`Number ${rank} in the top 10`}
-          score={scoreSource(item)}
-          actions={<CardActions item={item} />}
-          onPlay={() => playTitle(item.type, item.id)}
-          playMedia={async () => (await target(item.type, item.id)).media}
-        />
+        <CardMenu item={item} to={`/title/${item.type}/${item.id}`}>
+          <ExpandingPoster
+            item={item}
+            caption={false}
+            subtitle={`Number ${rank} in the top 10`}
+            score={scoreSource(item)}
+            actions={<CardActions item={item} />}
+            onPlay={() => playTitle(item.type, item.id)}
+            playMedia={async () => (await target(item.type, item.id)).media}
+          />
+        </CardMenu>
       </div>
     </div>
   );
@@ -228,6 +234,7 @@ function Top10Card({ item, rank }: { item: RowItem; rank: number }) {
 function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
   const meta = itemMeta(item);
   return (
+    <CardMenu item={item} to={`/title/${item.type}/${item.id}`}>
     <div data-card className="group/card relative min-w-0 transition-transform duration-100 ease-out has-[>a:active]:scale-[0.985]">
       <Link to={`/title/${item.type}/${item.id}`} className="flex min-w-0 flex-col gap-2 rounded-card outline-offset-4">
         <div className="relative">
@@ -268,6 +275,7 @@ function TogetherCard({ item, people }: { item: RowItem; people?: Person[] }) {
         <CardActions item={item} />
       </div>
     </div>
+    </CardMenu>
   );
 }
 
@@ -339,6 +347,13 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
   };
 
   return (
+    <CardMenu
+      item={{ id: m.imdbId, type: m.type, name: m.name, poster: m.poster }}
+      to={`/title/${m.type}/${m.imdbId}`}
+      playLabel="Resume"
+      onPlay={() => resume(row)}
+      extra={{ label: "Remove from Continue watching", icon: <XCircleIcon />, onSelect: remove }}
+    >
     <div data-card className="group relative">
       <button
         {...warmPlay}
@@ -398,5 +413,6 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
         <XIcon />
       </IconButton>
     </div>
+    </CardMenu>
   );
 }

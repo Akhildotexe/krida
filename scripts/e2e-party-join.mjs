@@ -1,5 +1,5 @@
-// Getting into a party on the QA app, two people. A's "Watch with B" starts the party at once but holds the invite
-// behind Undo: Undo means B never hears of it, and letting it run invites B. Then B watches a film alone, and A's
+// Getting into a party on the QA app, two people. A's "Watch with B" only opens the panel: B hears nothing and no party
+// starts until A presses Invite, and then B is invited. Then B watches a film alone, and A's
 // party button asks to join instead of dropping in: B turns the first knock down, lets the second in, and A lands in
 // B's film, playing in step.
 // Needs the QA app: npm run qa -- up (local backend, Regress-QA-one and Regress-QA-two).
@@ -45,20 +45,18 @@ try {
   await leaveAnyParty(a);
   await leaveAnyParty(b);
 
-  // "Watch with B", then Undo: B never hears of it.
+  // "Watch with B" opens the panel and starts nothing: B never hears of it.
   await a.getByRole("button", { name: `Watch with ${pb.name}` }).click();
-  check("A is told the invite is on its way, with Undo", await seen(a.getByText(`Inviting ${pb.name}`)));
-  await a.screenshot({ path: `${out}/inviting-a.png` });
-  await a.getByRole("button", { name: "Undo" }).click();
-  check("Undo leaves the party", await seen(a.getByRole("button", { name: `Watch with ${pb.name}` })));
-  await b.waitForTimeout(6000);
-  check("after Undo, B gets no invite", !(await b.getByText("invited you to a party").isVisible()));
+  const invite = a.locator("#party-panel").getByRole("button", { name: `Invite ${pb.name}` });
+  check("A is offered the invite", await seen(invite));
+  await a.screenshot({ path: `${out}/offer-a.png` });
+  await b.waitForTimeout(3000);
+  check("opening the panel doesn't invite B", !(await b.getByText("invited you to a party").isVisible()));
 
-  // Again, left to run: B is invited once the Undo has passed.
-  await a.getByRole("button", { name: `Watch with ${pb.name}` }).click();
-  // 4 s of Undo, then the invite: well within 8 s, even right after an Undo (a toast's timer can stay paused).
+  // Pressing Invite does.
+  await invite.click();
   const invited = await seen(b.getByText("invited you to a party"), 8000);
-  check("without Undo, B is invited", invited);
+  check("Invite invites B", invited);
   if (!invited) {
     await a.screenshot({ path: `${out}/not-invited-a.png` });
     await b.screenshot({ path: `${out}/not-invited-b.png` });

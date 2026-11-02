@@ -262,6 +262,10 @@ html[data-desktop-video],
 html[data-desktop-video] body {
   background: transparent;
 }
+/* A see-through page reads as the browser's white to a bubble, which then veils the picture in grey to match it. */
+html[data-desktop-video] {
+  --bubli-tone: oklch(0.1 0 0);
+}
 
 /*
  * bubli draws Krida's controls, bars, menus, sheets and toasts (ui/bubbles.tsx, ui/ui.tsx, ui/grow.tsx). These are its tokens,
@@ -316,10 +320,28 @@ html[data-theme="dark"] .bubli-root {
   background: transparent;
   --tw-ring-shadow: 0 0 #0000;
 }
-/* Firefox's bars: frost without a live copy of the page (ui/barBubble.ts). */
+/* Firefox's bars and panels: frost without a live copy of the page (ui/barBubble.ts). */
 [data-bubli-bend="moz"] .bubble-bar[data-bubli-state="bubble"] {
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
   backdrop-filter: blur(16px) saturate(1.4);
+}
+[data-bubli-bend="moz"] .bubble-panel[data-bubli-state="bubble"] {
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  backdrop-filter: blur(28px) saturate(1.4);
+}
+/* A pane you see the page through (the Party panel): less body, more frost. Solid surfaces keep a little of the page too, unblurred. */
+.bubble-thin[data-bubli-state="bubble"] {
+  --bubli-frost: 22px;
+}
+.bubble-thin:not([data-bubli-state="bubble"]) {
+  background: oklch(0.17 0.008 60 / 0.72);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+html[data-surfaces="solid"] .bubble-thin:not([data-bubli-state="bubble"]) {
+  background: oklch(0.17 0.008 60 / 0.92);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 /* The lens is placed by transform from the bar's corner (ui/lens.tsx), at its item's size. */
 .krida-lens {
@@ -420,6 +442,16 @@ html[data-surfaces="solid"] :is(.glass, .glass-thick) {
   }
 }
 
+/* The phone's search capsule: its width comes from sharing the bar with the places, on the same spring, so they trade room. */
+.dock-search {
+  flex: 0 0 auto;
+  min-width: 0;
+  transition: flex-grow 360ms var(--ease-spring);
+  &[data-expanded] {
+    flex-grow: 1;
+  }
+}
+
 /* The phone's bar of places, folding away as search takes the bar. It keeps room for its rim while it's there. */
 .dock-fold {
   display: grid;
@@ -513,9 +545,9 @@ html[data-surfaces="solid"] :is(.glass, .glass-thick) {
   grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) * 1.5), 1fr));
 }
 
-/* The Party panel docked beside the page: the page and the toasts make room for it and its margin. */
-html[data-dock] {
-  --dock-width: 396px;
+/* The Party panel floats over the page; only the toasts step out from under it. */
+html[data-party-open] {
+  --toast-right: 392px;
 }
 
 /*

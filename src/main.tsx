@@ -144,11 +144,10 @@ function Shell() {
     <SearchDraftProvider>
       <TopNav />
       <EdgeBack />
-      {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
-          clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. The top
-          starts below the status bar; artwork at the top of a page pulls back up under it (-mt-(--inset-top)).
-          The page is the scene the nav's bubbles bend in Firefox. */}
-      <BubliScene className="pt-(--inset-top) pr-(--dock-width) pb-[calc(84px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
+      {/* The bottom keeps clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left
+          instead. The top starts below the status bar; artwork at the top of a page pulls back up under it
+          (-mt-(--inset-top)). The page is the scene the nav's bubbles bend in Firefox. */}
+      <BubliScene className="pt-(--inset-top) pb-[calc(84px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
         <Pages />
       </BubliScene>
       <PartyDock />
@@ -194,7 +193,7 @@ createRoot(document.getElementById("root")!).render(
             <Toaster
               theme="dark"
               position="bottom-right"
-              offset={{ bottom: "var(--toast-bottom, 96px)", right: "calc(24px + var(--dock-width, 0px))" }}
+              offset={{ bottom: "var(--toast-bottom, 96px)", right: "var(--toast-right, 24px)" }}
               mobileOffset={{ bottom: "calc(84px + var(--dock-bottom))" }}
             />
             </KridaBubbles>

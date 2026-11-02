@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
 import type { Overview } from "../libraryData";
 import { shortDate, sortBy, titleLink, type Sort } from "../filters";
-import { CardActions } from "../../title";
+import { CardActions, CardMenu } from "../../title";
 import { ButtonLink, EmptyState } from "../../../ui/ui";
 import { Growing, SectionHead, WIDE_GRID, WideCard } from "./shared";
 
@@ -33,9 +33,11 @@ export function UpNext({ data, status, sort = "recent", show, noMatch }: { data:
   };
   const card = (e: Entry, near: boolean) => (
     <li key={e.id} className="min-w-0">
-      <WideCard to={titleLink(e)} id={e.id} imdb={e.imdb} poster={e.poster} title={e.name}
-        left={near ? e.left : undefined} progress={e.progress} subtitle={subtitle(e, near)}
-        actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} />} />
+      <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
+        <WideCard to={titleLink(e)} id={e.id} imdb={e.imdb} poster={e.poster} title={e.name}
+          left={near ? e.left : undefined} progress={e.progress} subtitle={subtitle(e, near)}
+          actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} />} />
+      </CardMenu>
     </li>
   );
   const unfiltered = data[status].length;

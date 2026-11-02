@@ -293,7 +293,9 @@ export function NavSearch({
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
             "transition-[width,opacity,padding] duration-[360ms] ease-spring motion-reduce:duration-[1ms]",
             // The places stay beside it, so on a narrow window (or beside the Party panel) the field gives way.
-            expanded ? cx(phone ? "w-full flex-1" : "w-[min(18.5rem,calc(100vw-var(--dock-width,0px)-26rem))]", "pl-2.5 opacity-100") : "w-0 pl-0 opacity-0",
+            // On a phone the capsule's width (`dock-search`) moves it, so it can't hold the capsule open as a width of its own would.
+            phone ? "w-0 flex-1" : expanded ? "w-[min(18.5rem,calc(100vw-26rem))]" : "w-0",
+            expanded ? "pl-2.5 opacity-100" : "pl-0 opacity-0",
           )}
         />
         {/* On the Search page the draft is the page's query, and its own field has the clear button. */}

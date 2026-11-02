@@ -226,9 +226,12 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await signIn(host.page, base, profiles[0]);
     await signIn(guest.page, base, profiles[1]);
     await host.page.getByRole("button", { name: `Watch with ${profiles[1].name}` }).click();
+    // The older walk's button started the party in a sheet; `--base` runs this walk on those commits too.
+    const offered = host.page.getByRole("complementary", { name: "Party" }).getByRole("button", { name: `Invite ${profiles[1].name}` });
     const sheet = host.page.getByRole("dialog", { name: "Start a watch party" });
-    if (await sheet.waitFor({ timeout: 3000 }).then(() => true, () => false))
-      await sheet.getByRole("button", { name: `Start and invite ${profiles[1].name}` }).click();
+    await offered.or(sheet).first().waitFor({ timeout: 5000 }).catch(() => {});
+    if (await offered.isVisible()) await offered.click();
+    else if (await sheet.isVisible()) await sheet.getByRole("button", { name: `Start and invite ${profiles[1].name}` }).click();
     await guest.page.getByText("invited you to a party").waitFor({ timeout: 30_000 });
     await capture(guest, "party-invite");
     await guest.page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Join", exact: true }).click();

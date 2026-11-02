@@ -2,6 +2,8 @@
 // - the dock, Play, the search capsule and a title's toolbar are bubbles, and a hit box doesn't move while one is pressed;
 // - search works as it does on a wide screen, on a phone too: the bubble stretches into a field across the bar, the places fold
 //   away, the suggestions grow above it from your Library first, and pressing elsewhere folds it all back;
+// - search folds back on a phone without stalling; pressing your avatar leaves the lens where it is;
+// - the Party panel floats, moves nothing, and starts no party until you invite someone; the app's video isn't veiled in grey;
 // - a menu grows out of its button and shrinks back; Escape and a press outside close it and focus goes home;
 // - a sheet is a bubble with plain controls inside, never a bubble in a bubble; a toast is a bubble;
 // - a switch and a slider answer the pointer and the keyboard;
@@ -89,8 +91,46 @@ async function wide(browser: Browser, name: string) {
   await page.mouse.move(10, 10);
   await page.mouse.up();
 
-  // A menu grows and shrinks back.
+  // A menu's button isn't a place: pressing it leaves the lens on the page you're on.
   const you = page.getByRole("button", { name: /profile menu/ });
+  const lens = nav.locator(".krida-lens");
+  const lensAt = (await lens.boundingBox())!.x;
+  const youBox = (await you.boundingBox())!;
+  await page.mouse.move(youBox.x + youBox.width / 2, youBox.y + youBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  const heldAt = (await lens.boundingBox())!.x;
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  check("pressing your avatar doesn't send the lens there and back", Math.abs(heldAt - lensAt) < 1 && Math.abs((await lens.boundingBox())!.x - lensAt) < 1, `${lensAt} ${heldAt}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+
+  // Party: the panel floats over the page, so nothing moves, and it starts nothing until you invite someone.
+  const dockAt = (await nav.boundingBox())!;
+  const pageWide = await page.evaluate(() => document.querySelector("main")?.getBoundingClientRect().width);
+  await nav.getByRole("button", { name: /^Watch (with|together)/ }).click();
+  const partyPanel = page.getByRole("complementary", { name: "Party" });
+  await partyPanel.getByRole("button", { name: /^Invite/ }).first().waitFor({ timeout: 5000 });
+  check("Party opens its panel without starting a party", (await partyPanel.getByRole("textbox", { name: "Message" }).count()) === 0);
+  check("the dock doesn't move for it", (await nav.boundingBox())!.x === dockAt.x);
+  check("nor does the page", (await page.evaluate(() => document.querySelector("main")?.getBoundingClientRect().width)) === pageWide);
+  const partyBox = (await partyPanel.boundingBox())!;
+  check("it's a floating pane, not the whole side of the window", partyBox.height < 500 && partyBox.y > 100, `${partyBox.y} ${partyBox.height}`);
+  check("the page's text has frost or body behind it, as a bubble", (await partyPanel.locator('[data-bubli-state="bubble"]').count()) > 0);
+  await page.keyboard.press("Escape");
+  await partyPanel.waitFor({ state: "hidden", timeout: 3000 });
+
+  // In the Windows app the page is see-through over mpv: a bubble reading that as white veils the picture in grey.
+  const tone = await page.evaluate(() => {
+    document.documentElement.setAttribute("data-desktop-video", "");
+    const value = getComputedStyle(document.documentElement).getPropertyValue("--bubli-tone").trim();
+    document.documentElement.removeAttribute("data-desktop-video");
+    return value;
+  });
+  check("over the app's video a bubble is told the page is dark", tone.startsWith("oklch(0.1"), tone);
+
+  // A menu grows and shrinks back.
   await you.click();
   const menu = page.getByRole("menu", { name: "Regress-QA-one" });
   await menu.waitFor({ timeout: 3000 });
@@ -104,6 +144,54 @@ async function wide(browser: Browser, name: string) {
   await page.mouse.click(300, 200);
   await menu.waitFor({ state: "hidden", timeout: 3000 });
   check("a press outside closes it", true);
+
+  // A card's right-click menu: what it can do, by name, at the pointer. Escape closes it and nothing's left behind.
+  const continueCard = page.locator("[data-card]").filter({ has: page.getByRole("button", { name: /^Resume / }) }).first();
+  await continueCard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const clicked = (await continueCard.boundingBox())!;
+  const blocked = page.evaluate(() => new Promise<boolean>((done) => addEventListener("contextmenu", (e) => setTimeout(() => done(e.defaultPrevented)), { once: true })));
+  await page.mouse.click(clicked.x + clicked.width / 2, clicked.y + 40, { button: "right" });
+  check("the browser's own menu stays shut on a card", await blocked);
+  const cardMenu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: "Details" }) });
+  await cardMenu.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(500);
+  for (const name of ["Resume", "Details", "Copy link", "Remove from Continue watching"])
+    check(`Continue watching's menu has ${name}`, (await cardMenu.getByRole("menuitem", { name, exact: true }).count()) === 1);
+  const menuBox = (await cardMenu.boundingBox())!;
+  check("it opens at the pointer", Math.abs(menuBox.x - (clicked.x + clicked.width / 2)) < 24, `${menuBox.x}`);
+  check("focus goes to its first item", await page.evaluate(() => document.activeElement?.getAttribute("role") === "menuitem"));
+  // The rating sheet outlives the menu that opened it.
+  await cardMenu.getByRole("menuitem", { name: /^(Rate|Your rating)/ }).click();
+  const rateSheet = page.getByRole("dialog").filter({ hasText: "Your rating" });
+  await rateSheet.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(1000);
+  check("Rate opens its sheet, and it stays open", await rateSheet.isVisible());
+  await rateSheet.getByRole("button", { name: "Close" }).click();
+  await rateSheet.waitFor({ state: "hidden", timeout: 3000 });
+  await page.mouse.click(clicked.x + clicked.width / 2, clicked.y + 40, { button: "right" });
+  await cardMenu.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(500);
+  await page.keyboard.press("ArrowDown");
+  check("arrows move through it", await page.evaluate(() => document.activeElement?.textContent === "Details"));
+  await page.keyboard.press("Escape");
+  await cardMenu.waitFor({ state: "hidden", timeout: 3000 });
+  check("Escape closes it", true);
+  await page.goto(`${base}/library`);
+  const libraryCard = page.locator("[data-card]").first();
+  await libraryCard.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1000);
+  await libraryCard.click({ button: "right", position: { x: 40, y: 40 } });
+  await cardMenu.waitFor({ timeout: 3000 });
+  check("a Library card has it too", (await cardMenu.getByRole("menuitem", { name: "Copy link" }).count()) === 1);
+  await page.waitForTimeout(400);
+  // What it fetches ends before the next goto: WebKit reports a fetch cut off by leaving as a page error.
+  const fetched = ["/api/title", "/api/more-like"].map((path) => page.waitForResponse((r) => r.url().includes(path), { timeout: 20_000 }).catch(() => null));
+  await cardMenu.getByRole("menuitem", { name: "Details" }).click();
+  await page.waitForURL(/\/title\//, { timeout: 10_000 });
+  check("Details opens its title", true);
+  await Promise.all(fetched);
+  await page.waitForTimeout(500);
 
   // A title page: its colour, its toolbar, the status menu, the sheet.
   await title(page);
@@ -214,6 +302,45 @@ async function phone(browser: Browser, name: string) {
   });
   await page.waitForTimeout(700);
   check("blurred and empty, it folds back", Math.abs((await capsule.boundingBox())!.width - 64) < 10);
+
+  // Folding back keeps moving: the capsule once held at 247px for most of the fold, then jumped the rest in one frame.
+  await field.focus();
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const w = window as unknown as { widths: { at: number; width: number }[]; tracking: boolean };
+    const bar = document.querySelector('nav [data-expanded]')!;
+    w.widths = [];
+    w.tracking = true;
+    const step = () => {
+      if (!w.tracking) return;
+      w.widths.push({ at: performance.now(), width: bar.getBoundingClientRect().width });
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+  await field.blur();
+  await page.waitForTimeout(700);
+  const widths = await page.evaluate(() => {
+    const w = window as unknown as { widths: { at: number; width: number }[]; tracking: boolean };
+    w.tracking = false;
+    return w.widths;
+  });
+  // The longest it sits still between open and closed.
+  let held = 0;
+  let since = widths[0]!;
+  for (const now of widths) {
+    if (Math.abs(now.width - since.width) > 1 || now.width > 340 || now.width < 80) since = now;
+    held = Math.max(held, now.at - since.at);
+  }
+  check("search folds back without stalling on the way", held < 120, `held ${Math.round(held)} ms`);
+
+  // The Party panel on a phone: it opens above the tab bar and starts nothing.
+  await nav.getByRole("button", { name: /^(Party|Watch)/ }).click();
+  const offer = page.getByRole("complementary", { name: "Party" });
+  await offer.getByRole("button", { name: /^Invite/ }).first().waitFor({ timeout: 5000 });
+  check("on a phone, Party opens its offer without starting a party", (await offer.getByRole("textbox", { name: "Message" }).count()) === 0);
+  await page.getByRole("button", { name: "Close party" }).click({ position: { x: 195, y: 150 } });
+  await offer.waitFor({ state: "hidden", timeout: 3000 });
 
   // The player on an upright phone turns a quarter; what's long in it still has to draw inside its canvas.
   await title(page);

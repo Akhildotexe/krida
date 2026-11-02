@@ -16,7 +16,7 @@ import { useMovieProgress } from "../../../data/rows";
 import { useAmbientTrailers, usePreviewOpen, useTrailerSound, useTitleTrailer, useWarmRow, AmbientTrailer, ExpandingPoster } from "../../trailers";
 import { usePrefetchTitle } from "../../../data/prefetch";
 import { Art, ART_FALLBACK, TitleArt } from "../../../ui/artwork";
-import { CardActions, ListButton } from "../../title";
+import { CardActions, CardMenu, ListButton } from "../../title";
 import { POSTER_WIDTH, Rail } from "../../../ui/rail";
 import { Button, cx, IconButton } from "../../../ui/ui";
 import { statusLabel, type WatchStatus } from "../../../data/watchStatus";
@@ -58,17 +58,19 @@ export function ResultCard({ item: m, width = "w-(--card)" }: { item: Result; wi
   const startTitle = useStartTitle();
   const target = useTitleTarget();
   return (
-    <ExpandingPoster
-      item={m}
-      subtitle={resultSubtitle(m)}
-      score={{ rating: m.rating, ratingSource: "tmdb" }}
-      badge={status ? <WatchBadge status={status} /> : undefined}
-      progress={progress}
-      actions={<CardActions item={m} />}
-      onPlay={() => startTitle(m)}
-      playMedia={async () => (await target(m)).media}
-      width={width}
-    />
+    <CardMenu item={m} to={`/title/${m.type}/${m.id}`} onPlay={() => startTitle(m)}>
+      <ExpandingPoster
+        item={m}
+        subtitle={resultSubtitle(m)}
+        score={{ rating: m.rating, ratingSource: "tmdb" }}
+        badge={status ? <WatchBadge status={status} /> : undefined}
+        progress={progress}
+        actions={<CardActions item={m} />}
+        onPlay={() => startTitle(m)}
+        playMedia={async () => (await target(m)).media}
+        width={width}
+      />
+    </CardMenu>
   );
 }
 

@@ -26,8 +26,6 @@ type Ctx = {
 /** A knock of mine waiting for an answer: whose room, and the knock itself. */
 type Knock = { roomId: Id<"rooms">; inviteId: Id<"invites">; who: string };
 const KNOCK_TOAST = "knock";
-/** How long "Inviting Sahir" waits for Undo before the invite goes out. */
-const INVITE_UNDO_MS = 4000;
 const PartyUIContext = createContext<Ctx | null>(null);
 
 // The panel stays as you left it across a refresh.
@@ -177,12 +175,8 @@ export function usePartyEntry() {
   const party = useParty();
   const live = useLiveRooms();
   const profiles = useQuery(api.profiles.list);
-  const start = useStartParty();
   const enter = useEnterParty();
-  const { openStartParty, panelOpen, setPanelOpen, askToJoin } = usePartyUI();
-  const { token } = useAuthed();
-  const invite = useMutation(api.invites.send);
-  const leave = useMutation(api.rooms.leave);
+  const { panelOpen, setPanelOpen, askToJoin } = usePartyUI();
   const others = (profiles ?? []).filter((p) => !p.temporary && p._id !== me._id);
 
   const entry: PartyEntry = party
@@ -191,48 +185,14 @@ export function usePartyEntry() {
       ? { kind: "theirs", room: live[0] }
       : { kind: "none", others };
 
-  /**
-   * The party starts at once, but the invite waits a few seconds behind Undo: a curious press shouldn't chime on
-   * a friend's phone.
-   */
-  const startWith = async (friend: { _id: Id<"profiles">; name: string }) => {
-    const roomId = await start([]);
-    if (!roomId) return;
-    setPanelOpen(true);
-    const id = `inviting-${roomId}`;
-    // Its own timer, not the toast's: Sonner pauses a toast while a pointer is on the toaster, and after a press on
-    // Undo it can stay paused, which would hold the next invite forever.
-    const timer = window.setTimeout(() => {
-      toast.dismiss(id);
-      void invite({ token, roomId, toId: friend._id }).catch((error) =>
-        toast.error(errorMessage(error, `Couldn't invite ${friend.name}`)),
-      );
-    }, INVITE_UNDO_MS);
-    toast(`Inviting ${friend.name}`, {
-      id,
-      duration: Infinity,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          window.clearTimeout(timer);
-          setPanelOpen(false);
-          void leave({ token, roomId });
-        },
-      },
-    });
-  };
-
   const go = () => {
-    // Your own party lives in the panel, wherever you are.
-    if (entry.kind === "mine") setPanelOpen((o) => !o);
     // A party is meant to be joined; someone watching alone is asked first.
-    else if (entry.kind === "theirs")
+    if (entry.kind === "theirs")
       void (entry.room.kind === "party"
         ? enter(entry.room._id)
         : askToJoin(entry.room._id, names(entry.room.members.map((m) => m.name))));
-    // With one friend there's nobody to choose: start and invite them.
-    else if (others.length === 1) void startWith(others[0]);
-    else openStartParty();
+    // Your party lives in the panel, wherever you are. With none, the panel offers to invite someone: opening it starts nothing.
+    else setPanelOpen((o) => !o);
   };
   const unread = useUnread(party?._id, panelOpen);
   return { entry, go, panelOpen, unread, loading: party === undefined };
@@ -243,10 +203,11 @@ function whatLabel(media?: { name: string } | null) {
 }
 
 /**
- * The dock's party button: your party (it opens and closes the panel), your friend's, or a new one. It's one
+ * The dock's party button: the panel (your party, or the offer to start one), or your friend's party. It's one
  * icon whatever the state, like the dock's other places; faces stay in the party panel, since beside your own
  * avatar a friend's reads as a second you. A dot on the icon says a party is live (green) or has news (white),
- * and the tooltip says the rest.
+ * and the tooltip says the rest. The dock's lens stays on the page you're on: the open panel says where it came
+ * from, and a second lit pill would read as a second place you're on.
  */
 export function PartyNavButton() {
   // Shown while the party loads too (as "Watch together"), so the dock never changes width under the pointer.
@@ -271,9 +232,6 @@ export function PartyNavButton() {
     return (
       <button
         onClick={go}
-        // The tab bar's lens sits here while the panel is open. The dock's stays on the page: the open panel
-        // beside it says where it came from, and a second lit pill would read as a second place you're on.
-        data-lens="party"
         className={cx(base, "text-fg", panelOpen ? "fill-raised bg-white/10" : "fill-hover hover:bg-white/8")}
         aria-expanded={panelOpen}
         aria-controls="party-panel"
@@ -299,9 +257,15 @@ export function PartyNavButton() {
   const friend = entry.others.length === 1 ? entry.others[0] : undefined;
   const label = friend ? `Watch with ${friend.name}` : "Watch together";
   return (
-    <button onClick={go} aria-label={label} className={cx(base, "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg")}>
-      {icon(false)}
-      <DockTip>{label}</DockTip>
+    <button
+      onClick={go}
+      aria-expanded={panelOpen}
+      aria-controls="party-panel"
+      aria-label={label}
+      className={cx(base, panelOpen ? "fill-raised bg-white/10 text-fg" : "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg")}
+    >
+      {icon(panelOpen)}
+      {!panelOpen && <DockTip>{label}</DockTip>}
     </button>
   );
 }

@@ -6,14 +6,14 @@ import { InfoIcon, MagnifyingGlassIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashI
 import { useAuthed } from "../../data/session";
 import { art } from "../../data/cinemeta";
 import { episodeLabel, timeLeft } from "../../ui/format";
-import { useWarmOnHover } from "../play";
+import { usePlayTitle, useTitleTarget, useWarmOnHover } from "../play";
 import { useTitleTrailer, useAmbientTrailers, usePreviewOpen, useTrailerSound, AmbientTrailer } from "../trailers";
 import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
 import type { ProgressRow, RowItem } from "./Home";
-import { type Slide, resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
+import { type Slide, resumeTarget, useResume } from "./slides";
 
 const SLIDE_SECONDS = 9;
 
@@ -55,10 +55,10 @@ export function Hero({ slides }: { slides: Slide[] }) {
   return (
     <section
       ref={section}
-      // The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it.
+      // The artwork runs on under a sideways phone's rail, so its glass has a picture behind it.
       // A tall phone stops at 36rem, so the first row still shows under it.
       // On a phone it takes most of the first screen, as Nuvio's and Apple TV's do, with the top of the next row showing under it.
-      className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[min(82dvh,44rem)] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
+      className="relative isolate -mt-(--inset-top) -ml-(--rail-pad,0px) flex min-h-[min(82dvh,44rem)] items-end overflow-hidden pl-(--rail-pad,0px) md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
