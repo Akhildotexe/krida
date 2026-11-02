@@ -29,6 +29,8 @@ async function walk(device: "phone" | "desktop") {
     serviceWorkers: "block",
   });
   await network.attach(context);
+  // Bubble glass is off by default: BUBBLES=off walks the solid look.
+  if (process.env.BUBBLES !== "off") await context.addInitScript(() => localStorage.setItem("krida.bubbles", "on"));
   const page = await context.newPage();
   page.on("pageerror", (e) => failed.push(`${device}: page error: ${e.message.slice(0, 200)}`));
   const step = async (label: string, run: (page: Page) => Promise<void>, settle = 1000) => {

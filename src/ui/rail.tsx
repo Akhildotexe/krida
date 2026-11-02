@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEventHandler, type ReactNode, type RefObject } from "react";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { HoverFilm } from "./film";
 import { cx } from "./ui";
 
 /** A poster's width in a row, from `--poster-w` (styles.css): it grows with the screen's height. */
@@ -72,7 +73,7 @@ export function Rail({
   };
 
   return (
-    <section ref={section} aria-labelledby={headingId} className="group/rail flex flex-col gap-3" onPointerEnter={onPointerEnter}>
+    <section ref={section} data-film-zone aria-labelledby={headingId} className="group/rail flex flex-col gap-3" onPointerEnter={onPointerEnter}>
       {hideTitle && !subtitle && !action ? (
         <h2 id={headingId} className="sr-only">
           {title}
@@ -152,8 +153,8 @@ function useNear(ref: RefObject<HTMLElement | null>) {
 }
 
 /**
- * Glass over the row's end posters. Not displayed until the pointer is on the row: a hidden blur still
- * re-blurs whenever a poster under it plays, and Home has two arrows per row.
+ * A button over the row's end posters. Not displayed until the pointer is on the row, and only then a bubble: Home has two
+ * arrows per row.
  */
 function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: boolean; onClick: () => void }) {
   return (
@@ -162,11 +163,12 @@ function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: 
       tabIndex={-1}
       onClick={onClick}
       className={cx(
-        "press glass glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
+        "press fill-scrim bg-black/60 hover:bg-black/75 absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
         side === "left" ? "left-3" : "right-3",
         !hidden && "md:group-hover/rail:grid",
       )}
     >
+      <HoverFilm />
       {side === "left" ? <CaretLeftIcon /> : <CaretRightIcon />}
     </button>
   );

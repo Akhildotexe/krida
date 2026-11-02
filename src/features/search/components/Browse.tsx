@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Film } from "../../../ui/film";
 import { useDismiss } from "../../../ui/dismiss";
 import { Grow } from "../../../ui/grow";
 import { Link } from "react-router";
@@ -72,6 +73,7 @@ export function Chip({
         className,
       )}
     >
+      {!on && <Film />}
       {children}
     </button>
   );
@@ -344,6 +346,7 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
           open ? "fill-raised bg-white/12 text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
         )}
       >
+        <Film />
         {value ?? label}
         <CaretDownIcon aria-hidden weight="bold" className="text-[0.8em] text-fg-faint" />
       </button>

@@ -1,4 +1,4 @@
-// Home's banner: where you left off, then today's picks, each with its trailer behind it.
+// Home's banner, whose rows stay on Krida's neutral page rather than taking each slide's colour: where you left off, then today's picks, each with its trailer behind it.
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
@@ -11,7 +11,6 @@ import { useTitleTrailer, useAmbientTrailers, usePreviewOpen, useTrailerSound, A
 import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
-import { useArtTint } from "../../ui/artTint";
 import { useMedia } from "../../ui/media";
 import type { ProgressRow, RowItem } from "./Home";
 import { type Slide, resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
@@ -29,7 +28,6 @@ export function Hero({ slides }: { slides: Slide[] }) {
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
   const current = slides[Math.min(index, slides.length - 1)];
-  useArtTint(backdropFor(current));
   const next = () => setIndex((i) => (i + 1) % slides.length);
 
   // Don't rotate while the tab is hidden.
@@ -312,7 +310,6 @@ export function WelcomeHero() {
             e.preventDefault();
             navigate(`/search?q=${encodeURIComponent(query.trim())}`);
           }}
-          // The same field as Search's own; the page behind is flat, so no glass.
           className="flex h-14 max-w-xl items-center gap-3 rounded-full fill-quiet bg-white/6 pr-2 pl-5 ring-1 ring-line ring-inset focus-within:bg-white/8 focus-within:ring-white/25"
         >
           <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />

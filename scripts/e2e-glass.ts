@@ -6,14 +6,16 @@
 // - a sheet is a bubble with plain controls inside, never a bubble in a bubble; a toast is a bubble;
 // - a switch and a slider answer the pointer and the keyboard;
 // - on an upright phone the player turns a quarter, and everything in it still draws in place: its long bars too;
-// - Solid surfaces turn every bubble plain and it stays readable, without a page error;
+// - bubbles are a beta you turn on: by default nothing's a bubble and menus still work; the switch turns them on and off;
+// - a card's buttons are bubbles only while the card is under the pointer; Home keeps Krida's neutral page;
+// - a kept page stays itself while you're away, and comes back without being built again;
 // - a title page gives the page its artwork's colour;
 // - reduced motion stops the movement and keeps the look.
 // Firefox and WebKit are skipped, saying so, until Playwright's builds are installed (node node_modules/playwright-core/cli.js
 // install firefox webkit). Runs on the QA app (`npm run qa -- up`).
 // Usage: node scripts/e2e-glass.ts [chrome,firefox,webkit]
 import { existsSync, readFileSync } from "node:fs";
-import { firefox, webkit, type Browser, type Page } from "playwright-core";
+import { firefox, webkit, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { launchBrowser } from "./lib/browser.ts";
 import { baseUrl, checks, qaProfiles, signIn } from "./lib/qa.ts";
 import { Network } from "./regress/network.ts";
@@ -34,6 +36,9 @@ const { check, watch, finish } = checks();
 const state = (page: Page, selector: string) => page.locator(selector).first().getAttribute("data-bubli-state");
 const bubbles = (page: Page) => page.locator('[data-bubli-state="bubble"]').count();
 
+/** Bubble glass is a beta you turn on (Settings → Display). */
+const bubblesOn = (context: BrowserContext) => context.addInitScript(() => localStorage.setItem("krida.bubbles", "on"));
+
 async function home(page: Page) {
   await page.goto(base);
   await page.getByRole("heading", { level: 2 }).nth(1).waitFor({ timeout: 60_000 });
@@ -49,6 +54,7 @@ async function title(page: Page) {
 async function wide(browser: Browser, name: string) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   await network.attach(context);
+  await bubblesOn(context);
   const page = await context.newPage();
   watch(page, name);
   await signIn(page, base, profile!);
@@ -102,7 +108,7 @@ async function wide(browser: Browser, name: string) {
   // A title page: its colour, its toolbar, the status menu, the sheet.
   await title(page);
   const art = await page.evaluate(() => document.documentElement.style.getPropertyValue("--art"));
-  check("the page takes the artwork's colour", art.startsWith("oklch(") || name === "webkit" || art === "", art);
+  check("the page takes the artwork's colour", art.startsWith("oklch(") || art === "", art);
   check("the toolbar is a bubble", (await state(page, '[data-bubli="toolbar"]')) === "bubble");
   await page.getByRole("button", { name: /watch status/i }).first().click();
   const status = page.getByRole("menu", { name: `Watch status for ${film.name}` });
@@ -121,24 +127,49 @@ async function wide(browser: Browser, name: string) {
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden", timeout: 3000 });
 
-  // Settings: a switch by press and by key, then Solid surfaces.
+  // Home stays on Krida's neutral page: only a title takes its artwork's colour.
+  await home(page);
+  check("Home doesn't take its banner's colour", (await page.evaluate(() => document.documentElement.style.getPropertyValue("--art"))) === "");
+
+  // A card's buttons are bubbles while its card is under the pointer, and none are at rest.
+  const cards = page.locator("[data-card]").filter({ has: page.getByRole("button", { name: /watch status/i }) });
+  await cards.first().scrollIntoViewIfNeeded();
+  check("no card button is a bubble at rest", (await page.locator('[data-card] .fill-scrim[data-bubli-state="bubble"]').count()) === 0);
+  await cards.first().hover();
+  await page.waitForTimeout(400);
+  check("hovered, its buttons are bubbles", (await cards.first().locator('.fill-scrim[data-bubli-state="bubble"]').count()) > 0);
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(400);
+  check("and they let go when the pointer leaves", (await page.locator('[data-card] .fill-scrim[data-bubli-state="bubble"]').count()) === 0);
+
+  // Going back to a kept page: it never left, so it isn't built or laid out again.
+  const homeMark = await page.evaluate(() => {
+    const el = document.querySelector("[aria-label=Featured]");
+    if (el) (el as HTMLElement).dataset.kept = "yes";
+    return !!el;
+  });
+  await nav.getByRole("link", { name: "Library" }).click();
+  await page.getByRole("navigation", { name: "Library" }).first().waitFor({ timeout: 15_000 });
+  check("Home is hidden while you're in the Library", !(await page.locator("[aria-label=Featured]").isVisible()));
+  check("and reads as out of view, nothing left behind on screen", await page.evaluate(() => { const el = document.querySelector("[aria-label=Featured]"); return !!el && !el.checkVisibility(); }));
+  await nav.getByRole("link", { name: "Home" }).click();
+  await page.locator("[aria-label=Featured]").waitFor({ timeout: 5000 });
+  check("and is the same page when you come back", homeMark && (await page.locator('[aria-label=Featured][data-kept="yes"]').count()) === 1);
+
+  // Settings: the beta switch, off by press and on by key.
   await page.goto(`${base}/settings/display`);
-  const solid = page.getByRole("switch", { name: /Solid surfaces/ });
-  await solid.waitFor({ timeout: 15_000 });
-  check("a switch is off to start", (await solid.getAttribute("aria-checked")) === "false");
-  await solid.click();
+  const beta = page.getByRole("switch", { name: /Bubble glass/ });
+  await beta.waitFor({ timeout: 15_000 });
+  check("the switch says it's on", (await beta.getAttribute("aria-checked")) === "true");
+  await beta.click();
   await page.waitForFunction(() => document.documentElement.dataset.surfaces === "solid");
   await page.waitForTimeout(400);
-  check("Solid surfaces turn every bubble plain", (await bubbles(page)) === 0, `${await bubbles(page)} still drawn`);
-  await home(page);
-  check("and it lasts across pages, with nothing broken", (await bubbles(page)) === 0 && (await page.getByRole("button", { name: /^(Play|Resume)/ }).first().isVisible()));
-  await page.goto(`${base}/settings/display`);
-  const back = page.getByRole("switch", { name: /Solid surfaces/ });
-  await back.focus();
+  check("off, every bubble turns solid", (await bubbles(page)) === 0, `${await bubbles(page)} still drawn`);
+  await page.getByRole("switch", { name: /Bubble glass/ }).focus();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => document.documentElement.dataset.surfaces === "glass");
   await page.waitForTimeout(600);
-  check("Space turns it back, and the bubbles return", (await bubbles(page)) > 0);
+  check("Space turns them back on", (await bubbles(page)) > 0);
   await context.close();
 }
 
@@ -151,6 +182,7 @@ async function phone(browser: Browser, name: string) {
     serviceWorkers: "block",
   });
   await network.attach(context);
+  await bubblesOn(context);
   const page = await context.newPage();
   watch(page, `${name} phone`);
   await signIn(page, base, profile!);
@@ -203,9 +235,29 @@ async function phone(browser: Browser, name: string) {
   await context.close();
 }
 
+async function solidByDefault(browser: Browser, name: string) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  await network.attach(context);
+  const page = await context.newPage();
+  watch(page, `${name} default`);
+  await signIn(page, base, profile!);
+  await home(page);
+  check("by default nothing is a bubble", (await bubbles(page)) === 0);
+  const you = page.getByRole("button", { name: /profile menu/ });
+  await you.click();
+  const menu = page.getByRole("menu", { name: "Regress-QA-one" });
+  await menu.waitFor({ timeout: 3000 });
+  check("a menu still opens", await menu.isVisible());
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden", timeout: 3000 });
+  check("and closes", true);
+  await context.close();
+}
+
 async function reduced(browser: Browser, name: string) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", serviceWorkers: "block" });
   await network.attach(context);
+  await bubblesOn(context);
   const page = await context.newPage();
   watch(page, `${name} reduced`);
   await signIn(page, base, profile!);
@@ -230,11 +282,12 @@ for (const name of wanted) {
   }
   console.log(`--- ${name}`);
   try {
+    await solidByDefault(browser, name);
     await wide(browser, name);
     await phone(browser, name);
     await reduced(browser, name);
   } catch (error) {
-    check(`${name} finished`, false, (error as Error).message.split("\n").slice(0, 2).join(" "));
+    check(`${name} finished`, false, (error as Error).message.split("\n").slice(0, 3).join(" "));
   }
   await browser.close();
 }

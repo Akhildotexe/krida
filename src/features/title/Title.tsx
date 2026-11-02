@@ -240,20 +240,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
             <RatingsStrip scores={scores} loading={!!infoId && info === undefined} />
           </div>
           {/* A phone reads after the buttons, so Play is on the first screen. */}
-          {meta.description && <Description text={meta.description} className="max-md:order-1 max-md:mt-2 max-md:items-center short:order-1" />}
-          {target.row && (
-            <div className="flex max-w-sm items-center gap-3">
-              <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
-                <div
-                  className="h-full rounded-full bg-accent"
-                  style={{ width: `${(target.row.position / target.row.duration) * 100}%` }}
-                />
-              </div>
-              <span className="shrink-0 text-caption text-fg-muted tabular-nums">
-                {timeLeft(target.row.position, target.row.duration)}
-              </span>
-            </div>
-          )}
+          {meta.description && <Description text={meta.description} className="max-md:order-1 max-md:mt-2 max-md:self-stretch max-md:text-left short:order-1" />}
           {party && (
             <p className="mt-2 flex items-center gap-2 text-body text-fg-muted">
               <span className="flex -space-x-1.5">
@@ -269,7 +256,21 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
             glass beside it: the trailer, where you stand with the title, your rating, watching together, and
             sources. Phones give Play its own row and keep only the status's words in the capsule.
           */}
-          <div className="mt-2 flex flex-col gap-3 self-stretch md:flex-row md:flex-wrap md:items-center md:self-auto">
+          {target.row && (
+            // As wide as Play under it on a phone, so it reads as how far along Play carries on from.
+            <div className="mt-1 flex items-center gap-3 self-stretch md:max-w-sm">
+              <div className="progress-groove h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full bg-accent"
+                  style={{ width: `${(target.row.position / target.row.duration) * 100}%` }}
+                />
+              </div>
+              <span className="shrink-0 text-caption text-fg-muted tabular-nums">
+                {timeLeft(target.row.position, target.row.duration)}
+              </span>
+            </div>
+          )}
+          <div className="flex flex-col gap-3 self-stretch md:mt-1 md:flex-row md:flex-wrap md:items-center md:self-auto">
             <div className="flex gap-3 *:flex-1 md:*:flex-none">
               {picking && pickingWith.length ? (
                 <>
@@ -315,7 +316,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               </IconButton>
             </Glass>
           </div>
-          <Credits meta={meta} className="max-md:order-1 max-md:self-stretch max-md:text-left short:order-1" />
+          <Credits meta={meta} className="max-md:order-1 max-md:mt-0 max-md:self-stretch max-md:text-left short:order-1" />
         </div>
       </section>
 

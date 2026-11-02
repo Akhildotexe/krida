@@ -21,7 +21,7 @@ import { useUpdateProfile } from "../../data/profile";
 import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
-import { useSolidSurfaces } from "../../ui/surfaces";
+import { useBubbleGlass } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
@@ -172,7 +172,7 @@ function HomeSection() {
 function DisplaySection() {
   const { token, me } = useAuthed();
   const update = useUpdateProfile();
-  const [solid, setSolid] = useSolidSurfaces();
+  const [bubbles, setBubbles] = useBubbleGlass();
   const fullscreen = useFullscreen();
   const openFullscreen = useOpenFullscreen();
   return (
@@ -186,10 +186,11 @@ function DisplaySection() {
       />
       {/* Kept on this device, not the profile: it's about the screen and the machine. */}
       <Switch
-        label="Solid surfaces"
-        hint="Bubbles become plain, solid controls, for easier reading and a lighter load on older machines. Just on this device."
-        checked={solid}
-        onChange={setSolid}
+        label="Bubble glass"
+        badge="Beta"
+        hint="Buttons, bars and menus become soap bubbles that wobble and bend the picture behind them. Off, they're solid. Just on this device."
+        checked={bubbles}
+        onChange={setBubbles}
       />
       {canFullscreen() && (
         <Switch

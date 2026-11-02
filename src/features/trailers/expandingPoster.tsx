@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePageShown } from "../../ui/pageShown";
+import { Film } from "../../ui/film";
+import { WHITE } from "../../ui/materials";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { AnimatePresence, motion, spring } from "motion/react";
@@ -118,6 +121,11 @@ export function ExpandingPoster({
   // Rested on at least once: only then is the open artwork worth loading.
   const [rested, setRested] = useState(false);
   const [open, setOpen] = useState(false);
+  // Pressing an open poster leaves its page with the pointer still on it, so nothing else would ever close it.
+  const pageShown = usePageShown();
+  useEffect(() => {
+    if (!pageShown) closeNow.current?.();
+  }, [pageShown]);
   const [sized, setSized] = useState(false);
   // The poster's resting width, and its width open. The artwork takes the open size as soon as the pointer
   // arrives, so opening never resizes the trailer (a cross-origin frame, slow to resize) or the backdrop.
@@ -497,9 +505,10 @@ function PreviewPlay({ name, onPlay, media }: { name: string; onPlay: () => Prom
         await onPlay();
         setBusy(false);
       }}
-      className="press grid size-11 shrink-0 place-items-center rounded-full fill-primary bg-accent text-[18px] text-on-accent hover:bg-accent-hover"
+      className="press bubble-white grid size-11 shrink-0 place-items-center rounded-full text-[18px] text-on-accent"
     >
-      {busy ? <Spinner /> : <PlayIcon weight="fill" />}
+      <Film material={WHITE} />
+      {busy ? <Spinner /> : <PlayIcon weight="fill" className="-translate-x-px" />}
     </button>
   );
 }

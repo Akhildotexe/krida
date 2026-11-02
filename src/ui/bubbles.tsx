@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { BubliFlat, BubliProvider, BubliTheme, Glass, type BubbleFamily, type BubbleTune } from "bubli";
-import { useSolidSurfaces } from "./surfaces";
+import { useBubbleGlass } from "./surfaces";
 
 /**
  * Krida's fit of bubli (vendor/bubli-*.tgz): the numbers that make its bubbles look like Krida's. Everything else lives in
@@ -37,9 +37,9 @@ export function Pane({ family = "sheet", radius = 28, className, children }: { f
 
 /** Wrap the app once. */
 export function KridaBubbles({ children }: { children: ReactNode }) {
-  const [solid] = useSolidSurfaces();
+  const [bubbles] = useBubbleGlass();
   return (
-    <BubliProvider glass={solid ? "plain" : "auto"}>
+    <BubliProvider glass={bubbles ? "auto" : "plain"}>
       <BubliTheme theme="dark" surface="bubble" motion="default" tune={TUNE} panelMaterial={{ tint: "oklch(0.17 0.008 60)" }}>
         {children}
       </BubliTheme>

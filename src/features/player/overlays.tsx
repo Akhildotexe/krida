@@ -58,7 +58,7 @@ export function TouchTransport({ visible, paused, loading, onPlay, onBack, onFor
           className={cx("pointer-events-auto size-20 text-[36px]", fade(visible))}
         >
           {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
-          {paused ? <PlayIcon weight="fill" className="translate-x-0.5" /> : <PauseIcon weight="fill" />}
+          {paused ? <PlayIcon weight="fill" className="-translate-x-0.5" /> : <PauseIcon weight="fill" />}
         </IconButton>
       )}
       <IconButton tone="glass" label="Forward 10 seconds" onClick={onForward} className={cx(skip, "pointer-events-auto", fade(visible))}>

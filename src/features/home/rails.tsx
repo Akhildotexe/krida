@@ -1,4 +1,5 @@
 // Home's rows and their cards: catalog rows, friends' rows, Plan to watch, top 10, Continue watching.
+import { HoverFilm } from "../../ui/film";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
@@ -357,15 +358,15 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
             className="aspect-video w-full rounded-card img-outline group-hover:brightness-110"
           />
           <div aria-hidden className="absolute inset-0 rounded-card bg-linear-to-t from-black/70 via-transparent" />
-          {/* A scrim, not a blur: there's one on every card in the row. */}
           <span
             aria-hidden
             className={cx(
-              "fill-scrim absolute top-1/2 left-1/2 grid size-12 -translate-1/2 place-items-center rounded-full bg-black/60 text-[20px] text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]",
+              "fill-scrim absolute top-1/2 left-1/2 grid size-14 -translate-1/2 place-items-center rounded-full bg-black/60 text-[24px] text-white",
               busy ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             )}
           >
-            <PlayIcon weight="fill" />
+            <HoverFilm />
+            <PlayIcon weight="fill" className="-translate-x-px" />
           </span>
           {!row.finished && (
             <div className="progress-groove absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/20">
@@ -375,7 +376,7 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
         </div>
         {/* A full width of its own: older Android WebViews (Chrome 124) size a block in a flex button to its text, so
             a long title ran into the next card instead of ending in an ellipsis. */}
-        <div className="w-full min-w-0 px-0.5">
+        <div className="w-full min-w-0">
           <p className="truncate text-body font-medium" title={m.name}>
             {m.name}
           </p>
@@ -389,6 +390,7 @@ export function ContinueCard({ row }: { row: ProgressRow }) {
         label={`Remove ${m.name} from Continue watching`}
         size="sm"
         tone="scrim"
+        shownOnTouch
         onClick={remove}
         // The only way out of the row, so touch screens keep it shown.
         className="absolute top-2 right-2 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"

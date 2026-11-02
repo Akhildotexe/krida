@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePageShown } from "../../ui/pageShown";
 import { animate } from "motion/react";
 import { playTrailer, type TrailerControls, type TrailerSource } from "./trailerPlayer";
 import { cx } from "../../ui/ui";
@@ -17,7 +18,7 @@ const SOUND_FADE = { duration: 0.5, ease: "easeIn" } as const;
 export function AmbientTrailer({
   kind,
   sources,
-  active,
+  active: wanted,
   muted,
   delay = 0,
   onShown,
@@ -44,6 +45,9 @@ export function AmbientTrailer({
   const source = sources[index];
   const sourceKey = source && (source.kind === "file" ? source.url : source.id);
   // Read by the player's events without re-creating it. Kept current in a layout effect, before the one below.
+  // On a kept page you've left, it stops as it would have on a page that had gone.
+  const pageShown = usePageShown();
+  const active = wanted && pageShown;
   const latest = useRef({ active, muted, source, onShown, onEnded });
   useLayoutEffect(() => {
     latest.current = { active, muted, source, onShown, onEnded };

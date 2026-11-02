@@ -458,7 +458,7 @@ export function Player({
             {/* A big target for a pointer; keyboards and screen readers have Play in the controls. */}
             <IconButton tone="glass" label="Play" aria-hidden tabIndex={-1} onClick={togglePlay} className="size-24 text-[40px]">
               {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
-              <PlayIcon weight="fill" className="translate-x-0.5" />
+              <PlayIcon weight="fill" className="-translate-x-0.5" />
             </IconButton>
           </motion.div>
         )}

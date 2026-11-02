@@ -172,7 +172,7 @@ function PasswordStep({
             type="submit"
             label="Sign in"
             size="lg"
-            className="fill-primary bg-accent text-on-accent hover:bg-accent-hover"
+            className="bg-accent text-on-accent hover:bg-accent-hover"
             aria-busy={busy || undefined}
           >
             {busy ? <Spinner /> : <ArrowRightIcon weight="bold" />}

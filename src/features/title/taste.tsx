@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
-import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { useRate, type RatingChange } from "../../data/mine";
@@ -407,10 +407,9 @@ function StarterSession({ onClose }: { onClose: () => void }) {
 
 export function MakeItYours({ onRate, onDismiss }: { onRate: () => void; onDismiss: () => void }) {
   // Phones: "Not now" becomes a close button in the corner, so the two ways in share one row at full width.
-  return <section className="px-4 md:px-12"><div className="relative flex flex-wrap items-center gap-4 rounded-card bg-surface p-4 shadow-raised">
-    <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg max-sm:hidden"><SparkleIcon weight="fill" /></span>
-    <div className="min-w-[200px] flex-1 max-sm:pr-8"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
-    <IconButton label="Not now" size="sm" onClick={onDismiss} className="absolute top-1 right-1 min-h-11 min-w-11 text-fg-muted sm:hidden"><XIcon /></IconButton>
-    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><ButtonLink to="/settings/taste">Connect Simkl</ButtonLink><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
+  return <section className="px-4 md:px-12"><div className="relative flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[24px] bg-white/4 py-3 pr-3 pl-4 md:rounded-full md:pl-5">
+    <div className="min-w-[200px] flex-1 max-md:pr-8"><p className="text-body"><span className="font-medium">Make Krida yours.</span> <span className="text-fg-muted">Rate a few titles, or bring in your history from Simkl, and your picks start from your taste.</span></p></div>
+    <IconButton label="Not now" size="sm" onClick={onDismiss} className="absolute top-1 right-1 min-h-11 min-w-11 text-fg-muted md:hidden"><XIcon /></IconButton>
+    <div className="flex items-center gap-2 max-md:w-full max-md:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-md:hidden">Not now</Button><ButtonLink to="/settings/taste">Connect Simkl</ButtonLink><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
   </div></section>;
 }

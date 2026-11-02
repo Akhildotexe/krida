@@ -2,6 +2,8 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Glass, Toggle as BubliToggle } from "bubli";
 import type { Material } from "bubli/engine";
+import { HoverFilm } from "./film";
+import { ON_PICTURE, QUIET, WHITE } from "./materials";
 import { useLiquidLens } from "./lens";
 import { useWheelScrollsX } from "./wheelScroll";
 import { initials } from "./format";
@@ -12,12 +14,6 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay" | "glass";
 type Size = "md" | "lg";
-
-/** The one white action: a solid body with the film only on its rim. */
-const WHITE: Partial<Material> = { tint: "oklch(0.97 0.004 60)", opacity: 1, iridescence: 0.7, oilCoverage: 0.5, clearCenter: 1, reflectivity: 1.6 };
-/** On artwork or video: a little body under the film, so a label holds on a bright frame. */
-const ON_PICTURE: Partial<Material> = { tint: "oklch(0.14 0.006 60)", opacity: 0.34 };
-const QUIET: Partial<Material> = { tint: "oklch(1 0 0)", opacity: 0.06 };
 
 /** What each variant's bubble is made of. Ghost has none: it's a plain shade under the pointer. */
 const MATERIALS: Record<Exclude<Variant, "ghost">, () => Partial<Material>> = {
@@ -145,8 +141,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   size?: "sm" | "md" | "lg" | "xl";
-  /** plain: a shade under the pointer. glass: a bubble, for floating over a picture. scrim: on every card in a row, drawn without a bubble. */
+  /** plain: a shade under the pointer. glass: a bubble, for floating over a picture. scrim: on every card in a row, a bubble only while its card is under the pointer. */
   tone?: "plain" | "glass" | "scrim";
+  /** A scrim a touch screen keeps showing. */
+  shownOnTouch?: boolean;
 };
 
 const iconSizes = {
@@ -157,7 +155,7 @@ const iconSizes = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { label, size = "md", tone = "plain", className, children, type = "button", ...rest },
+  { label, size = "md", tone = "plain", shownOnTouch, className, children, type = "button", ...rest },
   ref,
 ) {
   const shape = cx("inline-grid shrink-0 place-items-center rounded-full text-fg disabled:opacity-40", iconSizes[size]);
@@ -187,12 +185,12 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         "press",
         shape,
         tone === "plain" && "fill-hover hover:bg-white/10",
-        // On every card in a row: dark and edged like glass, without a canvas per card.
         tone === "scrim" && "fill-scrim bg-black/60 hover:bg-black/75",
         className,
       )}
       {...rest}
     >
+      {tone === "scrim" && <HoverFilm shownOnTouch={shownOnTouch} />}
       {children}
     </button>
   );

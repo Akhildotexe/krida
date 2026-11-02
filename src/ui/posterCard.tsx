@@ -67,7 +67,7 @@ export function PosterCard({
               </div>
             )}
           </div>
-          <div className="min-w-0 px-0.5">
+          <div className="min-w-0">
             <p className="truncate text-body font-medium text-fg" title={title}>
               {title}
             </p>

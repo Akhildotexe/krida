@@ -304,6 +304,18 @@ html[data-theme="dark"] .bubli-root {
   background: var(--color-overlay);
   box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1), var(--shadow-overlay);
 }
+/* A control that's a bubble keeps only a trace of its fill: the film is its edge. */
+:is(.fill-scrim, .fill-quiet, .fill-raised)[data-bubli-state="bubble"] {
+  background: oklch(0.12 0.006 60 / 0.3);
+  box-shadow: none;
+  &:hover:not(:disabled) {
+    background: oklch(0.2 0.006 60 / 0.4);
+  }
+}
+:is(.fill-quiet, .fill-raised)[data-bubli-state="bubble"] > :is(input, select) {
+  background: transparent;
+  --tw-ring-shadow: 0 0 #0000;
+}
 /* Firefox's bars: frost without a live copy of the page (ui/barBubble.ts). */
 [data-bubli-bend="moz"] .bubble-bar[data-bubli-state="bubble"] {
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
@@ -842,5 +854,17 @@ html {
       0, 0.106 6%, 0.312 12%, 0.52 18%, 0.689 23%, 0.813 29%, 0.896 35%, 0.948 41%, 0.978 47%, 0.993 52%, 1.001 58%,
       1.004 64%, 1.004 70%, 1.003 76%, 1.002 87%, 1
     );
+  }
+}
+
+/* A kept page while you're elsewhere (app/Pages.tsx). Not display: none, which throws away its layout: showing Home again would
+   lay out every row. Hidden this way it keeps it, and takes no room or paint. */
+.kept-away {
+  content-visibility: hidden;
+  visibility: hidden;
+  height: 0;
+  overflow: clip;
+  @supports not (content-visibility: hidden) {
+    display: none;
   }
 }

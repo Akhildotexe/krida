@@ -93,6 +93,10 @@ const widthWhileHeld = (el: Element) => {
   const m = new DOMMatrix(getComputedStyle(el).transform);
   return { scaleX: +m.a.toFixed(3) };
 };
+await page.evaluate(() => localStorage.setItem("krida.bubbles", "on"));
+await page.reload();
+await page.getByRole("navigation", { name: "Main" }).waitFor({ timeout: 30_000 });
+await sleep(1500);
 const rims = await page.evaluate(() => document.querySelectorAll('[data-bubli="bar"][data-bubli-state="bubble"]').length);
 check("the tab bar is a bubble", rims > 0, `${rims} bars`);
 await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });

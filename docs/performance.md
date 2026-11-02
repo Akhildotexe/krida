@@ -16,6 +16,7 @@
   (`dynamic-range`, `src/ui/screen.ts`) with Play, warm-ups, the source list and heartbeats; an SDR screen ranks
   HDR files below SDR copies (`rank.ts`), a room plays SDR if anyone there is on SDR (`screenFor` in `convex/lib/rooms.ts`),
   and prepared streams are kept per screen (`rankedFor`). Test HDR in Chrome with `--force-color-profile=hdr10`.
+- Going back to Home or the Library doesn't lay them out again: a kept page you've left is `content-visibility: hidden`, which keeps its layout, where `display: none` (and so `<Activity>`) throws it away. Press to next frame, Library → Home on a production build at 4× CPU throttling, median of 10 runs a side alternating on the QA backend: 115 → 72 ms on a phone-sized window, 150 → 71 ms on a desktop one; in Firefox without throttling, 65 → 50 ms. Layout was the limiter: the bubble code's first read of `offsetWidth` after the switch took 82 to 113 ms of self time at 1×, and 2 ms after.
 - Rows render only what's in reach (`Rail`): two cards while far down the page (enough to hold the row's height),
   then about two screens' width, more as they scroll. Posters become springs only when one opens.
 - A poster opening into its trailer lays out once, then only moves things (`expandingPoster.tsx`): the row's cards
