@@ -291,7 +291,8 @@ export function Segmented<T extends string>({
       ref={ref}
       role="tablist"
       aria-label={label}
-      className={cx("relative -m-1.5 flex scroll-px-1.5 gap-1 overflow-x-auto scrollbar-none scroll-fade-x p-1.5", className)}
+      // The lens's canvas stays inside that padding, or its room would count as more to scroll.
+      className={cx("relative -m-1.5 flex scroll-px-1.5 gap-1 overflow-x-auto scrollbar-none scroll-fade-x p-1.5 [--bubli-control-bleed:6px]", className)}
     >
       {lens}
       {options.map((o) => {

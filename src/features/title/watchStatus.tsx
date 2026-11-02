@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { useDismiss } from "../../ui/dismiss";
@@ -103,9 +103,8 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
     if (refocus) trigger.current?.focus();
   };
   useDismiss(open, close, trigger, panel);
-  useLayoutEffect(() => {
-    if (open && !loading) (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
-  }, [open, loading]);
+  // Once the bubble's on screen, so its options can take focus.
+  const focusIn = () => (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
   const save = async (state: WatchStatus | "add" | null) => {
     if (savingRef.current || loading) return;
     savingRef.current = true; setSaving(true);
@@ -139,7 +138,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
       {...labelledProps} {...triggerProps}>
       {where}{caret}
     </Button>}
-    <Grow ref={panel} open={open} from={trigger} placement="bottom-end" radius={24} id={id} aria-busy={saving || loading} className="pointer-events-auto w-64 max-w-[calc(100vw-16px)]">
+    <Grow ref={panel} open={open} from={trigger} placement="bottom-end" radius={24} id={id} onPlaced={focusIn} aria-busy={saving || loading} className="pointer-events-auto w-64 max-w-[calc(100vw-16px)]">
     <div ref={menu} className="p-1.5"
       onKeyDown={(e) => {
         const options = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]') ?? [])];

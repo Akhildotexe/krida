@@ -107,6 +107,8 @@ async function wide(browser: Browser, name: string) {
   await page.getByRole("button", { name: /watch status/i }).first().click();
   const status = page.getByRole("menu", { name: `Watch status for ${film.name}` });
   await status.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(300);
+  check("focus goes into it, on what's chosen", await page.evaluate(() => document.activeElement?.getAttribute("role")?.startsWith("menuitem") ?? false));
   check("the status menu is a frosted bubble", (await status.locator("xpath=ancestor::*[@data-bubli='panel']").getAttribute("data-bubli-state")) === "bubble");
   await page.keyboard.press("Escape");
   await status.waitFor({ state: "hidden", timeout: 3000 });

@@ -104,9 +104,15 @@ export function NavSearch({
     const el = anchor.current;
     if (!open || !el) return;
     let frame = 0;
+    let last = "";
     const update = () => {
-      setDock(el.getBoundingClientRect());
-      // It moves without resizing when the keyboard rises.
+      // It moves without resizing when the keyboard rises, so it's read each frame; the page redraws only if it moved.
+      const box = el.getBoundingClientRect();
+      const key = `${box.left} ${box.top} ${box.width}`;
+      if (key !== last) {
+        last = key;
+        setDock(box);
+      }
       frame = requestAnimationFrame(update);
     };
     frame = requestAnimationFrame(update);
