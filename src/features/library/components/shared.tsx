@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Grow, useDismiss } from "../../../ui/grow";
+import { useDismiss } from "../../../ui/dismiss";
+import { Grow } from "../../../ui/grow";
 import { Link, useLocation } from "react-router";
 import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../../data/cinemeta";
@@ -120,13 +121,17 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
   }, trigger, menu);
   // The first group shown: phones open on Sort by, wider screens on Type.
   const focusFirst = () => [...menu.current?.querySelectorAll<HTMLInputElement>("input:checked") ?? []].find((i) => i.offsetParent)?.focus();
-  // It stops above the floating dock or tab bar, so Done never ends up under it.
-  const bar = open ? [...document.querySelectorAll('nav[aria-label="Main"]')].map((n) => n.getBoundingClientRect()).find((r) => r.height > 0) : undefined;
-  const room = open && trigger.current ? Math.min(window.innerHeight, bar?.top ?? Infinity) - trigger.current.getBoundingClientRect().bottom - 16 : undefined;
+  // It stops above the floating dock or tab bar, so Done never ends up under it. Measured as it opens.
+  const [room, setRoom] = useState<number>();
+  const toggle = () => {
+    const bar = [...document.querySelectorAll('nav[aria-label="Main"]')].map((n) => n.getBoundingClientRect()).find((r) => r.height > 0);
+    if (trigger.current) setRoom(Math.min(window.innerHeight, bar?.top ?? Infinity) - trigger.current.getBoundingClientRect().bottom - 16);
+    setOpen(!open);
+  };
   const set = <K extends keyof Filters>(key: K) => (v: Filters[K]) => onChange({ ...value, [key]: v });
   return (
     <>
-      <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); setOpen(!open); }}
+      <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); toggle(); }}
         onPointerEnter={onIntent} onFocus={onIntent}
         aria-label={active ? `Filters, ${active} on` : "Filters"}
         className={cx(toolbar, "press relative inline-flex shrink-0 items-center gap-2 px-3.5 text-body font-medium md:pr-4",

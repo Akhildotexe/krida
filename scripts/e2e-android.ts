@@ -93,27 +93,14 @@ const widthWhileHeld = (el: Element) => {
   const m = new DOMMatrix(getComputedStyle(el).transform);
   return { scaleX: +m.a.toFixed(3) };
 };
-check("the app has the spring press with Bubble glass on", await page.evaluate(() => document.documentElement.hasAttribute("data-spring-press")));
-const grown = (await hold('[data-actions] .glass.press', widthWhileHeld)) as { scaleX: number };
-check("a finger held on a glass button grows on its spring", grown.scaleX > 1.05, JSON.stringify(grown));
-const rims = await page.evaluate(() => document.querySelectorAll('.lens[data-soap-ready]').length);
-check("the selected tab's lens wears the film", rims > 0, `${rims} lenses`);
+const rims = await page.evaluate(() => document.querySelectorAll('[data-bubli="bar"][data-bubli-state="bubble"]').length);
+check("the tab bar is a bubble", rims > 0, `${rims} bars`);
 await page.goto(`${url}/settings/display`, { waitUntil: "domcontentloaded" });
 await page.getByRole("switch").first().waitFor();
 await sleep(1000);
 shot("settings-feel.png");
-const knob = (await hold("label:has(input[role=switch]) input[role=switch]", (el) => {
-  const k = el.parentElement!.querySelector<HTMLElement>(".knob-glass")!;
-  return { film: "knobFilm" in el.parentElement!.dataset, scale: k.style.scale, width: k.offsetWidth };
-})) as { film: boolean; scale: string; width: number };
-check("a switch's thumb is a drawn bubble that swells when held", knob.film && knob.width === 38 && parseFloat(knob.scale) > 1.3, JSON.stringify(knob));
-await page.evaluate(() => (document.documentElement.dataset.glass = "classic"));
-await sleep(600);
-const classic = await page.evaluate(() => ({ spring: document.documentElement.hasAttribute("data-spring-press"), knob: document.querySelector<HTMLElement>("input[role=switch] ~ span:last-child")!.offsetWidth, engine: document.querySelectorAll(".lg").length }));
-check("Bubble glass off goes back to the plain controls", !classic.spring && classic.knob === 20 && classic.engine === 0, JSON.stringify(classic));
-await page.evaluate(() => (document.documentElement.dataset.glass = "bubble"));
-await sleep(600);
-check("and on brings the feel back", await page.evaluate(() => document.documentElement.hasAttribute("data-spring-press")));
+const knob = await page.evaluate(() => document.querySelector('[role="switch"]')?.getAttribute("data-bubli-state"));
+check("a switch's thumb is a drawn bubble", knob === "bubble", String(knob));
 
 await page.goto(`${url}/watch/${room}`, { waitUntil: "domcontentloaded" });
 let video = { t: 0, paused: true };

@@ -51,7 +51,7 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
       };
       ctx.fillStyle = "#f4f2eb";
       wrap(`${name.slice(0, 40)}'s watch story`, 215, '500 52px "Inter Variable", sans-serif', 62);
-      wrap(stats.persona.name, 415, '600 84px "Fraunces Variable", serif', 96);
+      wrap(stats.persona.name, 415, '650 84px "Inter Variable", sans-serif', 96);
       ctx.fillStyle = "#bdbbb3";
       wrap(stats.persona.line, 650, '400 32px "Inter Variable", sans-serif', 48);
       ctx.fillStyle = "#f4f2eb";

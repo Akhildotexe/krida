@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Pane } from "../../ui/bubbles";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "../../ui/toast";
@@ -57,8 +58,7 @@ export function InviteListener() {
       };
       toast.custom(
         () => (
-          // The toast around it is already the glass (main.tsx), so the card itself is plain.
-          <div className="flex w-full gap-3 p-3">
+          <Pane family="toast" radius={24} className="flex w-full gap-3 p-3 sm:w-[356px]">
             {media ? (
               <Art
                 src={media.poster}
@@ -105,7 +105,7 @@ export function InviteListener() {
                 </Button>
               </div>
             </div>
-          </div>
+          </Pane>
         ),
         // Stays until answered, or until the invite expires (it can't be accepted after that).
         { id: invite._id, duration: Math.max(1000, invite.expiresAt - Date.now()) },

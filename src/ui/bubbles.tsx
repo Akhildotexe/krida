@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { browserBend } from "bubli/engine";
 import { BubliFlat, BubliProvider, BubliTheme, Glass, type BubbleFamily, type BubbleTune } from "bubli";
 import { useSolidSurfaces } from "./surfaces";
 
@@ -18,6 +19,14 @@ const TUNE: BubbleTune = {
     dialog: { opacity: 0.9, frost: 30, iridescence: 1, reflectivity: 1.4, clearCenter: 0.9, wobble: 0.3, filmMoves: false },
   },
 };
+
+/**
+ * A bar's bubble: thin, so the picture passes under it. Firefox can only bend a live copy of the page, which washed a touched
+ * bar out to grey, so there it's frosted by plain CSS instead (styles.css). On touch a bar over a playing video doesn't bend
+ * either (`chrome.ts`): that costs a pass on every video frame.
+ */
+export const barBubble = (name = "bar", bend = true) =>
+  ({ name, preset: "bar", look: "bar", bend: bend && browserBend() !== "moz", variant: "bar", material: { radius: 9999 } }) as const;
 
 /**
  * A big panel you read, that stays put: a sheet's body, the Party panel, a card over the picture. A frosted bubble, whose

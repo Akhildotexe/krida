@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { MorphPanel } from "bubli";
 
 type GrowProps = Omit<ComponentProps<typeof MorphPanel>, "open" | "children"> & {
@@ -13,9 +13,7 @@ type GrowProps = Omit<ComponentProps<typeof MorphPanel>, "open" | "children"> & 
  */
 export function Grow({ open, onClosed, children, ...rest }: GrowProps) {
   const [alive, setAlive] = useState(open);
-  useLayoutEffect(() => {
-    if (open) setAlive(true);
-  }, [open]);
+  if (open && !alive) setAlive(true);
   if (!alive && !open) return null;
   return (
     <MorphPanel
@@ -29,32 +27,4 @@ export function Grow({ open, onClosed, children, ...rest }: GrowProps) {
       {children}
     </MorphPanel>
   );
-}
-
-/**
- * A menu's manners, for one a button opens: a press anywhere else closes it, and so does Escape, which hands focus back.
- * Give it the trigger and the panel's ref.
- */
-export function useDismiss(open: boolean, close: (refocus: boolean) => void, trigger: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>) {
-  const latest = useRef(close);
-  latest.current = close;
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) latest.current(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      latest.current(true);
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [open, trigger, panel]);
 }

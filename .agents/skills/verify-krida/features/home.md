@@ -26,7 +26,7 @@ Preconditions: QA app up, signed in as `Regress-QA-one`.
   is visible and its row has 8 cards.
 - **Banner.** `getByRole("tablist", { name: "Featured titles" })` has one tab per slide; clicking
   `getByRole("tab", { name: "Show <title>" })` selects it (`aria-selected`).
-- **Phone.** Same profile at 390x844: no dock, a tab bar with Home, Library, Party, Search.
+- **Phone.** Same profile at 390x844: no dock, a bar of icons named Home, Library, Party and You, with search as its own bubble beside it.
 - **Proof.** Screenshot at the top of Home and the aria snapshot of the whole page.
 
 ## Gotchas

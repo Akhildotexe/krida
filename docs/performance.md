@@ -99,7 +99,9 @@ Card sizes come from `--poster-w` and `--wide-w` in `styles.css`. From 1024px a 
 (184px on a laptop, up to 288px), so big and ultrawide screens show larger posters and more of them while keeping
 about two and a half rows in view. Grids use the same sizes (`grid-posters`, `grid-wide`), as many columns as fit.
 
-## Liquid glass
+## Bubbles
+
+The numbers below measured the soap film bubli replaced; `e2e-glass` holds its behaviour and `node scripts/perf.mjs` its load. bubli's own measurements are on its `/performance` page. What still holds: a bubble only draws when something happens to it, and nothing repeated gets one.
 
 To price a glass change, compare GPU and compositor busy time against a `main` build in a Chrome trace (`toplevel` category); frame rates won't show it, headless Chrome holds 60 fps either way. The glass classes, tokens and files are in the Liquid glass row of the map in `docs/architecture.md`.
 

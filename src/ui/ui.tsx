@@ -15,18 +15,18 @@ type Size = "md" | "lg";
 
 /** The one white action: a solid body with the film only on its rim. */
 const WHITE: Partial<Material> = { tint: "oklch(0.97 0.004 60)", opacity: 1, iridescence: 0.7, oilCoverage: 0.5, clearCenter: 1, reflectivity: 1.6 };
-const DANGER: Partial<Material> = { tint: "oklch(0.55 0.17 25)", opacity: 0.5, iridescence: 1, clearCenter: 0.9 };
 /** On artwork or video: a little body under the film, so a label holds on a bright frame. */
 const ON_PICTURE: Partial<Material> = { tint: "oklch(0.14 0.006 60)", opacity: 0.34 };
 const QUIET: Partial<Material> = { tint: "oklch(1 0 0)", opacity: 0.06 };
 
 /** What each variant's bubble is made of. Ghost has none: it's a plain shade under the pointer. */
-const MATERIALS: Record<Exclude<Variant, "ghost">, Partial<Material>> = {
-  primary: WHITE,
-  secondary: QUIET,
-  danger: DANGER,
-  overlay: ON_PICTURE,
-  glass: ON_PICTURE,
+const MATERIALS: Record<Exclude<Variant, "ghost">, () => Partial<Material>> = {
+  primary: () => WHITE,
+  secondary: () => QUIET,
+  // The token, read when it's drawn, since a canvas can't read a CSS variable.
+  danger: () => ({ tint: getComputedStyle(document.documentElement).getPropertyValue("--color-danger").trim(), opacity: 0.3, iridescence: 1, clearCenter: 0.9 }),
+  overlay: () => ON_PICTURE,
+  glass: () => ON_PICTURE,
 };
 
 const variants: Record<Variant, string> = {
@@ -91,7 +91,7 @@ export function ButtonLink({
       </Link>
     );
   return (
-    <Glass {...rest} as={Link} to={to} name="button" material={MATERIALS[variant]} className={buttonClass({ variant, size, withIcon: !!icon, className })}>
+    <Glass {...rest} as={Link} to={to} name="button" material={MATERIALS[variant]()} className={buttonClass({ variant, size, withIcon: !!icon, className })}>
       {body}
     </Glass>
   );
@@ -136,7 +136,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       </button>
     );
   return (
-    <Glass as="button" ref={ref as React.Ref<HTMLElement>} name="button" material={MATERIALS[variant]} {...props}>
+    <Glass as="button" ref={ref as React.Ref<HTMLElement>} name="button" material={MATERIALS[variant]()} {...props}>
       {body}
     </Glass>
   );

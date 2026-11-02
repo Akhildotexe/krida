@@ -23,7 +23,7 @@ import { episodeLabel, languageName } from "../../ui/format";
 import { cx, IconButton, Kbd, Toggle } from "../../ui/ui";
 import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party";
 import { AUTO_ROWS, type AutoKey } from "./automatic";
-import { CAP, CAPSULE, capOpen, fade } from "./chrome";
+import { CAP, CAPSULE, capOpen, capsuleBubble, fade } from "./chrome";
 import { MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import type { BarsState } from "./desktop";
 import type { FramePreview } from "./framePreview";
@@ -209,7 +209,7 @@ export function PlayerControls(props: {
         Panels and menus open over the picture, so nothing here moves for them.
       */}
       <div className="flex items-center gap-2">
-        <Glass name="capsule" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
+        <Glass {...capsuleBubble()} className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -233,7 +233,7 @@ export function PlayerControls(props: {
             sits in the middle, under play and the skips. Party and Episodes open from it too (data-panel-anchor). */}
         <div className="relative ml-auto max-w-full min-w-0 compact:mr-auto">
           {/* A window too narrow even for this (under about 470px) scrolls it sideways rather than cut it off. */}
-          <Glass name="capsule" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} data-panel-edge className={cx(CAPSULE, "pointer-events-auto max-w-full", fade(visible))}>
+          <Glass {...capsuleBubble()} data-panel-edge className={cx(CAPSULE, "pointer-events-auto max-w-full", fade(visible))}>
             <div className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]">
             {room.kind === "party" && (
               <IconButton

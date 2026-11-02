@@ -304,6 +304,11 @@ html[data-theme="dark"] .bubli-root {
   background: var(--color-overlay);
   box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1), var(--shadow-overlay);
 }
+/* Firefox's bars: frost without a live copy of the page (barBubble in ui/bubbles.tsx). */
+[data-bubli-bend="moz"] .bubble-bar[data-bubli-state="bubble"] {
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
 /* The lens is placed by transform from the bar's corner (ui/lens.tsx), at its item's size. */
 .krida-lens {
   top: 0;

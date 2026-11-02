@@ -182,7 +182,7 @@ check("and a longer one goes back", new URL(installed.url()).pathname === "/", i
 await installed.close();
 // Signed in already, by the installed page above.
 const ios = await iphone.newPage();
-await ios.goto(`${s.url}/settings`);
+await ios.goto(`${s.url}/settings/display`);
 const install = ios.getByText("Install Krida");
 await install.waitFor({ timeout: 30_000 });
 await install.scrollIntoViewIfNeeded();

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { barBubble } from "../../ui/bubbles";
 import { Glass } from "bubli";
 import { useParams } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
@@ -284,7 +285,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
                 playButton()
               )}
             </div>
-            <Glass name="toolbar" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} role="group" aria-label={`${meta.name} actions`} className="bubble-bar flex h-13 items-center gap-1 self-stretch rounded-full p-1 max-md:justify-between md:self-auto">
+            <Glass {...barBubble("toolbar")} role="group" aria-label={`${meta.name} actions`} className="bubble-bar flex h-13 items-center gap-1 self-stretch rounded-full p-1 max-md:justify-between md:self-auto">
               {trailers.length > 0 && (
                 <button type="button" onClick={() => setTrailerOpen(true)} className={cx(toolbarItem, "pl-3.5 max-sm:w-10 max-sm:px-0")}>
                   <MonitorPlayIcon aria-hidden className="shrink-0 text-[20px]" />

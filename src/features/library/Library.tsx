@@ -247,10 +247,13 @@ function CollectionNav({ current, counts, data, backlog, onWrapped }: {
     return list.slice(0, 3).flatMap((e) => e.poster ?? art.poster(("imdb" in e && e.imdb) || e.id) ?? []);
   };
   const item = (c: Collection) => <CollectionLink key={c} c={c} current={current} count={counts[c]} posters={current ? [] : posters(c)} />;
+  const tile = (c: Collection) => <CollectionTile key={c} c={c} count={counts[c]} posters={posters(c)} />;
   const showHold = !!data?.hold.length || current === "hold";
   const showDropped = !!data?.dropped.length || current === "dropped";
   return <nav aria-label="Library" className={cx("flex flex-col", !current && "mt-6 gap-6")}>
-    <Group>{item("plan")}{item("watching")}{item("watched")}{(!!backlog?.items.length || current === "rate") && item("rate")}</Group>
+    {/* On the phone's page the four you come here for are tiles, each showing what's in it. */}
+    {current ? <Group>{item("plan")}{item("watching")}{item("watched")}{(!!backlog?.items.length || current === "rate") && item("rate")}</Group>
+      : <div className="grid grid-cols-2 gap-3">{tile("plan")}{tile("watching")}{tile("watched")}{!!backlog?.items.length && tile("rate")}</div>}
     {(showHold || showDropped) && <Group label="Set aside">{showHold && item("hold")}{showDropped && item("dropped")}</Group>}
     <Group label="Look back">
       {item("stats")}
@@ -282,6 +285,20 @@ function Lead({ page, icon: I, active, posters = [] }: { page: boolean; icon: Ic
   </span>;
   if (page) return <span aria-hidden className="grid h-12 w-16 shrink-0 place-items-center"><I className="text-[24px] text-fg-faint" /></span>;
   return <I aria-hidden weight={active ? "fill" : "regular"} className={cx("shrink-0 text-[18px]", active ? "text-fg" : "text-fg-faint group-hover/row:text-fg-muted")} />;
+}
+
+/** Three posters fanned at the top of the tile; the name and how many sit under them, where a thumb lands. */
+function CollectionTile({ c, count, posters }: { c: Collection; count: number | undefined; posters: string[] }) {
+  const Icon = ICONS[c];
+  const fan = ["-rotate-12 -translate-x-11", "rotate-12 translate-x-11", ""];
+  return <Link to={`/library?tab=${c}`} className="press-soft relative isolate flex h-48 flex-col justify-end overflow-hidden rounded-[24px] bg-surface p-3.5 img-outline">
+    {posters.length ? <span aria-hidden className="absolute inset-x-0 top-3 -z-10 flex h-36 justify-center">
+      {posters.slice(0, 3).map((p, i) => <Art key={p} src={p} alt="" className={cx("absolute aspect-2/3 w-22 rounded-[10px] shadow-[0_6px_16px_-4px_oklch(0_0_0/0.6)] img-outline", fan[posters.length === 1 ? 2 : i], i === 0 && posters.length > 1 && "z-0", i === 2 && "z-1")} />)}
+    </span> : <span aria-hidden className="absolute inset-x-0 top-10 -z-10 grid place-items-center"><Icon className="text-[40px] text-fg-faint" /></span>}
+    <span aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-surface from-30% to-transparent to-70%" />
+    <span className="text-subhead font-semibold">{TITLES[c]}</span>
+    {count !== undefined && <span className="text-caption text-fg-muted tabular-nums">{plural(count, "title", "titles")}</span>}
+  </Link>;
 }
 
 function CollectionLink({ c, current, count, posters }: { c: Collection; current: Collection | null; count: number | undefined; posters: string[] }) {

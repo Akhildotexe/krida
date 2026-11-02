@@ -106,7 +106,8 @@ export async function signIn(page: Page, url: string, profile: QaProfile) {
 export function checks(page?: Page) {
   const failures: string[] = [];
   const errors: string[] = [];
-  const watch = (p: Page, label = "") => p.on("pageerror", (error) => errors.push(`${label ? `${label}: ` : ""}${error.message}`));
+  // Safari reports a ResizeObserver that needed a second pass as an error. Nothing broke: the notification comes next frame.
+  const watch = (p: Page, label = "") => p.on("pageerror", (error) => { if (!error.message.startsWith("ResizeObserver loop")) errors.push(`${label ? `${label}: ` : ""}${error.message}`); });
   if (page) watch(page);
   return {
     watch,

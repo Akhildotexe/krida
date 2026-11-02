@@ -86,6 +86,18 @@ async function walk(device: "phone" | "desktop") {
     await page.goto(`${s.url}/search?q=${encodeURIComponent(movies[0]!.name)}`);
     await page.getByRole("link", { name: new RegExp(movies[0]!.name) }).first().waitFor({ timeout: 30_000 });
   });
+  if (phone) {
+    await step("search-bubble", async () => {
+      await page.goto(s.url);
+      await page.getByRole("heading", { level: 2 }).nth(1).waitFor({ timeout: 30_000 });
+      await page.getByRole("combobox", { name: /Search titles/ }).focus();
+    }, 900);
+    await step("search-bubble-typed", async () => {
+      await page.keyboard.type("dun", { delay: 40 });
+    }, 1500);
+    await close();
+    await page.locator("body").tap({ position: { x: 195, y: 100 } }).catch(() => {});
+  }
   if (!phone) {
     await step("search-dock-open", async () => {
       await page.goto(s.url);
@@ -99,6 +111,10 @@ async function walk(device: "phone" | "desktop") {
   await step("library", async () => {
     await page.goto(`${s.url}/library`);
     await page.getByRole("navigation", { name: "Library" }).first().waitFor({ timeout: 30_000 });
+  });
+  await step("library-plan", async () => {
+    await page.goto(`${s.url}/library?tab=plan`);
+    await page.getByRole("button", { name: "Filters" }).waitFor({ timeout: 30_000 });
   });
   await step("library-filter", async () => {
     await page.getByRole("button", { name: "Filters" })[press]({ timeout: 4000 });

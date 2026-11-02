@@ -83,7 +83,8 @@ export function Rail({
             <h2 id={headingId} className={hideTitle ? "sr-only" : "text-[1.0625rem] leading-6 font-semibold tracking-[-0.01em] md:text-title"}>
               {title}
             </h2>
-            {subtitle && <p className="min-w-0 text-body text-fg-faint">{subtitle}</p>}
+            {/* Why the row's here: on a phone there's only room for what it is. */}
+            {subtitle && <p className="min-w-0 text-body text-fg-faint max-md:hidden">{subtitle}</p>}
           </div>
           {action}
         </div>

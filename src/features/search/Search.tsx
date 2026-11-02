@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { barBubble } from "../../ui/bubbles";
 import { useSearchParams } from "react-router";
+import { Glass } from "bubli";
+import type { Bubble } from "bubli/engine";
 import { useReadyTiming } from "../../data/telemetry";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../../shared/tags";
@@ -36,6 +39,7 @@ export function SearchPage() {
   // Shared with the dock's field, so what you typed elsewhere carries over to this page.
   const [input, setInput] = useSearchDraft();
   const inputRef = useRef<HTMLInputElement>(null);
+  const bubble = useRef<Bubble | null>(null);
   const recent = useRecentSearches();
 
   // A URL update from our own typing must keep the draft's trailing space.
@@ -95,27 +99,30 @@ export function SearchPage() {
   return (
     <main className="flex flex-col gap-8 px-4 pt-20 pb-16 md:px-12 md:pt-24">
       <h1 className="sr-only">Search</h1>
-      <form
+      <Glass
+        as="form"
+        {...barBubble("search-field")}
+        preset="field"
+        onBubble={(b: Bubble) => (bubble.current = b)}
         role="search"
-        onSubmit={(e) => {
+        onSubmit={(e: React.FormEvent) => {
           e.preventDefault();
           setParams(paramsFor(input.trim()), { replace: true });
           inputRef.current?.blur();
         }}
-        className={cx(
-          // The page's own field, at every size (the dock's Search comes here).
-          "group/search flex h-14 w-full max-w-3xl items-center gap-3 rounded-full pr-2 pl-5",
-          // It floats at the top as results pass under it. Its focus is a soft outline, not a ring.
-          "glass sticky top-[calc(var(--inset-top)+12px)] z-45 focus-within:outline-white/25 md:top-[calc(var(--inset-top)+16px)]",
-          // The transparent outline still paints in forced-colors mode.
-          "outline-2 outline-transparent",
-        )}
+        // It floats at the top as results pass under it, the page's own field at every size. Its focus is a soft outline, not a ring;
+        // the transparent outline still paints in forced-colors mode.
+        className="bubble-bar group/search sticky top-[calc(var(--inset-top)+12px)] z-45 flex h-14 w-full max-w-3xl items-center gap-3 rounded-full pr-2 pl-5 outline-2 outline-transparent focus-within:outline-white/25 md:top-[calc(var(--inset-top)+16px)]"
       >
         <MagnifyingGlassIcon size={20} className="shrink-0 text-fg-muted" />
         <input
           ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            bubble.current?.body.typed(e.target.value.length < input.length);
+            bubble.current?.wake();
+            setInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Escape" && input) {
               e.preventDefault();
@@ -145,7 +152,7 @@ export function SearchPage() {
             <XIcon />
           </IconButton>
         )}
-      </form>
+      </Glass>
       {underField && <div className="-mt-5">{underField}</div>}
 
       {browsing ? (

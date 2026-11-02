@@ -1,9 +1,12 @@
 // The player's bubbles: the capsules of controls, and how each piece fades.
 import { motion } from "motion/react";
+import { barBubble } from "../../ui/bubbles";
 import { Button, cx } from "../../ui/ui";
 
 // The controls: two small capsules of glass, not a bar across the picture. Every button is 44px, touching, so
 // there's no dead gap between targets. Narrow players use one capsule instead of two (`compact:`, PlayerControls).
+/** A capsule's bubble. Bending what's under it costs a pass on every video frame, and a phone's GPU has the least to spare. */
+export const capsuleBubble = () => barBubble("capsule", !matchMedia("(pointer: coarse)").matches);
 export const CAPSULE = "bubble-bar relative flex shrink-0 items-center rounded-full p-1";
 export const CAP = "size-11 hover:bg-white/14";
 /** A menu's button while its menu is open: lit, like the selected tab. */

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { createPortal } from "react-dom";
 import type { Bubble } from "bubli/engine";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../../data/cinemeta";
@@ -108,7 +109,7 @@ export function NavSearch({
       // It moves without resizing when the keyboard rises.
       frame = requestAnimationFrame(update);
     };
-    update();
+    frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
   }, [open, anchor]);
   const panelWidth = phone ? innerWidth - 24 : Math.max(440, dock?.width ?? 440);
@@ -278,7 +279,7 @@ export function NavSearch({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-          placeholder="Search movies, shows, people"
+          placeholder={phone ? "Titles, people, genres" : "Search movies, shows, people"}
           enterKeyHint="search"
           autoComplete="off"
           spellCheck={false}
@@ -304,7 +305,8 @@ export function NavSearch({
             <XIcon className="text-[14px]" />
           </button>
         )}
-        <span className="fold" data-folded={!expanded || undefined} inert={!expanded}>
+        {/* On a phone Browse is the panel's first row, and the field needs the room. */}
+        {!phone && <span className="fold" data-folded={!expanded || undefined} inert={!expanded}>
           <span>
             <span className="flex items-center gap-1 pl-1">
               <span aria-hidden className="h-4 w-px shrink-0 bg-line" />
@@ -321,9 +323,11 @@ export function NavSearch({
               </Link>
             </span>
           </span>
-        </span>
+        </span>}
       </form>
 
+      {/* Out of the dock: it would dim the dock's own field from inside it, and the dock's transform would place the panel by the dock instead of the window. */}
+      {createPortal(<>
       <div
         aria-hidden
         onPointerDown={() => input.current?.blur()}
@@ -447,6 +451,7 @@ export function NavSearch({
           )}
         </div>
       </Grow>
+      </>, document.body)}
     </div>
   );
 }

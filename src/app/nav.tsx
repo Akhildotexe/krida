@@ -31,6 +31,7 @@ import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
 import { detent, tick } from "../ui/haptics";
 import { useKeyboardHeight } from "../ui/keyboard";
+import { barBubble } from "../ui/bubbles";
 import { Grow } from "../ui/grow";
 import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
@@ -239,9 +240,6 @@ export function EdgeBack() {
   );
 }
 
-/** Whichever bar it is, it's the same bubble: thin, so the picture passes under it, with a lens on where you are. */
-const BAR = { name: "bar", preset: "bar", look: "bar", bend: true, variant: "bar", material: { radius: 9999 } } as const;
-
 /**
  * The nav on wide screens: a bubble dock at the bottom, the same on every page, like the tab bar on phones.
  * One pill holds the places (Home, Library, the party and you) as icons, with the lens on where you are; each
@@ -264,7 +262,7 @@ export function NavDock() {
       // w-max: centred with left 50%, it would otherwise get only half the window.
       className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
-      <Glass {...BAR} ref={ref as React.Ref<HTMLElement>} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
+      <Glass {...barBubble()} ref={ref as React.Ref<HTMLElement>} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -274,7 +272,7 @@ export function NavDock() {
         <PartyNavButton />
         <ProfileMenu />
       </Glass>
-      <Glass {...BAR} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
+      <Glass {...barBubble()} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
         <NavSearch anchor={search} bubble={searchBubble} />
       </Glass>
     </nav>
@@ -613,7 +611,7 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       {/* Sliding along the bar moves the lens, not the page: a tab bar still lets the page scroll up and down. */}
       <div className={cx("dock-fold", !rail && "min-w-0 flex-1")} data-folded={searching || undefined} inert={searching}>
         <Glass
-          {...BAR}
+          {...barBubble()}
           as="ul"
           ref={ref as React.Ref<HTMLElement>}
           className={cx(
@@ -676,7 +674,7 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       </div>
       {!rail && (
         <Glass
-          {...BAR}
+          {...barBubble()}
           ref={search}
           onBubble={(b: Bubble) => (searchBubble.current = b)}
           className={cx("bubble-bar relative flex h-16 shrink-0 items-center rounded-full p-1", searching && "min-w-0 flex-1")}

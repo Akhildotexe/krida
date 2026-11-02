@@ -26,9 +26,10 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
 | `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
 | `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |
-| `src/ui/` | The design system: `ui.tsx` (Button, IconButton…), artwork, rails, sheets, glass, scores, sounds |
+| `src/ui/` | The design system on bubli: `bubbles.tsx` (its fit to Krida), `ui.tsx` (Button, IconButton…), `grow.tsx` (menus), `lens.tsx`, artwork, rails, sheets, scores, sounds |
+| `vendor/` | The bubli release Krida installs. To update: `gh release download -R kausthubh-coder/bubli -p 'bubli-*.tgz' -D vendor`, remove the old one, `npm install ./vendor/bubli-<version>.tgz` |
 | `src/data/` | What every feature reads: session, backend URL, `/api` client (`api.ts`), the synced copy of a profile's tables (`sync.tsx`, `mine.ts`, `rows.ts`) |
-| `src/styles.css` | Tokens (oklch), liquid glass, card sizes |
+| `src/styles.css` | Tokens (oklch), `--bubli-*` tokens, frosted CSS, card sizes |
 | `tests/` | vitest with convex-test, `tests/*.test.ts` |
 | `scripts/` | Playwright e2e and screenshot scripts, `doctor.mjs`, `perf.mjs`, `usage.mjs`, `picks/` (the job behind Claude's picks) |
 
@@ -39,7 +40,7 @@ Deeper docs, read the one that matches your task:
 - `docs/recommendations.md`: how picks are scored and when they refresh.
 - `docs/simkl.md`: Simkl sync both ways, the outbox, ratings, redirect URLs.
 - `docs/database-reads.md`: Convex bandwidth rules. Read before adding a query.
-- `docs/performance.md`: speed notes, perf measurements, liquid glass cost.
+- `docs/performance.md`: speed notes, perf measurements, what bubbles cost.
 - `docs/e2e-scripts.md`: what each e2e script checks and which profile it needs.
 - `docs/desktop.md`: Krida for Windows: the player under the page, building and releasing it, testing it quietly.
 - `docs/ops.md`: production commands, secrets, deploys. Needs my explicit go.
