@@ -35,6 +35,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 
 Deeper docs, read the one that matches your task:
 
+- `docs/how-krida-works.html`: one evening through the code, with screenshots and state charts of a room (for a person new to it). Update it when the stream pipeline changes.
 - `docs/architecture.md`: stack, what runs where, the full file map, API limits.
 - `docs/product-feel.md`: who uses Krida and how it should feel. Read it before any UI work.
 - `docs/recommendations.md`: how picks are scored and when they refresh.

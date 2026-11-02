@@ -41,6 +41,11 @@ figure img { display: block; width: 100%; height: auto; border-radius: 8px; bord
 .shots figure { margin: 0; }
 svg { display: block; width: 100%; height: auto; }
 svg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.chart { width: min(100vw - 2rem, 90rem); margin-inline: calc(50% - min(50vw - 1rem, 45rem)); overflow-x: auto; }
+.chart img { min-width: 1100px; background: none; border: 0; }
+.chart.chart-tall { width: auto; margin-inline: 0; }
+.chart.chart-tall img { min-width: 620px; }
+.chart figcaption { margin-inline: auto; }
 .diagram { overflow-x: auto; }
 .diagram svg { min-width: 640px; }
 dl.terms { display: grid; grid-template-columns: max-content 1fr; gap: 0.6rem 1.25rem; margin: 1rem 0; }
@@ -79,6 +84,8 @@ details > div { padding: 0 0 1rem; }
   figure, table, pre, .mistake { break-inside: avoid; }
   h2, h3 { break-after: avoid; }
   .diagram svg { min-width: 0; }
+  .chart { width: auto; margin-inline: 0; }
+  .chart img { min-width: 0; }
 }
 </style>
 </head>
@@ -152,7 +159,7 @@ details > div { padding: 0 0 1rem; }
 </figure>
 
 <p>This guide follows one evening: sign in, browse, press Play, then watch with a friend. Each step names the files that do the work.</p>
-<p>Screenshots come from the QA app run from this repo on <time datetime="2026-10-27">27 Oct 2026</time>, with real catalog data and a stand-in test video.</p>
+<p>Screenshots come from the QA app run from this repo on <time datetime="2026-11-02">2 Nov 2026</time>, with real catalog data and a stand-in test video.</p>
 
 <h2>Five words the rest depends on</h2>
 <dl class="terms">
@@ -185,7 +192,7 @@ details > div { padding: 0 0 1rem; }
 <h2><span class="step">2</span>Home comes from two places</h2>
 <p>Rows that are the same for everyone come from Vercel. Rows that depend on you are worked out from your own data.</p>
 <figure>
-<a href="how-krida-works/home.jpg"><img src="how-krida-works/home.jpg" width="1200" height="750" alt="Krida Home with a Continue watching banner for Yellowstone and the glass dock at the bottom"></a>
+<a href="how-krida-works/home.jpg"><img src="how-krida-works/home.jpg" width="1200" height="750" alt="Krida Home with a Continue watching banner for Yellowstone and the dock at the bottom"></a>
 <figcaption>Home for a QA profile. The banner is Continue watching, built from its own plays. It has no picks yet, so Home offers "Make Krida yours".</figcaption>
 </figure>
 <div class="wide"><table>
@@ -194,7 +201,8 @@ details > div { padding: 0 0 1rem; }
 <tbody>
 <tr><td>Trending, catalogs, genres</td><td><code>/api/rows</code> on Vercel (<code>server/catalogs.ts</code>)</td><td>At most every 6&nbsp;h per row</td></tr>
 <tr><td>Continue watching, Plan to watch, Simkl rows</td><td>The browser, from your synced tables (<code>src/data/rows.ts</code>)</td><td>As soon as a row changes</td></tr>
-<tr><td>Top picks, Because you watched, For you and a friend</td><td>Browser builds your taste, <code>POST /api/recs</code> scores it, <code>recs.save</code> keeps it</td><td>A minute after your taste changes, or when picks are 6&nbsp;h old</td></tr>
+<tr><td>Because you watched, genre rows, and picks on QA profiles</td><td>Browser builds your taste, <code>POST /api/recs</code> scores it, <code>recs.save</code> keeps it</td><td>A minute after your taste changes, or when picks are 6&nbsp;h old</td></tr>
+<tr><td>Top picks and For you and a friend, on the two real profiles</td><td>Claude writes the lists in a job on the Mac mini (<code>scripts/picks/</code>); <code>recs.save</code> lays them over the algorithm's rows</td><td>Mondays and Thursdays</td></tr>
 <tr><td>What a friend has been watching</td><td>Convex, <code>convex/catalogs.ts</code></td><td>Live; hidden by Private mode</td></tr>
 </tbody></table></div>
 <p class="note">How picks are scored is in <code>docs/recommendations.md</code>.</p>
@@ -251,7 +259,7 @@ details > div { padding: 0 0 1rem; }
 <h2><span class="step">5</span>Play builds the stream</h2>
 <p>Play calls <code>rooms.create</code>, which makes a room and schedules <code>engine.prepare</code>. The player opens at <code>/watch/&lt;room&gt;</code> and shows each step as the backend reaches it.</p>
 <div class="loading" role="list">
-  <div role="listitem"><b>Finding sources…</b><span>Convex asks AIOStreams for this title's files (cached 20&nbsp;min) and ranks them for your languages and screen.</span></div>
+  <div role="listitem"><b>Finding sources…</b><span>Convex asks AIOStreams for this title's files (cached 20&nbsp;min) and ranks them for your languages and screen. If AIOStreams gives no list, it asks once more after 2&nbsp;s, then uses the last list it has.</span></div>
   <div role="listitem"><b>Adding to TorBox…</b><span>It follows the best source's redirects until it knows TorBox's torrent and file id. A copy gets 15&nbsp;s before the next one is tried, up to 4.</span></div>
   <div role="listitem"><b>Starting stream…</b><span>TorBox <code>createstream</code> returns a playlist token. Convex saves a <code>streams</code> row and marks the room ready.</span></div>
 </div>
@@ -266,7 +274,8 @@ details > div { padding: 0 0 1rem; }
 <figcaption>Change source: the same ranking the backend used, with Krida's pick first.</figcaption>
 </figure>
 </div>
-<p>A stream is reused: the same title for the same languages and screen starts at once for 3&nbsp;h, and after that one TorBox call restarts it. Streams nobody started for 30 days are swept by a daily cron.</p>
+<p>A stream is reused: the same title for the same languages and screen starts at once for 3&nbsp;h, and after that one TorBox call restarts it. A daily cron sweeps streams nobody started for 30 days.</p>
+<p>If you pick a source, later episodes of that show try the same kind of copy first (<code>room.binge</code>). If every copy fails, the error says what happened to each and can offer "Play in 720p".</p>
 
 <h2><span class="step">6</span>The video skips Krida's servers</h2>
 <p>The browser's hls.js asks Convex for the playlist. Convex fetches it from TorBox with the account key, rewrites it, and hands back a version with no key in it.</p>
@@ -305,6 +314,36 @@ details > div { padding: 0 0 1rem; }
 </figure>
 <p>If TorBox's playlist session has expired, the HTTP action calls <code>createstream</code> again for the same file, saves the new token and retries once (<code>convex/http.ts</code>).</p>
 
+<h2>One chart covers every room</h2>
+<p>Every Play, retry, source pick and next episode starts one job, so a room can only be in these 9 states. TLC, a model checker, walked all 180 states of a model of this code and checked three rules in each.</p>
+<figure class="chart">
+<a href="how-krida-works/chart-room.svg"><img src="how-krida-works/chart-room.svg" width="1897" height="907" alt="State chart of a room: Picking, then Finding sources, Adding to TorBox and Starting stream, then Watching. Any preparing step can fail to This stream couldn't start, or the job can die and leave Spinning, nothing behind it. Watching can stop loading, and everyone leaving closes the room."></a>
+<figcaption>The red state breaks a rule, and the blue outlines are the shortest way there. On a phone, scroll it sideways or open it full size.</figcaption>
+</figure>
+<div class="wide"><table>
+<thead><tr><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">How we know</th></tr></thead>
+<tbody>
+<tr><td>What the room shows comes from its newest job</td><td>Holds</td><td>TLC. With the <code>jobId</code> check taken out of the model, it breaks in 3 steps. On the real functions, an old job's <code>setReady</code> and <code>setError</code> change nothing.</td></tr>
+<tr><td>The picture is the title the room is on</td><td>Holds</td><td>TLC, and it breaks the same way with the check taken out.</td></tr>
+<tr><td>A spinner has a job behind it</td><td><b>Breaks</b></td><td>Press Play, then the job dies. On the real functions, the room still said "Finding sources…" after 40 minutes of heartbeats and sweeps.</td></tr>
+</tbody></table></div>
+<p>A job can die with no write, because <code>prepare</code> only reports errors it catches. Nothing restarts it and an open tab keeps the room alive, but "Pick a source myself" stays on screen.</p>
+<p class="note">We haven't seen this in production, and a dead job sends no event for PostHog to count. The likeliest cause is a last copy that hangs, because it has no time limit and Convex ends an action at 10 minutes (from Convex's docs, not tested).</p>
+
+<h3>A warm-up and Play share one build</h3>
+<p>Resting on Play starts a build, and pressing Play waits for it instead of adding the file to TorBox twice. A row in <code>streamBuilds</code> says who is building, and it counts for 3 minutes.</p>
+<figure class="chart chart-tall">
+<a href="how-krida-works/chart-build.svg"><img src="how-krida-works/chart-build.svg" width="950" height="1206" alt="State chart of a warm-up and a press of Play. Play finds a prepared stream, waits on a running build, or builds. After 3 minutes Play takes over the claim, which leads to Two builds of one title."></a>
+<figcaption>Two builds only happen past the 3 minutes, when the first is still running.</figcaption>
+</figure>
+<div class="wide"><table>
+<thead><tr><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">How we know</th></tr></thead>
+<tbody>
+<tr><td>TorBox gets one build of Krida's pick at a time</td><td><b>Breaks</b></td><td>Rest on Play, the warm-up starts, 3 minutes pass, press Play, Play takes over. <code>claimBuild</code> and <code>releaseBuild</code> did exactly this when replayed.</td></tr>
+<tr><td>Play never waits forever</td><td>Holds</td><td>TLC, including a warm-up that dies: its claim runs out at 3 minutes.</td></tr>
+</tbody></table></div>
+<p>This one costs a second add to TorBox. Production ran 53 Play jobs from 30 Oct to 2 Nov, the slowest took 11&nbsp;s, and none passed 3 minutes; warm-ups themselves are not timed.</p>
+
 <h2><span class="step">7</span>A party shares one clock</h2>
 <p>A room stores one anchor: "at server time T, playback was at P seconds, playing or paused". Every player works out where it should be from that, so nobody streams their position to anyone.</p>
 <div class="shots">
@@ -329,6 +368,8 @@ details > div { padding: 0 0 1rem; }
 <tr><td>Someone who just rejoined</td><td class="num">624.0&nbsp;s</td><td class="num">−6.0&nbsp;s</td><td>Jumps to 630&nbsp;s: over 2.5&nbsp;s is too far to nudge</td></tr>
 </tbody></table></div>
 
+<p class="note">Invites, countdowns, holding for buffering and leaving have their own guide: <a href="party/party-guide.html">docs/party/party-guide.html</a>.</p>
+
 <h2>The usual wrong idea</h2>
 <div class="mistake">
 <p><b>"Watching alone skips the room machinery."</b> It doesn't.</p>
@@ -348,6 +389,7 @@ details > div { padding: 0 0 1rem; }
 <tr><td>Timeline previews</td><td>Cloudflare Worker (<code>workers/frames/</code>)</td><td>Reads keyframes out of TorBox, so Vercel's 10&nbsp;GB a month isn't spent on them</td></tr>
 </tbody></table></div>
 <p>All of them load the same site, so a deploy reaches every app without a new build, and parties mix them freely on one clock.</p>
+<p>Production reports to PostHog from the browser, <code>/api</code> and Convex: errors, replays and timings such as <code>play_build</code>. Details: <code>docs/ops.md</code>.</p>
 
 <h2>Where new code goes</h2>
 <div class="wide"><table>
@@ -367,6 +409,9 @@ details > div { padding: 0 0 1rem; }
 <details><summary>You rest on Play for half a second, then click. Why does it start faster, and why doesn't TorBox get the file twice?</summary><div>
 <p>After 300&nbsp;ms, <code>rooms.warm</code> starts building the stream. When the click's <code>prepare</code> runs, <code>engine.claimBuild</code> sees a build under way for the same title and viewer and waits for it, showing its step, instead of starting a second build.</p>
 </div></details>
+<details><summary>The job dies during "Adding to TorBox". What does the room do, and how do you get out?</summary><div>
+<p>The room keeps saying "Adding to TorBox" with nothing working on it, and your heartbeats keep it open. "Pick a source myself" starts a new job, and so does going back.</p>
+</div></details>
 <details><summary>In a party your video is 1.8&nbsp;s behind. What happens?</summary><div>
 <p>1.8&nbsp;s is over 0.35&nbsp;s and under 2.5&nbsp;s, so the player plays at 1.05× until it is within 0.35&nbsp;s, then goes back to 1×. No jump.</p>
 </div></details>
@@ -380,7 +425,7 @@ details > div { padding: 0 0 1rem; }
   <li><code>usePlay</code> (<code>src/features/play/play.ts</code>) calls <code>rooms.create</code> with the title, a start time and your screen type.</li>
   <li><code>rooms.create</code> checks the token, makes a <code>solo</code> room, adds you as a member and calls <code>startJob</code>, which bumps <code>jobId</code> and schedules <code>engine.prepare</code>.</li>
   <li><code>prepare</code> loads the room, reads your audio and subtitle languages, and calls <code>sharedStream</code>: reuse a stream under 3&nbsp;h old, wait on a build in progress, restart one from the last 30 days, or build a new one.</li>
-  <li><code>buildStream</code>: <code>loadSources</code> (AIOStreams, cached as a file in Convex storage for 20&nbsp;min), <code>rankSources</code>, then for up to 4 candidates <code>resolveToTorbox</code> and <code>createStream</code>. IntroDB's intro, recap and credit times are fetched alongside.</li>
+  <li><code>buildStream</code>: <code>loadSources</code> (AIOStreams, cached as a file in Convex storage for 20&nbsp;min), <code>rankSources</code>, then for up to 4 candidates (other copies of the same file, then files of the same quality, skipping links known to be gone) <code>resolveToTorbox</code> and <code>createStream</code>. IntroDB's intro, recap and credit times are fetched alongside.</li>
   <li><code>setReady</code> puts the stream on the room. The player subscribes to <code>rooms.get</code>, sees it, and points hls.js at <code>&lt;convex-site&gt;/hls/playlist.m3u8?s=…&amp;a=…&amp;t=…</code>.</li>
   <li>If someone presses Play on something else meanwhile, <code>jobId</code> moves on, and the old <code>prepare</code> stops at its next step (<code>Superseded</code>).</li>
 </ol>
@@ -400,15 +445,24 @@ details > div { padding: 0 0 1rem; }
 </div></details>
 <details><summary>How this guide was checked, and what wasn't</summary><div>
 <ul>
-  <li>Every number and function name was read from the code at commit <code>0f76956</code> (main, 27 Oct 2026).</li>
+  <li>Every number and function name was read from the code at commit <code>89e2fb2</code> (main, 2 Nov 2026).</li>
   <li>Screenshots: the regress walk (<code>scripts/regress/walk.ts</code>) driven against <code>npm run qa -- up</code>, a throwaway local backend with seeded QA profiles. Catalog data and artwork came from the live site's public <code>/api</code>.</li>
   <li>The player and party screenshots play a one-minute stand-in video from <code>scripts/regress/providers.ts</code>, not a real TorBox stream. Real playback, Simkl sync, and the Windows, Mac and Android apps were not run for this guide.</li>
-  <li>The sync table's drift cases are worked from the thresholds in <code>playbackSync.ts</code> (0.35&nbsp;s, 2.5&nbsp;s, 0.95× and 1.05×), not measured in a live party.</li>
+  <li>The party table is worked from the thresholds in <code>playbackSync.ts</code> (0.35&nbsp;s, 2.5&nbsp;s, 0.95× and 1.05×), not measured in a live party.</li>
+  <li>The two bug paths and the old-job check were replayed with convex-test on the real functions. The job's death was stood in for by a <code>prepare</code> that never runs; a real crash or 10-minute limit was not triggered.</li>
+  <li>The job count is a read of PostHog's <code>play_build</code> events on 2 Nov. They started on 30 Oct and don't cover warm-ups.</li>
 </ul>
+</div></details>
+<details><summary>What the charts leave out, and how to redraw them</summary><div>
+<p>Leaving out time, invites and switch requests, the notes shown while copies are tried, restarting a stream after 3&nbsp;h, and more than one older job running at once. The room chart draws "something else goes on", going back and leaving only from the states where you would decide them; they are open from every preparing step too.</p>
+<p>The models and rules are in <a href="how-krida-works/statechart/">how-krida-works/statechart/</a>. From that folder, with a new folder for <code>--out</code>:</p>
+<pre><code>~/.claude/skills/statechart/scripts/statechart KridaRoom.tla --config KridaRoom.cfg --view room.view.mjs --out /tmp/room
+~/.claude/skills/statechart/scripts/statechart KridaBuild.tla --config KridaBuild.cfg --view build.view.mjs --out /tmp/build</code></pre>
 </div></details>
 <details><summary>Deeper docs in this repo</summary><div>
 <ul>
   <li><code>docs/architecture.md</code>: the full file map and API limits.</li>
+  <li><a href="party/party-guide.html">docs/party/party-guide.html</a>: how a party works, step by step.</li>
   <li><code>docs/product-feel.md</code>: who Krida is for and how it should feel.</li>
   <li><code>docs/database-reads.md</code>: Convex bandwidth rules, before adding a query.</li>
   <li><code>docs/recommendations.md</code>, <code>docs/simkl.md</code>, <code>docs/desktop.md</code>, <code>docs/ops.md</code>.</li>
