@@ -13,8 +13,9 @@ import { useRecsRefresh } from "./features/home";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { useScrollMemory } from "./app/scroll";
 import { setSoundsEnabled, unlockAudioOnFirstGesture } from "./ui/sound";
-import { startRefraction } from "./ui/refraction";
 import { applySurfaces } from "./ui/surfaces";
+import { BubliScene } from "bubli";
+import { KridaBubbles } from "./ui/bubbles";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
@@ -44,7 +45,6 @@ startLogs(convex);
 startTelemetry();
 unlockAudioOnFirstGesture();
 applySurfaces();
-startRefraction();
 startKeyboardRepair();
 startInstallPrompt();
 startAndroid();
@@ -147,10 +147,10 @@ function Shell() {
       {/* The docked Party panel sets --dock-width, so the page makes room beside it. The bottom keeps
           clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left instead. The top
           starts below the status bar; artwork at the top of a page pulls back up under it (-mt-(--inset-top)).
-          The page is the scene the nav's glass bends in Safari and Firefox (ui/refraction.ts). */}
-      <div className="pt-(--inset-top) pr-(--dock-width) pb-[calc(76px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
+          The page is the scene the nav's bubbles bend in Firefox. */}
+      <BubliScene className="pt-(--inset-top) pr-(--dock-width) pb-[calc(84px+var(--dock-bottom))] pl-(--rail-pad,0px) md:pb-24 short:pb-8">
         <Pages />
-      </div>
+      </BubliScene>
       <PartyDock />
       <BottomEdge />
       {wide && !short ? <NavDock /> : <BottomNav rail={short} />}
@@ -165,6 +165,7 @@ createRoot(document.getElementById("root")!).render(
       <ConvexQueryCacheProvider expiration={3 * 60_000}>
         <SessionProvider>
           <MotionConfig reducedMotion="user">
+            <KridaBubbles>
             <BrowserRouter>
               <Routes>
                 <Route path="/join" element={<JoinTemporary />} />
@@ -194,11 +195,9 @@ createRoot(document.getElementById("root")!).render(
               theme="dark"
               position="bottom-right"
               offset={{ bottom: "var(--toast-bottom, 96px)", right: "calc(24px + var(--dock-width, 0px))" }}
-              mobileOffset={{ bottom: "calc(76px + var(--dock-bottom))" }}
-              toastOptions={{
-                className: "glass-thick! text-fg! border-0! rounded-[20px]! font-sans!",
-              }}
+              mobileOffset={{ bottom: "calc(84px + var(--dock-bottom))" }}
             />
+            </KridaBubbles>
           </MotionConfig>
         </SessionProvider>
       </ConvexQueryCacheProvider>

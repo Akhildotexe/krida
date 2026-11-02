@@ -1,7 +1,7 @@
 // The title page's episode list: seasons, marking episodes watched, and each episode's row.
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import {
   CheckCircleIcon,

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Pane } from "../../ui/bubbles";
 import { motion } from "motion/react";
 import {
   PopcornIcon,
@@ -8,7 +9,6 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { getMeta, nextEpisode, useAsync } from "../../data/cinemeta";
 import { mediaFor, type Media } from "../play";
 import { offsetIn } from "../../ui/anchor";
-import { useBubbleLive } from "../../ui/surfaces";
 import { Avatar, cx, IconButton } from "../../ui/ui";
 import type { Member, RoomData } from "./shared";
 import { presenceLine, type Presence } from "./presence";
@@ -63,7 +63,7 @@ export function PartyButton({
       onClick={onClick}
       aria-pressed={active}
       aria-label={label}
-      className={cx("press relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5 glass", active ? "bg-white/20!" : "hover:bg-white/14!", className)}
+      className={cx("press glass relative flex h-10 items-center gap-2 rounded-full pr-4 pl-1.5", active ? "bg-white/20!" : "hover:bg-white/14!", className)}
     >
       <span className="flex -space-x-2">
         {online.slice(0, 3).map((m) => (
@@ -169,22 +169,19 @@ export function SidePanel({ label, anchor, onClose, children }: { label: string;
     };
   }, []);
   const place = useAnchoredPlace(anchor, ref);
-  const bubble = useBubbleLive();
   return (
     <motion.aside
       ref={ref}
       aria-label={label}
-      // In bubble glass it grows out of its button (ui/glass/grow.ts).
-      initial={bubble ? false : { opacity: 0, scale: 0.94 }}
-      animate={bubble ? undefined : { opacity: 1, scale: 1, transition: { duration: 0.22, ease: [0.23, 1, 0.32, 1] } }}
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1, transition: { type: "spring", stiffness: 380, damping: 30 } }}
       exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: "easeIn" } }}
-      data-grow
       // Unplaced for the one frame before it's measured.
       style={place?.style ?? { visibility: "hidden" }}
       data-short={place?.short || undefined}
-      className="group/panel absolute z-20 flex flex-col overflow-hidden rounded-sheet glass-thick"
+      className="group/panel absolute z-20 flex flex-col"
     >
-      {children}
+      <Pane family="menu">{children}</Pane>
     </motion.aside>
   );
 }
@@ -261,7 +258,7 @@ export function PartyHeader({
         <h2 className="min-w-0 flex-1 text-title font-semibold">Party</h2>
         <CopyLinkButton roomId={room._id} />
         <PartyMenu room={room} inPlayer={inPlayer} />
-        <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "film-always")} onClick={onClose}>
+        <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "bg-white/8")} onClick={onClose}>
           <XIcon />
         </IconButton>
       </div>

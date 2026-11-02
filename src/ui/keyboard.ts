@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 
 /*
  * iOS (where every browser is WebKit, Chrome too) can miss the on-screen keyboard closing: the page keeps the height it
@@ -51,4 +51,29 @@ export function startKeyboardRepair() {
     pending = setTimeout(repair, 600);
     viewport.addEventListener("resize", soon);
   });
+}
+
+/**
+ * How much of the bottom of the window the on-screen keyboard covers. A fixed bar stays behind the keyboard unless it's told:
+ * phones resize only the visual viewport.
+ */
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      const covered = Math.round(window.innerHeight - viewport.height - viewport.offsetTop);
+      // Less than this is a browser's toolbar coming and going, not a keyboard.
+      setHeight(covered > 120 ? covered : 0);
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+  return height;
 }

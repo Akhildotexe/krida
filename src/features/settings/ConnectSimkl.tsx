@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAction } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { errorMessage } from "../play";

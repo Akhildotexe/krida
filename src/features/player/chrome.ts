@@ -1,10 +1,10 @@
-// The player's glass: the two capsules of controls, and how each piece of glass fades.
+// The player's bubbles: the capsules of controls, and how each piece fades.
 import { motion } from "motion/react";
 import { Button, cx } from "../../ui/ui";
 
 // The controls: two small capsules of glass, not a bar across the picture. Every button is 44px, touching, so
 // there's no dead gap between targets. Narrow players use one capsule instead of two (`compact:`, PlayerControls).
-export const CAPSULE = "glass refract flex shrink-0 items-center rounded-full p-1";
+export const CAPSULE = "bubble-bar relative flex shrink-0 items-center rounded-full p-1";
 export const CAP = "size-11 hover:bg-white/14";
 /** A menu's button while its menu is open: lit, like the selected tab. */
 export const capOpen = (open: boolean) => cx("size-11", open ? "lens" : "hover:bg-white/14");

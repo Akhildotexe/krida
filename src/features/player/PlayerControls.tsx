@@ -1,5 +1,6 @@
 // The controls along the bottom: the title, the timeline, and two capsules of glass with their menus.
 import type { ReactNode } from "react";
+import { Glass } from "bubli";
 import {
   ClockClockwiseIcon,
   ClockCounterClockwiseIcon,
@@ -208,7 +209,7 @@ export function PlayerControls(props: {
         Panels and menus open over the picture, so nothing here moves for them.
       */}
       <div className="flex items-center gap-2">
-        <div className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
+        <Glass name="capsule" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
           <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
@@ -227,12 +228,13 @@ export function PlayerControls(props: {
             className="flex"
             buttonClassName={CAP}
           />
-        </div>
+        </Glass>
         {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. Alone, the capsule
             sits in the middle, under play and the skips. Party and Episodes open from it too (data-panel-anchor). */}
         <div className="relative ml-auto max-w-full min-w-0 compact:mr-auto">
           {/* A window too narrow even for this (under about 470px) scrolls it sideways rather than cut it off. */}
-          <div data-panel-edge className={cx(CAPSULE, "pointer-events-auto max-w-full overflow-x-auto [scrollbar-width:none]", fade(visible))}>
+          <Glass name="capsule" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} data-panel-edge className={cx(CAPSULE, "pointer-events-auto max-w-full", fade(visible))}>
+            <div className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]">
             {room.kind === "party" && (
               <IconButton
                 label="React (R)"
@@ -312,24 +314,18 @@ export function PlayerControls(props: {
                 {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
               </IconButton>
             )}
-          </div>
-          {menu === "react" && (
-            <Popover title="React" onClose={closeMenu}>
-              <ReactionPicker onReact={onReact} />
-            </Popover>
-          )}
-          {menu === "picture" && (
-            <Popover title="Picture" onClose={closeMenu}>
-              {pictureRows}
-            </Popover>
-          )}
-          {menu === "auto" && (
-            <Popover title="Automatic" onClose={closeMenu}>
-              {autoRows}
-            </Popover>
-          )}
-          {menu === "subs" && (
-            <Popover title="Subtitles" onClose={closeMenu}>
+            </div>
+          </Glass>
+          <Popover open={menu === "react"} title="React" onClose={closeMenu}>
+            <ReactionPicker onReact={onReact} />
+          </Popover>
+          <Popover open={menu === "picture"} title="Picture" onClose={closeMenu}>
+            {pictureRows}
+          </Popover>
+          <Popover open={menu === "auto"} title="Automatic" onClose={closeMenu}>
+            {autoRows}
+          </Popover>
+          <Popover open={menu === "subs"} title="Subtitles" onClose={closeMenu}>
               <SubtitleMenu
                 fileTracks={subtitles.fileSubs}
                 filePlayable={subtitles.filePlayable}
@@ -340,13 +336,10 @@ export function PlayerControls(props: {
                 onOffset={subtitles.setSubOffset}
                 onPick={(id) => subtitles.setSubPick(id)}
               />
-            </Popover>
-          )}
-          {menu === "audio" && (
-            <Popover title="Audio language" onClose={closeMenu}>
-              {audioRows}
-            </Popover>
-          )}
+          </Popover>
+          <Popover open={menu === "audio"} title="Audio language" onClose={closeMenu}>
+            {audioRows}
+          </Popover>
         </div>
       </div>
     </div>

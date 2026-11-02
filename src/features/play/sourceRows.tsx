@@ -11,7 +11,6 @@ import {
 } from "@phosphor-icons/react";
 import { currentScreen } from "../../ui/screen";
 import { formatSize, plural } from "../../ui/format";
-import { useBubbleLive } from "../../ui/surfaces";
 import { Button, cx, Spinner } from "../../ui/ui";
 import { ANY, COLS, ORDER_TEXT, SPEED, SPEED_IN_APP, SUBS_SHOWN, type Sort, type SortKey, audioLabel, hdrName, hdrTag, mbps, mismatchLabel, nextSort, realLanguages, resLabel, subsLabel, widestChannels } from "./sourceLabels";
 import type { SourceOption } from "./sources";
@@ -54,20 +53,10 @@ export function Loading() {
   );
 }
 
-/** What's on now: a small lit drop, since the accent alone is the same white as the text. */
-function PlayingTag() {
-  return <span className="lens inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-caption font-medium text-fg">Playing</span>;
-}
-
-/** The title's backdrop shows on the right and fades out under the words and the facts. */
-const PICK_SCRIM =
-  "linear-gradient(90deg, var(--color-surface) 28%, oklch(0.18 0.007 60 / 0.72) 58%, oklch(0.18 0.007 60 / 0.3))," +
-  "linear-gradient(0deg, var(--color-surface) 22%, oklch(0.18 0.007 60 / 0) 62%)";
-
 /** What's on now, on the pane: a small bubble with the bars of something playing. */
 function PlayingNow() {
   return (
-    <span className="pick-fact film-always relative inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium text-fg">
+    <span className="glass relative inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium text-fg">
       <span aria-hidden className="playing-bars flex h-3.5 items-end gap-0.5">
         <i />
         <i />
@@ -78,67 +67,19 @@ function PlayingNow() {
   );
 }
 
-/**
- * The art, drawn cover-fit onto a canvas with the scrim that keeps the words readable, so the bubbles floating on it can
- * bend exactly what's under them: the canvas is their backdrop (ui/glass/film.ts). A host that doesn't let its pixels be
- * read draws the art plainly, and the bubbles over it are only clear film.
- */
-function PickArt({ src, onFail }: { src: string; onFail: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [plain, setPlain] = useState(false);
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const image = new Image();
-    let cancelled = false;
-    const draw = () => {
-      const w = Math.round(c.offsetWidth * Math.min(2, devicePixelRatio));
-      const h = Math.round(c.offsetHeight * Math.min(2, devicePixelRatio));
-      if (!w || !h || !image.naturalWidth) return;
-      c.width = w;
-      c.height = h;
-      const g = c.getContext("2d")!;
-      const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
-      const dw = image.naturalWidth * scale;
-      const dh = image.naturalHeight * scale;
-      g.drawImage(image, (w - dw) * 0.6, (h - dh) * 0.3, dw, dh);
-      const scrim = g.createLinearGradient(0, 0, 0, h);
-      for (const [at, alpha] of [[0, 0.3], [0.35, 0.12], [0.7, 0.62], [1, 0.86]] as const) scrim.addColorStop(at, `oklch(0.1 0.004 60 / ${alpha})`);
-      g.fillStyle = scrim;
-      g.fillRect(0, 0, w, h);
-      // A changed attribute is what tells the film's backdrop to capture it again.
-      c.dataset.drawn = String(Date.now());
-    };
-    image.crossOrigin = "anonymous";
-    image.onload = () => !cancelled && draw();
-    image.onerror = () => !cancelled && setPlain(true);
-    image.src = src;
-    const observer = new ResizeObserver(draw);
-    observer.observe(c);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [src]);
-  if (plain) {
-    return (
-      <>
-        <img src={src} alt="" decoding="async" onError={onFail} className="absolute inset-0 -z-10 size-full object-cover object-[60%_30%]" />
-        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/45 to-black/25" />
-      </>
-    );
-  }
-  return <canvas ref={canvas} aria-hidden data-film-scene className="absolute inset-0 -z-10 size-full" />;
-}
-
-/** Krida's pick in bubble glass: one big bubble of the title's art, with what you need to know floating on it. */
+/** Krida's pick: the title's art, with what you need to know floating on it. */
 function BubblePick({ option: o, art, reason, current, onPick, picture, facts }: PickProps & { picture: string; facts: [string, string][] }) {
   const [artFailed, setArtFailed] = useState(false);
   return (
-    <section aria-label="Krida’s pick" data-film-within className="pick-bubble relative isolate flex min-h-60 shrink-0 flex-col justify-between overflow-hidden rounded-[28px] bg-surface p-4">
-      {art && !artFailed && <PickArt src={art} onFail={() => setArtFailed(true)} />}
+    <section aria-label="Krida’s pick" className="relative isolate flex min-h-60 shrink-0 flex-col justify-between overflow-hidden rounded-[24px] bg-surface p-4 img-outline">
+      {art && !artFailed && (
+        <>
+          <img src={art} alt="" decoding="async" onError={() => setArtFailed(true)} className="absolute inset-0 -z-10 size-full object-cover object-[60%_30%]" />
+          <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-black/85 via-black/45 to-black/20" />
+        </>
+      )}
       <div className="flex items-start justify-between gap-3">
-        <p className="pick-fact film-always relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-body font-medium text-fg">
+        <p className="glass relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-body font-medium text-fg">
           <SparkleIcon weight="fill" aria-hidden />
           Krida’s pick
         </p>
@@ -158,7 +99,7 @@ function BubblePick({ option: o, art, reason, current, onPick, picture, facts }:
         <p className="mt-0.5 text-body text-pretty text-fg-muted drop-shadow-[0_1px_8px_oklch(0_0_0/0.6)]">{reason}</p>
         <dl className="mt-3 flex flex-wrap gap-2">
           {facts.map(([label, value]) => (
-            <div key={label} className="pick-fact film-always relative min-w-0 max-w-full rounded-2xl px-3 py-1.5">
+            <div key={label} className="glass relative min-w-0 max-w-full rounded-2xl px-3 py-1.5">
               <dt className="text-caption text-fg-muted">{label}</dt>
               <dd className="max-w-44 truncate text-body font-medium tabular-nums" title={value}>
                 {value}
@@ -186,8 +127,6 @@ export function PickCard({
   current,
   onPick,
 }: PickProps) {
-  const bubble = useBubbleLive();
-  const [artFailed, setArtFailed] = useState(false);
   const picture = [o.resolution && resLabel(o.resolution), hdrName(o)].filter(Boolean).join(" ");
   const facts = [
     // Channels only with one language: "English, Italian 5.1" reads as if only Italian had it.
@@ -196,67 +135,7 @@ export function PickCard({
     ["Playback", SPEED[o.speed].word],
     ["Size", formatSize(o.size) ?? "Unknown"],
   ].filter((fact): fact is [string, string] => !!fact[1]);
-  if (bubble) return <BubblePick option={o} art={art} reason={reason} current={current} onPick={onPick} picture={picture} facts={facts} />;
-  return (
-    <section aria-label="Krida’s pick" className="pick-card relative isolate shrink-0 overflow-hidden rounded-menu bg-surface">
-      {art && !artFailed && (
-        <img
-          src={art}
-          alt=""
-          decoding="async"
-          onError={() => setArtFailed(true)}
-          className="absolute inset-0 -z-10 size-full object-cover object-[70%_30%]"
-        />
-      )}
-      <div aria-hidden className="absolute inset-0 -z-10" style={{ background: PICK_SCRIM }} />
-      <div className="p-4">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 text-caption font-medium text-fg">
-              <SparkleIcon weight="fill" aria-hidden />
-              Krida’s pick
-            </p>
-            <p className="mt-1.5 truncate text-title font-semibold">
-              {picture || o.quality || <span className="font-normal text-fg-muted">Format not listed</span>}
-              {picture && o.quality && <span className="font-normal text-fg-muted"> · {o.quality}</span>}
-            </p>
-            <p className="mt-0.5 text-body text-pretty text-fg-muted">{reason}</p>
-          </div>
-          {current ? (
-            <span className="mt-1">
-              <PlayingTag />
-            </span>
-          ) : (
-            <Button
-              variant="primary"
-              icon={<PlayIcon weight="fill" />}
-              onClick={onPick}
-              className="shadow-[0_0_28px_-6px_oklch(1_0_0/0.45)]"
-            >
-              Play
-            </Button>
-          )}
-        </div>
-        {/* The gaps between the cells are the dividers. Each cell is as wide as its value, so a long language list
-            takes the room short sizes leave; on phones they sit two by two. */}
-        <dl className="pick-facts mt-3.5 flex gap-px overflow-hidden rounded-control bg-white/8 narrow:grid narrow:grid-cols-2">
-          {facts.map(([label, value]) => (
-            <div key={label} className="min-w-0 flex-auto bg-page/85 px-3 py-2">
-              <dt className="text-caption text-fg-faint">{label}</dt>
-              <dd className="truncate text-body font-medium tabular-nums" title={value}>
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      {/* The rim sits over the artwork, which would cover an inset shadow on the card itself. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_1px_0_oklch(1_0_0/0.14),inset_0_0_0_1px_oklch(1_0_0/0.07)]"
-      />
-    </section>
-  );
+  return <BubblePick option={o} art={art} reason={reason} current={current} onPick={onPick} picture={picture} facts={facts} />;
 }
 
 const BARS = [5, 9, 13];
@@ -352,7 +231,7 @@ export function SourceRow({
   return (
     // Open, the row and its details are one card, so it's clear which file they describe.
     <li className={cx("rounded-card", open && "bg-white/4")}>
-      <div className={cx("film-none flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
+      <div className={cx("flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
         <button
           onClick={onPick}
           disabled={o.unavailable}

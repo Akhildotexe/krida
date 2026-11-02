@@ -448,20 +448,19 @@ export function Player({
           everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
       <AnimatePresence>
         {paused && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
-          <motion.button
+          <motion.div
             key="paused"
-            // A big target for a pointer; keyboards and screen readers have Play in the controls.
-            aria-hidden
-            tabIndex={-1}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1, transition: { type: "spring", duration: 0.15, bounce: 0 } }}
-            exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.1, ease: "easeIn" } }}
-            onClick={togglePlay}
-            className="glass absolute top-1/2 left-1/2 grid size-24 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[40px] text-fg compact:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.15 } }}
+            exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 compact:hidden"
           >
-            {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
-            <PlayIcon weight="fill" className="-translate-x-0.5" />
-          </motion.button>
+            {/* A big target for a pointer; keyboards and screen readers have Play in the controls. */}
+            <IconButton tone="glass" label="Play" aria-hidden tabIndex={-1} onClick={togglePlay} className="size-24 text-[40px]">
+              {/* Phosphor's triangle sits right of its box's centre already; this brings its weight to the middle. */}
+              <PlayIcon weight="fill" className="translate-x-0.5" />
+            </IconButton>
+          </motion.div>
         )}
       </AnimatePresence>
 

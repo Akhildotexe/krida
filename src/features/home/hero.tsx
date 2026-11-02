@@ -12,6 +12,7 @@ import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
 import { useArtTint } from "../../ui/artTint";
+import { useMedia } from "../../ui/media";
 import type { ProgressRow, RowItem } from "./Home";
 import { type Slide, resumeTarget, usePlayTitle, useResume, useTitleTarget } from "./slides";
 
@@ -58,7 +59,8 @@ export function Hero({ slides }: { slides: Slide[] }) {
       ref={section}
       // The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it.
       // A tall phone stops at 36rem, so the first row still shows under it.
-      className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[min(72dvh,36rem)] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
+      // On a phone it takes most of the first screen, as Nuvio's and Apple TV's do, with the top of the next row showing under it.
+      className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[min(82dvh,44rem)] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) md:min-h-[80dvh]"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -102,11 +104,12 @@ export function Hero({ slides }: { slides: Slide[] }) {
             className="-z-20"
           />
         )}
-        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/45 to-page/0" />
-        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page from-3% via-page/70 via-32% to-page/0 to-62% md:via-page/45 md:via-25%" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/85 via-page/25 to-transparent max-md:hidden" />
+        <div aria-hidden className="absolute inset-x-0 top-0 -z-10 h-32 bg-linear-to-b from-page/60 to-transparent md:hidden" />
       </div>
 
-      <div className="flex w-full items-end gap-6 px-4 pt-32 pb-8 md:px-12 md:pb-12 short:pt-16 short:pb-6">
+      <div className="flex w-full items-end gap-6 px-5 pt-32 pb-5 md:px-12 md:pb-12 short:pt-16 short:pb-6">
         <AnimatePresence mode="wait" initial={false}>
           {/* The wrapper only moves. The fade is a variable each line and each button applies to itself: opacity
               on an ancestor would hide the backdrop from the glass buttons until the fade ended. */}
@@ -115,7 +118,7 @@ export function Hero({ slides }: { slides: Slide[] }) {
             initial={{ "--fade": 0, y: 8 }}
             animate={{ "--fade": 1, y: 0, transition: { duration: 0.32, ease: [0.23, 1, 0.32, 1] } }}
             exit={{ "--fade": 0, transition: { duration: 0.14, ease: "easeIn" } }}
-            className="flex w-full max-w-2xl flex-col gap-4 short:gap-3 [&>*:not([data-actions])]:opacity-(--fade) [&>[data-actions]>*]:opacity-(--fade)"
+            className="flex w-full max-w-2xl flex-col gap-3 max-md:items-center max-md:text-center md:gap-4 short:gap-3 [&>*:not([data-actions])]:opacity-(--fade) [&>[data-actions]>*]:opacity-(--fade)"
             aria-live="polite"
           >
             {current.kind === "resume" ? <ResumeContent row={current.row} /> : <TitleContent item={current.item} eyebrow={current.eyebrow} />}
@@ -185,6 +188,20 @@ function backdropFor(s: Slide) {
   return art.backgroundLarge(id) ?? (s.kind === "resume" ? s.row.media.background : s.item.background);
 }
 
+/** Round beside Play on a phone, where Play takes the width; with its words on a wide screen. */
+function MoreInfo({ onClick }: { onClick: () => void }) {
+  const wide = useMedia("(min-width: 768px)");
+  return wide ? (
+    <Button variant="glass" size="lg" icon={<InfoIcon />} onClick={onClick}>
+      More info
+    </Button>
+  ) : (
+    <IconButton label="More info" tone="glass" size="lg" onClick={onClick}>
+      <InfoIcon />
+    </IconButton>
+  );
+}
+
 function ResumeContent({ row }: { row: ProgressRow }) {
   const resume = useResume();
   const warmPlay = useWarmOnHover(async () => (await resumeTarget(row)).media);
@@ -194,7 +211,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
   const label = m.type === "series" ? [episodeLabel(m.season, m.episode), m.episodeTitle].filter(Boolean).join(" · ") : m.year;
   return (
     <>
-      <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">
+      <p className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">
         {row.finished ? "Up next" : "Continue watching"}
       </p>
       <TitleArt imdbId={m.imdbId} name={m.name} logo={m.logo} />
@@ -203,17 +220,18 @@ function ResumeContent({ row }: { row: ProgressRow }) {
         {!row.finished && <span className="text-fg-faint"> · {timeLeft(row.position, row.duration)}</span>}
       </p>
       {!row.finished && (
-        <div className="progress-groove h-1 w-full max-w-sm overflow-hidden rounded-full bg-white/15">
+        <div className="progress-groove h-1 w-40 overflow-hidden rounded-full bg-white/15 md:w-full md:max-w-sm">
           <div className="h-full rounded-full bg-accent" style={{ width: `${(row.position / row.duration) * 100}%` }} />
         </div>
       )}
-      <div data-actions className="mt-2 flex flex-wrap gap-3 max-sm:*:grow">
+      <div data-actions className="mt-2 flex w-full items-center gap-3 md:w-auto">
         <Button
           variant="primary"
           size="lg"
           loading={busy}
           icon={<PlayIcon weight="fill" />}
           {...warmPlay}
+          className="max-md:flex-1"
           onClick={async () => {
             setBusy(true);
             await resume(row);
@@ -222,9 +240,7 @@ function ResumeContent({ row }: { row: ProgressRow }) {
         >
           {row.finished ? "Play next episode" : "Resume"}
         </Button>
-        <Button variant="glass" size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${m.type}/${m.imdbId}`)}>
-          More info
-        </Button>
+        <MoreInfo onClick={() => navigate(`/title/${m.type}/${m.imdbId}`)} />
       </div>
     </>
   );
@@ -239,7 +255,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
   const facts = [item.year, ...item.genres.slice(0, 2)].filter(Boolean);
   return (
     <>
-      <p className="text-caption font-semibold tracking-[0.08em] text-accent uppercase">{eyebrow}</p>
+      <p className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">{eyebrow}</p>
       <TitleArt imdbId={item.id} name={item.name} logo={item.logo} />
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-fg-muted">
         {cardScores(scoreSource(item)).slice(0, 4).map((s) => (
@@ -249,14 +265,15 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         ))}
         <span>{facts.join(" · ")}</span>
       </p>
-      {item.description && <p className="line-clamp-2 max-w-[55ch] text-subhead text-fg-muted md:line-clamp-3 short:line-clamp-2">{item.description}</p>}
-      <div data-actions className="mt-2 flex flex-wrap gap-3 max-sm:*:grow">
+      {item.description && <p className="line-clamp-3 max-w-[55ch] text-subhead text-fg-muted max-md:hidden short:line-clamp-2">{item.description}</p>}
+      <div data-actions className="mt-2 flex w-full items-center gap-3 md:w-auto">
         <Button
           variant="primary"
           size="lg"
           loading={busy}
           icon={<PlayIcon weight="fill" />}
           {...warmPlay}
+          className="max-md:flex-1"
           onClick={async () => {
             setBusy(true);
             await playTitle(item.type, item.id);
@@ -265,9 +282,7 @@ function TitleContent({ item, eyebrow }: { item: RowItem; eyebrow: string }) {
         >
           Play
         </Button>
-        <Button variant="glass" size="lg" icon={<InfoIcon />} onClick={() => navigate(`/title/${item.type}/${item.id}`)}>
-          More info
-        </Button>
+        <MoreInfo onClick={() => navigate(`/title/${item.type}/${item.id}`)} />
       </div>
     </>
   );
@@ -319,5 +334,5 @@ export function WelcomeHero() {
 }
 
 export function HeroSkeleton() {
-  return <div className="-mt-(--inset-top) min-h-[min(72dvh,36rem)] md:min-h-[80dvh]" />;
+  return <div className="-mt-(--inset-top) min-h-[min(84dvh,44rem)] md:min-h-[80dvh]" />;
 }

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import {
   ArrowLeftIcon,
   PlayIcon,
@@ -103,7 +103,7 @@ export function EpisodesView({
           </IconButton>
         )}
         <h2 className="flex-1 text-title font-semibold">Episodes</h2>
-        <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "film-always")} onClick={onClose}>
+        <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "bg-white/8")} onClick={onClose}>
           <XIcon />
         </IconButton>
       </div>
@@ -154,7 +154,7 @@ export function EpisodesView({
               className={cx(
                 "rounded-card [contain-intrinsic-size:auto_70px] [content-visibility:auto]",
                 (isCurrent || expanded) && "bg-white/6",
-                isCurrent && "film-always episode-now",
+                isCurrent && "lens episode-now",
               )}
             >
               <button

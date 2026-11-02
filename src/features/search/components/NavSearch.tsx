@@ -1,15 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
-import { AnimatePresence, motion } from "motion/react";
+import type { Bubble } from "bubli/engine";
 import { CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, PlayIcon, SquaresFourIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../../data/cinemeta";
 import { allEntries, libraryFilter, useOverview } from "../../library";
 import { addRecent, clearRecent, removeRecent, useRecentSearches } from "../recentSearches";
 import { Art } from "../../../ui/artwork";
-import { useBubbleLive } from "../../../ui/surfaces";
+import { Grow } from "../../../ui/grow";
 import { cx, Kbd, Spinner } from "../../../ui/ui";
-import { useAnchorRect } from "../../../ui/anchor";
 import { ART_FALLBACK, useStartTitle, type Result } from "./Results";
 import { useSearch } from "./useSearch";
 import { useSearchDraft } from "./draft";
@@ -59,11 +57,19 @@ function Marked({ name, query }: { name: string; query: string }) {
  */
 export function NavSearch({
   anchor,
+  bubble,
+  onExpanded,
+  phone = false,
 }: {
   /** The search capsule: suggestions rise above it, lined up with its right edge. */
   anchor: RefObject<HTMLElement | null>;
+  /** The capsule's bubble: it gives a little under each key. */
+  bubble: RefObject<Bubble | null>;
+  /** Whether it's a field now, for the bar around it to make room. */
+  onExpanded?: (expanded: boolean) => void;
+  /** On a phone the field and its suggestions take the bar's whole width. */
+  phone?: boolean;
 }) {
-  const growing = useBubbleLive();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [stored, setDraft] = useSearchDraft();
@@ -90,7 +96,23 @@ export function NavSearch({
   const open = focused && !onSearchPage;
   // On the Search page the page's own field (right above the results) is the one you type in.
   const expanded = !onSearchPage && (focused || !!draft);
-  const dock = useAnchorRect(anchor, open);
+  useEffect(() => onExpanded?.(expanded), [expanded, onExpanded]);
+  // Where the capsule is, kept current while it moves or changes size: a phone's keyboard lifts it after it opens.
+  const [dock, setDock] = useState<DOMRect | null>(null);
+  useEffect(() => {
+    const el = anchor.current;
+    if (!open || !el) return;
+    let frame = 0;
+    const update = () => {
+      setDock(el.getBoundingClientRect());
+      // It moves without resizing when the keyboard rises.
+      frame = requestAnimationFrame(update);
+    };
+    update();
+    return () => cancelAnimationFrame(frame);
+  }, [open, anchor]);
+  const panelWidth = phone ? innerWidth - 24 : Math.max(440, dock?.width ?? 440);
+  const panelLeft = phone ? 12 : dock ? Math.max(16, dock.left + dock.width - panelWidth) : 16;
 
   // The highlight belongs to one list: typing or reopening starts again from the field.
   const listKey = `${open}:${q}`;
@@ -189,7 +211,7 @@ export function NavSearch({
       aria-selected={i === active}
       onClick={() => choose(options[i])}
       onMouseMove={() => i !== active && setActive(i)}
-      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "fill-raised bg-white/8", className)}
+      className={cx("group/row flex min-h-11 cursor-pointer items-center gap-3 rounded-[20px] px-2.5 py-2", i === active && "bg-white/10", className)}
     >
       {children}
     </div>
@@ -228,8 +250,9 @@ export function NavSearch({
         title={expanded ? undefined : "Search (/)"}
         className={cx(
           "flex h-13 cursor-text items-center rounded-full",
+          phone ? "h-14 w-full" : "h-13",
           // Open, it's a field: an edge instead of a press, since clicks only move the cursor.
-          expanded ? "pr-1.5 pl-3.5 text-fg ring-1 ring-white/15 ring-inset" : "press-soft px-3.5 text-fg-muted hover:bg-white/8 hover:text-fg",
+          expanded ? "pr-1.5 pl-3.5 text-fg" : "press-soft px-3.5 text-fg-muted hover:bg-white/8 hover:text-fg",
           // On the Search page it's where you are, so it wears the selection's lens.
           onSearchPage && "lens text-fg",
         )}
@@ -238,7 +261,11 @@ export function NavSearch({
         <input
           ref={input}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            bubble.current?.body.typed(e.target.value.length < draft.length);
+            bubble.current?.wake();
+            setDraft(e.target.value);
+          }}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
@@ -259,7 +286,7 @@ export function NavSearch({
             "min-w-0 bg-transparent text-body text-fg outline-hidden placeholder:text-fg-faint",
             "transition-[width,opacity,padding] duration-[360ms] ease-spring motion-reduce:duration-[1ms]",
             // The places stay beside it, so on a narrow window (or beside the Party panel) the field gives way.
-            expanded ? "w-[min(18.5rem,calc(100vw-var(--dock-width,0px)-26rem))] pl-2.5 opacity-100" : "w-0 pl-0 opacity-0",
+            expanded ? cx(phone ? "w-full flex-1" : "w-[min(18.5rem,calc(100vw-var(--dock-width,0px)-26rem))]", "pl-2.5 opacity-100") : "w-0 pl-0 opacity-0",
           )}
         />
         {/* On the Search page the draft is the page's query, and its own field has the clear button. */}
@@ -297,37 +324,28 @@ export function NavSearch({
         </span>
       </form>
 
-      {createPortal(
-        <AnimatePresence>
-          {open && (
-            <motion.div
-              key="scrim"
-              aria-hidden
-              className="fixed inset-0 z-30 bg-page/45"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: { duration: 0.15 } }}
-              exit={{ opacity: 0, transition: { duration: 0.1 } }}
-            />
-          )}
-          {open && dock && (
-        <motion.div
-          key="panel"
-          // Keeps the cursor in the field while rows are clicked.
-          onMouseDown={(e) => e.preventDefault()}
-          // In bubble glass it grows out of the field (ui/glass/grow.ts).
-          initial={growing ? false : { opacity: 0, scale: 0.97, y: 8 }}
-          animate={growing ? undefined : { opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
-          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
-          data-grow
-          className="glass-thick fixed z-50 origin-bottom overflow-y-auto overscroll-contain rounded-[28px] p-2"
-          // At least 440px wide, so a narrowed field still gets roomy suggestions; they reach left over the places.
-          style={{
-            bottom: window.innerHeight - dock.top + 10,
-            left: Math.max(16, dock.left + dock.width - Math.max(440, dock.width)),
-            width: Math.max(440, dock.width),
-            maxHeight: dock.top - 24,
-          }}
-        >
+      <div
+        aria-hidden
+        onPointerDown={() => input.current?.blur()}
+        className={cx("fixed inset-0 z-30 bg-page/55 transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}
+      />
+      <Grow
+        inline
+        open={open && !!dock}
+        // It grows out of the capsule.
+        from={() => anchor.current!.getBoundingClientRect()}
+        radius={28}
+        // Keeps the cursor in the field while rows are clicked.
+        onMouseDown={(e) => e.preventDefault()}
+        className="z-50 max-w-none"
+        style={{
+          bottom: dock ? innerHeight - dock.top + 10 : undefined,
+          left: panelLeft,
+          width: panelWidth,
+          maxHeight: dock ? dock.top - 24 : undefined,
+        }}
+      >
+        <div className="p-2">
           <div id={listId} role="listbox" aria-label="Suggestions">
             {options.map((o, i) => {
               if (o.kind === "browse")
@@ -427,11 +445,8 @@ export function NavSearch({
               )}
             </div>
           )}
-        </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body,
-      )}
+        </div>
+      </Grow>
     </div>
   );
 }

@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
 import { InfoIcon, PlayIcon } from "@phosphor-icons/react";
 import { Art } from "./artwork";
 import { cardScores, type ScoreSource } from "./scores";
 import { Sheet } from "./sheet";
 import { CardPlace } from "./longPress";
-import { Button, buttonClass } from "./ui";
+import { Button, ButtonLink } from "./ui";
 
 /**
  * A title at a glance, risen from the bottom like Netflix's: its poster, what it is, Play, and the card's own
@@ -76,14 +75,9 @@ export function Peek({
               Play
             </Button>
           ) : null}
-          <Link
-            to={to}
-            onClick={onClose}
-            className={buttonClass({ variant: onPlay ? "secondary" : "primary", size: "lg", withIcon: true, className: "flex-1 gap-2" })}
-          >
-            <InfoIcon className="-mb-px text-[1.15em]" />
+          <ButtonLink to={to} onClick={onClose} variant={onPlay ? "secondary" : "primary"} size="lg" icon={<InfoIcon />} className="flex-1">
             Details
-          </Link>
+          </ButtonLink>
         </div>
         {actions && (
           <div className="flex flex-wrap items-center gap-2">

@@ -5,7 +5,6 @@ import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { formatTags, GENRES, looksLikeTags, parseTags, tagsTitle, type Tags } from "../../../shared/tags";
 import { addRecent, clearRecent, useRecentSearches } from "./recentSearches";
 import { useBlurOnLeave } from "../../ui/keyboard";
-import { useBubbleGlass } from "../../ui/surfaces";
 import { Button, cx, EmptyState, IconButton, Segmented } from "../../ui/ui";
 import { BrowseAll, RecentLine, TagBar } from "./components/Browse";
 import {
@@ -36,7 +35,6 @@ export function SearchPage() {
   const filter: Filter = typeParam === "movie" || typeParam === "series" ? typeParam : "all";
   // Shared with the dock's field, so what you typed elsewhere carries over to this page.
   const [input, setInput] = useSearchDraft();
-  const [bubble] = useBubbleGlass();
   const inputRef = useRef<HTMLInputElement>(null);
   const recent = useRecentSearches();
 
@@ -107,11 +105,8 @@ export function SearchPage() {
         className={cx(
           // The page's own field, at every size (the dock's Search comes here).
           "group/search flex h-14 w-full max-w-3xl items-center gap-3 rounded-full pr-2 pl-5",
-          bubble
-            ? // A bubble of glass that floats at the top as results pass under it. Its focus is a soft outline, not a ring.
-              "glass refract sticky top-[calc(var(--inset-top)+12px)] z-45 focus-within:outline-white/25 md:top-[calc(var(--inset-top)+16px)]"
-            : // The toolbar fields' look, larger. Focused on arrival, so its focus is a lighter fill and edge, not a ring.
-              "bg-white/6 ring-1 ring-line ring-inset focus-within:bg-white/8 focus-within:ring-white/25",
+          // It floats at the top as results pass under it. Its focus is a soft outline, not a ring.
+          "glass sticky top-[calc(var(--inset-top)+12px)] z-45 focus-within:outline-white/25 md:top-[calc(var(--inset-top)+16px)]",
           // The transparent outline still paints in forced-colors mode.
           "outline-2 outline-transparent",
         )}

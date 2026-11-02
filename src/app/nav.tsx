@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import { AnimatePresence, motion } from "motion/react";
+import { Glass } from "bubli";
+import type { Bubble } from "bubli/engine";
 import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
@@ -24,14 +24,14 @@ import { DockTip } from "../ui/dockTip";
 import { NavSearch } from "../features/search";
 import { useLiquidLens } from "../ui/lens";
 import { usePrefetchPlace } from "../data/prefetch";
-import { useAnchorRect } from "../ui/anchor";
 import { onProduction } from "../data/backend";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../ui/fullscreen";
 import { Avatar, cx, IconButton, Kbd } from "../ui/ui";
 import { Wordmark } from "../ui/wordmark";
 import { canGoBack } from "../ui/history";
 import { detent, tick } from "../ui/haptics";
-import { useBubbleLive } from "../ui/surfaces";
+import { useKeyboardHeight } from "../ui/keyboard";
+import { Grow } from "../ui/grow";
 import { type AppUpdate, useAppUpdate } from "../ui/appUpdate";
 
 const links = [
@@ -94,6 +94,7 @@ function useScrolled(past = 60) {
  */
 export function TopNav() {
   const scrolled = useScrolled();
+  const top = isTopLevel(useLocation().pathname);
   return (
     <header className="pointer-events-none fixed top-0 right-(--dock-width,0px) left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them.
@@ -109,6 +110,8 @@ export function TopNav() {
           className={cx(
             "-ml-1 flex h-10 items-center rounded-control px-1 text-title transition-[opacity,translate] duration-300 ease-snappy short:hidden",
             scrolled ? "pointer-events-none -translate-y-2 opacity-0" : "pointer-events-auto",
+            // A title page leads with its way back and its own logo; on a phone there's no room for a second name.
+            !top && "max-md:hidden",
           )}
         >
           <Wordmark className="drop-shadow-[0_1px_12px_oklch(0_0_0/0.5)]" />
@@ -133,7 +136,7 @@ export function BottomEdge() {
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-28 bg-linear-to-t from-page/75 via-page/30 to-transparent short:hidden"
+      className="pointer-events-none fixed right-(--dock-width,0px) bottom-0 left-0 z-30 h-32 bg-linear-to-t from-page from-30% via-page/70 via-55% to-transparent short:hidden"
     />
   );
 }
@@ -147,7 +150,7 @@ function BackButton() {
     <IconButton
       label="Back"
       tone="glass"
-      className="pointer-events-auto size-11 [--glass-tint:oklch(0.2_0.008_60/0.5)]"
+      className="pointer-events-auto size-11"
       onClick={() => (canGoBack() ? navigate(-1) : navigate("/"))}>
       <ArrowLeftIcon />
     </IconButton>
@@ -236,10 +239,13 @@ export function EdgeBack() {
   );
 }
 
+/** Whichever bar it is, it's the same bubble: thin, so the picture passes under it, with a lens on where you are. */
+const BAR = { name: "bar", preset: "bar", look: "bar", bend: true, variant: "bar", material: { radius: 9999 } } as const;
+
 /**
- * The nav on wide screens: a glass dock at the bottom, the same on every page, like the tab bar on phones.
+ * The nav on wide screens: a bubble dock at the bottom, the same on every page, like the tab bar on phones.
  * One pill holds the places (Home, Library, the party and you) as icons, with the lens on where you are; each
- * names itself in a tooltip on hover or focus. Search is its own round button beside it; focused (click, Tab,
+ * names itself in a tooltip on hover or focus. Search is its own round bubble beside it; focused (click, Tab,
  * / or ⌘K), it stretches into a field. Nothing else changes shape, so the dock never jumps under the pointer.
  */
 export function NavDock() {
@@ -249,7 +255,8 @@ export function NavDock() {
   // moving the lens there made it fly to each page you picked and straight back.
   const here = pressed ?? place;
   const { ref, lens } = useLiquidLens<HTMLDivElement>(here === "search" ? null : here);
-  const search = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLElement>(null);
+  const searchBubble = useRef<Bubble | null>(null);
 
   return (
     <nav
@@ -257,8 +264,7 @@ export function NavDock() {
       // w-max: centred with left 50%, it would otherwise get only half the window.
       className="fixed bottom-5 left-[calc((100%-var(--dock-width,0px))/2)] z-40 hidden w-max -translate-x-1/2 items-center gap-3 md:flex"
     >
-      {/* A little darker than buttons on artwork, so its icons read over the brightest poster in a row. */}
-      <div ref={ref} className="glass refract relative flex h-16 items-center gap-1 rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
+      <Glass {...BAR} ref={ref as React.Ref<HTMLElement>} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
         {lens}
         {links
           .filter((l) => l.id !== "search")
@@ -267,10 +273,10 @@ export function NavDock() {
           ))}
         <PartyNavButton />
         <ProfileMenu />
-      </div>
-      <div ref={search} className="film-answers glass refract relative flex h-16 items-center rounded-full p-1.5 [--glass-tint:oklch(0.2_0.008_60/0.5)]">
-        <NavSearch anchor={search} />
-      </div>
+      </Glass>
+      <Glass {...BAR} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
+        <NavSearch anchor={search} bubble={searchBubble} />
+      </Glass>
     </nav>
   );
 }
@@ -290,7 +296,7 @@ function DockLink({ to, id, end, label, icon: Icon, onPress }: (typeof links)[nu
         onPress(id);
       }}
       className={({ isActive }) =>
-        cx("dock-item press relative grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg")
+        cx("dock-item press relative z-1 grid size-13 place-items-center rounded-full", isActive ? "text-fg" : "fill-hover text-fg-muted hover:text-fg")
       }
     >
       {({ isActive }) => (
@@ -358,7 +364,6 @@ function UpdateItem({ close }: { close: () => void }) {
 }
 
 function ProfileMenu() {
-  const growing = useBubbleLive();
   const { token, me, signOut } = useSession();
   const update = useUpdateProfile();
   const navigate = useNavigate();
@@ -366,8 +371,6 @@ function ProfileMenu() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  // Following the button keeps the menu over it if the dock changes shape while it's open.
-  const at = useAnchorRect(trigger, open);
 
   const close = (refocus = true) => {
     setOpen(false);
@@ -383,11 +386,6 @@ function ProfileMenu() {
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
-  // Focus goes into the menu once it's on screen, so arrow keys and Tab work from the first item.
-  const shown = open && !!at;
-  useEffect(() => {
-    if (shown) menu.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
-  }, [shown]);
 
   if (!me) return null;
   const go = (to: string) => {
@@ -421,82 +419,71 @@ function ProfileMenu() {
         aria-expanded={open}
         aria-label={`${me.name}${me.prefs.private ? ", private mode on" : ""}, profile menu`}
         onClick={() => setOpen(!open)}
-        className={cx("dock-item press relative grid size-13 place-items-center rounded-full", open ? "fill-raised bg-white/10" : "fill-hover hover:bg-white/8")}
+        className={cx("dock-item press relative z-1 grid size-13 place-items-center rounded-full", open ? "fill-raised" : "fill-hover")}
       >
         <YouAvatar size={30} />
         {!open && <DockTip>{me.prefs.private ? `${me.name} · Private` : me.name}</DockTip>}
       </button>
-      {createPortal(
-        <AnimatePresence>
-          {open && at && (
-            <motion.div
-              ref={menu}
-              role="menu"
-              aria-label={me.name}
-              onKeyDown={onKeyDown}
-              // In bubble glass it grows out of its button (ui/glass/grow.ts).
-              initial={growing ? false : { opacity: 0, scale: 0.96, y: 6 }}
-              animate={growing ? undefined : { opacity: 1, scale: 1, y: 0, transition: { type: "spring", duration: 0.25, bounce: 0 } }}
-              exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
-              data-grow
-              className="glass-thick fixed z-50 w-64 origin-bottom rounded-sheet p-1.5"
-              style={{
-                bottom: window.innerHeight - at.top + 18,
-                left: Math.min(window.innerWidth - 16 - 256, Math.max(16, at.left + at.width / 2 - 128)),
+      <Grow
+        open={open}
+        from={trigger}
+        placement="top"
+        gap={18}
+        radius={26}
+        // Focus goes into the menu once it's on screen, so arrow keys and Tab work from the first item.
+        onPlaced={() => menu.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()}
+        className="w-64 max-w-none"
+      >
+        <div ref={menu} role="menu" aria-label={me.name} onKeyDown={onKeyDown} className="p-1.5">
+          <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
+            <Avatar name={me.name} hue={me.hue} size={32} />
+            <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
+          </div>
+          <div className="mb-1 h-px bg-line" />
+          <MenuItem
+            icon={<EyeSlashIcon />}
+            checked={!!me.prefs.private}
+            onClick={() => token && void update({ token, prefsPatch: { private: !me.prefs.private } })}
+          >
+            Private mode
+          </MenuItem>
+          <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
+            Settings
+          </MenuItem>
+          {canFullscreen() && (
+            <MenuItem
+              icon={fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
+              shortcut="F"
+              onClick={() => {
+                close(false);
+                toggleFullscreen();
               }}
             >
-              <div className="flex items-center gap-3 px-3 pt-2 pb-2.5">
-                <Avatar name={me.name} hue={me.hue} size={32} />
-                <span className="min-w-0 truncate text-body font-medium text-fg">{me.name}</span>
-              </div>
-              <div className="mb-1 h-px bg-line" />
-              <MenuItem
-                icon={<EyeSlashIcon />}
-                checked={!!me.prefs.private}
-                onClick={() => token && void update({ token, prefsPatch: { private: !me.prefs.private } })}
-              >
-                Private mode
-              </MenuItem>
-              <MenuItem icon={<GearSixIcon />} onClick={() => go("/settings")}>
-                Settings
-              </MenuItem>
-              {canFullscreen() && (
-                <MenuItem
-                  icon={fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
-                  shortcut="F"
-                  onClick={() => {
-                    close(false);
-                    toggleFullscreen();
-                  }}
-                >
-                  {fullscreen ? "Exit full screen" : "Full screen"}
-                </MenuItem>
-              )}
-              <UpdateItem close={() => close(false)} />
-              <MenuItem
-                icon={<UserSwitchIcon />}
-                onClick={() => {
-                  close(false);
-                  void signOut();
-                }}
-              >
-                Switch profile
-              </MenuItem>
-              <div className="my-1 h-px bg-line" />
-              <MenuItem
-                icon={<SignOutIcon />}
-                onClick={() => {
-                  close(false);
-                  void signOut();
-                }}
-              >
-                Sign out
-              </MenuItem>
-            </motion.div>
+              {fullscreen ? "Exit full screen" : "Full screen"}
+            </MenuItem>
           )}
-        </AnimatePresence>,
-        document.body,
-      )}
+          <UpdateItem close={() => close(false)} />
+          <MenuItem
+            icon={<UserSwitchIcon />}
+            onClick={() => {
+              close(false);
+              void signOut();
+            }}
+          >
+            Switch profile
+          </MenuItem>
+          <div className="my-1 h-px bg-line" />
+          <MenuItem
+            icon={<SignOutIcon />}
+            onClick={() => {
+              close(false);
+              void signOut();
+            }}
+          >
+            Sign out
+          </MenuItem>
+        </div>
+      </Grow>
     </>
   );
 }
@@ -538,10 +525,10 @@ function MenuItem({
       )}
       {hint && <span className="ml-auto text-caption text-fg-faint tabular-nums">{hint}</span>}
       {checked !== undefined && (
-        <span aria-hidden className={cx("switch-track relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
+        <span aria-hidden className={cx("relative ml-auto h-5 w-8 rounded-full transition-colors duration-150", checked ? "bg-accent" : "bg-white/15")}>
           <span
             className={cx(
-              "switch-pip absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
+              "absolute top-0.5 left-0.5 size-4 rounded-full transition-[translate,background-color] duration-300 ease-spring",
               checked ? "translate-x-3 bg-on-accent" : "bg-white",
             )}
           />
@@ -552,9 +539,11 @@ function MenuItem({
 }
 
 /**
- * Phones: a floating glass tab bar. The lens follows your finger if you slide along the bar, and lets
- * go onto the tab you stop on. Held sideways, the same bar stands as a rail at the left (`rail`), where the
- * phone has width to spare and no height.
+ * Phones: the same dock as on a wide screen. A floating bubble of places, icons only so nothing's written under them, and
+ * search as its own round bubble beside it, in reach of the thumb. Pressed, search stretches into the field across the
+ * whole bar and rises with the keyboard, its suggestions growing above it. The lens follows your finger if you slide along
+ * the bar and lets go onto the tab you stop on. Held sideways the bar stands as a rail at the left (`rail`), where the phone
+ * has width to spare and no height, and search goes to its page, since there's no room for a keyboard.
  */
 export function BottomNav({ rail = false }: { rail?: boolean }) {
   const place = usePlace();
@@ -566,8 +555,12 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
   const { ref, lens } = useLiquidLens<HTMLUListElement>(dragKey ?? pressed ?? (current ? "party" : place), rail ? "y" : "x");
   const drag = useRef<{ at: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
-  const bubbleLive = useBubbleLive();
-  const tab = cx(bubbleLive && "press", "relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium");
+  const [searching, setSearching] = useState(false);
+  const search = useRef<HTMLElement>(null);
+  const searchBubble = useRef<Bubble | null>(null);
+  const keyboard = useKeyboardHeight();
+  const tab = "press relative z-1 flex h-14 w-full items-center justify-center rounded-full";
+  const places = links.filter((l) => rail || l.id !== "search");
 
   const itemAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-lens]") ?? null;
 
@@ -575,11 +568,10 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
     <nav
       aria-label="Main"
       className={cx(
-        "fixed z-40",
-        rail
-          ? "top-1/2 left-[calc(8px+var(--inset-left))] -translate-y-1/2"
-          : "inset-x-3 bottom-(--dock-bottom) md:hidden",
+        "fixed z-40 flex items-center",
+        rail ? "top-1/2 left-[calc(8px+var(--inset-left))] -translate-y-1/2" : "inset-x-3 gap-2 md:hidden",
       )}
+      style={rail ? undefined : { bottom: keyboard ? keyboard + 8 : "var(--dock-bottom)" }}
       onPointerDown={(e) => {
         drag.current = { at: rail ? e.clientY : e.clientX, moved: false };
       }}
@@ -619,71 +611,79 @@ export function BottomNav({ rail = false }: { rail?: boolean }) {
       }}
     >
       {/* Sliding along the bar moves the lens, not the page: a tab bar still lets the page scroll up and down. */}
-      <ul
-        ref={ref}
-        className={cx(
-          "glass refract relative grid rounded-full p-1 [--glass-tint:oklch(0.2_0.008_60/0.5)]",
-          rail ? "w-16 touch-none grid-rows-5 gap-1" : "h-16 touch-pan-y grid-cols-5",
-        )}
-      >
-        {lens}
-        {links.map((l) => (
-          <li key={l.to}>
+      <div className={cx("dock-fold", !rail && "min-w-0 flex-1")} data-folded={searching || undefined} inert={searching}>
+        <Glass
+          {...BAR}
+          as="ul"
+          ref={ref as React.Ref<HTMLElement>}
+          className={cx(
+            "bubble-bar relative grid rounded-full p-1",
+            rail ? "w-16 touch-none gap-1" : "h-16 touch-pan-y",
+          )}
+          style={rail ? undefined : { gridTemplateColumns: `repeat(${places.length + 2}, minmax(0, 1fr))` }}
+        >
+          {lens}
+          {places.map((l) => (
+            <li key={l.to} className="contents">
+              <NavLink
+                to={l.to}
+                end={l.end}
+                data-lens={l.id}
+                aria-label={l.label}
+                onClick={() => {
+                  backToTop(place === l.id);
+                  press(l.id);
+                }}
+                className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
+              >
+                {({ isActive }) => <l.icon aria-hidden size={26} weight={isActive ? "fill" : "regular"} />}
+              </NavLink>
+            </li>
+          ))}
+          <li className="contents">
+            <button
+              onClick={go}
+              data-lens="party"
+              aria-expanded={entry.kind === "mine" ? panelOpen : undefined}
+              aria-controls={entry.kind === "mine" ? "party-panel" : undefined}
+              aria-label={unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : entry.kind === "theirs" ? "Join the party" : "Party"}
+              className={cx(tab, current || live ? "text-fg" : "text-fg-muted")}
+            >
+              <span className="relative">
+                <PopcornIcon aria-hidden size={26} weight={live ? "fill" : "regular"} className="block" />
+                {/* Green while the party is live, white when there's chat you haven't read. */}
+                {live && (
+                  <span className={cx("absolute -top-0.5 -right-1 size-2.5 rounded-full ring-2 ring-black/40", unread ? "bg-accent" : "bg-success")} />
+                )}
+              </span>
+            </button>
+          </li>
+          <li className="contents">
             <NavLink
-              to={l.to}
-              end={l.end}
-              data-lens={l.id}
+              to="/settings"
+              data-lens="you"
+              aria-label="You"
               onClick={() => {
-                backToTop(place === l.id);
-                press(l.id);
+                backToTop(place === "you");
+                press("you");
               }}
               className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
             >
-              {({ isActive }) => (
-                <>
-                  <l.icon size={22} weight={isActive ? "fill" : "regular"} />
-                  {l.label}
-                </>
-              )}
+              <YouAvatar size={28} />
             </NavLink>
           </li>
-        ))}
-        <li>
-          <button
-            onClick={go}
-            data-lens="party"
-            aria-expanded={entry.kind === "mine" ? panelOpen : undefined}
-            aria-controls={entry.kind === "mine" ? "party-panel" : undefined}
-            aria-label={unread ? `Party, ${unread} new message${unread === 1 ? "" : "s"}` : undefined}
-            className={cx(tab, current || live ? "text-fg" : "text-fg-muted")}
-          >
-            <span className="relative">
-              <PopcornIcon size={22} weight={live ? "fill" : "regular"} />
-              {/* Green while the party is live, white when there's chat you haven't read. */}
-              {live && (
-                <span
-                  className={cx("absolute -top-0.5 -right-1 size-2 rounded-full ring-2 ring-black/40", unread ? "bg-accent" : "bg-success")}
-                />
-              )}
-            </span>
-            {entry.kind === "theirs" ? "Join" : "Party"}
-          </button>
-        </li>
-        <li>
-          <NavLink
-            to="/settings"
-            data-lens="you"
-            onClick={() => {
-              backToTop(place === "you");
-              press("you");
-            }}
-            className={({ isActive }) => cx(tab, isActive ? "text-fg" : "text-fg-muted")}
-          >
-            <YouAvatar size={22} />
-            You
-          </NavLink>
-        </li>
-      </ul>
+        </Glass>
+      </div>
+      {!rail && (
+        <Glass
+          {...BAR}
+          ref={search}
+          onBubble={(b: Bubble) => (searchBubble.current = b)}
+          className={cx("bubble-bar relative flex h-16 shrink-0 items-center rounded-full p-1", searching && "min-w-0 flex-1")}
+        >
+          <NavSearch anchor={search} bubble={searchBubble} onExpanded={setSearching} phone />
+        </Glass>
+      )}
     </nav>
   );
 }

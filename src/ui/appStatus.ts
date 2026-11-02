@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { toast } from "./toast";
 import { useAppUpdate } from "./appUpdate";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer

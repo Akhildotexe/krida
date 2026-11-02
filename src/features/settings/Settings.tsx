@@ -21,7 +21,7 @@ import { useUpdateProfile } from "../../data/profile";
 import { LANGUAGE_CHOICES } from "../../ui/format";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
-import { useBubbleGlass, useBubbleLive, useSolidSurfaces } from "../../ui/surfaces";
+import { useSolidSurfaces } from "../../ui/surfaces";
 import { canFullscreen, toggleFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
@@ -173,7 +173,6 @@ function DisplaySection() {
   const { token, me } = useAuthed();
   const update = useUpdateProfile();
   const [solid, setSolid] = useSolidSurfaces();
-  const [bubble, setBubble] = useBubbleGlass();
   const fullscreen = useFullscreen();
   const openFullscreen = useOpenFullscreen();
   return (
@@ -187,15 +186,8 @@ function DisplaySection() {
       />
       {/* Kept on this device, not the profile: it's about the screen and the machine. */}
       <Switch
-        label="Bubble glass"
-        badge="Beta"
-        hint="Controls are soap film: they bend what's behind them at the edges and carry a moving rainbow rim. Off goes back to Krida's earlier glass. Just on this device."
-        checked={bubble}
-        onChange={setBubble}
-      />
-      <Switch
         label="Solid surfaces"
-        hint="Glass becomes solid, for easier reading and a lighter load on older machines. Just on this device."
+        hint="Bubbles become plain, solid controls, for easier reading and a lighter load on older machines. Just on this device."
         checked={solid}
         onChange={setSolid}
       />
@@ -293,7 +285,7 @@ const DESKTOP = "(min-width: 48rem)";
  */
 export function SettingsPage() {
   // Bubble glass bounces buttons, too much for a row this wide, so its rows give gently.
-  const row = useBubbleLive() ? "press-soft" : "press";
+  const row = "press-soft";
   const { me } = useAuthed();
   const { signOut } = useSession();
   const { section } = useParams();

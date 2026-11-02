@@ -1,8 +1,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
-import { BubbleToggle } from "./glass/controls";
+import { Glass, Toggle as BubliToggle } from "bubli";
+import type { Material } from "bubli/engine";
 import { useLiquidLens } from "./lens";
-import { useBubbleLive } from "./surfaces";
 import { useWheelScrollsX } from "./wheelScroll";
 import { initials } from "./format";
 
@@ -13,32 +13,47 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "overlay" | "glass";
 type Size = "md" | "lg";
 
+/** The one white action: a solid body with the film only on its rim. */
+const WHITE: Partial<Material> = { tint: "oklch(0.97 0.004 60)", opacity: 1, iridescence: 0.7, oilCoverage: 0.5, clearCenter: 1, reflectivity: 1.6 };
+const DANGER: Partial<Material> = { tint: "oklch(0.55 0.17 25)", opacity: 0.5, iridescence: 1, clearCenter: 0.9 };
+/** On artwork or video: a little body under the film, so a label holds on a bright frame. */
+const ON_PICTURE: Partial<Material> = { tint: "oklch(0.14 0.006 60)", opacity: 0.34 };
+const QUIET: Partial<Material> = { tint: "oklch(1 0 0)", opacity: 0.06 };
+
+/** What each variant's bubble is made of. Ghost has none: it's a plain shade under the pointer. */
+const MATERIALS: Record<Exclude<Variant, "ghost">, Partial<Material>> = {
+  primary: WHITE,
+  secondary: QUIET,
+  danger: DANGER,
+  overlay: ON_PICTURE,
+  glass: ON_PICTURE,
+};
+
 const variants: Record<Variant, string> = {
-  primary: "fill-primary bg-accent text-on-accent hover:bg-accent-hover",
-  secondary: "fill-raised bg-white/10 text-fg hover:bg-white/15",
+  primary: "bubble-white text-on-accent",
+  secondary: "text-fg",
   ghost: "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg",
-  danger: "fill-danger bg-danger/15 text-danger hover:bg-danger/25",
-  // Sits on top of video: glass a shade darker than the controls, readable on bright and dark frames alike.
-  overlay: "glass refract text-white [--glass-tint:oklch(0.16_0.006_60/0.42)] hover:[--glass-tint:oklch(0.16_0.006_60/0.56)]",
-  // On artwork, beside glass IconButtons: liquid glass with a label.
-  glass: "glass refract glass-hover text-fg",
+  danger: "text-danger",
+  overlay: "text-white",
+  glass: "text-fg",
 };
 
 const sizes: Record<Size, string> = {
   // 44px on touch screens, where it's a finger.
   md: "h-10 pointer-coarse:h-11 px-4 gap-2 text-body",
-  lg: "h-12 px-6 gap-2 text-subhead",
+  lg: "h-13 px-6 gap-2 text-subhead",
 };
 
-export function buttonClass({
+/** The look of a button that isn't a bubble itself: for one inside another bubble, and for links a Glass can't wrap. */
+function buttonClass({
   variant = "secondary",
   size = "md",
   withIcon,
   className,
 }: { variant?: Variant; size?: Size; withIcon?: boolean; className?: string } = {}) {
   return cx(
-    "press relative inline-flex shrink-0 items-center justify-center rounded-full font-medium whitespace-nowrap select-none",
-    "disabled:opacity-40",
+    "relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold whitespace-nowrap select-none disabled:opacity-40",
+    variant === "ghost" ? "press" : "bubli-button",
     variants[variant],
     sizes[size],
     // The icon side carries its own air, so it gets a little less padding.
@@ -49,11 +64,12 @@ export function buttonClass({
 
 export function ButtonLink({
   to,
-  variant,
+  variant = "secondary",
   size,
   icon,
   className,
   children,
+  ...rest
 }: {
   to: string;
   variant?: Variant;
@@ -61,14 +77,23 @@ export function ButtonLink({
   icon?: ReactNode;
   className?: string;
   children: ReactNode;
-}) {
+} & Omit<React.ComponentProps<typeof Link>, "to" | "className" | "children">) {
+  const body = (
+    <span className="inline-flex items-center gap-2">
+      {icon && <span className="-mb-px inline-flex text-[1.15em]">{icon}</span>}
+      {children}
+    </span>
+  );
+  if (variant === "ghost")
+    return (
+      <Link {...rest} to={to} className={buttonClass({ variant, size, withIcon: !!icon, className })}>
+        {body}
+      </Link>
+    );
   return (
-    <Link to={to} className={buttonClass({ variant, size, withIcon: !!icon, className })}>
-      <span className="inline-flex items-center gap-2">
-        {icon && <span className="-mb-px inline-flex text-[1.15em]">{icon}</span>}
-        {children}
-      </span>
-    </Link>
+    <Glass {...rest} as={Link} to={to} name="button" material={MATERIALS[variant]} className={buttonClass({ variant, size, withIcon: !!icon, className })}>
+      {body}
+    </Glass>
   );
 }
 
@@ -80,17 +105,11 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", loading, icon, className, children, onClick, ...rest },
+  { variant = "secondary", size = "md", loading, icon, className, children, onClick, type = "button", ...rest },
   ref,
 ) {
-  return (
-    <button
-      ref={ref}
-      aria-busy={loading || undefined}
-      onClick={loading ? undefined : onClick}
-      className={buttonClass({ variant, size, withIcon: !!icon, className })}
-      {...rest}
-    >
+  const body = (
+    <>
       {/* min-w-0 lets a squeezed button truncate a label wrapped in `truncate`. */}
       <span className={cx("inline-flex min-w-0 items-center gap-2", loading && "invisible")}>
         {icon && <span className="-mb-px inline-flex text-[1.15em]">{icon}</span>}
@@ -101,28 +120,75 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
           <Spinner />
         </span>
       )}
-    </button>
+    </>
+  );
+  const props = {
+    ...rest,
+    type,
+    "aria-busy": loading || undefined,
+    onClick: loading ? undefined : onClick,
+    className: buttonClass({ variant, size, withIcon: !!icon, className }),
+  };
+  if (variant === "ghost")
+    return (
+      <button ref={ref} {...props}>
+        {body}
+      </button>
+    );
+  return (
+    <Glass as="button" ref={ref as React.Ref<HTMLElement>} name="button" material={MATERIALS[variant]} {...props}>
+      {body}
+    </Glass>
   );
 });
 
-export const IconButton = forwardRef<
-  HTMLButtonElement,
-  ButtonHTMLAttributes<HTMLButtonElement> & { label: string; size?: "sm" | "md" | "lg"; tone?: "plain" | "glass" | "scrim" }
->(function IconButton({ label, size = "md", tone = "plain", className, children, ...rest }, ref) {
+type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  size?: "sm" | "md" | "lg" | "xl";
+  /** plain: a shade under the pointer. glass: a bubble, for floating over a picture. scrim: on every card in a row, drawn without a bubble. */
+  tone?: "plain" | "glass" | "scrim";
+};
+
+const iconSizes = {
+  sm: "size-8 text-[16px]",
+  md: "size-10 text-[20px]",
+  lg: "size-13 text-[24px]",
+  xl: "size-16 text-[30px]",
+};
+
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { label, size = "md", tone = "plain", className, children, type = "button", ...rest },
+  ref,
+) {
+  const shape = cx("inline-grid shrink-0 place-items-center rounded-full text-fg disabled:opacity-40", iconSizes[size]);
+  if (tone === "glass")
+    return (
+      <Glass
+        as="button"
+        ref={ref as React.Ref<HTMLElement>}
+        name="icon-button"
+        material={ON_PICTURE}
+        type={type}
+        aria-label={label}
+        title={label}
+        className={cx("bubli-button bubli-icon-button min-h-0 p-0", shape, className)}
+        {...rest}
+      >
+        {children}
+      </Glass>
+    );
   return (
     <button
       ref={ref}
+      type={type}
       aria-label={label}
       title={label}
       className={cx(
-        "press inline-grid shrink-0 place-items-center rounded-full text-fg disabled:opacity-40",
-        size === "sm" && "size-8 text-[16px]",
-        size === "md" && "size-10 text-[20px]",
-        size === "lg" && "size-12 text-[24px]",
+        "press",
+        shape,
         tone === "plain" && "fill-hover hover:bg-white/10",
-        tone === "glass" && "glass refract glass-hover",
-        // On every card in a row: dark and edged like glass, without a blur per card.
-        tone === "scrim" && "fill-scrim bg-black/60 shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)] hover:bg-black/75",
+        // On every card in a row: dark and edged like glass, without a canvas per card.
+        tone === "scrim" && "fill-scrim bg-black/60 hover:bg-black/75",
         className,
       )}
       {...rest}
@@ -249,7 +315,7 @@ export function Segmented<T extends string>({
               event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
             }}
             className={cx(
-              "press relative h-11 shrink-0 rounded-full px-4 text-body font-medium",
+              "press relative z-1 h-11 shrink-0 rounded-full px-4 text-body font-medium",
               active ? "text-fg" : "fill-hover text-fg-muted hover:bg-white/8 hover:text-fg",
             )}
           >
@@ -272,35 +338,7 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
-/** A switch. Wrap it in a <label> with the setting's name, or pass `label`. */
+/** A switch. Wrap it in a <label> with the setting’s name, or pass `label`. */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
-  const live = useBubbleLive();
-  if (live) return <BubbleToggle checked={checked} onChange={onChange} label={label} />;
-  return (
-    <span className="relative inline-flex shrink-0">
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={label}
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer absolute inset-0 cursor-pointer opacity-0"
-      />
-      <span
-        aria-hidden
-        className={cx(
-          "h-7 w-12 rounded-full transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
-          checked ? "bg-accent" : "bg-white/15",
-        )}
-      />
-      <span
-        aria-hidden
-        className={cx(
-          "pointer-events-none absolute top-1 left-1 size-5 rounded-full shadow-raised transition-[translate,background-color] duration-300 ease-spring",
-          // On the lit track the knob goes dark, so it stays visible.
-          checked ? "translate-x-5 bg-on-accent" : "bg-white",
-        )}
-      />
-    </span>
-  );
+  return <BubliToggle checked={checked} onCheckedChange={onChange} aria-label={label} color="oklch(0.97 0.004 60)" />;
 }

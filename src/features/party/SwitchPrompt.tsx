@@ -1,6 +1,7 @@
 import { useMutation } from "convex/react";
+import { Pane } from "../../ui/bubbles";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
@@ -50,12 +51,13 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
           exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
           // The fade is on the glass itself: under a fading wrapper it couldn't blur until the fade ended.
           className={cx(
-            "absolute bottom-44 left-1/2 z-30 flex w-[min(400px,calc(100%-32px))] -translate-x-1/2 flex-col gap-3 rounded-sheet glass-thick p-3",
+            "absolute bottom-44 left-1/2 z-30 flex w-[min(400px,calc(100%-32px))] -translate-x-1/2",
             panelOpen && "md:left-[calc(50%-192px)]",
           )}
           role={mine ? "status" : "alertdialog"}
           aria-label={mine ? undefined : `${name(request.by)} wants to switch`}
         >
+          <Pane family="toast" radius={24} className="flex min-h-0 flex-1 flex-col gap-3 p-3">
           <div className="flex items-center gap-3">
             <Art
               src={request.media.background ?? art.background(request.media.imdbId)}
@@ -132,6 +134,7 @@ export function SwitchPrompt({ room, panelOpen }: { room: RoomData; panelOpen: b
               </>
             )}
           </div>
+          </Pane>
         </motion.div>
       )}
     </AnimatePresence>

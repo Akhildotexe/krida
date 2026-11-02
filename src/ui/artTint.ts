@@ -1,8 +1,7 @@
 import { useEffect } from "react";
-import { useBubbleGlass } from "./surfaces";
 
 /**
- * Bubble glass takes its colour from what's on screen: while a title's artwork leads the page (Home's featured
+ * The page takes its colour from what's on screen: while a title's artwork leads the page (Home's featured
  * slide, a title page), `--art` on the page holds that artwork's colour, and the glow behind the page and the glass's
  * tint mix it in (styles.css). Krida's own controls stay black and white; the colour is the artwork's.
  *
@@ -70,11 +69,10 @@ function sample(src: string) {
   });
 }
 
-/** Gives the page the colour of `src` while the calling component shows it, in bubble glass. */
+/** Gives the page the colour of `src` while the calling component shows it. */
 export function useArtTint(src: string | undefined) {
-  const [bubble] = useBubbleGlass();
   useEffect(() => {
-    if (!src || !bubble) return;
+    if (!src) return;
     let live = true;
     const root = document.documentElement;
     const apply = (colour: string | null | undefined) => {
@@ -92,5 +90,5 @@ export function useArtTint(src: string | undefined) {
       live = false;
       root.style.removeProperty("--art");
     };
-  }, [src, bubble]);
+  }, [src]);
 }

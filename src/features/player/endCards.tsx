@@ -1,4 +1,5 @@
 // The end of a title: Up next with its countdown, "Still watching?", a stop someone asked for, and a finished film.
+import { Pane } from "../../ui/bubbles";
 import { AnimatePresence, motion } from "motion/react";
 import { PlayIcon, SignOutIcon, SkipForwardIcon, SquaresFourIcon } from "@phosphor-icons/react";
 import { art } from "../../data/cinemeta";
@@ -83,10 +84,11 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
           animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
           className={cx(
-            "absolute right-4 bottom-44 flex w-[min(400px,calc(100%-32px))] gap-3 rounded-sheet glass-thick p-3 stage:right-6",
+            "absolute right-4 bottom-44 flex w-[min(400px,calc(100%-32px))] stage:right-6",
             panelOpen && "stage:right-[408px]",
           )}
         >
+          <Pane family="toast" radius={24} className="flex min-h-0 flex-1 gap-3 p-3">
           <Art
             src={(upNext.kind === "episode" ? upNext.thumbnail : undefined) ?? nextUp.media.background ?? art.background(nextUp.media.imdbId)}
             alt=""
@@ -145,6 +147,7 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
               )}
             </div>
           </div>
+          </Pane>
         </motion.div>
       )}
       {atCredits && upNext.kind === "stopped" && !hidden && (
@@ -154,10 +157,11 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
           animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
           className={cx(
-            "absolute right-4 bottom-44 flex w-[min(360px,calc(100%-32px))] flex-col gap-3 rounded-sheet glass-thick p-4 stage:right-6",
+            "absolute right-4 bottom-44 flex w-[min(360px,calc(100%-32px))] stage:right-6",
             panelOpen && "stage:right-[408px]",
           )}
         >
+          <Pane family="toast" radius={24} className="flex min-h-0 flex-1 flex-col gap-3 p-4">
           <div>
             <p className="text-caption font-semibold text-fg-faint">
               End of {m.season !== undefined ? episodeLabel(m.season, m.episode) : m.name}
@@ -176,6 +180,7 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
               </Button>
             )}
           </div>
+          </Pane>
         </motion.div>
       )}
     </AnimatePresence>

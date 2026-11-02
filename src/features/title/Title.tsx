@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Glass } from "bubli";
+import { useParams } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import {
   FilmStripIcon,
@@ -18,7 +19,7 @@ import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom
 import { parseRating, publicScores } from "../../ui/scoreValues";
 import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
-import { Avatar, Button, buttonClass, cx, EmptyState, IconButton } from "../../ui/ui";
+import { Avatar, Button, ButtonLink, cx, EmptyState, IconButton } from "../../ui/ui";
 import { RateButton } from "./taste";
 import { ListButton, toolbarItem } from "./watchStatus";
 import { RatingsStrip } from "../../ui/ratings";
@@ -44,7 +45,7 @@ export function TitlePage() {
         className="min-h-[70dvh] pt-24"
         title="We couldn’t find this title"
         description="The catalog has nothing at this link. Search for it by name instead."
-        action={<Link to="/search" className={buttonClass()}>Search</Link>}
+        action={<ButtonLink to="/search">Search</ButtonLink>}
       />
     ) : (
       <EmptyState
@@ -62,7 +63,7 @@ export function TitlePage() {
 function TitleSkeleton() {
   return (
     <main className="pb-16" aria-busy>
-      <section className="-mt-(--inset-top) flex min-h-[78dvh] items-end">
+      <section className="-mt-(--inset-top) flex min-h-[78dvh] items-end max-md:min-h-[90dvh]">
         <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12 short:gap-3 short:pt-20">
           <div className="skeleton h-24 w-80 max-w-[80%] rounded-card md:h-32 short:h-18" />
           <div className="flex flex-col gap-3">
@@ -221,22 +222,24 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   return (
     <main className="pb-16">
       {/* The artwork runs on under the docked Party panel and a sideways phone's rail, so their glass has a picture behind it. */}
-      <section className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px)">
+      <section className="relative isolate -mt-(--inset-top) -mr-(--dock-width) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pr-(--dock-width) pl-(--rail-pad,0px) max-md:min-h-[90dvh]">
         {/* What the glass actions bend in Safari and Firefox: a copy of the artwork, not of the whole page. */}
         <div className="absolute inset-0 -z-10">
           <Backdrop meta={meta} filling={filling} />
-          <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page via-page/60 to-page/10" />
-          <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent" />
+          {/* Clear at the top, so the picture leads; it melts into the page, which has taken its colour, where the words start. */}
+          <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page from-30% via-page/80 via-48% to-page/0 to-72% md:from-page md:from-3% md:via-page/50 md:via-35% md:to-page/5 md:to-100%" />
+          <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-page/90 via-page/30 to-transparent max-md:hidden" />
+          <div aria-hidden className="absolute inset-x-0 top-0 -z-10 h-28 bg-linear-to-b from-page/50 to-transparent md:hidden" />
         </div>
 
-        <div className="flex w-full max-w-3xl flex-col gap-4 px-4 pt-32 pb-8 md:px-12 short:gap-3 short:pt-20">
+        <div className="flex w-full max-w-3xl flex-col gap-4 px-5 pt-32 pb-8 max-md:items-center max-md:text-center md:px-12 short:gap-3 short:pt-20 max-md:[&_img]:object-center">
           <TitleArt imdbId={meta.id} name={meta.name} logo={meta.logo} size="page" />
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2 max-md:items-center max-md:*:justify-center md:gap-3">
             <Facts meta={meta} certification={info?.certification ?? undefined} />
             <RatingsStrip scores={scores} loading={!!infoId && info === undefined} />
           </div>
-          {/* A sideways phone reads after the buttons, so Play is on the first screen. */}
-          {meta.description && <Description text={meta.description} className="short:order-1" />}
+          {/* A phone reads after the buttons, so Play is on the first screen. */}
+          {meta.description && <Description text={meta.description} className="max-md:order-1 max-md:mt-2 max-md:items-center short:order-1" />}
           {target.row && (
             <div className="flex max-w-sm items-center gap-3">
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
@@ -265,7 +268,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
             glass beside it: the trailer, where you stand with the title, your rating, watching together, and
             sources. Phones give Play its own row and keep only the status's words in the capsule.
           */}
-          <div className="mt-2 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+          <div className="mt-2 flex flex-col gap-3 self-stretch md:flex-row md:flex-wrap md:items-center md:self-auto">
             <div className="flex gap-3 *:flex-1 md:*:flex-none">
               {picking && pickingWith.length ? (
                 <>
@@ -281,7 +284,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
                 playButton()
               )}
             </div>
-            <div role="group" aria-label={`${meta.name} actions`} className="glass refract flex h-12 items-center gap-1 self-stretch rounded-full p-1 md:self-auto">
+            <Glass name="toolbar" preset="bar" look="bar" bend variant="bar" material={{ radius: 9999 }} role="group" aria-label={`${meta.name} actions`} className="bubble-bar flex h-13 items-center gap-1 self-stretch rounded-full p-1 max-md:justify-between md:self-auto">
               {trailers.length > 0 && (
                 <button type="button" onClick={() => setTrailerOpen(true)} className={cx(toolbarItem, "pl-3.5 max-sm:w-10 max-sm:px-0")}>
                   <MonitorPlayIcon aria-hidden className="shrink-0 text-[20px]" />
@@ -309,9 +312,9 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               >
                 <FilmStripIcon />
               </IconButton>
-            </div>
+            </Glass>
           </div>
-          <Credits meta={meta} className="short:order-1" />
+          <Credits meta={meta} className="max-md:order-1 max-md:self-stretch max-md:text-left short:order-1" />
         </div>
       </section>
 

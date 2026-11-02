@@ -2,7 +2,7 @@ import { createContext, createElement, useCallback, useContext, useLayoutEffect,
 import { useMutation } from "convex/react";
 import type { FunctionArgs } from "convex/server";
 import { ConvexError } from "convex/values";
-import { toast } from "sonner";
+import { toast } from "../ui/toast";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { syncableStatus, watchStatusOf } from "../../convex/lib/watchStatus";

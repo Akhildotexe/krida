@@ -1,6 +1,6 @@
 // What the Home banner shows and what its Play and Resume buttons start.
 import { useConvex } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { art, getMeta, nextEpisode, type MediaType } from "../../data/cinemeta";

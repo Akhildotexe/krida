@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link } from "react-router";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, SparkleIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
@@ -14,9 +13,7 @@ import { scoreLabels } from "../../ui/scoreValues";
 import { art, getMeta, useAsync } from "../../data/cinemeta";
 import { Art } from "../../ui/artwork";
 import { Sheet } from "../../ui/sheet";
-import { useLiquidLens } from "../../ui/lens";
-import { useBubbleLive } from "../../ui/surfaces";
-import { Button, buttonClass, cx, IconButton, Spinner, EmptyState } from "../../ui/ui";
+import { Button, ButtonLink, cx, IconButton, Spinner, EmptyState } from "../../ui/ui";
 import { toolbarItem } from "./watchStatus";
 
 type Item = { id: string; type: "movie" | "series"; name: string; poster?: string; year?: string };
@@ -45,9 +42,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   variant?: "tiles" | "inline";
   className?: string;
 }) {
-  // In bubble glass the score you pick is its own bubble; a lens flying across two rows only looks lost.
-  const bubble = useBubbleLive();
-  const { ref, lens } = useLiquidLens<HTMLDivElement>(variant === "tiles" && !bubble && value !== null ? String(value) : null);
+  const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const show = (n: number | null) => { setPreview(n); onPreview?.(n); };
@@ -73,8 +68,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   return (
     <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
       onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
-      className={cx("relative", variant === "tiles" ? cx("grid grid-cols-5 gap-1.5", size === "lg" ? "[&>.lens-frame>.lens]:rounded-card" : "[&>.lens-frame>.lens]:rounded-control") : "flex", className)}>
-      {variant === "tiles" && !bubble && lens}
+      className={cx("relative", variant === "tiles" ? "grid grid-cols-5 gap-1.5" : "flex", className)}>
       {SCORES.map((n) => {
         const picked = value === n;
         return (
@@ -84,10 +78,8 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
             className={cx("press relative grid place-items-center font-medium tabular-nums outline-offset-2 select-none",
               variant === "inline" ? cx("size-11 rounded-control text-body",
                 preview === n ? "bg-white/12 text-fg" : preview !== null && n < preview ? "text-fg" : "text-fg-faint hover:text-fg")
-                : bubble ? cx("justify-self-center rounded-full", size === "lg" ? "size-14 text-title" : "size-11 text-subhead",
-                  picked ? "fill-primary bg-accent text-on-accent" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg")
-                : cx(size === "lg" ? "h-14 rounded-card text-title" : "h-11 rounded-control text-subhead",
-                  picked ? "text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
+                : cx("justify-self-center rounded-full", size === "lg" ? "size-14 text-title" : "size-11 text-subhead",
+                  picked ? "bg-accent text-on-accent" : "fill-quiet text-fg-muted hover:text-fg"),
               disabled && "cursor-default opacity-60")}>
             {n}
           </button>
@@ -395,7 +387,7 @@ function StarterSession({ onClose }: { onClose: () => void }) {
           <div className="aspect-2/3 rounded-card bg-white/6" /><div className="h-4 w-3/4 rounded-full bg-white/6" /><div className="h-3 w-1/2 rounded-full bg-white/6" />
         </div>)}
       </div> : data.items.length === 0 ? <EmptyState icon={<StarIcon />} title="Nothing to rate here yet"
-        description="Find a movie or show you’ve seen and rate it from its page." action={<Link to="/search" onClick={onClose} className={buttonClass()}>Find a title</Link>} />
+        description="Find a movie or show you’ve seen and rate it from its page." action={<ButtonLink to="/search" onClick={onClose}>Find a title</ButtonLink>} />
         : !found ? <EmptyState icon={<MagnifyingGlassIcon />} title={`Nothing here called “${search.trim()}”`} description="Try another name, or find any title from Search and rate it on its page."
           action={<Button onClick={() => setSearch("")}>Clear search</Button>} />
           : groups.filter((group) => group.items.length > 0).map((group) => <section key={group.title} className="flex flex-col gap-3">
@@ -419,6 +411,6 @@ export function MakeItYours({ onRate, onDismiss }: { onRate: () => void; onDismi
     <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-white/8 text-[24px] text-fg max-sm:hidden"><SparkleIcon weight="fill" /></span>
     <div className="min-w-[200px] flex-1 max-sm:pr-8"><p className="text-body font-medium">Make Krida yours</p><p className="text-body text-fg-muted">Rate a few titles you’ve seen, or bring in your history from Simkl, and your picks start from your taste.</p></div>
     <IconButton label="Not now" size="sm" onClick={onDismiss} className="absolute top-1 right-1 min-h-11 min-w-11 text-fg-muted sm:hidden"><XIcon /></IconButton>
-    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><Link to="/settings/taste" className={buttonClass()}>Connect Simkl</Link><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
+    <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:*:flex-1"><Button variant="ghost" onClick={onDismiss} className="max-sm:hidden">Not now</Button><ButtonLink to="/settings/taste">Connect Simkl</ButtonLink><Button variant="primary" onClick={onRate}>Rate a few</Button></div>
   </div></section>;
 }

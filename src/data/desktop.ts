@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../ui/toast";
 
 /**
  * Krida for Windows (desktop/ in this repo): this site in an app window, with mpv playing the picture under the page.

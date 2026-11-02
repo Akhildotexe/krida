@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Grow, useDismiss } from "../../../ui/grow";
 import { Link, useLocation } from "react-router";
 import { CaretDownIcon, FunnelSimpleIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import { art } from "../../../data/cinemeta";
@@ -113,29 +114,19 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const active = activeFilters(scores ? value : { ...value, score: "all" });
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      if (!menu.current || !trigger.current) return;
-      const rect = trigger.current.getBoundingClientRect();
-      const width = menu.current.offsetWidth;
-      menu.current.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
-      menu.current.style.top = `${rect.bottom + 8}px`;
-      // It stops above the floating dock or tab bar, so Done never ends up under it.
-      const bar = [...document.querySelectorAll('nav[aria-label="Main"]')].map((n) => n.getBoundingClientRect()).find((r) => r.height > 0);
-      menu.current.style.maxHeight = `${Math.min(window.innerHeight, bar?.top ?? Infinity) - rect.bottom - 16}px`;
-    };
-    place();
-    // The first group shown: phones open on Sort by, wider screens on Type.
-    [...menu.current?.querySelectorAll<HTMLInputElement>("input:checked") ?? []].find((i) => i.offsetParent)?.focus();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [open]);
+  useDismiss(open, (refocus) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
+  }, trigger, menu);
+  // The first group shown: phones open on Sort by, wider screens on Type.
+  const focusFirst = () => [...menu.current?.querySelectorAll<HTMLInputElement>("input:checked") ?? []].find((i) => i.offsetParent)?.focus();
+  // It stops above the floating dock or tab bar, so Done never ends up under it.
+  const bar = open ? [...document.querySelectorAll('nav[aria-label="Main"]')].map((n) => n.getBoundingClientRect()).find((r) => r.height > 0) : undefined;
+  const room = open && trigger.current ? Math.min(window.innerHeight, bar?.top ?? Infinity) - trigger.current.getBoundingClientRect().bottom - 16 : undefined;
   const set = <K extends keyof Filters>(key: K) => (v: Filters[K]) => onChange({ ...value, [key]: v });
   return (
     <>
-      <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); menu.current?.togglePopover(); }}
+      <button ref={trigger} aria-haspopup="dialog" aria-controls={id} aria-expanded={open} onClick={() => { onIntent(); setOpen(!open); }}
         onPointerEnter={onIntent} onFocus={onIntent}
         aria-label={active ? `Filters, ${active} on` : "Filters"}
         className={cx(toolbar, "press relative inline-flex shrink-0 items-center gap-2 px-3.5 text-body font-medium md:pr-4",
@@ -144,10 +135,9 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
         <span className="max-md:sr-only">Filter</span>
         {active > 0 && <span aria-hidden className="grid size-5 place-items-center rounded-full bg-accent text-caption font-semibold text-on-accent tabular-nums max-md:absolute max-md:-top-0.5 max-md:-right-0.5">{active}</span>}
       </button>
-      <div ref={menu} id={id} popover="auto" role="dialog" aria-label="Filter your Library"
-        onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "closed" && menu.current?.contains(document.activeElement)) trigger.current?.focus(); }}
-        // Glass: it opens over the posters.
-        className="fixed m-0 w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-sheet border-0 glass-thick p-4 text-fg">
+      <Grow ref={menu} id={id} role="dialog" aria-label="Filter your Library" open={open} from={trigger} placement="bottom-end" radius={28} onPlaced={focusFirst}
+        className="w-80 max-w-[calc(100vw-16px)]" style={room !== undefined ? { maxHeight: room } : undefined}>
+        <div className="p-4">
         <div className="flex flex-col gap-5">
           {sort && <Choices name={`${id}-sort`} legend="Sort by" value={sort.value} onChange={sort.onChange} className="md:hidden"
             options={sort.options.map((o) => ({ value: o, label: sortLabel(o, sort.recent) }))} />}
@@ -164,9 +154,10 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
         </div>
         <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3">
           {active > 0 && <Button variant="ghost" className="mr-auto -ml-3" onClick={() => onChange(NO_FILTERS)}>Clear filters</Button>}
-          <Button onClick={() => menu.current?.hidePopover()}>Done</Button>
+          <Button onClick={() => { setOpen(false); trigger.current?.focus(); }}>Done</Button>
         </div>
-      </div>
+        </div>
+      </Grow>
     </>
   );
 }

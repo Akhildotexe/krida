@@ -80,7 +80,7 @@ export function Rail({
       ) : (
         <div className="flex items-baseline justify-between gap-4 px-4 md:px-12">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-            <h2 id={headingId} className={hideTitle ? "sr-only" : "text-title font-semibold"}>
+            <h2 id={headingId} className={hideTitle ? "sr-only" : "text-[1.0625rem] leading-6 font-semibold tracking-[-0.01em] md:text-title"}>
               {title}
             </h2>
             {subtitle && <p className="min-w-0 text-body text-fg-faint">{subtitle}</p>}
@@ -161,7 +161,7 @@ function RailArrow({ side, hidden, onClick }: { side: "left" | "right"; hidden: 
       tabIndex={-1}
       onClick={onClick}
       className={cx(
-        "press glass refract glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
+        "press glass glass-hover absolute top-[calc(50%-24px)] hidden size-10 -translate-y-1/2 place-items-center rounded-full text-[18px] text-fg",
         side === "left" ? "left-3" : "right-3",
         !hidden && "md:group-hover/rail:grid",
       )}

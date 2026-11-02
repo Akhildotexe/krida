@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Grow, useDismiss } from "../../../ui/grow";
 import { Link } from "react-router";
 import { CaretDownIcon, CheckIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
 import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../../shared/tags";
@@ -317,28 +318,12 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const close = () => {
-    menu.current?.hidePopover();
-    trigger.current?.focus();
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
   };
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      if (!menu.current || !trigger.current) return;
-      const rect = trigger.current.getBoundingClientRect();
-      const { offsetWidth: width, offsetHeight: height } = menu.current;
-      menu.current.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`;
-      menu.current.style.top = `${rect.bottom + 8 + height <= innerHeight - 8 ? rect.bottom + 8 : Math.max(8, rect.top - height - 8)}px`;
-    };
-    place();
-    (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector("button"))?.focus();
-    addEventListener("resize", place);
-    addEventListener("scroll", place, true);
-    return () => {
-      removeEventListener("resize", place);
-      removeEventListener("scroll", place, true);
-    };
-  }, [open]);
+  const panel = useRef<HTMLDivElement>(null);
+  useDismiss(open, close, trigger, panel);
   return (
     <>
       <button
@@ -347,11 +332,11 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
         aria-controls={id}
         aria-expanded={open}
         aria-label={value ? `${label}: ${value}` : undefined}
-        onClick={() => menu.current?.togglePopover()}
+        onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
           e.preventDefault();
-          menu.current?.showPopover();
+          setOpen(true);
         }}
         className={cx(
           "press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-3.5 text-body font-medium md:h-9",
@@ -361,11 +346,22 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
         {value ?? label}
         <CaretDownIcon aria-hidden weight="bold" className="text-[0.8em] text-fg-faint" />
       </button>
+      <Grow
+        ref={panel}
+        open={open}
+        from={trigger}
+        placement="bottom-start"
+        radius={24}
+        id={id}
+        onPlaced={() => {
+          // The one in use, or the first.
+          (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>("button"))?.focus();
+        }}
+        className={cx("max-w-[calc(100vw-16px)]", multi ? "w-80" : "w-60")}
+      >
       <div
         ref={menu}
-        id={id}
-        popover="auto"
-        onToggle={(e) => setOpen(e.newState === "open")}
+        className="p-1.5"
         onKeyDown={(e) => {
           const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
           const at = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -379,17 +375,8 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
             e.preventDefault();
             items[next]?.focus();
           }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            close();
-          }
           if (e.key === "Tab") close();
         }}
-        className={cx(
-          // Glass: it opens over the results.
-          "fixed m-0 max-h-[calc(100dvh-16px)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-menu border-0 glass-thick p-1 text-fg",
-          multi ? "w-80" : "w-60",
-        )}
       >
         <div role="menu" aria-label={label} className={cx(multi && "grid grid-cols-2")}>
           {options.map((o) => (
@@ -416,6 +403,7 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
           ))}
         </div>
       </div>
+      </Grow>
     </>
   );
 }

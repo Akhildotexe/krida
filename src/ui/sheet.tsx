@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BubliFlat, Glass } from "bubli";
 import { useModalMark } from "./modal";
 import { XIcon } from "@phosphor-icons/react";
 import { isSideways } from "./sideways";
@@ -89,26 +90,37 @@ export function Sheet({
         if (e.target === ref.current) onClose();
       }}
       className={cx(
-        // Lists that scroll themselves leave the pane unclipped, so their menus can hang below a short one.
-        "glass-thick fixed m-0 flex flex-col p-0 text-fg",
-        scroll ? "overflow-hidden" : "overflow-visible",
+        // The dialog only places it; the bubble inside is the panel, with room around it for its rim to swing.
+        "fixed m-0 flex flex-col overflow-visible bg-transparent p-0 text-fg",
         "backdrop:bg-black/50 backdrop:transition-opacity backdrop:duration-200",
         "opacity-0 backdrop:opacity-0 data-shown:opacity-100 data-shown:backdrop:opacity-100",
         "transition-[opacity,translate,scale] duration-120 ease-in data-shown:duration-240 data-shown:ease-snappy",
         variant === "side" &&
-          "inset-x-3 top-auto bottom-(--dock-bottom) max-h-[88dvh] w-auto max-w-none rounded-sheet translate-y-6 data-shown:translate-y-0 " +
+          "inset-x-3 top-auto bottom-(--dock-bottom) max-h-[88dvh] w-auto max-w-none translate-y-6 data-shown:translate-y-0 " +
             "md:top-3 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100dvh-24px)] md:w-[460px] md:translate-x-6 md:translate-y-0 md:data-shown:translate-x-0",
         variant === "side" && !scroll && "h-[88dvh] md:h-[calc(100dvh-24px)]",
         variant === "center" &&
           cx(
-            "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] rounded-sheet scale-95 data-shown:scale-100",
+            "inset-0 m-auto h-fit max-h-[85dvh] w-[calc(100%-32px)] scale-95 data-shown:scale-100",
             wide ? "max-w-[760px]" : "max-w-[420px]",
           ),
       )}
     >
+      <Glass
+        name="sheet"
+        look="frosted"
+        preset="panel"
+        family="sheet"
+        bend
+        variant="bar"
+        material={{ radius: 28 }}
+        // Lists that scroll themselves leave the pane unclipped, so their menus can hang below a short one.
+        className={cx("bubble-panel flex min-h-0 flex-1 flex-col rounded-[28px]", scroll && "max-h-full")}
+      >
       {variant === "side" && (
         <span aria-hidden className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-white/25 stage:hidden" />
       )}
+      <BubliFlat>
       <div {...drag} className={cx("flex shrink-0 items-start gap-3 px-6 pt-6 pb-4", variant === "side" && "max-md:touch-none")}>
         {leading && <div className="shrink-0">{leading}</div>}
         <div className={cx("min-w-0 flex-1", !!leading && "self-center")}>
@@ -120,12 +132,14 @@ export function Sheet({
             </div>
           )}
         </div>
-        <IconButton label="Close" size="sm" onClick={onClose} className="film-always -mt-1 -mr-2 min-h-11 min-w-11">
+        <IconButton label="Close" size="sm" onClick={onClose} className="-mt-1 -mr-2 min-h-11 min-w-11 bg-white/8">
           <XIcon />
         </IconButton>
       </div>
       <div className={cx("min-h-0 flex-1 px-6 pb-6", scroll ? "overflow-y-auto overscroll-contain" : "flex flex-col")}>{children}</div>
       {footer && <div className="shrink-0 border-t border-line px-6 py-4">{footer}</div>}
+      </BubliFlat>
+      </Glass>
     </dialog>
   );
 }

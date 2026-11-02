@@ -1,7 +1,7 @@
 // Settings → Profile: the name and the password.
 import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { errorMessage } from "../play";

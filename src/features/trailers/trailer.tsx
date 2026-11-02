@@ -3,7 +3,7 @@ import { useModalMark } from "../../ui/modal";
 import { ArrowUpRightIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { loadYouTube, youtubeError } from "./youtube";
 import { Art } from "../../ui/artwork";
-import { buttonClass, IconButton, Spinner } from "../../ui/ui";
+import { ButtonLink, IconButton, Spinner } from "../../ui/ui";
 
 /**
  * A title's trailer, full screen over the page. It plays for this viewer only, even in a party, and
@@ -74,7 +74,7 @@ export function TrailerDialog({
           <span className="truncate text-subhead font-semibold">{name}</span>
           <span className="shrink-0 text-body text-fg-faint">Trailer</span>
         </p>
-        <IconButton label="Close trailer" onClick={onClose} className="film-always size-11">
+        <IconButton label="Close trailer" onClick={onClose} className="size-11 bg-white/8">
           <XIcon />
         </IconButton>
       </header>
@@ -165,11 +165,11 @@ function TrailerPlayer({ ids, name, backdrop }: { ids: string[]; name: string; b
             <p className="text-subhead font-semibold">This trailer won’t play here</p>
             <p className="text-body text-fg-muted">{youtubeError(status.error)}</p>
           </div>
-          <a
-            href={`https://www.youtube.com/watch?v=${id}`}
+          <ButtonLink
+            to={`https://www.youtube.com/watch?v=${id}`}
             target="_blank"
             rel="noreferrer"
-            className={buttonClass({ variant: "secondary", withIcon: true, className: "mt-1" })}
+            className="mt-1"
           >
             <span className="inline-flex items-center gap-2">
               <span className="-mb-px inline-flex text-[1.15em]">
@@ -177,7 +177,7 @@ function TrailerPlayer({ ids, name, backdrop }: { ids: string[]; name: string; b
               </span>
               Watch on YouTube
             </span>
-          </a>
+          </ButtonLink>
         </div>
       )}
     </div>

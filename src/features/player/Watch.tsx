@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useAction, useMutation } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence } from "motion/react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";

@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { CaretRightIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";

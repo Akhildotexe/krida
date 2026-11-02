@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
-import { toast } from "sonner";
+import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { playJoin } from "../../ui/sound";

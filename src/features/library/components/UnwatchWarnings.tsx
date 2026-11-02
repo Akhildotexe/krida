@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { toast } from "sonner";
+import { toast } from "../../../ui/toast";
 import { api } from "../../../../convex/_generated/api";
 import { useAuthed } from "../../../data/session";
 import { Button, ButtonLink } from "../../../ui/ui";

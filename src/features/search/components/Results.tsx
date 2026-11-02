@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Link } from "react-router";
 import { useConvex } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { toast } from "sonner";
+import { toast } from "../../../ui/toast";
 import { CaretDownIcon, CheckIcon, PlayIcon, SpeakerHighIcon, SpeakerSlashIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { api } from "../../../../convex/_generated/api";
 import type { SearchOut } from "../../../data/api";
@@ -344,7 +344,7 @@ function TopResult({ item }: { item: Result }) {
           >
             {party ? `${label} in party` : label}
           </Button>
-          {/* Both keyed by where they sit, so glass mounts fresh with its refraction instead of gaining the class later. */}
+          {/* Both keyed by where they sit, so glass mounts fresh instead of gaining the class later. */}
           <ListButton key={onArt ? "list-glass" : "list-flat"} item={item} variant={onArt ? "glass" : "secondary"} />
           {/* In a party, Play already puts it on for everyone. */}
           {!party && others.length > 0 && (

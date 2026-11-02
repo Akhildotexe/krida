@@ -1,6 +1,7 @@
 @import "tailwindcss";
+/* In the components layer, so Tailwind's utilities win over bubli's base look as they do over anything else. */
+@import "bubli/styles.css" layer(components);
 @import "@fontsource-variable/inter";
-@import "@fontsource-variable/fraunces";
 
 /*
  * Krida tokens. Dark only: a cinema app. Neutrals are tinted toward hue 60 (warm) at chroma ≤ 0.012,
@@ -32,7 +33,7 @@
   --color-movie: #199e70;
 
   --font-sans: "Inter Variable", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-display: var(--font-sans);
 
   --text-*: initial;
   --text-caption: 0.75rem;
@@ -51,11 +52,11 @@
   --text-hero--line-height: 3.25rem;
   --text-hero--letter-spacing: -0.025em;
 
-  --radius-control: 10px;
-  --radius-card: 12px;
-  /* Menus and popovers: p-1 around rounded-control rows (10 + 4). */
-  --radius-menu: 14px;
-  --radius-sheet: 20px;
+  --radius-control: 14px;
+  --radius-card: 14px;
+  /* Menus and popovers: p-1.5 around rounded-control rows. */
+  --radius-menu: 20px;
+  --radius-sheet: 28px;
 
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
   /* A spring with about 8% overshoot, for things that change shape: the lens, widening cards, a press letting go. */
@@ -160,7 +161,10 @@
     --safe-right: var(--inset-right);
     --safe-bottom: var(--inset-bottom);
     --safe-left: var(--inset-left);
+    /* How tall the room is: on an upright phone the player's turned, so its height is the screen's width. */
+    --frame-height: 100dvh;
     &[data-sideways] {
+      --frame-height: 100vw;
       --safe-top: var(--inset-right);
       --safe-right: var(--inset-bottom);
       --safe-bottom: var(--inset-left);
@@ -260,133 +264,105 @@ html[data-desktop-video] body {
 }
 
 /*
- * Liquid glass, only for things that float over artwork or video: the nav, secondary buttons on artwork,
- * menus, sheets and toasts. Rows, cards and Play stay solid, so the picture leads and the white pill still means
- * the main action. `glass` is clear enough to see the artwork move behind it; `glass-thick` is for panels
- * you read. Grain keeps the blur from banding. Never put glass inside glass: the inner one can't see the page.
- * Add `refract` to small glass controls and, in Chromium, the backdrop bends at their rim (ui/glass/classic.ts).
- * That's classic glass, for Settings → Bubble glass off; bubble glass, the default, restyles all of it (the end of
- * this file).
- *
- * Glass costs the GPU whenever what's behind it or inside it changes, roughly by its area: keep it off
- * anything repeated (cards get a scrim), and keep big panes still (see lens.tsx, and the rule for sheets below).
+ * bubli draws Krida's controls, bars, menus, sheets and toasts (ui/bubbles.tsx, ui/ui.tsx, ui/grow.tsx). These are its tokens,
+ * fitted to Krida: on html as well as .bubli-root, so what's portalled out of the tree sees them too.
+ */
+html[data-theme="dark"],
+html[data-theme="dark"] .bubli-root {
+  --bubli-fg: var(--color-fg);
+  --bubli-fg-soft: var(--color-fg-muted);
+  --bubli-plain: var(--color-raised);
+  --bubli-plain-edge: oklch(1 0 0 / 0.12);
+  --bubli-plain-shadow: 0 1px 2px oklch(0 0 0 / 0.4);
+  --bubli-panel: var(--color-surface);
+  --bubli-panel-edge: oklch(1 0 0 / 0.1);
+  --bubli-panel-shadow: 0 24px 56px -16px oklch(0 0 0 / 0.75), 0 2px 8px oklch(0 0 0 / 0.35);
+  --bubli-shade: oklch(1 0 0 / 0.08);
+  --bubli-shade-strong: oklch(1 0 0 / 0.14);
+  --bubli-lens-rest: oklch(1 0 0 / 0.13);
+  --bubli-lens-rest-edge: inset 0 0 0 0.5px oklch(1 0 0 / 0.12), inset 0 1px 0 oklch(1 0 0 / 0.2), 0 1px 4px oklch(0 0 0 / 0.3);
+  --bubli-track: oklch(1 0 0 / 0.16);
+  --bubli-ring: var(--color-accent);
+  --bubli-accent: var(--color-accent);
+  --bubli-danger: var(--color-danger);
+  --bubli-card-radius: var(--radius-sheet);
+  --bubli-row-radius: 14px;
+  --bubli-button-weight: 600;
+  --bubli-scrim: oklch(0 0 0 / 0.55);
+  --bubli-edge-height: 7rem;
+}
+/* A bubble's plain look, before it has drawn and whenever it can't: Solid surfaces, no WebGL, reduced transparency. */
+.bubble-white:not([data-bubli-state="bubble"]) {
+  background: var(--color-accent);
+  box-shadow: 0 8px 18px -8px oklch(0 0 0 / 0.7);
+}
+.bubble-white[data-bubli-state="bubble"] {
+  box-shadow: 0 10px 24px -10px oklch(0 0 0 / 0.75);
+}
+.bubble-bar:not([data-bubli-state="bubble"]),
+.bubble-panel:not([data-bubli-state="bubble"]) {
+  background: var(--color-overlay);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1), var(--shadow-overlay);
+}
+/* The lens is placed by transform from the bar's corner (ui/lens.tsx), at its item's size. */
+.krida-lens {
+  top: 0;
+  left: 0;
+  height: auto;
+}
+
+/*
+ * Frosted, without a canvas: small things floating on the picture that are too many, or come and go too fast, for a bubble
+ * of their own (a chip on a card, a label over the player). `glass-thick` is the same for what you read.
  */
 :root {
-  --glass-tint: oklch(0.23 0.008 60 / 0.34);
-  --glass-thick-tint: oklch(0.2 0.008 60 / 0.72);
-  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  /* The rim: light catches the top-left curve hardest and glints again at the bottom right, like a drop. */
-  --glass-rim: linear-gradient(
-    150deg,
-    oklch(1 0 0 / 0.5),
-    oklch(1 0 0 / 0.12) 26%,
-    oklch(1 0 0 / 0.04) 58%,
-    oklch(1 0 0 / 0.2)
-  );
+  --glass-tint: oklch(0.18 0.008 60 / 0.42);
+  --glass-thick-tint: oklch(0.17 0.008 60 / 0.78);
 }
 @utility glass {
-  /* A sheen from above, brightest toward the top left. */
-  background:
-    radial-gradient(120% 90% at 25% 0%, oklch(1 0 0 / 0.13), oklch(1 0 0 / 0.02) 60%),
-    var(--glass-grain) 0 0 / 160px,
-    var(--glass-tint);
-  /* Saturation keeps the colors behind vivid instead of greyed; it folds into the blur's pass. */
-  -webkit-backdrop-filter: blur(14px) saturate(1.6);
-  backdrop-filter: blur(14px) saturate(1.6);
-  box-shadow: var(--shadow-glass);
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.16), inset 0 0 0 0.5px oklch(1 0 0 / 0.12), 0 8px 24px -12px oklch(0 0 0 / 0.55);
 }
 @utility glass-thick {
-  background:
-    radial-gradient(140% 60% at 20% 0%, oklch(1 0 0 / 0.09), oklch(1 0 0 / 0.015) 55%),
-    var(--glass-grain) 0 0 / 160px,
-    var(--glass-thick-tint);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
-  box-shadow: var(--shadow-glass);
+  background: var(--glass-thick-tint);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 0.5px oklch(1 0 0 / 0.1), var(--shadow-overlay);
 }
-/* A lighter tint under the pointer, so hover keeps the sheen and grain instead of painting over them. */
 @utility glass-hover {
   &:hover:not(:disabled) {
-    --glass-tint: oklch(0.32 0.008 60 / 0.42);
+    --glass-tint: oklch(0.28 0.008 60 / 0.5);
   }
 }
-@layer components {
-  /*
-   * The rim is a 1px ring drawn over the edge; the glass is its containing block unless it's already placed.
-   * Dialogs and popovers keep the browser's own positioning.
-   */
-  :where(.glass, .glass-thick):where(:not(dialog, [popover])) {
-    position: relative;
-  }
-  :where(.glass, .glass-thick)::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    padding: 1px;
-    border-radius: inherit;
-    background: var(--glass-rim);
-    mask:
-      linear-gradient(#000 0 0) content-box exclude,
-      linear-gradient(#000 0 0);
-    pointer-events: none;
-  }
-  :where(.glass-thick)::before {
-    opacity: 0.6;
-  }
-}
-/*
- * Refracting glass blurs less than frosted glass, so the bend at the rim shows. `--lens` and `data-lensed`
- * are set by lib/refraction.ts only where the browser can draw it.
- */
-.glass.refract[data-lensed] {
-  -webkit-backdrop-filter: var(--lens) blur(9px) saturate(1.7) brightness(1.04);
-  backdrop-filter: var(--lens) blur(9px) saturate(1.7) brightness(1.04);
-}
-/*
- * Under an open sheet the page is dimmed and inert, so its glass stops blurring: otherwise every frame the
- * sheet scrolls, the nav behind it is blurred again for nothing.
- */
-html[data-modal] :is(.glass, .glass-thick, .glass.refract[data-lensed]):not(dialog, dialog *) {
+/* Under an open sheet the page is dimmed and inert, so its glass stops blurring. */
+html[data-modal] :is(.glass, .glass-thick):not(dialog, dialog *) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* Solid rungs: the system's reduced transparency, or Settings → Solid surfaces (lib/surfaces.ts). */
 @media (prefers-reduced-transparency: reduce) {
   .glass,
-  .glass-thick,
-  .glass.refract[data-lensed] {
+  .glass-thick {
     background: var(--color-overlay);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
-html[data-surfaces="solid"] :is(.glass, .glass-thick, .glass.refract[data-lensed]) {
+html[data-surfaces="solid"] :is(.glass, .glass-thick) {
   background: var(--color-overlay);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* Toasts get their glass from the toaster's options, with !important to beat Sonner's own styles. */
-@media (prefers-reduced-transparency: reduce) {
-  [data-sonner-toast] {
-    background: var(--color-overlay) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-}
-html[data-surfaces="solid"] [data-sonner-toast] {
-  background: var(--color-overlay) !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+/* Sonner holds the toast and its swipe; the bubble is what it holds (ui/toast.tsx). */
+[data-sonner-toast][data-styled="false"] {
+  overflow: visible;
 }
 
-/* The selected item's highlight in tab bars and segmented controls: a lit drop of glass (see lens.tsx). */
+/* The chosen thing in a list inside a bubble: a soft shade, never a bubble in a bubble. */
 @utility lens {
-  background:
-    radial-gradient(100% 120% at 30% 0%, oklch(1 0 0 / 0.24), oklch(1 0 0 / 0.08) 70%),
-    oklch(1 0 0 / 0.04);
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 0.4), inset 0 -1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.1),
-    0 4px 12px -4px oklch(0 0 0 / 0.4);
+  background: oklch(1 0 0 / 0.11);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
 }
 
 /*
@@ -423,6 +399,33 @@ html[data-surfaces="solid"] [data-sonner-toast] {
       transition:
         translate 360ms var(--ease-spring),
         filter 120ms ease-out;
+    }
+  }
+}
+
+/* The phone's bar of places, folding away as search takes the bar. It keeps room for its rim while it's there. */
+.dock-fold {
+  display: grid;
+  grid-template-columns: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-columns 360ms var(--ease-spring),
+    opacity 200ms var(--ease-snappy),
+    flex-grow 360ms var(--ease-spring);
+  & > * {
+    min-width: 0;
+  }
+  &[data-folded] {
+    grid-template-columns: 0fr;
+    flex-grow: 0;
+    opacity: 0;
+    margin-right: -8px;
+    transition:
+      grid-template-columns 360ms var(--ease-spring),
+      opacity 120ms ease-out,
+      flex-grow 360ms var(--ease-spring);
+    & > * {
+      overflow: clip;
     }
   }
 }
@@ -667,10 +670,10 @@ html[data-dock] {
 /* The playing source's bars rise and fall. Scale, not height, so the compositor runs it. */
 @keyframes playing-bar {
   from {
-    scale: 1 0.3;
+    transform: scaleY(0.35);
   }
   to {
-    scale: 1 1;
+    transform: scaleY(1);
   }
 }
 
@@ -741,220 +744,77 @@ html[data-sideways] dialog[data-sheet][data-tall] {
 }
 
 /*
- * Bubble glass (Settings → Bubble glass, on by default; ui/glass/bubble.ts). Everything below applies only while it's
- * on: off, Krida's glass is exactly what it was before (classic, above). Components mark their surfaces with role classes
- * that do nothing in classic: `fill-primary` (the one white action), `fill-raised` (a selected or secondary control),
- * `fill-quiet` (chips and fields), `fill-hover` (plain controls, on hover), `fill-scrim` (buttons on every card),
- * `fill-danger`, `keycap` and `switch-track`. Solid surfaces and reduced transparency keep the solid look.
- *
- * The soap film (ui/glass/film.ts) is what a control looks like once it has drawn (`data-soap-ready`). These rules are
- * what stands in before that and without WebGL 2: a bubble that's milky in the middle and clearer toward the rim. Its edge
- * is two lines, a light inner highlight and a dark outer hairline, so it holds over white and black. The glint is a fixed
- * size, so a small chip and a wide button catch the light alike.
- */
-/*
- * Bubble glass reacts to what's on screen. `--art` is the colour of the artwork leading the page (ui/artTint.ts); the
- * page, its surfaces and the glass take a trace of its hue at their own lightness, so the frame shifts from one title
- * to the next while text and controls stay black and white. Without artwork it rests on Krida's neutral.
+ * The page takes a trace of the artwork that leads it. `--art` is that artwork's colour (ui/artTint.ts); the page and its
+ * surfaces take a little of its hue at their own lightness, so the frame shifts from one title to the next while text and
+ * controls stay black and white. Without artwork it rests on Krida's neutral.
  */
 @property --art {
   syntax: "<color>";
   inherits: true;
   initial-value: oklch(0.55 0.006 60);
 }
-html[data-glass="bubble"] {
+html {
   transition: --art 700ms var(--ease-snappy);
   --color-page: oklch(from var(--art) 0.145 calc(c * 0.16) h);
   --color-surface: oklch(from var(--art) 0.18 calc(c * 0.18) h);
   --color-raised: oklch(from var(--art) 0.215 calc(c * 0.2) h);
   --color-overlay: oklch(from var(--art) 0.25 calc(c * 0.2) h);
-  --glass-tint: oklch(from var(--art) 0.22 calc(c * 0.3) h / 0.3);
-  --glass-thick-tint: oklch(from var(--art) 0.19 calc(c * 0.25) h / 0.62);
-  --bubble-milk: radial-gradient(80% 75% at 50% 40%, oklch(1 0 0 / 0.11), oklch(1 0 0 / 0.035) 70%, oklch(1 0 0 / 0.02));
-  --bubble-edge:
-    inset 0 1px 0 oklch(1 0 0 / 0.24), inset 0 -1px 0 oklch(1 0 0 / 0.07), inset 0 0 0 1px oklch(1 0 0 / 0.07),
-    0 0 0 0.5px oklch(0 0 0 / 0.45);
-  --bubble-glint: radial-gradient(14px 5px at 20px 6px, oklch(1 0 0 / 0.45), oklch(1 0 0 / 0) 70%);
+  --glass-tint: oklch(from var(--art) 0.2 calc(c * 0.3) h / 0.42);
+  --glass-thick-tint: oklch(from var(--art) 0.17 calc(c * 0.25) h / 0.78);
 }
-/* Controls: once the film's drawn the picture shows straight through it, under only a tint that keeps icons readable on
-   a bright poster. Panels you read that cover the page are solid: nothing behind them can muddy the text. A menu grows
-   out of a bubble, so it's frosted under a film of its own, and what's inside it is a shade, not more bubbles. */
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
-  .glass[data-soap-ready] {
-    background: var(--glass-tint);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: none;
-    &::before {
-      display: none;
-    }
-  }
-  .glass-thick {
-    background: var(--color-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.09), var(--shadow-glass);
-    &::before {
-      display: none;
-    }
-  }
-  :is(.glass-thick[popover], .glass-thick[data-grow]) {
-    background: oklch(from var(--color-surface) l c h / 0.68);
-    -webkit-backdrop-filter: blur(22px) saturate(1.3);
-    backdrop-filter: blur(22px) saturate(1.3);
-    &[data-soap-ready] {
-      box-shadow: var(--shadow-glass);
-    }
-    & :is(.lens, .fill-raised, .fill-quiet) {
-      background: oklch(1 0 0 / 0.1);
-      box-shadow: none;
-    }
-    & .fill-hover:hover:not(:disabled) {
-      background: oklch(1 0 0 / 0.08);
-      box-shadow: none;
-    }
-    & :is(button, a, label) {
-      border-radius: 9999px;
-    }
-  }
-  /* ReactDrops' controls are pills, whatever their width. A text box of several lines can't be one. */
-  :is(.fill-raised, .fill-hover, .fill-quiet, .fill-danger):not(textarea) {
-    border-radius: 9999px;
-  }
-  /* A wrapper that's the field: the film's on it, so the input inside is only its text. */
-  .fill-quiet > :is(input, select) {
-    background: transparent;
-    box-shadow: none;
-  }
-  /* The dock's search: one bubble that swells under a press, and has no second edge once it's a field. */
-  .film-answers {
-    transition: scale 450ms cubic-bezier(0.3, 1.6, 0.5, 1);
-    &:active:not(:has(input:focus)) {
-      scale: 1.1;
-      transition-duration: 250ms;
-    }
-    & > * {
-      box-shadow: none;
-      --tw-ring-shadow: 0 0 #0000;
-    }
+/* A row in a list or a quiet control: only ever a shade, whatever it sits on. */
+.fill-hover:hover:not(:disabled) {
+  background: oklch(1 0 0 / 0.08);
+}
+.fill-raised {
+  background: oklch(1 0 0 / 0.1);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
+  &:hover:not(:disabled) {
+    background: oklch(1 0 0 / 0.14);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .film-answers {
-    transition: none;
-    scale: none !important;
+.fill-quiet {
+  background: oklch(1 0 0 / 0.055);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.07);
+  &:hover:not(:disabled) {
+    background: oklch(1 0 0 / 0.085);
+  }
+  &:is(:focus, :focus-within) {
+    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28);
   }
 }
-/* The soap film (ui/glass/film.ts): a canvas under the host's children, with room around it for the wobble. A scroller's
-   has no such room, or the room would scroll. The profile menu's small switch has its film over its white knob. */
-[data-soap] {
-  isolation: isolate;
+.fill-scrim {
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.16), inset 0 0 0 0.5px oklch(1 0 0 / 0.14);
 }
-.soap-film {
-  position: absolute;
-  inset: -12px;
-  z-index: -1;
-  width: calc(100% + 24px);
-  height: calc(100% + 24px);
-  max-width: none;
-  pointer-events: none;
-  opacity: 0;
+.keycap {
+  background: linear-gradient(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.06));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1.5px 0 oklch(0 0 0 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.5);
+  color: var(--color-fg);
 }
-[data-soap-tight] > .soap-film {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-[data-soap-over] > .soap-film {
-  z-index: 1;
-}
-[data-soap-ready] > .soap-film {
-  opacity: 1;
-}
-/* A hover's film, kept for next time but not showing. Only one control is ever lit. */
-[data-soap-cold] > .soap-film {
-  opacity: 0;
-}
-/* A slider's or switch's canvas (ui/glass/knob.ts). Once it has drawn, it's the track and the thumb both. */
-.knob-film {
-  position: absolute;
-  z-index: 0;
-  max-width: none;
-  pointer-events: none;
-}
-[data-knob-film] > :is(.switch-groove, .slider-groove, .knob-glass),
-[data-knob-film] .seek-fill {
-  visibility: hidden;
-}
-/* A ring as hard as the rim would only compete with it. */
-[data-soap-ready]:focus-visible {
-  outline-color: oklch(1 0 0 / 0.55);
-}
-/* Keeps a press's glow (ui/glass/press.ts) inside it and under its label. In the base layer so any positioning a control
-   has wins. */
-@layer base {
-  html[data-spring-press] .press {
-    position: relative;
-    isolation: isolate;
-  }
-}
-/* Progress on cards and the hero: a glass groove the white fill glows in. */
-html[data-glass="bubble"] .progress-groove {
+/* Progress on cards and the hero: a groove the white fill glows in. */
+.progress-groove {
   background: oklch(0 0 0 / 0.38);
   box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.5), 0 0 0 0.5px oklch(1 0 0 / 0.18);
   & > * {
     box-shadow: 0 0 8px oklch(1 0 0 / 0.55);
   }
 }
-/* The source picker: each file is a plain row, and the one under the pointer and the one playing are a shade. */
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
-  .source-list {
-    gap: 2px;
-  }
-  /* Krida's pick and the facts floating on it (sourceRows.tsx). Until their film draws, or without WebGL 2, the facts frost. */
-  .pick-fact {
-    background: oklch(0.12 0.006 60 / 0.6);
-    backdrop-filter: blur(10px);
-    box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.12);
-    &[data-soap-ready] {
-      background: none;
-      backdrop-filter: none;
-      box-shadow: none;
-    }
-  }
-  .pick-bubble[data-soap-ready] {
-    background: none;
-  }
-  .playing-bars > i {
-    display: block;
-    width: 3px;
-    height: 100%;
-    border-radius: 1px;
-    background: currentColor;
-    transform-origin: bottom;
-    animation: playing-bar 900ms ease-in-out infinite alternate;
-    &:nth-child(2) {
-      animation-delay: -300ms;
-    }
-    &:nth-child(3) {
-      animation-delay: -600ms;
-    }
-  }
-  /* A bubble that has to read as a button at rest: a panel's close, and the episode you're on. */
-  .film-always[data-soap-ready]:not(.pick-fact) {
-    background: oklch(1 0 0 / 0.05);
-    box-shadow: none;
-    &:hover:not(:disabled) {
-      background: oklch(1 0 0 / 0.09);
-    }
-  }
+.source-list {
+  gap: 2px;
 }
-@keyframes playing-bar {
-  from {
-    transform: scaleY(0.35);
+.playing-bars > i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: playing-bar 900ms ease-in-out infinite alternate;
+  &:nth-child(2) {
+    animation-delay: -300ms;
   }
-  to {
-    transform: scaleY(1);
+  &:nth-child(3) {
+    animation-delay: -600ms;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -962,179 +822,20 @@ html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparenc
     animation: none;
   }
 }
-/* The role surfaces. Not with solid surfaces or reduced transparency (`data-reduced-transparency`, set by
-   refraction.ts: Firefox has no prefers-reduced-transparency, and a media query on it is false there, not true),
-   which keep their solid fills. */
-html[data-glass="bubble"]:not([data-surfaces="solid"], [data-reduced-transparency]) {
-  /* First, so a filled control that's also plain underneath (a primary IconButton) keeps its own hover. */
-  .fill-hover:hover:not(:disabled) {
-    background: var(--bubble-milk);
-    box-shadow: var(--bubble-edge);
-  }
-  .fill-primary {
-    background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.94 0.004 60) 55%, oklch(0.85 0.006 60));
-    box-shadow:
-      inset 0 1px 0 oklch(1 0 0), inset 0 -2px 5px oklch(0 0 0 / 0.14), 0 0 0 0.5px oklch(0 0 0 / 0.5),
-      0 8px 18px -8px oklch(0 0 0 / 0.7);
-    &:hover:not(:disabled) {
-      background: radial-gradient(130% 120% at 30% 0%, oklch(1 0 0), oklch(0.97 0.003 60) 55%, oklch(0.9 0.005 60));
+/* Sheets arrive from off screen on a spring, not a nudge and a fade. A sheet turned with a sideways player keeps its placement (above). */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-sideways]) dialog[data-sheet][data-variant="side"]:not([data-shown]) {
+    transition-duration: 160ms;
+    translate: 0 100%;
+    @media (width >= 48rem) {
+      translate: calc(100% + 12px) 0;
     }
   }
-  .fill-raised {
-    background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.07);
-    box-shadow: var(--bubble-edge);
-    &:hover:not(:disabled) {
-      background: var(--bubble-glint), var(--bubble-milk), oklch(1 0 0 / 0.12);
-    }
-  }
-  .fill-quiet {
-    background: var(--bubble-milk);
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.08);
-    &:hover:not(:disabled) {
-      background: var(--bubble-milk), oklch(1 0 0 / 0.05);
-    }
-    /* Fields: the edge lights up instead of a ring. */
-    &:is(:focus, :focus-within) {
-      box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.18), inset 0 0 0 1px oklch(1 0 0 / 0.3);
-    }
-  }
-  /* What the film replaces (ui/glass/film.ts). Until it has drawn, or without WebGL 2, the rules above stand. */
-  .fill-primary[data-soap-ready],
-  .fill-primary[data-soap-ready]:hover:not(:disabled) {
-    background: none;
-    box-shadow: 0 8px 18px -8px oklch(0 0 0 / 0.7);
-  }
-  .fill-raised[data-soap-ready] {
-    background: oklch(1 0 0 / 0.05);
-    box-shadow: none;
-    &:hover:not(:disabled) {
-      background: oklch(1 0 0 / 0.09);
-    }
-  }
-  .fill-quiet[data-soap-ready] {
-    background: oklch(1 0 0 / 0.025);
-    box-shadow: none;
-    &:hover:not(:disabled) {
-      background: oklch(1 0 0 / 0.05);
-    }
-    &:is(:focus, :focus-within) {
-      box-shadow: 0 0 0 1px oklch(1 0 0 / 0.3);
-    }
-  }
-  .fill-hover[data-soap-ready]:hover:not(:disabled) {
-    background: oklch(1 0 0 / 0.04);
-    box-shadow: none;
-  }
-  .fill-scrim {
-    background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.6);
-    box-shadow: var(--bubble-edge), 0 4px 10px -4px oklch(0 0 0 / 0.6);
-    &:hover:not(:disabled) {
-      background: var(--bubble-glint), radial-gradient(80% 75% at 50% 35%, oklch(1 0 0 / 0.14), oklch(1 0 0 / 0)), oklch(0.12 0.006 60 / 0.75);
-    }
-    &[data-soap-ready] {
-      background: oklch(0.12 0.006 60 / 0.6);
-      box-shadow: none;
-    }
-  }
-  .fill-danger {
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14), inset 0 0 0 1px color-mix(in oklch, var(--color-danger) 30%, transparent);
-  }
-  .keycap {
-    background: linear-gradient(oklch(1 0 0 / 0.16), oklch(1 0 0 / 0.06));
-    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1.5px 0 oklch(0 0 0 / 0.35), 0 0 0 0.5px oklch(0 0 0 / 0.5);
-    color: var(--color-fg);
-  }
-  /* A switch's track is a groove the bubble rides in: soft grey off, black glass on, where the knob lights up. */
-  .switch-track {
-    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.1);
-    &.bg-accent {
-      background: linear-gradient(oklch(0.17 0.004 60), oklch(0.07 0.003 60));
-      box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.6), inset 0 0 0 1px oklch(1 0 0 / 0.16), 0 0 0 0.5px oklch(1 0 0 / 0.1);
-      /* The profile menu's small switch holds its knob inside the track. */
-      & > span {
-        background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-      }
-    }
-  }
-  /* Lenses (the selected item in bars, tabs and chips) and knobs: the engine draws their rim and glints. */
-  .lens {
-    background: var(--bubble-milk), oklch(1 0 0 / 0.05);
-    box-shadow: var(--bubble-edge), 0 4px 12px -4px oklch(0 0 0 / 0.45);
-    &[data-soap-ready] {
-      background: oklch(1 0 0 / 0.09);
-      box-shadow: 0 4px 12px -4px oklch(0 0 0 / 0.45);
-    }
-  }
-  /* Pressed or travelling, the bar's bubble has body, so its stretch and swell read as a drop of something moving. */
-  .lens-frame > .lens[data-soap-ready] {
-    transition: scale 650ms var(--ease-jelly), background-color 220ms ease-out;
-  }
-  .lens-frame:is([data-bending], [data-flying]) > .lens[data-soap-ready] {
-    background: oklch(1 0 0 / 0.24);
-    box-shadow: 0 6px 18px -6px oklch(0 0 0 / 0.6);
-    transition: scale 180ms var(--ease-snappy), background-color 80ms ease-out;
-  }
-  /* What a knob and its track are before their film draws, and without WebGL 2 (ui/glass/knob.ts). */
-  .knob-glass {
-    will-change: translate, scale;
-    background: radial-gradient(120% 120% at 35% 25%, oklch(1 0 0), oklch(0.93 0.004 60) 60%, oklch(0.84 0.005 60));
-    box-shadow: 0 2px 8px oklch(0 0 0 / 0.4), 0 0 0 0.5px oklch(0 0 0 / 0.4);
-  }
-  .switch-groove {
-    box-shadow: inset 0 1px 3px oklch(0 0 0 / 0.45), inset 0 0 0 1px oklch(1 0 0 / 0.1), 0 0 0 0.5px oklch(1 0 0 / 0.1);
-  }
-  .switch-on {
-    background: var(--color-accent);
-  }
-  .slider-groove {
-    box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.35);
-  }
-  /* The pressed lens (ui/lens.tsx) swells over the labels. */
-  .lens-frame > .lens {
-    transition: scale 650ms var(--ease-jelly);
-  }
-  .lens-frame[data-bending] {
-    z-index: 2;
-    & > .lens {
-      scale: 1.18 1.3;
-      transition: scale 180ms var(--ease-snappy);
-    }
-  }
-  /* The glow that starts under a press and spreads through it (ui/glass/press.ts). */
-  &[data-spring-press] .press::before {
-    content: "";
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: radial-gradient(circle var(--press-r, 60px) at var(--press-x, 50%) var(--press-y, 50%), oklch(1 0 0 / 0.2), transparent);
-    opacity: var(--press-glow, 0);
-    pointer-events: none;
-  }
-  /* The profile menu's small switch has the same pill of a knob as the big one. */
-  .switch-track:has(> .switch-pip) {
-    width: 2.5rem;
-  }
-  .switch-pip {
-    width: 1.5rem;
-  }
-  /* Sheets arrive from off screen on the library's sheet spring (340, 32), not a nudge and a fade. A sheet turned with a
-     sideways player keeps its own placement (above). */
-  @media (prefers-reduced-motion: no-preference) {
-    &:not([data-sideways]) dialog[data-sheet][data-variant="side"]:not([data-shown]) {
-      transition-duration: 160ms;
-      translate: 0 100%;
-      @media (width >= 48rem) {
-        translate: calc(100% + 12px) 0;
-      }
-    }
-    dialog[data-sheet][data-shown] {
-      transition-duration: 500ms;
-      transition-timing-function: linear(
-        0, 0.106 6%, 0.312 12%, 0.52 18%, 0.689 23%, 0.813 29%, 0.896 35%, 0.948 41%, 0.978 47%, 0.993 52%, 1.001 58%,
-        1.004 64%, 1.004 70%, 1.003 76%, 1.002 87%, 1
-      );
-    }
+  dialog[data-sheet][data-shown] {
+    transition-duration: 500ms;
+    transition-timing-function: linear(
+      0, 0.106 6%, 0.312 12%, 0.52 18%, 0.689 23%, 0.813 29%, 0.896 35%, 0.948 41%, 0.978 47%, 0.993 52%, 1.001 58%,
+      1.004 64%, 1.004 70%, 1.003 76%, 1.002 87%, 1
+    );
   }
 }

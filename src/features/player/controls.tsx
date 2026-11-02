@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Slider, useBubble } from "bubli";
+import type { Bubble } from "bubli/engine";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import { offsetIn } from "../../ui/anchor";
 import { formatTime, languageName } from "../../ui/format";
-import { BubbleSlider } from "../../ui/glass/controls";
-import { Knob } from "../../ui/glass/knob";
-import { Velocity } from "../../ui/glass/motion";
+import { Grow } from "../../ui/grow";
 import { tick } from "../../ui/haptics";
-import { useBubbleLive } from "../../ui/surfaces";
 import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
@@ -100,57 +98,60 @@ export function Seekbar({
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
   const shown = drag ?? time;
-  const live = useBubbleLive();
-  const line = useRef<HTMLDivElement>(null);
-  const fill = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLDivElement>(null);
-  const knob = useRef<Knob | null>(null);
-  const speed = useRef(new Velocity());
-  // A drag just let go: the player hasn't reached that time yet, and the knob shouldn't dip back to the old one.
+  const film = useRef<HTMLCanvasElement>(null);
+  const bubble = useRef<Bubble | null>(null);
+  const [width, setWidth] = useState(0);
+  // A drag just let go: the player hasn't reached that time yet, and the thumb shouldn't dip back to the old one.
   const landing = useRef(0);
-  const xOf = (t: number) => (pct(t) / 100) * (bar.current?.offsetWidth ?? 0) - (thumb.current?.offsetWidth ?? 0) / 2;
-  const latest = useRef({ shown, xOf });
-  latest.current = { shown, xOf };
+  const [held, setHeld] = useState<number | null>(null);
+  const showing = drag ?? held ?? shown;
+  const fraction = duration > 0 ? Math.min(1, Math.max(0, showing / duration)) : 0;
+  const center = THUMB.width / 2 + fraction * Math.max(0, width - THUMB.width);
+  const last = useRef({ center, at: 0 });
+  const sync = () => {
+    const created = bubble.current;
+    if (!created || !width) return;
+    // The line keeps its buffer and intro marks in the page; the shader draws only what's been watched, over them.
+    created.setLayer({ x: THUMB.bleed, y: THUMB.bleed + (BAR_HEIGHT - LINE) / 2, width, height: LINE, radius: LINE / 2, fill: fraction, track: "oklch(1 0 0 / 0)", from: WHITE, to: WHITE });
+    created.moved();
+  };
+  const { mode } = useBubble({
+    host: thumb,
+    canvas: film,
+    stateRoot: bar,
+    pointerTarget: bar,
+    preset: "thumb",
+    material: { bevel: 8 },
+    onReady(created) {
+      bubble.current = created;
+      sync();
+    },
+  });
   useLayoutEffect(() => {
-    const el = thumb.current;
-    if (!live || !el || !line.current) return;
-    const fillAt = (kn: Knob) => kn.x.value + el.offsetWidth / 2;
-    const k = new Knob(el, {
-      root: bar.current!,
-      grow: 1.45,
-      growY: 1.45,
-      bevel: 8,
-      // The line keeps its buffer and intro marks in the page; the shader draws only what's been watched, over them.
-      track: { height: 6, groove: "underneath", fill: (kn) => fillAt(kn) / (bar.current?.offsetWidth || 1) },
-      onRender: (kn) => {
-        if (fill.current) fill.current.style.width = `${fillAt(kn).toFixed(1)}px`;
-      },
-    });
-    knob.current = k;
-    const place = () => k.x.set(latest.current.xOf(latest.current.shown));
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(bar.current!);
-    return () => {
-      observer.disconnect();
-      k.destroy();
-      knob.current = null;
-    };
-  }, [live]);
+    const el = bar.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.offsetWidth));
+    observer.observe(el);
+    setWidth(el.offsetWidth);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
-    const k = knob.current;
-    if (!k || drag !== null) return;
-    const follow = () => {
-      const x = latest.current.xOf(latest.current.shown);
-      // Playing, it just keeps up; a jump (a skip, a seek from the keyboard) travels.
-      if (Math.abs(x - k.x.value) > 24) k.x.to(x);
-      else k.x.set(x);
-    };
-    const wait = landing.current - performance.now();
-    if (wait <= 0) return follow();
-    const timer = window.setTimeout(follow, wait);
+    sync();
+    const now = performance.now();
+    if (drag !== null && last.current.at && now > last.current.at && last.current.center !== center)
+      bubble.current?.moveWith(((center - last.current.center) / (now - last.current.at)) * 1000, 0);
+    last.current = { center, at: now };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width, center, drag]);
+  useEffect(() => {
+    bubble.current?.setSwell(drag !== null ? THUMB.swell : 1);
+  }, [drag === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (held === null) return;
+    const timer = window.setTimeout(() => setHeld(null), Math.max(0, landing.current - performance.now()));
     return () => window.clearTimeout(timer);
-  }, [time, duration, drag]);
+  }, [held]);
   const pct = (t: number) => (duration > 0 ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0);
   // In the bar's own frame, which on an upright phone is turned a quarter (sideways.ts).
   const at = (e: { clientX: number; clientY: number }) => {
@@ -194,9 +195,6 @@ export function Seekbar({
         e.currentTarget.setPointerCapture(e.pointerId);
         const p = at(e);
         setDrag(p.t);
-        speed.current.reset(p.along);
-        knob.current?.hold();
-        knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
         // A finger has no hover: the picture shows while it holds the bar.
         point(p);
       }}
@@ -206,30 +204,30 @@ export function Seekbar({
         point(p);
         if (drag === null) return;
         setDrag(p.t);
-        knob.current?.x.to(p.along - (thumb.current?.offsetWidth ?? 0) / 2);
-        knob.current?.moved(speed.current.push(p.along));
       }}
       onPointerUp={(e) => {
         if (drag !== null) {
-          onSeek(at(e).t);
+          const to = at(e).t;
+          onSeek(to);
+          landing.current = performance.now() + 500;
+          setHeld(to);
           if (e.pointerType !== "mouse") tick();
         }
-        landing.current = performance.now() + 500;
         setDrag(null);
-        knob.current?.release();
         if (e.pointerType !== "mouse") away();
       }}
       onPointerCancel={() => {
         setDrag(null);
-        knob.current?.release();
         away();
       }}
       onPointerLeave={away}
       // A finger gets 44px to land on; the line it moves stays thin.
-      className="group/seek relative flex h-6 cursor-pointer touch-none items-center pointer-coarse:h-11"
+      className="group/seek relative isolate flex h-11 cursor-pointer touch-none items-center"
+      style={{ "--bubli-control-bleed": `${THUMB.bleed}px` } as CSSProperties}
     >
-      <div ref={line} className={cx("relative w-full overflow-hidden rounded-full bg-white/20", live ? "h-1.5" : "h-1 transition-[height] duration-100 group-hover/seek:h-1.5")}>
-        <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${pct(buffered)}%` }} />
+      <canvas ref={film} aria-hidden className="bubli-canvas" />
+      <div className="relative -z-2 h-1.5 w-full overflow-hidden rounded-full bg-white/18">
+        <div className="absolute inset-y-0 left-0 bg-white/25" style={{ width: `${pct(buffered)}%` }} />
         {marks.map((mk) => (
           <div
             key={mk.start}
@@ -237,19 +235,15 @@ export function Seekbar({
             style={{ left: `${pct(mk.start)}%`, width: `${pct(mk.end) - pct(mk.start)}%` }}
           />
         ))}
-        {/* In bubble glass the knob's spring drives the fill, so the two never part. */}
-        <div ref={fill} className="seek-fill absolute inset-y-0 left-0 bg-accent" style={live ? undefined : { width: `${pct(shown)}%` }} />
+        {/* What the shader draws once the bubble's up; until then, and without WebGL, this is the line. */}
+        {mode.glass !== "bubble" && <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${fraction * 100}%` }} />}
       </div>
-      {/* In bubble glass the knob is a bubble on the line (ui/glass/knob.ts). Otherwise it comes out of the line on hover
-          and grows while you drag. Seeking is frequent, so it's quick. */}
-      {live ? (
-        <div ref={thumb} className="knob-glass pointer-events-none absolute top-[calc(50%-12px)] left-0 h-6 w-[38px] rounded-full" />
-      ) : (
-        <div
-          className="absolute size-3.5 -translate-x-1/2 scale-0 rounded-full bg-fg shadow-raised transition-[scale] duration-100 ease-out group-hover/seek:scale-100 group-focus-visible/seek:scale-100"
-          style={{ left: `${pct(shown)}%`, scale: drag !== null ? 1.3 : undefined }}
-        />
-      )}
+      {/* It sits exactly at the time, never chasing it on a spring, and swells while it's dragged. */}
+      <div
+        ref={thumb}
+        className={cx("pointer-events-none absolute top-1/2 h-6 w-[38px] -translate-x-1/2 -translate-y-1/2 rounded-full", mode.glass !== "bubble" && "bg-white shadow-raised")}
+        style={{ left: center }}
+      />
       {/* The picture at that time over a dark scrim, not glass: it moves with every pointer move, and glass would
           re-blur the video each time. It appears and follows instantly; a frame from far off stays dimmed until
           the right one loads. Before the first frame there's only the time. */}
@@ -279,6 +273,12 @@ export function Seekbar({
   );
 }
 
+/** The timeline's thumb: the size bubli's own sliders use, and the room its canvas keeps around the bar. */
+const WHITE = "oklch(0.97 0.004 60)";
+const THUMB = { width: 38, bleed: 20, swell: 1.45 };
+const BAR_HEIGHT = 44;
+const LINE = 6;
+
 /** The preview's width in CSS px; its height follows the video. */
 const PREVIEW_WIDTH = 176;
 
@@ -298,35 +298,22 @@ export function Volume({
   buttonClassName?: string;
 }) {
   const level = muted ? 0 : volume;
-  const live = useBubbleLive();
   return (
     <div className={cx("group/vol items-center", className)}>
       <IconButton label={muted ? "Unmute (M)" : "Mute (M)"} onClick={onMute} className={buttonClassName}>
         {level === 0 ? <SpeakerSlashIcon /> : level < 0.5 ? <SpeakerLowIcon /> : <SpeakerHighIcon />}
       </IconButton>
-      {/* It sits inside glass, so it takes its width at once and only fades: a growing width would re-blur and
-          stretch the glass every frame. */}
-      {live ? (
-        <BubbleSlider
-          value={level}
-          label="Volume"
-          valueText={`${Math.round(level * 100)}%`}
-          onChange={onVolume}
-          className="pointer-events-none w-0 opacity-0 transition-opacity duration-100 group-hover/vol:pointer-events-auto group-hover/vol:mr-2 group-hover/vol:w-28 group-hover/vol:opacity-100 focus-visible:pointer-events-auto focus-visible:mr-2 focus-visible:w-28 focus-visible:opacity-100"
-        />
-      ) : (
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={level}
-          aria-label="Volume"
-          onChange={(e) => onVolume(Number(e.target.value))}
-          className="h-1 w-0 cursor-pointer appearance-none rounded-full bg-white/25 accent-fg opacity-0 transition-opacity duration-100 group-hover/vol:mr-2 group-hover/vol:w-20 group-hover/vol:opacity-100 focus-visible:mr-2 focus-visible:w-20 focus-visible:opacity-100"
-          style={{ background: `linear-gradient(to right, var(--color-fg) ${level * 100}%, oklch(1 0 0 / 0.25) ${level * 100}%)` }}
-        />
-      )}
+      {/* It sits inside a bubble, so it takes its width at once and only fades: a growing width would stretch the bubble every frame. */}
+      <Slider
+        value={level}
+        min={0}
+        max={1}
+        step={0.05}
+        label="Volume"
+        from={WHITE}
+        onValueChange={onVolume}
+        className="pointer-events-none w-0 min-w-0 opacity-0 transition-opacity duration-100 group-hover/vol:pointer-events-auto group-hover/vol:mr-3 group-hover/vol:w-28 group-hover/vol:opacity-100 group-focus-within/vol:pointer-events-auto group-focus-within/vol:mr-3 group-focus-within/vol:w-28 group-focus-within/vol:opacity-100"
+      />
     </div>
   );
 }
@@ -337,11 +324,13 @@ export function Volume({
  * controls' layer lets presses through to the video, so the menu takes them back (pointer-events-auto).
  */
 export function Popover({
+  open,
   title,
   showTitle = true,
   children,
   onClose,
 }: {
+  open: boolean;
   title: string;
   /** Menus made of labelled sections name themselves only to screen readers. */
   showTitle?: boolean;
@@ -350,6 +339,7 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!open) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element;
       if (ref.current?.contains(target)) return;
@@ -358,37 +348,38 @@ export function Popover({
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
-  }, [onClose]);
-  // It grows out of the button that opened it.
-  const [origin, setOrigin] = useState<string | undefined>(undefined);
-  const bubble = useBubbleLive();
-  useLayoutEffect(() => {
-    const menu = ref.current;
-    const frame = menu?.offsetParent as HTMLElement | null;
-    const button = frame?.querySelector<HTMLElement>('[aria-expanded="true"]');
-    if (!menu || !frame || !button) return;
-    const b = offsetIn(button, frame);
-    setOrigin(`${b.x + b.w / 2 - menu.offsetLeft}px calc(100% + ${b.y + b.h / 2 - (menu.offsetTop + menu.offsetHeight)}px)`);
-  }, []);
-  useEffect(() => {
-    // Opened from the keyboard, focus goes into the menu; a click leaves it on the button.
+  }, [onClose, open]);
+  // Opened from the keyboard, focus goes into the menu; a click leaves it on the button.
+  const focusIn = () => {
     if (document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button, input")?.focus();
-  }, []);
+  };
   return (
-    <motion.div
+    <Grow
       ref={ref}
-      // In bubble glass it grows out of its button (ui/glass/grow.ts).
-      initial={bubble ? false : { opacity: 0, scale: 0.95 }}
-      animate={bubble ? undefined : { opacity: 1, scale: 1, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
-      style={{ transformOrigin: origin }}
-      data-grow
-      className="pointer-events-auto absolute right-0 bottom-full mb-3 flex max-h-[min(420px,60dvh)] w-72 origin-bottom-right flex-col overflow-hidden rounded-menu glass-thick"
+      inline
+      open={open}
+      // It grows out of the button that opened it. Worked out in the player's own frame, which on an upright phone is turned a
+      // quarter (sideways.ts), and given back as if on screen, which is what the panel subtracts its own place from.
+      from={() => {
+        const menu = ref.current!;
+        const frame = menu.offsetParent as HTMLElement;
+        const own = menu.getBoundingClientRect();
+        const button = frame.querySelector<HTMLElement>('[aria-expanded="true"]');
+        const b = button ? offsetIn(button, frame) : { x: frame.offsetWidth - 44, y: 0, w: 44, h: 44 };
+        return { x: own.left + b.x - menu.offsetLeft, y: own.top + b.y - menu.offsetTop, width: b.w, height: b.h };
+      }}
+      radius={24}
+      onPlaced={focusIn}
+      className="pointer-events-auto absolute! right-0 bottom-full mb-3 w-72 max-w-none"
+      style={{ maxHeight: "min(420px, calc(var(--frame-height) * 0.6))" }}
       role="dialog"
       aria-label={title}
     >
-      {showTitle && <MenuLabel className="px-4">{title}</MenuLabel>}
-      <div className="overflow-x-hidden overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">{children}</div>
-    </motion.div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {showTitle && <MenuLabel className="px-4">{title}</MenuLabel>}
+        <div className="p-1">{children}</div>
+      </div>
+    </Grow>
   );
 }
 
@@ -412,7 +403,7 @@ export function MenuRow({
     <button
       onClick={onClick}
       aria-pressed={selected}
-      // Inside the glass the choice in use is a lit drop (lens), like the status menu's.
+      // Inside a bubble the choice in use is a soft shade, never a bubble in a bubble.
       className={cx(
         "flex min-h-10 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-body pointer-coarse:min-h-11",
         selected ? "lens" : "hover:bg-white/8",

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useModalMark } from "../../../ui/modal";
 import { ArrowDownIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
-import { toast } from "sonner";
+import { toast } from "../../../ui/toast";
 import type { Stats } from "../../../../convex/lib/statsShape";
 import { art } from "../../../data/cinemeta";
 import { hoursLabel } from "../filters";

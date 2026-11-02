@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { toast } from "sonner";
+import { toast } from "../../../ui/toast";
 import { ArrowBendUpRightIcon, CardsIcon, CheckCircleIcon, EyeSlashIcon, InfoIcon, StarIcon } from "@phosphor-icons/react";
 import { api } from "../../../../convex/_generated/api";
 import { useAuthed } from "../../../data/session";
