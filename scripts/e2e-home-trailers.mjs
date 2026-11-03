@@ -210,6 +210,24 @@ const HERO = 'section[aria-label="Featured"]';
   check("the row scrolls back where it was", Math.abs((await rail.evaluate((el) => el.scrollLeft)) - startScroll) < 2);
   check("snapping is back on", (await rail.evaluate((el) => el.style.scrollSnapType)) === "");
 
+  // The poster half past the row's end, rested on in the row's right margin: opening would slide it out from
+  // under the pointer, so it stays shut and the row holds still (it used to scroll back and forth on its own).
+  const cut = await box(cards.nth(edge + 1));
+  const margin = { x: scroller.x + scroller.width - 38, y: cut.y + cut.height / 3 };
+  check("a poster crosses the row's end", cut.x < margin.x - 4 && cut.x + cut.width > margin.x + 2);
+  await rail.evaluate((el) => {
+    window.__railScrolls = 0;
+    el.addEventListener("scroll", () => window.__railScrolls++);
+  });
+  await page.mouse.move(margin.x - 4, margin.y, { steps: 3 });
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.move(margin.x + (i % 2 ? 2 : -2), margin.y + 1);
+    await page.waitForTimeout(300);
+  }
+  check("resting in the row's margin on a poster past its end opens nothing", (await rail.locator('[data-preview="open"]').count()) === 0);
+  check("...and the row holds still", (await page.evaluate(() => window.__railScrolls)) === 0, `${await page.evaluate(() => window.__railScrolls)} scrolls`);
+  await park();
+
   await page.context().close();
 }
 

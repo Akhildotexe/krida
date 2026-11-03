@@ -112,8 +112,9 @@ export function ExpandingPoster({
   const primer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Where the current rest began.
+  // Where the current rest began, and where the pointer is now.
   const anchor = useRef<{ x: number; y: number } | null>(null);
+  const pointerX = useRef(0);
   // Closes it now, while it's waiting out CLOSE_DELAY_MS.
   const closeNow = useRef<(() => void) | null>(null);
   const [warm, setWarm] = useState(false);
@@ -185,7 +186,7 @@ export function ExpandingPoster({
     const closing = opened.has(el);
     const base = el.offsetWidth;
     const target = openWidth(base);
-    const shift = shiftFor(el, scroller, target);
+    const shift = shiftFor(el, scroller, target, pointerX.current);
     if (shift === null) {
       setPrimed(false);
       return;
@@ -253,6 +254,7 @@ export function ExpandingPoster({
   const onPointerMove = (e: React.PointerEvent) => {
     // Only a moving mouse counts: a poster that slides under a still pointer as the row makes room stays shut.
     if (!enabled || e.pointerType !== "mouse" || (e.movementX === 0 && e.movementY === 0)) return;
+    pointerX.current = e.clientX;
     if (!warm) {
       setWarm(true);
       if (root.current) setWide(openWidth(root.current.offsetWidth));
@@ -590,10 +592,12 @@ function snapping(el: HTMLElement, sized: boolean) {
 
 /**
  * How far the row has to scroll for a poster growing to `target` to end up fully inside it (negative
- * scrolls back), or null when it can't fit at all. Measured from where its card is laid out, not
- * where a spring has it right now.
+ * scrolls back), or null when it can't fit at all, or when the pointer at `x` wouldn't be on it any more: a
+ * poster half past the row's edge, rested on in the row's margin, would slide out from under the pointer,
+ * close, slide back under it and open again, and the row would scroll back and forth on its own. Measured
+ * from where its card is laid out, not where a spring has it right now.
  */
-function shiftFor(el: HTMLElement, scroller: HTMLElement, target: number) {
+function shiftFor(el: HTMLElement, scroller: HTMLElement, target: number, x: number) {
   const s = scroller.getBoundingClientRect();
   const style = getComputedStyle(scroller);
   const start = s.left + parseFloat(style.paddingLeft);
@@ -601,6 +605,6 @@ function shiftFor(el: HTMLElement, scroller: HTMLElement, target: number) {
   if (target > end - start) return null;
   const card = el.closest<HTMLElement>("[data-rail] > *");
   const left = el.getBoundingClientRect().left - (card ? translateOf(card) : 0);
-  if (left < start) return left - start;
-  return Math.max(0, left + target - end);
+  const shift = left < start ? left - start : Math.max(0, left + target - end);
+  return x < left - shift || x > left - shift + target ? null : shift;
 }
