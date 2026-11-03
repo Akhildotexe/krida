@@ -95,8 +95,9 @@ export function NavSearch({
   const onSearchPage = pathname === "/search";
   const q = draft.trim();
   const open = focused && !onSearchPage;
-  // On the Search page the page's own field (right above the results) is the one you type in.
-  const expanded = !onSearchPage && (focused || !!draft);
+  // On the Search page the page's own field (right above the results) is the one you type in. On a phone the field
+  // takes the places' room, so leaving it folds it back even with words in it; they're there when you come back.
+  const expanded = !onSearchPage && (focused || (!phone && !!draft));
   useEffect(() => onExpanded?.(expanded), [expanded, onExpanded]);
   // Where the capsule is, kept current while it moves or changes size: a phone's keyboard lifts it after it opens.
   const [dock, setDock] = useState<DOMRect | null>(null);
@@ -240,7 +241,8 @@ export function NavSearch({
   const titlesLoading = q.length >= 2 && !found.data;
 
   return (
-    <div className="relative">
+    // On a phone it fills the capsule, since the field's width comes from the capsule's.
+    <div className={cx("relative", phone && "min-w-0 flex-1")}>
       <form
         role="search"
         onSubmit={(e) => e.preventDefault()}

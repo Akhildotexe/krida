@@ -40,6 +40,21 @@ const bubbles = (page: Page) => page.locator('[data-bubli-state="bubble"]').coun
 
 /** Bubble glass is a beta you turn on (Settings → Display). */
 const bubblesOn = (context: BrowserContext) => context.addInitScript(() => localStorage.setItem("krida.bubbles", "on"));
+/** How light the screen is around a point, as drawn (canvas and all): the mean of red, green and blue, 0 to 255. */
+async function lightness(page: Page, x: number, y: number) {
+  const png = (await page.screenshot({ clip: { x: x - 3, y: y - 3, width: 6, height: 6 } })).toString("base64");
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${src}`;
+    await img.decode();
+    const ctx = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, img.width, img.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+    return Math.round(sum / (data.length / 4));
+  }, png);
+}
 
 async function home(page: Page) {
   await page.goto(base);
@@ -294,14 +309,16 @@ async function phone(browser: Browser, name: string) {
   await listbox.getByRole("option").first().waitFor({ timeout: 15_000 });
   const panel = (await listbox.boundingBox())!;
   check("suggestions fit the phone's width", panel.x >= 12 && panel.x + panel.width <= 378, `${panel.x} ${panel.width}`);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.evaluate(() => {
-    const input = document.querySelector<HTMLInputElement>("input[role=combobox]");
-    if (input) Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
-    input?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  // The field once stayed 10px wide inside the stretched capsule, so what you typed never showed.
+  check("what you type shows across the field", (await field.boundingBox())!.width > 200, `${(await field.boundingBox())!.width}px`);
+  // Pressing the page above the suggestions leaves search without choosing anything.
+  await page.mouse.click(195, 120);
   await page.waitForTimeout(700);
-  check("blurred and empty, it folds back", Math.abs((await capsule.boundingBox())!.width - 64) < 10);
+  check("left with words in it, it folds back", Math.abs((await capsule.boundingBox())!.width - 64) < 10, `${(await capsule.boundingBox())!.width}px`);
+  check("and the places come back", (await page.locator(".dock-fold").getAttribute("data-folded")) === null && (await home_.boundingBox())!.width > 40);
+  await capsule.click();
+  check("opened again, the words are still there", (await field.inputValue()) === "dun");
+  await field.blur();
 
   // Folding back keeps moving: the capsule once held at 247px for most of the fold, then jumped the rest in one frame.
   await field.focus();
@@ -333,6 +350,17 @@ async function phone(browser: Browser, name: string) {
     held = Math.max(held, now.at - since.at);
   }
   check("search folds back without stalling on the way", held < 120, `held ${Math.round(held)} ms`);
+
+  // A quiet control on the page is clear like the bars, not grey: its body once was white at 6%, which read as a grey slab.
+  await page.goto(`${base}/library`);
+  await page.getByRole("navigation", { name: "Library" }).getByRole("link").first().click();
+  const libraryField = page.getByRole("searchbox", { name: "Search your Library" });
+  await libraryField.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1200);
+  const box = (await libraryField.boundingBox())!;
+  const fieldBody = await lightness(page, box.x + box.width - 40, box.y + box.height / 2);
+  const pageBehind = await lightness(page, box.x + box.width - 40, box.y - 24);
+  check("a quiet field is about as dark as the page", fieldBody - pageBehind < 12, `field ${fieldBody}, page ${pageBehind}`);
 
   // The Party panel on a phone: it opens above the tab bar and starts nothing.
   await nav.getByRole("button", { name: /^(Party|Watch)/ }).click();
