@@ -1,5 +1,6 @@
 // A title page's details: facts (runtime, genres), credits and the description.
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import type { Meta } from "../../data/cinemeta";
 import { cx } from "../../ui/ui";
 
@@ -51,19 +52,30 @@ export function Credits({ meta, className }: { meta: Meta; className?: string })
   const directors = meta.director?.slice(0, 2) ?? [];
   const cast = meta.cast?.slice(0, 5) ?? [];
   if (!directors.length && !cast.length) return null;
+  // People are linked by name; the title's IMDb id finds them among its own credits (an anime asks by name alone).
+  const imdbId = meta.id.startsWith("tt") ? meta.id : meta.imdb_id?.startsWith("tt") ? meta.imdb_id : undefined;
+  const people = (names: string[]) =>
+    names.map((name, i) => (
+      <Fragment key={name}>
+        {i > 0 && ", "}
+        <Link to={`/person/${encodeURIComponent(name)}${imdbId ? `?title=${imdbId}` : ""}`} className="underline decoration-fg-faint/50 underline-offset-[3px] hover:text-fg hover:decoration-current">
+          {name}
+        </Link>
+      </Fragment>
+    ));
   return (
     // A step further from the buttons than they are from each other: it's reading, not doing.
     <dl className={cx("mt-2 grid max-w-[55ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body", className)}>
       {directors.length > 0 && (
         <>
           <dt className="text-fg-faint">{directors.length > 1 ? "Directors" : "Director"}</dt>
-          <dd className="truncate text-fg-muted">{directors.join(", ")}</dd>
+          <dd className="truncate text-fg-muted">{people(directors)}</dd>
         </>
       )}
       {cast.length > 0 && (
         <>
           <dt className="text-fg-faint">Cast</dt>
-          <dd className="line-clamp-2 text-fg-muted">{cast.join(", ")}</dd>
+          <dd className="line-clamp-2 text-fg-muted">{people(cast)}</dd>
         </>
       )}
     </dl>

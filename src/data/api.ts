@@ -7,6 +7,7 @@ import { track } from "./telemetry";
 import type { ShownRow } from "../../server/catalogs";
 import type { RecItem } from "../../server/meta";
 import type { KeyframeIndex } from "../../server/mkv";
+import type { PersonPage } from "../../server/people";
 import type { SearchCursor, SearchOut, SearchPage } from "../../server/search";
 import type { Art, Facts } from "../../server/titles";
 
@@ -92,12 +93,14 @@ export async function keyframe(size: number, [, cluster, relative]: KeyframeInde
 }
 
 type Kind = "movie" | "series";
-export type { KeyframeIndex, RecItem, SearchCursor, SearchOut, SearchPage, ShownRow };
+export type { KeyframeIndex, PersonPage, RecItem, SearchCursor, SearchOut, SearchPage, ShownRow };
 export type TitleInfo = { ratings: Facts["ratings"]; certification: string | null; trailer: string | null } | null;
 
 export const search = (q: string) => get<SearchOut>("search", { q });
 export const searchPage = (q: string, cursor: SearchCursor) =>
   get<SearchPage>("search-page", { q, cursor: [cursor.movie, cursor.tv, cursor.multi].map((x) => x ?? "-").join(",") });
+/** A person's page by TMDB id, or by a name a title's credits give (`title` is that title's IMDb id). */
+export const person = (id: string, title?: string) => get<PersonPage>("search", { person: id, title });
 export const titleInfo = (id: string, type: Kind) => get<TitleInfo>("title", { id, type }, { signed: true });
 export const artwork = (id: string, lookup: { name?: string; year?: string; type?: Kind } = {}) => get<Art>("artwork", { id, ...lookup });
 export const animeBackdrop = (tmdbId: string, type: Kind) => get<string | null>("anime-backdrop", { tmdbId, type });

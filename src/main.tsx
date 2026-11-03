@@ -24,6 +24,7 @@ import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
 import { Search, SearchDraftProvider, useSearchShortcut } from "./features/search";
 import { Title } from "./features/title";
+import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav } from "./app/nav";
 import { useFullscreenShortcut } from "./ui/fullscreen";
@@ -182,6 +183,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route index element={null} />
                     <Route path="search" element={<Search />} />
                     <Route path="title/:type/:id" element={<Title />} />
+                    <Route path="person/:id" element={<Person />} />
                     <Route path="library" element={null} />
                     <Route path="settings/:section?" element={<Settings />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />

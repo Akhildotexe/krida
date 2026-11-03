@@ -162,6 +162,11 @@ export function PersonRail({ person }: { person: Person }) {
         <Rail
           itemWidth="w-max"
           onPointerEnter={warm}
+          action={
+            <Link to={`/person/${person.id}`} className="text-body font-medium text-fg-muted hover:text-fg">
+              See all
+            </Link>
+          }
           title={
             <span className="flex items-center gap-3">
               <Art src={person.photo} alt="" className={cx("size-10 shrink-0 rounded-full img-outline", ART_FALLBACK)} imgClassName="object-[center_20%]" />

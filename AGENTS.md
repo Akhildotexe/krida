@@ -24,7 +24,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `android/` | The Android app: the live site in a WebView plus a bridge to the phone (`src/ui/android.ts`). Building, signing, testing: `android/README.md` |
 | `desktop/` | Krida for Windows: a Tauri shell around the live site, with mpv playing the picture (`docs/desktop.md`) |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
-| `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
+| `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `person`, `search`, `library`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |
 | `src/app/` | The shell: nav and dock, kept pages (`Pages.tsx`), scroll memory, not-found |
 | `src/ui/` | The design system on bubli: `bubbles.tsx` (its fit to Krida), `ui.tsx` (Button, IconButton…), `grow.tsx` (menus), `lens.tsx`, artwork, rails, sheets, scores, sounds |
 | `vendor/` | The bubli release Krida installs. To update: `gh release download -R kausthubh-coder/bubli -p 'bubli-*.tgz' -D vendor`, remove the old one, `npm install ./vendor/bubli-<version>.tgz` |
