@@ -219,7 +219,7 @@ async function start(
   if (!row || !isActive(row)) return;
   const torrents = await torboxTorrents();
   const auto = row.why !== "asked";
-  const autoBusy = auto ? await ctx.runQuery(internal.downloads.autoGetting, {}) : 0;
+  const autoBusy = auto ? await ctx.runQuery(internal.downloads.autoGetting, { except: key }) : 0;
   const free = TORBOX_SLOTS - activeOn(torrents) - (auto ? KEEP_FOR_ASKED : 0);
   if (free <= 0 || (auto && autoBusy >= AUTO_SLOTS)) {
     await ctx.runMutation(internal.downloads.settle, {
@@ -239,8 +239,9 @@ async function start(
     return;
   }
   const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
-  const { copies } = offerFor(items, rankFor(row.media, prefs, screen), row.tried, yearOf(row.media));
-  const chosen = pick ? copies.filter((o) => o.keys.includes(pick)) : copiesToStart(copies, race).slice(0, free);
+  const { copies, pickable } = offerFor(items, rankFor(row.media, prefs, screen), row.tried, yearOf(row.media));
+  // A copy picked in the source sheet is someone's choice, even where Krida wouldn't offer one.
+  const chosen = pick ? pickable.filter((o) => o.keys.includes(pick)) : copiesToStart(copies, race).slice(0, free);
   if (chosen.length === 0) {
     await ctx.runMutation(internal.downloads.settle, {
       key, state: "failed",
@@ -281,11 +282,17 @@ export const byKey = internalQuery({
   handler: (ctx, { key }) => ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique(),
 });
 
-/** Overnight downloads on TorBox right now, against AUTO_SLOTS. */
+/**
+ * Overnight downloads on TorBox right now, against AUTO_SLOTS. Titles being handed over count too: the job and a
+ * freed slot can start two at once (November 2026: 5 running against a limit of 4). `except`: the title asking.
+ */
 export const autoGetting = internalQuery({
-  args: {},
-  handler: async (ctx) =>
-    (await ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", "getting")).collect()).filter((r) => r.why !== "asked").length,
+  args: { except: v.optional(v.string()) },
+  handler: async (ctx, { except }) => {
+    const rows = (state: Row["state"]) => ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", state)).collect();
+    const busy = [...(await rows("getting")), ...(await rows("adding"))];
+    return busy.filter((r) => r.why !== "asked" && r.key !== except).length;
+  },
 });
 
 /**

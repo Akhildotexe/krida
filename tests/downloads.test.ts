@@ -34,9 +34,20 @@ describe("offerFor", () => {
     ]);
   });
 
-  test("a good copy on TorBox offers nothing to download", () => {
+  test("a good copy on TorBox offers nothing to download, but a copy picked by hand can still be got", () => {
     const items = [copy("Film.1080p.WEB-DL.mkv", { ready: true }), copy("Film.2160p.WEB-DL.mkv", { res: "2160p", size: 9e9, seeders: 40 })];
-    expect(offerFor(items, film)).toEqual({ readiness: "good", ready: { resolution: "1080p", quality: "WEB-DL" }, copies: [] });
+    const offer = offerFor(items, film);
+    expect([offer.readiness, offer.ready, offer.copies]).toEqual(["good", { resolution: "1080p", quality: "WEB-DL" }, []]);
+    expect(offer.pickable.map((o) => o.filename)).toEqual(["Film.2160p.WEB-DL.mkv"]);
+  });
+
+  test("programs and tiny files posing as the film are never downloaded", () => {
+    const items = [
+      copy("khaleja-2010-1080p-webrip-yts-mx - Downloader.exe", { seeders: 90, size: 2e6 }),
+      copy("Khaleja.2010.1080p.WEB-DL.sample.mkv", { seeders: 50, size: 50e6 }),
+      copy("Khaleja.2010.1080p.WEB-DL.mkv", { seeders: 25, size: 2.9e9 }),
+    ];
+    expect(offerFor(items, { ...film, name: "Khaleja" }, [], "2010").pickable.map((o) => o.filename)).toEqual(["Khaleja.2010.1080p.WEB-DL.mkv"]);
   });
 
   test("only SD ready offers a sharper copy, never another SD one", () => {
@@ -152,6 +163,25 @@ describe("following a download", () => {
     expect(await ticks()).toEqual(["success", "pending"]);
     const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
     expect([row?.progress, row?.eta, row?.copies[0].seeds]).toEqual([0.25, 900, 5]);
+  });
+});
+
+describe("the overnight limit", () => {
+  test("counts titles being handed to TorBox, not just downloading ones, and not the one asking", async () => {
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const row = (key: string, state: "adding" | "getting", why: "plan" | "asked") => ctx.db.insert("downloads", {
+        key, media: { type: "movie", imdbId: key, videoId: key, name: key }, why, state, copies: [], tried: [], progress: 0, createdAt: now, updatedAt: now,
+      });
+      await row("a", "getting", "plan");
+      await row("b", "getting", "plan");
+      await row("c", "adding", "plan");
+      await row("d", "adding", "plan");
+      await row("e", "getting", "asked");
+    });
+    expect(await t.query(internal.downloads.autoGetting, { except: "d" })).toBe(3);
+    expect(await t.query(internal.downloads.autoGetting, {})).toBe(4);
   });
 });
 

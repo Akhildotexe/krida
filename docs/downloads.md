@@ -18,18 +18,25 @@ AIOStreams' links are sealed, so Krida can't read a torrent's hash. Following a 
 the torrent to TorBox and answer with a placeholder clip (`slate.elfhosted.com`). `handToTorbox` then takes the torrent
 that wasn't on the account before. Until TorBox reads its metadata, its name is its hash and its size -1.
 
-AIOStreams' own precache (`precacheSelector: "count(cached(streams)) == 0 ? uncached(streams) : []"`) adds the top `⏳`
-copy to TorBox whenever a lookup finds nothing cached. With `excludeUncached` off that fires on every title page with
-no cached copy, with no seeders check and no slot budget, so it must be off in the config Krida uses
-(`precacheSelector: "[]"`). Krida's Get it and overnight job do that work instead, within the limits below.
+AIOStreams can start downloads by itself, two ways, and both must be off in the config Krida uses (set November 2026):
+
+- Precache (`precacheSelector`, was `"count(cached(streams)) == 0 ? uncached(streams) : []"`) adds the top `⏳` copy
+  whenever a lookup finds nothing cached. Now `"[]"`.
+- Preload (`preloadStreams.enabled`) opens the top result of every lookup. Once `⏳` copies are listed, that adds a
+  download each time: the first overnight run left four stray 0% torrents in slots the job was waiting for. Now off.
+
+With either on, every title page with no cached copy starts a download, with no seeders check and no slot budget.
+Krida's Get it and overnight job do that work instead, within the limits below.
 
 ## Which copy
 
 `offerFor` ranks the `⏳` copies by Krida's usual score plus seeders (when the addon lists them; MediaFusion and
 StremThru mostly don't, and the counts they list are often stale: in November 2026 a copy listed with 13 seeders sat
 at 0% with no peers on TorBox). Never offered: 0 seeders, cams, copies that would buffer, films over 25 GB, copies
-already tried for that title, and files that name neither a word of the title nor its year (addons sometimes list
-another film with a close name, like "Wildwitch 2018" for Wildwood). A title whose ready copy is good (720p or better, not a cam, the right episode and language) is
+already tried for that title, files that name neither a word of the title nor its year (addons sometimes list
+another film with a close name, like "Wildwitch 2018" for Wildwood), programs and archives posing as the film
+(`Downloader.exe`), and films under 200 MB. A copy picked by hand in the source sheet is downloaded even when a good
+one is ready, as long as it passes these. A title whose ready copy is good (720p or better, not a cam, the right episode and language) is
 offered nothing. One with only a weak copy is offered a clearly better one, as a choice under Play.
 
 A press of Get it races the two best copies when the best has fewer than 10 known seeders. The first to finish wins and

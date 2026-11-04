@@ -34,6 +34,9 @@ export const RACE_BELOW_SEEDERS = 10;
 export const TICK_MS = 30_000;
 /** A film bigger than this takes hours on a slow swarm and more than a browser stream needs. */
 const MAX_FILM_BYTES = 25e9;
+/** No film fits in this; a file this small listed as one is a fake or a sample. */
+const MIN_FILM_BYTES = 200e6;
+const NOT_VIDEO = /\.(exe|msi|bat|cmd|scr|lnk|zip|rar|7z|iso|apk|dmg|txt|nfo|url)$/i;
 
 const RES_ORDER: Record<string, number> = { "2160p": 4, "1440p": 3, "1080p": 3, "720p": 2, SD: 1 };
 const rank = (resolution?: string) => RES_ORDER[resolution ?? ""] ?? 0;
@@ -47,6 +50,8 @@ export type Offer = {
   ready?: { resolution?: string; quality?: string };
   /** The copy Get it would download, best first; the second is raced with the first when seeders are few. */
   copies: SourceOption[];
+  /** Every copy that could be downloaded, offered or not: a copy picked in the source sheet is one of these. */
+  pickable: SourceOption[];
 };
 
 type Listing = Parameters<typeof rankSources>[0][number];
@@ -86,6 +91,9 @@ function namesTitle(o: SourceOption, name?: string, year?: string) {
 function fetchable(o: SourceOption, ctx: RankContext, year?: string) {
   if (!o.uncached || o.unavailable || o.mismatch || o.quality === "CAM") return false;
   if (!namesTitle(o, ctx.name, year)) return false;
+  // Fakes posing as a film: "khaleja-2010-1080p-webrip-yts-mx - Downloader.exe" (November 2026).
+  if (o.filename && NOT_VIDEO.test(o.filename)) return false;
+  if (ctx.type === "movie" && o.size !== undefined && o.size < MIN_FILM_BYTES) return false;
   if (o.seeders === 0) return false;
   if (o.speed === "buffer") return false;
   if (ctx.type === "movie" && (o.size ?? 0) > MAX_FILM_BYTES) return false;
@@ -101,16 +109,17 @@ export function offerFor(items: Listing[], ctx: RankContext, tried: string[] = [
   const { best, pick: ready } = rankSources(items, ctx);
   const why = ready && weakness(ready, ctx);
   const readiness: Readiness = !ready ? "none" : why ? "weak" : "good";
-  let copies = best
+  const pickable = best
     .filter((o) => fetchable(o, ctx, year) && !o.keys.some((k) => tried.includes(k)))
     .sort((a, b) => fetchScore(b) - fetchScore(a));
+  let copies = pickable;
   if (readiness === "good") copies = [];
   else if (ready) {
     copies = copies.filter((o) =>
       why === "language" ? !weakness(o, ctx) : rank(o.resolution) > rank(ready.resolution) || (why === "cam" && o.quality !== "CAM"),
     );
   }
-  return { readiness, ready: ready && { resolution: ready.resolution, quality: ready.quality }, copies };
+  return { readiness, ready: ready && { resolution: ready.resolution, quality: ready.quality }, copies, pickable };
 }
 
 /** The copies a press of Get it starts: the best, and the next one too when the best may have nobody seeding it. */
