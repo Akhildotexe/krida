@@ -9,8 +9,8 @@ import {
   ADDS_PER_HOUR, AUTO_ADDS_PER_NIGHT, AUTO_LOOKUPS_PER_NIGHT, AUTO_SLOTS, FINE_FOR_MS, MAX_COPIES, PICKS_TO_PREPARE, RECHECK_MS,
   TICK_MS, TORBOX_SLOTS, copyLabel, follow, furthest, offerFor, type CopyState, type TorboxTorrent,
 } from "./lib/downloads";
-import { handToTorbox, NoList, removeTorrent, SourceError, torboxTorrent, torboxTorrents, type RawSource } from "./lib/providers";
-import { contextFor, type RankContext } from "./lib/rank";
+import { handToTorbox, hashOfLink, NoList, removeTorrent, sharersOf, SourceError, torboxTorrent, torboxTorrents, type RawSource } from "./lib/providers";
+import { contextFor, type RankContext, type SourceOption } from "./lib/rank";
 import { trackError } from "./lib/telemetry";
 import { listKey, loadSources } from "./sources";
 import { mediaValidator, screenValidator } from "./schema";
@@ -50,7 +50,7 @@ function failNote(row: Pick<Row, "tried" | "copies">) {
   if (n === 0) return undefined;
   const nobody = row.copies.filter((c) => c.why === "nobody").length;
   const copies = n === 1 ? "the one copy" : `all ${n} copies`;
-  return nobody === n ? `Krida tried ${copies}. Nobody is sharing any of them right now.` : `Krida tried ${copies}, and none would download.`;
+  return nobody === n ? `Krida checked ${copies}. Nobody is sharing any of them right now.` : `Krida tried ${copies}, and none would download.`;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -262,9 +262,18 @@ async function start(
     await ctx.runMutation(internal.downloads.forget, { key });
   }
   // A copy picked in the source sheet is someone's choice, even where Krida wouldn't offer one.
-  const option = pick ? pickable.find((o) => o.keys.includes(pick)) : copies[0];
+  let option = pick ? pickable.find((o) => o.keys.includes(pick)) : undefined;
+  if (!pick) {
+    // Copies nobody is sharing never download, so they're skipped without taking a slot: those with sharers first,
+    // then those whose sharers can't be counted (MediaFusion's), which the tick drops after 5 minutes if nobody is.
+    const { live, unknown, dead } = await bySharers(items, copies.slice(0, CHECK_COPIES));
+    if (dead.length) await ctx.runMutation(internal.downloads.skipped, { key, copies: dead.map((o) => ({ sourceKey: o.key, label: copyLabel(o) })) });
+    copies = [...live, ...unknown];
+    option = copies[0];
+  }
   if (!option) {
-    await ctx.runMutation(internal.downloads.settle, { key, state: "failed", note: failNote(row) ?? "No copy of this can be downloaded right now." });
+    const latest = await ctx.runQuery(internal.downloads.byKey, { key });
+    await ctx.runMutation(internal.downloads.settle, { key, state: "failed", note: (latest && failNote(latest)) ?? "No copy of this can be downloaded right now." });
     return;
   }
   const candidates = Math.min(MAX_COPIES, tried.length + Math.max(copies.length, 1));
@@ -310,6 +319,19 @@ async function start(
     await ctx.runMutation(internal.downloads.endHandOff, { token });
   }
   await ctx.runMutation(internal.downloads.bookTick, {});
+}
+
+/** Copies whose sharers Krida counts before trying one: each costs one quick request to AIOStreams. */
+const CHECK_COPIES = 10;
+
+/** The copies split by how many share them now: live (most sharers first), dead, and unknown (no hash, or no count). */
+async function bySharers(items: RawSource[], copies: SourceOption[]) {
+  const hashes = await Promise.all(copies.map((o) => hashOfLink((items[o.index] as RawSource).url)));
+  const known = hashes.filter((h): h is string => !!h);
+  const sharers = await sharersOf(known).catch(() => undefined);
+  const count = (i: number) => (hashes[i] && sharers ? sharers.get(hashes[i]!) : undefined);
+  const live = copies.filter((_, i) => (count(i) ?? 0) > 0).sort((a, b) => count(copies.indexOf(b))! - count(copies.indexOf(a))!);
+  return { live, dead: copies.filter((_, i) => count(i) === 0), unknown: copies.filter((_, i) => count(i) === undefined) };
 }
 
 /** A hand-off nobody ended in this long died with its action; the next one may go. Two copies take about a minute. */
@@ -407,6 +429,21 @@ export const started = internalMutation({
   },
 });
 
+/** Copies skipped because nobody shares them: tried, and kept so Settings can say why, though never on TorBox. */
+export const skipped = internalMutation({
+  args: { key: v.string(), copies: v.array(v.object({ sourceKey: v.string(), label: v.string() })) },
+  handler: async (ctx, { key, copies }) => {
+    const row = await ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique();
+    if (!row) return;
+    const now = Date.now();
+    const fresh = copies.filter((c) => !row.tried.includes(c.sourceKey));
+    await ctx.db.patch(row._id, {
+      tried: [...row.tried, ...fresh.map((c) => c.sourceKey)],
+      copies: [...row.copies, ...fresh.map((c) => ({ ...c, status: "stalled" as const, why: "nobody" as const, progress: 0, movedAt: now, addedAt: now }))],
+    });
+  },
+});
+
 /** A press of Get it after every copy failed: each is tried again. */
 export const forget = internalMutation({
   args: { key: v.string() },
@@ -423,7 +460,7 @@ export const addsSince = internalQuery({
     let adds = 0;
     for (const state of ["adding", "waiting", "getting", "ready", "failed", "cancelled"] as const) {
       const rows = await ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", state).gte("updatedAt", since)).collect();
-      for (const row of rows) adds += row.copies.filter((c) => c.addedAt >= since).length;
+      for (const row of rows) adds += row.copies.filter((c) => c.torrentId !== undefined && c.addedAt >= since).length;
     }
     return adds;
   },
@@ -521,7 +558,9 @@ export const tick = internalAction({
         dropped: gone ? (dropped.every((c) => c.why === "nobody") ? "nobody" : "stopped") : undefined,
       });
       if (gone) {
-        if (after.tried.length >= MAX_COPIES) await ctx.runMutation(internal.downloads.settle, { key: row.key, state: "failed", note: failNote(after) });
+        // Copies skipped for having nobody sharing them cost nothing, so only ones handed to TorBox count.
+        if (after.copies.filter((c) => c.torrentId !== undefined).length >= MAX_COPIES)
+          await ctx.runMutation(internal.downloads.settle, { key: row.key, state: "failed", note: failNote(after) });
         else await ctx.scheduler.runAfter(0, internal.downloads.next, { key: row.key });
       }
     }

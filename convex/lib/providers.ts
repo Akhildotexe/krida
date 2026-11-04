@@ -228,6 +228,46 @@ export async function handToTorbox(source: RawSource, before: Set<number>) {
 /** The info hash a service's playback address names, as a path segment of 40 hex digits. */
 const hashIn = (url: string) => new URL(url).pathname.split("/").find((segment) => /^[a-f0-9]{40}$/i.test(segment))?.toLowerCase();
 
+/**
+ * A copy's info hash without handing it to TorBox: AIOStreams' own link only redirects to the service's, which is what
+ * adds the torrent, so its first step adds nothing (checked November 2026). Comet's and StremThru's addresses name
+ * the hash; MediaFusion's are sealed, and give undefined.
+ */
+export async function hashOfLink(url: string) {
+  const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  await res?.body?.cancel();
+  const location = res?.headers.get("location");
+  return location ? hashIn(new URL(location, url).toString()) : undefined;
+}
+
+/**
+ * How many are sharing each copy right now, from opentrackr's scrape, the biggest public tracker, over HTTP (a Convex
+ * action can't send UDP). On November 4, 2026 it agreed with four UDP trackers on all 28 copies Krida had tried: the
+ * one it counted 5 sharers for downloaded, and none of the 27 it counted none for got past 2%. Missing when it didn't
+ * answer, so nothing is skipped on its silence.
+ */
+export async function sharersOf(hashes: string[]): Promise<Map<string, number> | undefined> {
+  if (hashes.length === 0) return new Map();
+  const query = hashes.map((h) => `info_hash=${h.match(/../g)!.map((b) => `%${b}`).join("")}`).join("&");
+  const res = await fetch(`http://tracker.opentrackr.org:1337/scrape?${query}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!res?.ok) return undefined;
+  return scrapeCounts(new Uint8Array(await res.arrayBuffer()), hashes);
+}
+
+/** Sharers per hash from a tracker's scrape answer (bencoded: each 20-byte hash, then `d8:completei<n>e…`). */
+export function scrapeCounts(body: Uint8Array, hashes: string[]) {
+  const text = Array.from(body, (b) => String.fromCharCode(b)).join("");
+  const counts = new Map<string, number>();
+  for (const hash of hashes) {
+    const raw = hash.match(/../g)!.map((b) => String.fromCharCode(parseInt(b, 16))).join("");
+    const at = text.indexOf(`20:${raw}`);
+    // A hash the tracker has never seen isn't in its answer: nobody shares it.
+    const complete = at === -1 ? null : /^d8:completei(\d+)e/.exec(text.slice(at + 23));
+    counts.set(hash, complete ? Number(complete[1]) : 0);
+  }
+  return counts;
+}
+
 const simpleName = (name: string) => name.toLowerCase().replace(/\.(mkv|mp4|avi|m4v)$/, "").replace(/[^a-z0-9]+/g, "");
 
 /** A source that didn't reach TorBox within its time: the next copy is tried. `host` is the step it was waiting on. */

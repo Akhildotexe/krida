@@ -169,7 +169,7 @@ describe("following a download", () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
     const at = Date.now() - NO_SEEDS_MS - 60_000;
     const failed = Array.from({ length: before }, (_, i) => ({
-      sourceKey: `old${i}`, label: "720p HDRip · 1.2 GB", status: "stalled" as const, why: "nobody" as const, progress: 0, movedAt: at, addedAt: at,
+      sourceKey: `old${i}`, label: "720p HDRip · 1.2 GB", torrentId: 100 + i, status: "stalled" as const, why: "nobody" as const, progress: 0, movedAt: at, addedAt: at,
     }));
     await t.run(async (ctx) => {
       await ctx.db.insert("downloads", {
@@ -195,7 +195,7 @@ describe("following a download", () => {
 
   test("after 8 copies nobody shares, the title says so and frees its slot", async () => {
     const { row, next } = await nobodySharing(7);
-    expect([row?.state, row?.note]).toEqual(["failed", "Krida tried all 8 copies. Nobody is sharing any of them right now."]);
+    expect([row?.state, row?.note]).toEqual(["failed", "Krida checked all 8 copies. Nobody is sharing any of them right now."]);
     expect(next).toBe(0);
   });
 });
@@ -251,17 +251,19 @@ test("AIOStreams not answering a copy's link leaves the title waiting to try it 
 });
 
 describe("TorBox's hourly limit", () => {
-  test("counts every copy handed over in the last hour, dropped ones too, across titles", async () => {
+  test("counts every copy handed over in the last hour, dropped ones too, across titles, but not ones skipped unseen", async () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
     const now = Date.now();
     const hourAgo = now - 60 * 60 * 1000;
     await t.run(async (ctx) => {
-      const copy = (addedAt: number, status: "downloading" | "stalled") => ({ sourceKey: `k${addedAt}`, label: "1080p", status, progress: 0, movedAt: addedAt, addedAt });
+      const copy = (addedAt: number, status: "downloading" | "stalled", handed = true) =>
+        ({ sourceKey: `k${addedAt}`, label: "1080p", ...(handed ? { torrentId: addedAt } : {}), status, progress: 0, movedAt: addedAt, addedAt });
       const row = (key: string, state: "getting" | "failed" | "fine", copies: ReturnType<typeof copy>[], updatedAt: number) => ctx.db.insert("downloads", {
         key, media: { type: "movie", imdbId: key, videoId: key, name: key }, why: "plan", state, copies, tried: [], progress: 0, createdAt: hourAgo, updatedAt,
       });
       await row("a", "getting", [copy(now - 50 * 60_000, "stalled"), copy(now - 40 * 60_000, "stalled"), copy(now - 5 * 60_000, "downloading")], now - 5 * 60_000);
-      await row("b", "failed", [copy(now - 70 * 60_000, "stalled"), copy(now - 20 * 60_000, "stalled")], now - 15 * 60_000);
+      // The last one was skipped for having nobody sharing it: it never reached TorBox.
+      await row("b", "failed", [copy(now - 70 * 60_000, "stalled"), copy(now - 20 * 60_000, "stalled"), copy(now - 15 * 60_000, "stalled", false)], now - 15 * 60_000);
       await row("c", "fine", [], now);
     });
     expect(await t.query(internal.downloads.addsSince, { since: hourAgo })).toBe(4);
