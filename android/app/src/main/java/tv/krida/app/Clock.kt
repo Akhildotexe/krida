@@ -34,6 +34,7 @@ class Clock : DreamService() {
             setTextColor(getColor(R.color.clock))
             letterSpacing = -0.02f
             includeFontPadding = false
+            gravity = Gravity.CENTER_HORIZONTAL
         }
         val date = TextClock(this).apply {
             format12Hour = "EEEE, d MMMM"
@@ -42,6 +43,7 @@ class Clock : DreamService() {
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             setTextColor(getColor(R.color.clockMuted))
             setPadding(0, dp(4), 0, 0)
+            gravity = Gravity.CENTER_HORIZONTAL
         }
         face = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
