@@ -99,6 +99,9 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const genreOptions = useMemo(() => facts && choices(facts, (f) => f.genres, filters.genres, (g) => g), [facts, filters.genres]);
   const languageOptions = useMemo(() => facts && choices(facts, (f) => (f.language && f.language !== "xx" ? [f.language] : []), filters.languages, languageName),
     [facts, filters.languages]);
+  // Titles with a copy on TorBox, read from when someone reaches for the filter, like genres.
+  const readyIds = useQuery(api.downloads.readyTitles, factsWanted || filters.ready ? { token } : "skip");
+  const ready = useMemo(() => readyIds && new Set(readyIds), [readyIds]);
   const simkl = useQuery(api.simkl.syncState, { token });
   // Stats are read only while they're shown: rebuilding them rewrites this row.
   const result = useQuery(api.wrapped.get, current === "stats" || wrapped ? { token, now } : "skip");
@@ -112,12 +115,12 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   }, [current, wrapped, refresh, token]);
 
   const totals = countsOf(data, backlog, () => () => true);
-  const counts = countsOf(data, backlog, (c) => matchesFilters(filtersFor(c), facts));
+  const counts = countsOf(data, backlog, (c) => matchesFilters(filtersFor(c), facts, ready));
   const firstRun = data !== undefined && backlog !== undefined && Object.values(totals).every((n) => !n);
   const filtering = current ? activeFilters(filtersFor(current)) > 0 : activeFilters(filters) > 0;
   const searched = libraryFilter("all", query);
-  const filtered = current && matchesFilters(filtersFor(current), facts);
-  const show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => searched(e) && (!filtered || filtered(e));
+  const filtered = current && matchesFilters(filtersFor(current), facts, ready);
+  const show: Show = (e) => searched(e) && (!filtered || filtered(e));
   const clear = () => { setQuery(""); setFilters(NO_FILTERS); };
   const noMatch = <EmptyState icon={<MagnifyingGlassIcon />}
     title={query.trim() ? `Nothing here matches “${query.trim()}”` : "Nothing here matches your filters"}
@@ -212,7 +215,7 @@ function choices(facts: Facts, of: (f: NonNullable<ReturnType<Facts["get"]>>) =>
   return top.map((v) => ({ value: v, label: label(v) })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-type Show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => boolean;
+type Show = (e: { type: "movie" | "series"; id: string; imdb?: string; name: string; year?: string; rating?: number }) => boolean;
 type Counts = Record<Collection, number | undefined>;
 function countsOf(data: Overview | undefined, backlog: Backlog | undefined, match: (c: Collection) => Show): Counts {
   const count = (c: Collection, list: Parameters<Show>[0][] | undefined) => list?.filter(match(c)).length;

@@ -130,6 +130,22 @@ export const list = query({
   },
 });
 
+/**
+ * The Library's "On TorBox" filter: titles with a good copy there, downloaded or found by the overnight job, so
+ * they play at once. A show counts when any of its episodes does. Read only while the filter is on or about to be.
+ */
+export const readyTitles = query({
+  args: { token: v.string() },
+  returns: v.array(v.string()),
+  handler: async (ctx, { token }) => {
+    await requireProfile(ctx, token);
+    const take = (state: "ready" | "fine") => ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", state)).order("desc").take(READY_TITLES);
+    const rows = (await Promise.all([take("ready"), take("fine")])).flat();
+    return [...new Set(rows.map((r) => r.media.imdbId))];
+  },
+});
+const READY_TITLES = 1000;
+
 /** Settings → Downloads' switch: whether the overnight job gets this profile's lists ready. */
 export const setPrepare = mutation({
   args: { token: v.string(), on: v.boolean() },

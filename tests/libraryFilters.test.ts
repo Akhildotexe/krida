@@ -58,6 +58,18 @@ describe("Library filters", () => {
     expect(matchesFilters(range, factsIndex([{ id: dune.id, genres: [], year: 2021 }]))(scored)).toBe(true);
   });
 
+  test("On TorBox keeps titles with a copy there, under either of an anime's ids", () => {
+    const onTorbox = { ...NO_FILTERS, ready: true };
+    const aotFromHome = { ...aot, imdb: "tt2560140" };
+    const ready = new Set([dune.id, "tt2560140"]);
+    expect([dune, aot, aotFromHome].map(matchesFilters(onTorbox, undefined, ready))).toEqual([true, false, true]);
+    // Before the list arrives, nothing is on TorBox.
+    expect(matchesFilters(onTorbox)(dune)).toBe(false);
+    expect([dune, aot].map(matchesFilters(NO_FILTERS, undefined, ready))).toEqual([true, true]);
+    expect(activeFilters({ ...onTorbox, formats: ["anime"] })).toBe(2);
+    expect(filtersLabel({ ...onTorbox, formats: ["anime"], languages: ["en"] })).toBe("Anime · English · On TorBox");
+  });
+
   test("the public rating floor is separate from your own score", () => {
     const index = factsIndex([{ id: dune.id, genres: [], rating: 8.1 }, { id: aot.id, genres: [], rating: 6.4 }]);
     const seven = { ...NO_FILTERS, rating: 7 };

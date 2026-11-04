@@ -142,6 +142,8 @@ function ReleasedChoices({ name, value, onChange }: { name: string; value?: Year
 }
 
 const RATING_CHOICES = [{ value: "0", label: "Any rating" }, ...RATINGS.map((r) => ({ value: String(r), label: `${r} and up` }))];
+// On TorBox: downloaded already, or a good copy found there, so it plays without waiting.
+const READY_CHOICES = [{ value: "any", label: "Any title" }, { value: "ready", label: "On TorBox" }];
 
 /**
  * Every filter behind one button, so the header stays search, sort and this. A native popover: outside
@@ -199,6 +201,8 @@ export function FilterMenu({ value, onChange, scores, sort, genres, languages, o
           <Choices name={`${id}-rating`} legend="Rating" value={String(value.rating ?? 0)} options={RATING_CHOICES}
             onChange={(r) => onChange({ ...value, rating: Number(r) || undefined })} />
           {scores && <Choices name={`${id}-score`} legend="Your score" value={value.score} options={SCORES} onChange={set("score")} />}
+          <Choices name={`${id}-ready`} legend="Ready to play" value={value.ready ? "ready" : "any"} options={READY_CHOICES}
+            onChange={(r) => onChange({ ...value, ready: r === "ready" })} />
         </div>
         <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3">
           {active > 0 && <Button variant="ghost" className="mr-auto -ml-3" onClick={() => onChange(NO_FILTERS)}>Clear filters</Button>}

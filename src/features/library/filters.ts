@@ -39,12 +39,13 @@ export type Format = "movie" | "series" | "anime";
 export type ScoreFilter = "all" | "high" | "scored" | "unscored";
 /**
  * Empty lists and unset fields mean anything. A title fits any of its types and languages, all of its genres,
- * and its year has to be in the range. `rating` is the public one; `score` is yours.
+ * and its year has to be in the range. `rating` is the public one; `score` is yours. `ready` keeps titles with a
+ * good copy on TorBox.
  */
 export type Filters = {
-  formats: Format[]; genres: string[]; languages: string[]; years?: Years; rating?: number; score: ScoreFilter;
+  formats: Format[]; genres: string[]; languages: string[]; years?: Years; rating?: number; score: ScoreFilter; ready: boolean;
 };
-export const NO_FILTERS: Filters = { formats: [], genres: [], languages: [], score: "all" };
+export const NO_FILTERS: Filters = { formats: [], genres: [], languages: [], score: "all", ready: false };
 
 export const FORMATS: { value: Format; label: string }[] = [
   { value: "movie", label: "Movies" }, { value: "series", label: "Shows" }, { value: "anime", label: "Anime" },
@@ -58,7 +59,7 @@ const formatOf = (i: { type: "movie" | "series"; id: string }): Format => (i.id.
 const yearOf = (i: { year?: string }) => Number.parseInt(i.year ?? "", 10);
 
 export const activeFilters = (f: Filters) =>
-  [f.formats.length > 0, f.genres.length > 0, f.languages.length > 0, !!f.years, !!f.rating, f.score !== "all"].filter(Boolean).length;
+  [f.formats.length > 0, f.genres.length > 0, f.languages.length > 0, !!f.years, !!f.rating, f.score !== "all", f.ready].filter(Boolean).length;
 
 // Cinemeta, the Kitsu addon and TMDB name some genres differently; TMDB's TV genres come in pairs.
 const GENRE_NAMES: Record<string, string[]> = {
@@ -72,7 +73,7 @@ export function factsIndex(titles: { id: string; genres: string[]; language?: st
   return new Map(titles.map((t) => [t.id, { ...t, genres: [...new Set(t.genres.flatMap((g) => GENRE_NAMES[g] ?? [g]))] }]));
 }
 
-/** "Movies or Anime · Drama · Telugu or Hindi · 2010s · Rated 7+ · Scored 8 and up": what the filters keep, for the line under a collection's title. */
+/** "Movies or Anime · Drama · Telugu or Hindi · 2010s · Rated 7+ · Scored 8 and up · On TorBox": what the filters keep, for the line under a collection's title. */
 export const filtersLabel = (f: Filters) => [
   f.formats.map((v) => FORMATS.find((o) => o.value === v)!.label).join(" or "),
   f.genres.join(" + "),
@@ -80,11 +81,15 @@ export const filtersLabel = (f: Filters) => [
   f.years && yearsLabel(f.years),
   f.rating && `Rated ${f.rating}+`,
   f.score !== "all" && (f.score === "high" ? "Scored 8 and up" : SCORES.find((o) => o.value === f.score)!.label),
+  f.ready && "On TorBox",
 ].filter(Boolean).join(" · ");
 
-/** Facts come separately; a title without them yet doesn't match a genre, language or rating. Several genres all have to fit, as in Search. */
-export function matchesFilters(f: Filters, facts?: Facts) {
-  return (i: { type: "movie" | "series"; id: string; year?: string; rating?: number }) => {
+/**
+ * Facts and the titles on TorBox come separately; a title without them yet doesn't match a genre, language, rating
+ * or On TorBox. Several genres all have to fit, as in Search. A copy on TorBox may be under either of an anime's ids.
+ */
+export function matchesFilters(f: Filters, facts?: Facts, ready?: Set<string>) {
+  return (i: { type: "movie" | "series"; id: string; imdb?: string; year?: string; rating?: number }) => {
     const known = facts?.get(i.id);
     // A title scored in Krida has no year in its entry; its facts do.
     const year = yearOf(i) || (known?.year ?? Number.NaN);
@@ -93,7 +98,8 @@ export function matchesFilters(f: Filters, facts?: Facts) {
       (!f.languages.length || (!!known?.language && f.languages.includes(known.language))) &&
       (!f.years || (year >= f.years.from && year <= f.years.to)) &&
       (!f.rating || (known?.rating ?? 0) >= f.rating) &&
-      (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8));
+      (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8)) &&
+      (!f.ready || (!!ready && (ready.has(i.id) || (!!i.imdb && ready.has(i.imdb)))));
   };
 }
 
