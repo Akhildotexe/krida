@@ -9,6 +9,9 @@ that put your Library first. On a phone the places fold away and it takes the ba
 - `search-results` lists results on `/search?q=<text>`, with more on scroll.
 - `search-browse` shows genre browsing on `/search` with no query.
 - `search-recent` remembers recent searches in this browser.
+- `search-tags` reads a query made of tags ("telugu hindi action 2015-2020 rated 7+") as filters: any of several
+  languages, all of several genres, a year range, a lowest TMDB rating. The bar under the heading edits them
+  (Language, Genre, Released with From and To, Rating, Sort) by rewriting the query.
 
 ## How to get to it (user POV)
 
@@ -23,6 +26,9 @@ Preconditions: QA app up, signed in as `Regress-QA-one`, `/api` keys set (or run
 - **Suggestions.** Press `/`, type `Perc`. Suggestions show above the field; Percy Jackson is in the Library.
 - **Browse.** Go to `/search`; `getByRole("textbox", { name: "Search titles, people, genres and languages" })` is empty
   and genre rows show.
+- **Tags.** Go to `/search?q=telugu%20hindi%20action`; the level-2 heading reads `Popular Telugu or Hindi action movies
+  and shows`. Button `Released` opens comboboxes `From` and `To`; button `Rating` has menuitemradio `7 and up`. Each
+  pick rewrites `?q=` and adds a chip in group `Your tags`. Results are `main [role=list] a`.
 - **Proof.** Screenshot of results and of the suggestion list.
 
 ## Gotchas

@@ -1,12 +1,12 @@
 # Library
 
 Your titles in collections: Plan to watch (including the Simkl watchlist), Watching, Watched, To rate, On hold,
-Dropped, plus Stats and Wrapped. One Filters button (type, genre, decade, score) follows you between collections.
+Dropped, plus Stats and Wrapped. One Filters button (type, genre, language, released, rating, your score) follows you between collections.
 
 ## Sub-features
 
 - `library-collections` lists each collection with its count, in a side list (desktop) or tabs (phone).
-- `library-filter` narrows by type, genre, decade and score; the button shows how many filters are on.
+- `library-filter` narrows by type, genre and language (several of each), a year range, a lowest public rating and your score; the button shows how many filters are on.
 - `library-search` searches inside the Library.
 - `library-stats` shows time watched and Wrapped by year.
 
@@ -29,7 +29,9 @@ Preconditions: QA app up, signed in as `Regress-QA-one`.
 
 ## Gotchas
 
-- Genres for the filter come from `library.genres` and are looked up on first use; the first open can be slow.
+- Genres, languages, ratings and years for the filter come from `library.genres` and are looked up on first use; the
+  first open can be slow. Languages come from TMDB, which the QA app's backend has no key for: set `TMDB_API_KEY` on
+  it (`npx convex env set`, against the local backend) or the Language group stays hidden.
 - Stats runs `wrapped.compute`, an action that fetches title details from Cinemeta on the backend.
 - Wrapped shows Claude's chapters when the profile has an `aiWrapped` row ("Written by Claude" in its header), and
   the computed ones otherwise. `scripts/e2e-wrapped.ts` drives both.

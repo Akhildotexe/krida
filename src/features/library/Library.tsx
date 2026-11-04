@@ -12,7 +12,8 @@ import { useAuthed } from "../../data/session";
 import { useStored } from "../../data/stored";
 import { useBacklog, useOverview, type Backlog, type Overview } from "./libraryData";
 import { art } from "../../data/cinemeta";
-import { activeFilters, allEntries, filtersLabel, genreIndex, libraryFilter, matchesFilters, NO_FILTERS, type Filters, type Sort } from "./filters";
+import { activeFilters, allEntries, factsIndex, filtersLabel, libraryFilter, matchesFilters, NO_FILTERS, type Facts, type Filters, type Sort } from "./filters";
+import { languageName } from "../../../shared/tags";
 import { plural } from "../../ui/format";
 import { Art } from "../../ui/artwork";
 import { Button, ButtonLink, cx, EmptyState } from "../../ui/ui";
@@ -93,9 +94,11 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const [now] = useState(Date.now);
   const [refreshError, setRefreshError] = useState(false);
   const backlog = useBacklog();
-  const [genresWanted, setGenresWanted] = useState(false);
-  const genres = useGenres(data, backlog, genresWanted || filters.genres.length > 0);
-  const genreOptions = useMemo(() => genres && genreChoices(genres, filters.genres), [genres, filters.genres]);
+  const [factsWanted, setFactsWanted] = useState(false);
+  const facts = useFacts(data, backlog, factsWanted || filters.genres.length > 0 || filters.languages.length > 0 || !!filters.years || !!filters.rating);
+  const genreOptions = useMemo(() => facts && choices(facts, (f) => f.genres, filters.genres, (g) => g), [facts, filters.genres]);
+  const languageOptions = useMemo(() => facts && choices(facts, (f) => (f.language && f.language !== "xx" ? [f.language] : []), filters.languages, languageName),
+    [facts, filters.languages]);
   const simkl = useQuery(api.simkl.syncState, { token });
   // Stats are read only while they're shown: rebuilding them rewrites this row.
   const result = useQuery(api.wrapped.get, current === "stats" || wrapped ? { token, now } : "skip");
@@ -109,11 +112,11 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   }, [current, wrapped, refresh, token]);
 
   const totals = countsOf(data, backlog, () => () => true);
-  const counts = countsOf(data, backlog, (c) => matchesFilters(filtersFor(c), genres));
+  const counts = countsOf(data, backlog, (c) => matchesFilters(filtersFor(c), facts));
   const firstRun = data !== undefined && backlog !== undefined && Object.values(totals).every((n) => !n);
   const filtering = current ? activeFilters(filtersFor(current)) > 0 : activeFilters(filters) > 0;
   const searched = libraryFilter("all", query);
-  const filtered = current && matchesFilters(filtersFor(current), genres);
+  const filtered = current && matchesFilters(filtersFor(current), facts);
   const show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => searched(e) && (!filtered || filtered(e));
   const clear = () => { setQuery(""); setFilters(NO_FILTERS); };
   const noMatch = <EmptyState icon={<MagnifyingGlassIcon />}
@@ -151,7 +154,7 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
                 <SearchField value={query} onChange={setQuery} />
                 {sortChoice && <SortSelect {...sortChoice} />}
                 <FilterMenu value={filters} onChange={setFilters} scores={scoresIn(current)} sort={sortChoice}
-                  genres={genreOptions} onIntent={() => setGenresWanted(true)} />
+                  genres={genreOptions} languages={languageOptions} onIntent={() => setFactsWanted(true)} />
               </div> : null}
             </header>}
             <div className={cx("min-w-0", current !== "stats" && "mt-8")}>
@@ -166,10 +169,10 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
 }
 
 /**
- * Genres for every title in the Library, asked for only once someone reaches for the filter. Titles nobody
- * has looked up yet are looked up once a visit, and arrive as they're found.
+ * Genres, languages and ratings for every title in the Library, asked for only once someone reaches for the
+ * filter. Titles nobody has looked up yet are looked up in batches, and arrive as they're found.
  */
-function useGenres(data: Overview | undefined, backlog: Backlog | undefined, wanted: boolean) {
+function useFacts(data: Overview | undefined, backlog: Backlog | undefined, wanted: boolean): Facts | undefined {
   const { token } = useAuthed();
   const types = useMemo(() => new Map([...(data ? allEntries(data) : []), ...backlog?.items ?? []].map((e) => [e.id, e.type])), [data, backlog]);
   // Sorted, so a reorder asks the same question and the cached answer holds.
@@ -179,25 +182,33 @@ function useGenres(data: Overview | undefined, backlog: Backlog | undefined, wan
   const [kept, setKept] = useState(live);
   if (live !== undefined && live !== kept) setKept(live);
   const fill = useMutation(api.library.fillGenres);
-  const asked = useRef(false);
+  // How many were missing at the last ask. The server takes one batch a minute, so the next ask waits that long,
+  // and only follows a batch that landed: if nothing could be looked up, it stops until the next visit.
+  const asked = useRef<number | null>(null);
+  const missing = kept?.missing;
   useEffect(() => {
-    if (!kept?.missing.length || asked.current) return;
-    asked.current = true;
-    void fill({ token, items: kept.missing.slice(0, 200).map((id) => ({ id, type: types.get(id) ?? "movie" })) }).catch(() => {});
-  }, [kept, fill, token, types]);
-  return useMemo(() => kept && genreIndex(kept.titles), [kept]);
+    if (!missing?.length || (asked.current !== null && missing.length >= asked.current)) return;
+    const ask = () => {
+      asked.current = missing.length;
+      void fill({ token, items: missing.slice(0, 200).map((id) => ({ id, type: types.get(id) ?? "movie" })) }).catch(() => {});
+    };
+    if (asked.current === null) return ask();
+    const t = setTimeout(ask, 61_000);
+    return () => clearTimeout(t);
+  }, [missing, fill, token, types]);
+  return useMemo(() => kept && factsIndex(kept.titles), [kept]);
 }
 
 /**
- * The genres a Library has most of, plus the chosen ones wherever they rank. Shown A–Z, so pills keep their
- * place while late lookups shift the counts.
+ * The genres or languages a Library has most of, plus the chosen ones wherever they rank. Shown A–Z, so pills
+ * keep their place while late lookups shift the counts.
  */
-function genreChoices(genres: Map<string, string[]>, chosen: string[]) {
+function choices(facts: Facts, of: (f: NonNullable<ReturnType<Facts["get"]>>) => string[], chosen: string[], label: (v: string) => string) {
   const tally = new Map<string, number>();
-  for (const list of genres.values()) for (const g of list) tally.set(g, (tally.get(g) ?? 0) + 1);
-  const top = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([g]) => g);
-  for (const g of chosen) if (!top.includes(g)) top.push(g);
-  return top.sort((a, b) => a.localeCompare(b)).map((g) => ({ value: g, label: g }));
+  for (const f of facts.values()) for (const v of of(f)) tally.set(v, (tally.get(v) ?? 0) + 1);
+  const top = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([v]) => v);
+  for (const v of chosen) if (!top.includes(v)) top.push(v);
+  return top.map((v) => ({ value: v, label: label(v) })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 type Show = (e: { type: "movie" | "series"; id: string; name: string; year?: string; rating?: number }) => boolean;

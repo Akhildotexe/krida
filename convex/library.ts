@@ -401,21 +401,27 @@ export const overview = query({
 });
 
 /**
- * Genres for the Library's titles, for its genre filter. The client asks only once someone reaches for the
- * filter, and passes the ids, so playback and status writes never re-run this.
+ * Genres, original language, public rating and first year for the Library's titles, for its filters. The client asks only
+ * once someone reaches for the filter, and passes the ids, so playback and status writes never re-run this.
+ * `missing` is what to look up: titles with no genres, or no language yet.
  */
 export const genres = query({
   args: { token: v.string(), ids: v.array(v.string()) },
-  returns: v.object({ titles: v.array(v.object({ id: v.string(), genres: v.array(v.string()) })), missing: v.array(v.string()) }),
+  returns: v.object({
+    titles: v.array(v.object({
+      id: v.string(), genres: v.array(v.string()), language: v.optional(v.string()), rating: v.optional(v.number()), year: v.optional(v.number()),
+    })),
+    missing: v.array(v.string()),
+  }),
   handler: async (ctx, { token, ids }) => {
     await requireProfile(ctx, token);
-    const titles: { id: string; genres: string[] }[] = [];
+    const titles: { id: string; genres: string[]; language?: string; rating?: number; year?: number }[] = [];
     const missing: string[] = [];
     for (const id of ids.slice(0, GENRE_IDS)) {
       const facts = await ctx.db.query("titleFacts").withIndex("by_title", (q) => q.eq("id", id)).first();
       const genres = facts?.genres ?? (await ctx.db.query("metaCache").withIndex("by_item_id", (q) => q.eq("item.id", id)).first())?.item.genres;
-      if (genres?.length) titles.push({ id, genres });
-      else missing.push(id);
+      if (genres?.length) titles.push({ id, genres, language: facts?.language, rating: facts?.rating, year: facts?.year });
+      if (!genres?.length || facts?.language === undefined) missing.push(id);
     }
     return { titles, missing };
   },

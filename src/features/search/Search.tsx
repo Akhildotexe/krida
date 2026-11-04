@@ -86,7 +86,7 @@ export function SearchPage() {
       return next;
     }, { replace: true });
   const typedTags = parseTags(input);
-  const editTags = (edit: (t: Tags) => Tags) => setQuery(formatTags(edit(typedTags ?? { genres: [] })));
+  const editTags = (edit: (t: Tags) => Tags) => setQuery(formatTags(edit(typedTags ?? { languages: [], genres: [] })));
   const visible = useCallback((r: Result) => filter === "all" || r.type === filter, [filter]);
 
   const underField = !input.trim() ? (

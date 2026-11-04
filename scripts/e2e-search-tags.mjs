@@ -8,10 +8,10 @@ import { launchBrowser } from "./lib/browser.ts";
 import { parseTags, formatTags } from "../shared/tags.ts";
 import { baseUrl, qaProfiles, signIn } from "./lib/qa.ts";
 
-assert.deepEqual(parseTags("telugu comedy"), { genres: ["Comedy"], language: "te" });
-assert.deepEqual(parseTags("90s horror movies"), { genres: ["Horror"], years: { from: 1990, to: 1999 }, type: "movie" });
-assert.deepEqual(parseTags("k-drama"), { genres: ["Drama"], language: "ko", type: "series" });
-assert.deepEqual(parseTags("rom com"), { genres: ["Romance", "Comedy"] });
+assert.deepEqual(parseTags("telugu comedy"), { genres: ["Comedy"], languages: ["te"] });
+assert.deepEqual(parseTags("90s horror movies"), { languages: [], genres: ["Horror"], years: { from: 1990, to: 1999 }, type: "movie" });
+assert.deepEqual(parseTags("k-drama"), { genres: ["Drama"], languages: ["ko"], type: "series" });
+assert.deepEqual(parseTags("rom com"), { languages: [], genres: ["Romance", "Comedy"] });
 for (const q of ["2012", "1917", "new girl", "christopher nolan"]) assert.equal(parseTags(q), null, q);
 for (const q of ["best korean thrillers", "90s horror movies", "sci-fi shows"]) {
   assert.deepEqual(parseTags(formatTags(parseTags(q))), parseTags(q));

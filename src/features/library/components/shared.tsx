@@ -8,7 +8,9 @@ import { art } from "../../../data/cinemeta";
 import { useBlurOnLeave } from "../../../ui/keyboard";
 import { Art } from "../../../ui/artwork";
 import { Button, cx } from "../../../ui/ui";
-import { activeFilters, ERAS, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../filters";
+import { activeFilters, FORMATS, NO_FILTERS, SCORES, type Filters, type Sort } from "../filters";
+import { DECADES, decadeLabel, RATINGS, type Years } from "../../../../shared/tags";
+import { YearRange } from "../../../ui/yearRange";
 
 /** Poster grids across the Library: two on phones, then posters at least as wide as Home's, as many as fit beside the side list. */
 export const POSTER_GRID = "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-posters";
@@ -78,15 +80,17 @@ function Choices<T extends string>({ name, legend, value, options, onChange, cla
   );
 }
 
-/** Genres add up, so each is a checkbox; "Any genre" clears them. */
-function GenreChoices({ value, options, onChange }: { value: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void }) {
+/** A group where several can be on, so each is a checkbox; the first pill (`any`) clears them. */
+function ManyChoices<T extends string>({ legend, any, value, options, onChange }: {
+  legend: string; any: string; value: T[]; options: { value: T; label: string }[]; onChange: (v: T[]) => void;
+}) {
   return (
     <fieldset className="flex flex-col">
-      <legend className="mb-2 text-caption font-medium text-fg-faint">Genre</legend>
+      <legend className="mb-2 text-caption font-medium text-fg-faint">{legend}</legend>
       <div className="flex flex-wrap gap-1.5">
         <label className={pill(!value.length)}>
           <input type="checkbox" checked={!value.length} onChange={() => onChange([])} className={hiddenInput} />
-          Any genre
+          {any}
         </label>
         {options.map((o) => {
           const on = value.includes(o.value);
@@ -102,14 +106,52 @@ function GenreChoices({ value, options, onChange }: { value: string[]; options: 
   );
 }
 
+/** Genres or languages from the Library, or pills in their shape while those load, so little moves when they arrive. */
+function FactChoices({ legend, any, value, options, onChange }: {
+  legend: string; any: string; value: string[]; options: { value: string; label: string }[] | undefined; onChange: (v: string[]) => void;
+}) {
+  if (options) return options.length > 0 ? <ManyChoices legend={legend} any={any} value={value} options={options} onChange={onChange} /> : null;
+  return <div aria-busy className="flex flex-col">
+    <p className="mb-2 text-caption font-medium text-fg-faint">{legend}</p>
+    <p role="status" className="sr-only">Finding {legend.toLowerCase()}s…</p>
+    <div aria-hidden className="flex flex-wrap gap-1.5">{[88, 64, 76, 72, 96, 60].map((w, i) => <span key={i} className="skeleton h-10 rounded-full" style={{ width: w }} />)}</div>
+  </div>;
+}
+
+/** A decade in one tap, or any range from the two selects under them. */
+function ReleasedChoices({ name, value, onChange }: { name: string; value?: Years; onChange: (v: Years | undefined) => void }) {
+  const decade = (from: number) => value?.from === from && value.to === from + 9;
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="mb-2 text-caption font-medium text-fg-faint">Released</legend>
+      <div className="flex flex-wrap gap-1.5">
+        <label className={pill(!value)}>
+          <input type="radio" name={name} checked={!value} onChange={() => onChange(undefined)} className={hiddenInput} />
+          Any year
+        </label>
+        {DECADES.map((from) => (
+          <label key={from} className={pill(decade(from))}>
+            <input type="radio" name={name} checked={decade(from)} onChange={() => onChange({ from, to: from + 9 })} className={hiddenInput} />
+            {decadeLabel(from)}
+          </label>
+        ))}
+      </div>
+      <YearRange value={value} onChange={onChange} className="mt-2" />
+    </fieldset>
+  );
+}
+
+const RATING_CHOICES = [{ value: "0", label: "Any rating" }, ...RATINGS.map((r) => ({ value: String(r), label: `${r} and up` }))];
+
 /**
  * Every filter behind one button, so the header stays search, sort and this. A native popover: outside
  * clicks and Escape close it, and focus goes back to the button.
  */
-export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: {
+export function FilterMenu({ value, onChange, scores, sort, genres, languages, onIntent }: {
   value: Filters; onChange: (f: Filters) => void; scores: boolean; sort?: SortChoice;
-  /** The Library's genres, most common first; undefined while they load. */
+  /** The Library's genres and languages, the most common ones A–Z; undefined while they load. */
   genres: { value: string; label: string }[] | undefined;
+  languages: { value: string; label: string }[] | undefined;
   /** Pointing at or focusing the button, so genres can load before it opens. */
   onIntent: () => void;
 }) {
@@ -150,15 +192,12 @@ export function FilterMenu({ value, onChange, scores, sort, genres, onIntent }: 
         <div className="flex flex-col gap-5">
           {sort && <Choices name={`${id}-sort`} legend="Sort by" value={sort.value} onChange={sort.onChange} className="md:hidden"
             options={sort.options.map((o) => ({ value: o, label: sortLabel(o, sort.recent) }))} />}
-          <Choices name={`${id}-format`} legend="Type" value={value.format} options={FORMATS} onChange={set("format")} />
-          {genres ? genres.length > 0 && <GenreChoices value={value.genres} options={genres} onChange={set("genres")} />
-            : <div aria-busy className="flex flex-col">
-              <p className="mb-2 text-caption font-medium text-fg-faint">Genre</p>
-              <p role="status" className="sr-only">Finding genres…</p>
-              {/* Two rows of pills, about what most libraries need, so little moves when they arrive. */}
-              <div aria-hidden className="flex flex-wrap gap-1.5">{[88, 64, 76, 72, 96, 60].map((w, i) => <span key={i} className="skeleton h-10 rounded-full" style={{ width: w }} />)}</div>
-            </div>}
-          <Choices name={`${id}-era`} legend="Released" value={value.era} options={ERAS} onChange={set("era")} />
+          <ManyChoices legend="Type" any="Any type" value={value.formats} options={FORMATS} onChange={set("formats")} />
+          <FactChoices legend="Genre" any="Any genre" value={value.genres} options={genres} onChange={set("genres")} />
+          <FactChoices legend="Language" any="Any language" value={value.languages} options={languages} onChange={set("languages")} />
+          <ReleasedChoices name={`${id}-years`} value={value.years} onChange={set("years")} />
+          <Choices name={`${id}-rating`} legend="Rating" value={String(value.rating ?? 0)} options={RATING_CHOICES}
+            onChange={(r) => onChange({ ...value, rating: Number(r) || undefined })} />
           {scores && <Choices name={`${id}-score`} legend="Your score" value={value.score} options={SCORES} onChange={set("score")} />}
         </div>
         <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3">

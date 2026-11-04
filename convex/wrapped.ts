@@ -7,7 +7,7 @@ import { requireProfile } from "./lib/auth";
 import { isPreview } from "./preview";
 import { scoreOf } from "./lib/ratings";
 import { expandEpisodes, expandWatchedAt } from "./lib/simkl";
-import { mapLimit } from "../shared/tmdb";
+import { mapLimit, tmdb, type TmdbItem } from "../shared/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
@@ -182,7 +182,8 @@ export const factsFor = internalQuery({
 
 const factsValidator = v.object({
   id: v.string(), genres: v.array(v.string()), cast: v.array(v.string()), director: v.array(v.string()),
-  country: v.optional(v.string()), runtime: v.optional(v.number()),
+  country: v.optional(v.string()), runtime: v.optional(v.number()), language: v.optional(v.string()), rating: v.optional(v.number()),
+  year: v.optional(v.number()),
 });
 
 export const putFacts = internalMutation({
@@ -238,7 +239,24 @@ const minutesOf = (value: unknown) => {
   return n > 0 && n < 600 ? n : undefined;
 };
 
-/** Genres, people, country and runtime for one title, from Cinemeta (or the Kitsu addon for anime). */
+/**
+ * The original language and TMDB rating of a title by IMDb id. "xx" (TMDB's "no language") when TMDB doesn't have
+ * it, so it isn't asked again; undefined when TMDB didn't answer, so it is.
+ */
+async function tmdbFacts(imdb: string, type: "movie" | "series"): Promise<{ language?: string; rating?: number }> {
+  try {
+    const found = await tmdb<{ movie_results: TmdbItem[]; tv_results: TmdbItem[] }>(`/find/${encodeURIComponent(imdb)}`, { external_source: "imdb_id" });
+    const [own, other] = type === "movie" ? [found.movie_results, found.tv_results] : [found.tv_results, found.movie_results];
+    const hit = own[0] ?? other[0];
+    if (!hit) return { language: "xx" };
+    const rated = (hit.vote_count ?? 0) >= 20 && hit.vote_average;
+    return { language: hit.original_language || "xx", rating: rated ? Math.round(hit.vote_average! * 10) / 10 : undefined };
+  } catch {
+    return {};
+  }
+}
+
+/** Genres, people, country, runtime, public rating and first year for one title, from Cinemeta (or the Kitsu addon for anime), and its language from TMDB. */
 async function fetchFacts(id: string, type: "movie" | "series") {
   const url = id.startsWith("kitsu:")
     ? `${KITSU}/meta/${type}/${encodeURIComponent(id)}.json`
@@ -248,10 +266,18 @@ async function fetchFacts(id: string, type: "movie" | "series") {
     if (!res.ok) return null;
     const meta = (await res.json())?.meta;
     if (!meta) return null;
+    const anime = id.startsWith("kitsu:");
+    const more = anime ? { language: "ja" } : await tmdbFacts(id, type);
+    const rating = Number.parseFloat(meta.imdbRating);
+    // "2013–2016" for a show: the year it started.
+    const year = Number.parseInt(String(meta.year ?? meta.releaseInfo ?? ""), 10);
     return {
       id, genres: strings(meta.genres ?? meta.genre, 6), cast: strings(meta.cast, 5), director: strings(meta.director, 2),
-      country: typeof meta.country === "string" ? meta.country.slice(0, 80) : id.startsWith("kitsu:") ? "Japan" : undefined,
+      country: typeof meta.country === "string" ? meta.country.slice(0, 80) : anime ? "Japan" : undefined,
       runtime: minutesOf(meta.runtime),
+      language: more.language,
+      rating: rating > 0 && rating <= 10 ? rating : more.rating,
+      year: year >= 1870 && year <= 2200 ? year : undefined,
     };
   } catch {
     return null;

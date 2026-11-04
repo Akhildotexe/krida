@@ -303,9 +303,11 @@ describe("stats", () => {
 describe("genre filter", () => {
   test("genres come from looked-up facts; the rest are looked up once a minute and then found", async () => {
     const { t } = await fixture();
-    await t.run(async (ctx) => { await ctx.db.insert("titleFacts", { id: "tt0816692", genres: ["Sci-Fi", "Drama"], cast: [], director: [], fetchedAt: now }); });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("titleFacts", { id: "tt0816692", genres: ["Sci-Fi", "Drama"], cast: [], director: [], language: "en", rating: 8.7, fetchedAt: now });
+    });
     const first = await t.query(api.library.genres, { token, ids: ["tt0816692", movie.id] });
-    expect(first).toEqual({ titles: [{ id: "tt0816692", genres: ["Sci-Fi", "Drama"] }], missing: [movie.id] });
+    expect(first).toEqual({ titles: [{ id: "tt0816692", genres: ["Sci-Fi", "Drama"], language: "en", rating: 8.7 }], missing: [movie.id] });
 
     const fetch = vi.fn(async () => Response.json({ meta: { genres: ["Action", "Drama"], cast: [], director: [] } }));
     vi.stubGlobal("fetch", fetch);
@@ -315,6 +317,42 @@ describe("genre filter", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await t.query(api.library.genres, { token, ids: [movie.id] })).titles).toEqual([{ id: movie.id, genres: ["Action", "Drama"] }]);
+  });
+
+  test("facts from before languages are looked up again, and get the language from TMDB, the rating and year from Cinemeta", async () => {
+    const { t } = await fixture();
+    await t.run(async (ctx) => { await ctx.db.insert("titleFacts", { id: movie.id, genres: ["Drama"], cast: [], director: [], fetchedAt: now }); });
+    expect(await t.query(api.library.genres, { token, ids: [movie.id] })).toEqual({ titles: [{ id: movie.id, genres: ["Drama"] }], missing: [movie.id] });
+
+    vi.stubEnv("TMDB_API_KEY", "test");
+    const fetch = vi.fn(async (input: string | URL) => String(input).includes("themoviedb")
+      ? Response.json({ movie_results: [{ id: 1, original_language: "te", vote_average: 7.9, vote_count: 900 }], tv_results: [] })
+      : Response.json({ meta: { genres: ["Drama"], cast: [], director: [], imdbRating: "8.2", releaseInfo: "2013–2016" } }));
+    vi.stubGlobal("fetch", fetch);
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.query(api.library.genres, { token, ids: [movie.id] }))
+      .toEqual({ titles: [{ id: movie.id, genres: ["Drama"], language: "te", rating: 8.2, year: 2013 }], missing: [] });
+  });
+
+  test("a title TMDB doesn't know is marked so it isn't asked again; TMDB not answering leaves it to ask later", async () => {
+    const { t } = await fixture();
+    vi.stubEnv("TMDB_API_KEY", "test");
+    let tmdbUp = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      if (!String(input).includes("themoviedb")) return Response.json({ meta: { genres: ["Drama"], cast: [], director: [] } });
+      return tmdbUp ? Response.json({ movie_results: [], tv_results: [] }) : new Response("down", { status: 503 });
+    }));
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.query(api.library.genres, { token, ids: [movie.id] })).missing).toEqual([movie.id]);
+
+    tmdbUp = true;
+    vi.setSystemTime(now + 61_000);
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.query(api.library.genres, { token, ids: [movie.id] }))
+      .toEqual({ titles: [{ id: movie.id, genres: ["Drama"], language: "xx" }], missing: [] });
   });
 });
 

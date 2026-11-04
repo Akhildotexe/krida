@@ -1,3 +1,5 @@
+import { languagesLabel, yearsLabel, type Years } from "../../../shared/tags";
+
 export type Kind = "all" | "movie" | "series";
 
 export const titleLink = (i: { type: "movie" | "series"; id: string }) => `/title/${i.type}/${i.id}`;
@@ -33,19 +35,19 @@ export function libraryFilter(kind: Kind, query: string) {
 }
 
 /** Anime, then movies and shows that aren't anime, the same split as Stats. */
-export type Format = "all" | "movie" | "series" | "anime";
-export type Era = "all" | "2020" | "2010" | "2000" | "1990" | "older";
+export type Format = "movie" | "series" | "anime";
 export type ScoreFilter = "all" | "high" | "scored" | "unscored";
-/** No genres means any genre. */
-export type Filters = { format: Format; era: Era; score: ScoreFilter; genres: string[] };
-export const NO_FILTERS: Filters = { format: "all", era: "all", score: "all", genres: [] };
+/**
+ * Empty lists and unset fields mean anything. A title fits any of its types and languages, all of its genres,
+ * and its year has to be in the range. `rating` is the public one; `score` is yours.
+ */
+export type Filters = {
+  formats: Format[]; genres: string[]; languages: string[]; years?: Years; rating?: number; score: ScoreFilter;
+};
+export const NO_FILTERS: Filters = { formats: [], genres: [], languages: [], score: "all" };
 
 export const FORMATS: { value: Format; label: string }[] = [
-  { value: "all", label: "All" }, { value: "movie", label: "Movies" }, { value: "series", label: "Shows" }, { value: "anime", label: "Anime" },
-];
-export const ERAS: { value: Era; label: string }[] = [
-  { value: "all", label: "Any year" }, { value: "2020", label: "2020s" }, { value: "2010", label: "2010s" },
-  { value: "2000", label: "2000s" }, { value: "1990", label: "1990s" }, { value: "older", label: "Older" },
+  { value: "movie", label: "Movies" }, { value: "series", label: "Shows" }, { value: "anime", label: "Anime" },
 ];
 export const SCORES: { value: ScoreFilter; label: string }[] = [
   { value: "all", label: "Any score" }, { value: "high", label: "8 and up" }, { value: "scored", label: "Scored" }, { value: "unscored", label: "Not scored" },
@@ -54,38 +56,45 @@ export const SCORES: { value: ScoreFilter; label: string }[] = [
 // Anime opens by its Kitsu id.
 const formatOf = (i: { type: "movie" | "series"; id: string }): Format => (i.id.startsWith("kitsu:") ? "anime" : i.type);
 const yearOf = (i: { year?: string }) => Number.parseInt(i.year ?? "", 10);
-const eraOf = (i: { year?: string }): Era | undefined => {
-  const y = yearOf(i);
-  return Number.isNaN(y) ? undefined : y < 1990 ? "older" : (String(Math.min(2020, Math.floor(y / 10) * 10)) as Era);
-};
 
-export const activeFilters = (f: Filters) => [f.format !== "all", f.genres.length > 0, f.era !== "all", f.score !== "all"].filter(Boolean).length;
+export const activeFilters = (f: Filters) =>
+  [f.formats.length > 0, f.genres.length > 0, f.languages.length > 0, !!f.years, !!f.rating, f.score !== "all"].filter(Boolean).length;
 
 // Cinemeta, the Kitsu addon and TMDB name some genres differently; TMDB's TV genres come in pairs.
 const GENRE_NAMES: Record<string, string[]> = {
   "Science Fiction": ["Sci-Fi"], "Sports": ["Sport"], "Action & Adventure": ["Action", "Adventure"],
   "Sci-Fi & Fantasy": ["Sci-Fi", "Fantasy"], "War & Politics": ["War", "Politics"],
 };
-/** Each title's genres under one set of names. */
-export function genreIndex(titles: { id: string; genres: string[] }[]) {
-  return new Map(titles.map((t) => [t.id, [...new Set(t.genres.flatMap((g) => GENRE_NAMES[g] ?? [g]))]]));
+/** What filters know about a title beyond its Library entry: genres, original language, public rating, and the year for entries without one. */
+export type Facts = Map<string, { genres: string[]; language?: string; rating?: number; year?: number }>;
+/** Each title's facts, its genres under one set of names. */
+export function factsIndex(titles: { id: string; genres: string[]; language?: string; rating?: number; year?: number }[]): Facts {
+  return new Map(titles.map((t) => [t.id, { ...t, genres: [...new Set(t.genres.flatMap((g) => GENRE_NAMES[g] ?? [g]))] }]));
 }
 
-/** "Anime · Drama · 2010s · 8 and up": what the filters keep, for the line under a collection's title. */
+/** "Movies or Anime · Drama · Telugu or Hindi · 2010s · Rated 7+ · Scored 8 and up": what the filters keep, for the line under a collection's title. */
 export const filtersLabel = (f: Filters) => [
-  f.format !== "all" && FORMATS.find((o) => o.value === f.format)!.label,
+  f.formats.map((v) => FORMATS.find((o) => o.value === v)!.label).join(" or "),
   f.genres.join(" + "),
-  f.era !== "all" && ERAS.find((o) => o.value === f.era)!.label,
+  languagesLabel(f.languages),
+  f.years && yearsLabel(f.years),
+  f.rating && `Rated ${f.rating}+`,
   f.score !== "all" && (f.score === "high" ? "Scored 8 and up" : SCORES.find((o) => o.value === f.score)!.label),
 ].filter(Boolean).join(" · ");
 
-/** Genres come separately; a title without any yet doesn't match a genre. Several genres all have to fit, as in Search. */
-export function matchesFilters(f: Filters, genres?: Map<string, string[]>) {
-  return (i: { type: "movie" | "series"; id: string; year?: string; rating?: number }) =>
-    (f.format === "all" || formatOf(i) === f.format) &&
-    f.genres.every((g) => !!genres?.get(i.id)?.includes(g)) &&
-    (f.era === "all" || eraOf(i) === f.era) &&
-    (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8));
+/** Facts come separately; a title without them yet doesn't match a genre, language or rating. Several genres all have to fit, as in Search. */
+export function matchesFilters(f: Filters, facts?: Facts) {
+  return (i: { type: "movie" | "series"; id: string; year?: string; rating?: number }) => {
+    const known = facts?.get(i.id);
+    // A title scored in Krida has no year in its entry; its facts do.
+    const year = yearOf(i) || (known?.year ?? Number.NaN);
+    return (!f.formats.length || f.formats.includes(formatOf(i))) &&
+      f.genres.every((g) => !!known?.genres.includes(g)) &&
+      (!f.languages.length || (!!known?.language && f.languages.includes(known.language))) &&
+      (!f.years || (year >= f.years.from && year <= f.years.to)) &&
+      (!f.rating || (known?.rating ?? 0) >= f.rating) &&
+      (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8));
+  };
 }
 
 export type Sort = "recent" | "score" | "title" | "released";

@@ -67,6 +67,20 @@ describe("search pagination", () => {
     }
   });
 
+  test("several languages ask TMDB for either, with a range of years and a lowest rating", async () => {
+    answer = () => ({ results: [item(1)], total_pages: 1 });
+    const found = await search("telugu hindi 2015-2020 action movies rated 8+");
+    expect(found.genre?.title).toBe("Popular Telugu or Hindi action movies from 2015 to 2020 rated 8+");
+    const [url, ...rest] = requests;
+    expect(rest).toEqual([]);
+    expect(url.pathname).toBe("/3/discover/movie");
+    expect(url.searchParams.get("with_original_language")).toBe("te|hi");
+    expect(url.searchParams.get("primary_release_date.gte")).toBe("2015-01-01");
+    expect(url.searchParams.get("primary_release_date.lte")).toBe("2020-12-31");
+    expect(url.searchParams.get("vote_average.gte")).toBe("8");
+    expect(url.searchParams.get("vote_count.gte")).toBe("10");
+  });
+
   test("retains continuation when a batch has no usable posters", async () => {
     answer = (url) => ({ results: [{ ...item(pageOf(url)), poster_path: null }], total_pages: 5 });
     const first = await search("telugu movies");

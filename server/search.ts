@@ -162,7 +162,8 @@ async function tmdbPages(path: string, params: Record<string, string | number | 
  * its own comes from Kitsu, a season per entry; with other tags it is Japanese animation on TMDB.
  */
 async function discover(tags: Tags, failed: () => void, cursor?: SearchCursor): Promise<SearchPage> {
-  const animeOnly = tags.genres.length === 1 && tags.genres[0] === "Anime" && !tags.language && !tags.years && !tags.sort;
+  const animeOnly =
+    tags.genres.length === 1 && tags.genres[0] === "Anime" && !tags.languages.length && !tags.years && !tags.sort && !tags.rating;
   if (animeOnly) {
     let down = 0;
     const [popular, rated] = await Promise.all([kitsuCatalog("kitsu-anime-popular", () => down++), kitsuCatalog("kitsu-anime-rating", () => down++)]);
@@ -178,8 +179,9 @@ async function discover(tags: Tags, failed: () => void, cursor?: SearchCursor): 
       .slice(0, 40);
     return { results, nextCursor: null };
   }
-  const language = tags.language ?? (tags.genres.includes("Anime") ? "ja" : undefined);
-  const regional = !!language && language !== "en";
+  // TMDB reads "te|hi" as either language.
+  const languages = tags.languages.length ? tags.languages : tags.genres.includes("Anime") ? ["ja"] : [];
+  const regional = languages.some((l) => l !== "en");
   const sort = tags.sort ?? "popular";
   const today = new Date().toISOString().slice(0, 10);
   const recent = new Date(Date.now() - 540 * DAY_MS).toISOString().slice(0, 10);
@@ -195,10 +197,10 @@ async function discover(tags: Tags, failed: () => void, cursor?: SearchCursor): 
       const start = cursor?.[t] ?? 1;
       const page = await tmdbPages(`/discover/${t}`, {
         with_genres: [...new Set(tags.genres.map((g) => TMDB_GENRE[g][t]))].join(",") || undefined,
-        with_original_language: language,
+        with_original_language: languages.join("|") || undefined,
         sort_by: sort === "best" ? "vote_average.desc" : "popularity.desc",
         "vote_count.gte": VOTE_FLOOR[t][sort][regional ? 1 : 0],
-        "vote_average.gte": sort === "best" ? 7 : sort === "new" ? undefined : 6,
+        "vote_average.gte": tags.rating ?? (sort === "best" ? 7 : sort === "new" ? undefined : 6),
         [`${date}.gte`]: tags.years ? `${tags.years.from}-01-01` : sort === "new" ? recent : undefined,
         [`${date}.lte`]: tags.years ? `${tags.years.to}-12-31` : sort === "new" ? today : undefined,
         include_adult: "false",
@@ -263,8 +265,8 @@ export async function search(q: string): Promise<Answer<SearchOut>> {
 
   const noTitles = { results: [] as TmdbItem[], nextPage: null };
   // A tag query only looks for titles of the same name ("Scary Movie", "War"), which TMDB ranks
-  // first; one with a language, years, sort or several genres can't be a name, so it skips that.
-  const nameable = tags && !tags.language && !tags.years && !tags.sort && tags.genres.length === 1;
+  // first; one with a language, years, a rating, sort or several genres can't be a name, so it skips that.
+  const nameable = tags && !tags.languages.length && !tags.years && !tags.sort && !tags.rating && tags.genres.length === 1;
   const [primary, fuzzy, anime, discovery] = await Promise.all([
     !tags
       ? tmdbPages("/search/multi", { query, include_adult: "false" })

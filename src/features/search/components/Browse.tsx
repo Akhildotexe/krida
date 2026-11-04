@@ -4,7 +4,8 @@ import { useDismiss } from "../../../ui/dismiss";
 import { Grow } from "../../../ui/grow";
 import { Link } from "react-router";
 import { CaretDownIcon, CheckIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
-import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, type Tags } from "../../../../shared/tags";
+import { DECADES, decadeLabel, GENRES, LANGUAGES, languageName, RATINGS, yearsLabel, type Tags } from "../../../../shared/tags";
+import { YearRange } from "../../../ui/yearRange";
 import { useCatalogRows } from "../../../data/api";
 import { art } from "../../../data/cinemeta";
 import { Art } from "../../../ui/artwork";
@@ -43,7 +44,10 @@ const toggleGenre = (g: string) => (t: Tags) => ({
   ...t,
   genres: t.genres.includes(g) ? t.genres.filter((x) => x !== g) : [...t.genres, g],
 });
-const toggleLanguage = (code: string) => (t: Tags) => ({ ...t, language: t.language === code ? undefined : code });
+const toggleLanguage = (code: string) => (t: Tags) => ({
+  ...t,
+  languages: t.languages.includes(code) ? t.languages.filter((x) => x !== code) : [...t.languages, code],
+});
 const toggleDecade = (from: number) => (t: Tags) => ({
   ...t,
   years: t.years?.from === from && t.years.to === from + 9 ? undefined : { from, to: from + 9 },
@@ -248,17 +252,15 @@ const SORTS: { value: Tags["sort"]; label: string; hint: string }[] = [
 
 /**
  * While tags are in the search: each one as a chip that removes it, then a menu per kind of tag to add or
- * swap one, all on one line with `end` (Movies or Shows) at its far side. Only one language and one decade
- * apply, so picking another swaps it; genres add up, so their menu stays open.
+ * swap one, all on one line with `end` (Movies or Shows) at its far side. Languages and genres add up, so
+ * their menus stay open; one range of years and one lowest rating apply, so picking another swaps it.
  */
 export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit; end?: ReactNode }) {
   const active: { key: string; label: string; remove: (t: Tags) => Tags }[] = [];
-  if (tags?.years) {
-    const { from, to } = tags.years;
-    active.push({ key: "years", label: from === to ? String(from) : decadeLabel(from), remove: (t) => ({ ...t, years: undefined }) });
-  }
-  if (tags?.language) active.push({ key: "language", label: languageName(tags.language), remove: toggleLanguage(tags.language) });
+  if (tags?.years) active.push({ key: "years", label: yearsLabel(tags.years), remove: (t) => ({ ...t, years: undefined }) });
+  for (const l of tags?.languages ?? []) active.push({ key: `language:${l}`, label: languageName(l), remove: toggleLanguage(l) });
   for (const g of tags?.genres ?? []) active.push({ key: g, label: g, remove: toggleGenre(g) });
+  if (tags?.rating) active.push({ key: "rating", label: `Rated ${tags.rating}+`, remove: (t) => ({ ...t, rating: undefined }) });
 
   const decade = (from: number) => tags?.years?.from === from && tags.years.to === from + 9;
   const sort = SORTS.find((o) => o.value === tags?.sort) ?? SORTS[0];
@@ -282,7 +284,8 @@ export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit;
         )}
         <TagMenu
           label="Language"
-          options={LANGUAGES.map((l) => ({ key: l.code, label: l.name, on: tags?.language === l.code, pick: () => onEdit(toggleLanguage(l.code)) }))}
+          multi
+          options={LANGUAGES.map((l) => ({ key: l.code, label: l.name, on: !!tags?.languages.includes(l.code), pick: () => onEdit(toggleLanguage(l.code)) }))}
         />
         <TagMenu
           label="Genre"
@@ -290,8 +293,19 @@ export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit;
           options={GENRES.map((g) => ({ key: g.name, label: g.name, on: !!tags?.genres.includes(g.name), pick: () => onEdit(toggleGenre(g.name)) }))}
         />
         <TagMenu
-          label="Decade"
+          label="Released"
           options={DECADES.map((from) => ({ key: String(from), label: decadeLabel(from), on: decade(from), pick: () => onEdit(toggleDecade(from)) }))}
+          footer={<YearRange value={tags?.years} onChange={(years) => onEdit((t) => ({ ...t, years }))} className="px-1.5 pt-1.5 pb-0.5" />}
+        />
+        <TagMenu
+          label="Rating"
+          options={[undefined, ...RATINGS].map((r) => ({
+            key: String(r),
+            label: r ? `${r} and up` : "Any rating",
+            hint: r ? `Rated at least ${r} on TMDB` : undefined,
+            on: tags?.rating === r,
+            pick: () => onEdit((t) => ({ ...t, rating: r })),
+          }))}
         />
         {/* The order is a setting, not a tag: it names what's chosen instead of adding a chip. */}
         <TagMenu
@@ -315,8 +329,15 @@ type TagOption = { key: string; label: string; hint?: string; on: boolean; pick:
 /**
  * A chip that opens a menu of one kind of tag. `multi` keeps it open, so several can be picked in a row.
  * `value` replaces the label when the menu is a setting with something other than its default chosen.
+ * `footer` sits under the list, for controls that aren't menu items (Released's From and To).
  */
-function TagMenu({ label, value, options, multi }: { label: string; value?: string; options: TagOption[]; multi?: boolean }) {
+function TagMenu({ label, value, options, multi, footer }: {
+  label: string;
+  value?: string;
+  options: TagOption[];
+  multi?: boolean;
+  footer?: ReactNode;
+}) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -361,12 +382,18 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
           // The one in use, or the first.
           (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>("button"))?.focus();
         }}
-        className={cx("max-w-[calc(100vw-16px)]", multi ? "w-80" : "w-60")}
+        className={cx("max-w-[calc(100vw-16px)]", multi ? "w-80" : footer ? "w-72" : "w-60")}
       >
       <div
         ref={menu}
         className="p-1.5"
+        onBlur={(e) => {
+          // Tabbing out of the footer leaves the menu, so it closes.
+          if (footer && open && !panel.current?.contains(e.relatedTarget as Node | null)) close(false);
+        }}
         onKeyDown={(e) => {
+          // The footer's own controls keep their keys.
+          if (!(e.target instanceof HTMLButtonElement)) return;
           const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
           const at = items.indexOf(document.activeElement as HTMLButtonElement);
           // Up and down move through the list; in the two-column genre grid, left and right move along a row.
@@ -379,7 +406,8 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
             e.preventDefault();
             items[next]?.focus();
           }
-          if (e.key === "Tab") close();
+          // With a footer, Tab moves on into it.
+          if (e.key === "Tab" && !(footer && !e.shiftKey)) close();
         }}
       >
         <div role="menu" aria-label={label} className={cx(multi && "grid grid-cols-2")}>
@@ -406,6 +434,7 @@ function TagMenu({ label, value, options, multi }: { label: string; value?: stri
             </button>
           ))}
         </div>
+        {footer && <div className="mt-1.5 border-t border-line pt-1.5">{footer}</div>}
       </div>
       </Grow>
     </>

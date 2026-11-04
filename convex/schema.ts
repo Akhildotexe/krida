@@ -726,10 +726,12 @@ export default defineSchema({
     sent: v.optional(v.boolean()), syncError: v.optional(v.string()),
   }).index("by_title", ["profileId", "id"]),
 
-  // Genres, people and country for titles in someone's history, for stats.
+  // Genres, people and country for titles in someone's history, for stats; original language, public rating and
+  // first year for the Library's filters. Rows from before languages have none, and are looked up again when the filter asks.
   titleFacts: defineTable({
     id: v.string(), genres: v.array(v.string()), cast: v.array(v.string()), director: v.array(v.string()),
-    country: v.optional(v.string()), runtime: v.optional(v.number()), fetchedAt: v.number(),
+    country: v.optional(v.string()), runtime: v.optional(v.number()), language: v.optional(v.string()), rating: v.optional(v.number()),
+    year: v.optional(v.number()), fetchedAt: v.number(),
   }).index("by_title", ["id"]),
 
   // Each profile's stats and Wrapped, recomputed nightly and when Stats is opened after a while.
