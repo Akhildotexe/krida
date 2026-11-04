@@ -270,6 +270,11 @@ async function start(
   // once took each other's (November 2026: Godavari and Nuvve Nuvve on one torrent). One hand-off at a time.
   const token = await handOffTurn(ctx);
   try {
+    // Two starts for one title (a press and the slot check, two slot checks) both waited for this turn. The second
+    // handed the same copy over again, found nothing new on TorBox and failed the title, leaving the first copy
+    // downloading untracked (November 2026: 6 titles). Whoever's turn comes second finds the title already started.
+    const current = await ctx.runQuery(internal.downloads.byKey, { key });
+    if (!current || !isActive(current) || current.copies.some((c) => c.status === "downloading")) return;
     // Dropping a copy nobody shares within minutes adds copies fast; TorBox turns away more than 60 an hour.
     if ((await ctx.runQuery(internal.downloads.addsSince, { since: Date.now() - HOUR_MS })) >= ADDS_PER_HOUR) {
       await ctx.runMutation(internal.downloads.settle, { key, state: "waiting", note: "TorBox takes 60 new downloads an hour. Krida carries on in a few minutes." });
@@ -433,6 +438,8 @@ export const settle = internalMutation({
   handler: async (ctx, { key, state, note, found }) => {
     const row = await ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!row || (row.state === "cancelled" && state !== "fine")) return;
+    // A copy still downloading outlives a later start that failed: the title is still getting it.
+    if (row.state === "getting" && row.copies.some((c) => c.status === "downloading")) return;
     await ctx.db.patch(row._id, { state, note, found, updatedAt: Date.now() });
   },
 });

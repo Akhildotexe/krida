@@ -200,6 +200,21 @@ describe("following a download", () => {
   });
 });
 
+test("a second start that fails leaves a title whose copy is downloading as it was", async () => {
+  const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("downloads", {
+      key: "movie:tt1", media: { type: "movie", imdbId: "tt1", videoId: "tt1", name: "Old film" }, why: "plan", state: "getting",
+      copies: [{ sourceKey: "a", label: "1080p WEB-DL · 3.4 GB", torrentId: 7, status: "downloading", progress: 0, movedAt: now, addedAt: now }],
+      tried: [], progress: 0, createdAt: now, updatedAt: now,
+    });
+  });
+  await t.mutation(internal.downloads.settle, { key: "movie:tt1", state: "failed", note: "TorBox didn’t take this copy." });
+  const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
+  expect([row?.state, row?.note, row?.copies[0].status]).toEqual(["getting", undefined, "downloading"]);
+});
+
 describe("TorBox's hourly limit", () => {
   test("counts every copy handed over in the last hour, dropped ones too, across titles", async () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
