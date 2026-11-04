@@ -75,9 +75,9 @@ function setInsets(insets: Insets) {
 }
 
 /**
- * The phone's back button or gesture asks the page first (`window.kridaBack`): it closes the sheet on top, or leaves
- * full screen, as Escape does. False lets the app go back a page. Chrome does this itself; a WebView leaves it to
- * the app.
+ * The phone's back button or gesture asks the page first (`window.kridaBack`): it closes the sheet on top, leaves
+ * full screen, or folds an open search, as Escape does. False lets the app go back a page. Chrome does this itself; a
+ * WebView leaves it to the app.
  */
 function back() {
   const sheet = [...document.querySelectorAll("dialog[open]")].pop();
@@ -88,6 +88,13 @@ function back() {
   }
   if (document.fullscreenElement) {
     void document.exitFullscreen().catch(() => {});
+    return true;
+  }
+  // An open search with its suggestions (the dock's): the first back only lowers the keyboard, so this one folds
+  // it, instead of going back a page underneath it.
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && field.matches('[role="combobox"][aria-expanded="true"]')) {
+    field.blur();
     return true;
   }
   return false;

@@ -340,7 +340,9 @@ export function NavSearch({
       {createPortal(<>
       <div
         aria-hidden
-        onPointerDown={() => input.current?.blur()}
+        // A whole press, not a pointer down: Android's back swipe starts as a touch at the screen's edge that the
+        // system then cancels, and folding on that touch left back nothing to close, so it went back a page too.
+        onClick={() => input.current?.blur()}
         className={cx("fixed inset-0 z-30 bg-page/55 transition-opacity duration-150", open ? "opacity-100" : "pointer-events-none opacity-0")}
       />
       <Grow

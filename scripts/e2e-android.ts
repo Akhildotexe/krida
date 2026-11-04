@@ -1,7 +1,7 @@
 // Krida for Android on an emulator, against the QA app: the app opens the QA app, signs in, hears its bridge
-// (window.KridaAndroid) and isn't taken for the desktop app, a film plays in the page's <video> (the stand-in's test
-// file), the controls have the same feel as the web, and Settings has no desktop app section. Pictures come from
-// the emulator's own screen, as a person sees it.
+// (window.KridaAndroid) and isn't taken for the desktop app, back folds an open search before it leaves the page, a
+// film plays in the page's <video> (the stand-in's test file), the controls have the same feel as the web, and
+// Settings has no desktop app section. Pictures come from the emulator's own screen, as a person sees it.
 // It wipes the app's data on the emulator first, so each run starts signed out.
 // Usage: npm run qa -- up; cd android && bash gradlew assembleDebug -PkridaUrl=http://localhost:<QA app port>;
 //   adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk; node scripts/e2e-android.ts [serial] [outDir]
@@ -105,6 +105,50 @@ await sleep(1000);
 shot("settings-feel.png");
 const knob = await page.evaluate(() => document.querySelector('[role="switch"]')?.getAttribute("data-bubli-state"));
 check("a switch's thumb is a drawn bubble", knob === "bubble", String(knob));
+
+// Back with the dock's search open folds the search and stays on the page; the next back leaves it. The back swipe
+// starts as a touch at the screen's edge that Android then cancels: the search's dim backdrop once folded it on that
+// touch, so back found nothing open and went back a page as well. The back key lowers the keyboard first, and once
+// left the search open while the page went back under it.
+await page.goto(url, { waitUntil: "domcontentloaded" });
+await page.getByRole("link", { name: "Library" }).first().click();
+await page.waitForURL(/\/library$/);
+await sleep(1500);
+const searchState = () => page.evaluate(() => {
+  const field = document.querySelector('nav [role="search"] input');
+  return { path: location.pathname, open: !!field && (document.activeElement === field || field.getAttribute("aria-expanded") === "true") };
+});
+const openSearch = async () => {
+  const at = await page.evaluate(() => {
+    const r = document.querySelector("[data-search-field]")!.closest("form")!.getBoundingClientRect();
+    return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio };
+  });
+  adb("shell", "input", "tap", `${at.x | 0}`, `${at.y | 0}`);
+  await sleep(1200);
+  return searchState();
+};
+const swipeBack = async () => {
+  adb("shell", "input", "swipe", "3", "1500", "700", "1500", "250");
+  await sleep(1000);
+  return searchState();
+};
+check("pressing search opens it", (await openSearch()).open);
+const swiped = await swipeBack();
+check("a back swipe folds search and stays on the page", !swiped.open && swiped.path === "/library", JSON.stringify(swiped));
+const leftPage = await swipeBack();
+check("the next back swipe goes back a page", leftPage.path === "/", JSON.stringify(leftPage));
+await page.getByRole("link", { name: "Library" }).first().click();
+await page.waitForURL(/\/library$/);
+await sleep(1500);
+await openSearch();
+let keyed = await searchState();
+// One back for the keyboard, if it's up, and one for the search.
+for (let i = 0; i < 2 && keyed.open; i++) {
+  adb("shell", "input", "keyevent", "KEYCODE_BACK");
+  await sleep(1000);
+  keyed = await searchState();
+}
+check("the back key folds search before it leaves the page", !keyed.open && keyed.path === "/library", JSON.stringify(keyed));
 
 await page.goto(`${url}/watch/${room}`, { waitUntil: "domcontentloaded" });
 let video = { t: 0, paused: true };
