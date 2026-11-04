@@ -309,14 +309,18 @@ describe("genre filter", () => {
     const first = await t.query(api.library.genres, { token, ids: ["tt0816692", movie.id] });
     expect(first).toEqual({ titles: [{ id: "tt0816692", genres: ["Sci-Fi", "Drama"], language: "en", rating: 8.7 }], missing: [movie.id] });
 
-    const fetch = vi.fn(async () => Response.json({ meta: { genres: ["Action", "Drama"], cast: [], director: [] } }));
+    // Set here rather than inherited, so the build (which has a real key) and a checkout without one agree.
+    vi.stubEnv("TMDB_API_KEY", "test");
+    const fetch = vi.fn(async (input: string | URL) => String(input).includes("themoviedb")
+      ? Response.json({ movie_results: [{ id: 1, original_language: "en", vote_average: 6.1, vote_count: 5 }], tv_results: [] })
+      : Response.json({ meta: { genres: ["Action", "Drama"], cast: [], director: [] } }));
     vi.stubGlobal("fetch", fetch);
     await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
-    // A second ask within the minute schedules nothing.
+    // A second ask within the minute schedules nothing: Cinemeta and TMDB are each asked once.
     await t.mutation(api.library.fillGenres, { token, items: [{ id: movie.id, type: movie.type }] });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect((await t.query(api.library.genres, { token, ids: [movie.id] })).titles).toEqual([{ id: movie.id, genres: ["Action", "Drama"] }]);
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(["v3-cinemeta.strem.io", "api.themoviedb.org"]);
+    expect((await t.query(api.library.genres, { token, ids: [movie.id] })).titles).toEqual([{ id: movie.id, genres: ["Action", "Drama"], language: "en" }]);
   });
 
   test("facts from before languages are looked up again, and get the language from TMDB, the rating and year from Cinemeta", async () => {
