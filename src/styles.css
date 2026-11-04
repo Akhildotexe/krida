@@ -224,14 +224,6 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
-  /* On a TV, focus is the only pointer: Krida's white glow, wide enough to find from the couch. */
-  /* :focus as well: the remote's keys reach the page through the app (tv.ts), which Chrome doesn't count as typing. */
-  html[data-tv] :focus,
-  html[data-tv] :focus-visible {
-    outline-width: 3px;
-    outline-offset: 3px;
-    box-shadow: 0 0 24px oklch(1 0 0 / 0.35);
-  }
   button {
     cursor: pointer;
   }
@@ -952,11 +944,96 @@ html[data-tv] {
     /* Inside the row's own box: a row off screen skips its paint (rail.tsx), which clips to that box. */
     padding-block: 22px;
     /* The card that slid past the key line hides instead of peeking out between the rail and the focused card. */
-    clip-path: inset(-40px 0 -40px 36px);
+    clip-path: inset(-60px 0 -60px 36px);
   }
   /* The remote's Back button goes back, and the rail is the way home: no wordmark or back button over the art. */
   & [data-topnav] {
     display: none;
+  }
+
+  /*
+   * Focus, as TVs draw it: the thing you're on lights up, nothing gets a ring around it. :focus, not :focus-visible:
+   * the remote's keys reach the page through the app (tv.ts), which Chrome doesn't count as typing.
+   * A button or link turns white with dark type and grows a little, as on Google TV and Netflix; Play, already white,
+   * grows and glows. A poster or a picture lifts and grows with a lit edge flush on the art, and its name brightens.
+   */
+  /* Out of the layers, so bubli's own rings (components layer) give way too. */
+  --bubli-ring: transparent;
+  & :focus,
+  & :focus-visible {
+    outline: none;
+  }
+  & :is(button, a, [role="button"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"]) {
+    transition:
+      transform 160ms var(--ease-snappy),
+      background-color 120ms ease-out,
+      color 120ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+  & :is(button, a, [role="button"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"]):focus:not(:has(img, picture)) {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    box-shadow: 0 10px 30px -10px oklch(1 0 0 / 0.5);
+    transform: scale(1.06);
+  }
+  & :is(a, button):focus:has(img, picture):not([data-card] > *) {
+    box-shadow: 0 18px 34px -14px oklch(0 0 0 / 0.9);
+    transform: scale(1.04);
+  }
+  /* A row with focus in it: the focused card grows and lifts off the row; the others step back. No line. */
+  & [data-card] > :first-child > .relative {
+    border-radius: var(--radius-card);
+    transform-origin: 50% 100%;
+    transition:
+      transform 200ms var(--ease-snappy),
+      box-shadow 200ms ease-out,
+      filter 200ms ease-out;
+  }
+  /* On the pictures themselves: a poster's own layers (expandingPoster.tsx) don't take a filter from the row. */
+  & [data-rail] :is(img, video) {
+    transition: filter 200ms ease-out;
+  }
+  & [data-rail] p {
+    transition: opacity 200ms ease-out;
+  }
+  & [data-rail]:has(:focus) > :not(:has(:focus)) :is(img, video) {
+    filter: brightness(0.42) saturate(0.75);
+  }
+  & [data-rail]:has(:focus) > :not(:has(:focus)) p {
+    opacity: 0.55;
+  }
+  & [data-card]:has(> :first-child:focus) > :first-child > .relative {
+    box-shadow: 0 18px 34px -14px oklch(0 0 0 / 0.95);
+    transform: scale(1.07);
+  }
+  & [data-card]:has(> :first-child:focus) p {
+    color: var(--color-fg);
+  }
+  /* A card's own buttons (Plan to watch, Rate, Remove) are for a pointer; on a TV they're on its title page, and a
+     remote would stop on them between cards. */
+  & [data-card] > :not(:first-child) {
+    display: none;
+  }
+  & input:focus {
+    box-shadow: 0 0 0 3px var(--color-accent);
+  }
+
+  /* Home's banner while its trailer plays (hero.tsx): after a few seconds without a press, the words step back and
+     the title shrinks so the trailer shows; any press brings them back. */
+  & [data-quiet] [aria-live] > :is(p, .progress-groove) {
+    opacity: 0 !important;
+    transition: opacity 700ms ease-out;
+  }
+  & [data-quiet] [aria-live] > :not(p, [data-actions], .progress-groove) {
+    transform: scale(0.7);
+    transform-origin: left bottom;
+  }
+  & [aria-live] > :not(p, [data-actions], .progress-groove) {
+    transition: transform 700ms var(--ease-snappy);
+  }
+  & [data-quiet] > :first-child > [aria-hidden] {
+    opacity: 0.4;
+    transition: opacity 700ms ease-out;
   }
 }
 .tv-rail {
@@ -998,5 +1075,29 @@ html[data-tv] {
     & .dock-item:focus-visible::after {
       color: var(--color-fg);
     }
+  }
+}
+
+/* The focused card's backdrop behind a TV's rows (TvBackdrop, tvShell.tsx): faint, fading toward the rows' side. */
+.tv-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  & img {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 78%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.32;
+    mask-image: linear-gradient(90deg, transparent, #000 45%), linear-gradient(0deg, transparent, #000 55%);
+    mask-composite: intersect;
+    animation: tv-backdrop-in 600ms ease-out;
+  }
+}
+@keyframes tv-backdrop-in {
+  from {
+    opacity: 0;
   }
 }

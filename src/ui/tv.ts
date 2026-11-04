@@ -116,10 +116,11 @@ function target(from: HTMLElement, direction: Direction) {
   const rail = from.closest<HTMLElement>(RAIL);
   if (!rail) {
     // Sideways in a row stays in that row: at its end nothing happens, and Left from its first card opens the rail.
+    // The row's own cards come first, however far: a Top 10 card's numeral leaves a wide gap to the one before it.
     const row = direction === "left" || direction === "right" ? from.closest("[data-rail]") : null;
-    const next = nearest(from, direction, (el) =>
-      row ? row.contains(el) || (direction === "left" && !!el.closest(RAIL)) : direction === "left" || !el.closest(RAIL),
-    );
+    const next = row
+      ? (nearest(from, direction, (el) => row.contains(el)) ?? (direction === "left" ? nearest(from, direction, (el) => !!el.closest(RAIL)) : null))
+      : nearest(from, direction, (el) => direction === "left" || !el.closest(RAIL));
     if (next?.closest(RAIL)) lastOnPage = from;
     return next;
   }
@@ -141,8 +142,10 @@ function move(to: HTMLElement, direction: Direction) {
   to.focus({ preventScroll: true });
   const row = to.closest<HTMLElement>("[data-rail]");
   if (row) {
+    // The row's own slot for the card lines up, so a Top 10 card's numeral stays in view beside it.
+    const slot = [...row.children].find((child) => child.contains(to)) ?? to;
     const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
-    const by = box(to).left - row.getBoundingClientRect().left - pad;
+    const by = slot.getBoundingClientRect().left - row.getBoundingClientRect().left - pad;
     if (Math.abs(by) > 1) row.scrollBy({ left: by, behavior: "smooth" });
   }
   if (direction === "left" || direction === "right") {

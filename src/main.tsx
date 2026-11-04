@@ -29,6 +29,7 @@ import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav, TvRail } from "./app/nav";
 import { useTvShell } from "./app/tvShell";
+import { TvBackdrop } from "./app/tvBackdrop";
 import { Remote, useTvScreen } from "./features/remote";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
@@ -159,6 +160,7 @@ function Shell() {
         <Pages />
       </BubliScene>
       <PartyDock />
+      <TvBackdrop />
       {!tv && <BottomEdge />}
       {tv ? <TvRail /> : wide && !short ? <NavDock /> : <BottomNav rail={short} />}
     </SearchDraftProvider>
