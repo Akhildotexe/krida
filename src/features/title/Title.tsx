@@ -31,6 +31,7 @@ import { Episodes } from "./titleEpisodes";
 import { MoreLikeThis } from "./moreLikeThis";
 import { lookupOf } from "./lookup";
 import { useArtTint } from "../../ui/artTint";
+import { PlayOnTvButton } from "../remote";
 
 export function TitlePage() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
@@ -283,7 +284,10 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
                   {suggestButton(false)}
                 </>
               ) : (
-                playButton()
+                <>
+                  {playButton()}
+                  <PlayOnTvButton />
+                </>
               )}
             </div>
             <Glass {...barBubble("toolbar")} role="group" aria-label={`${meta.name} actions`} className="bubble-bar flex h-13 items-center gap-1 self-stretch rounded-full p-1 max-md:justify-between md:self-auto">

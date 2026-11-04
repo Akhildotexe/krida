@@ -4759,6 +4759,249 @@
       }
     }
   },
+  "screens:commands": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "screenId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "screens"
+        },
+        "optional": false
+      }
+    }
+  },
+  "screens:mine": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "screens:register": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "screenId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "screens"
+        },
+        "optional": true
+      },
+      "name": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "screens:report": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "screenId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "screens"
+        },
+        "optional": false
+      },
+      "state": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "path": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "title": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "watching": {
+              "fieldType": {
+                "type": "boolean"
+              },
+              "optional": false
+            },
+            "paused": {
+              "fieldType": {
+                "type": "boolean"
+              },
+              "optional": true
+            },
+            "position": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "duration": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            }
+          }
+        },
+        "optional": false
+      }
+    }
+  },
+  "screens:send": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "screenId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "screens"
+        },
+        "optional": false
+      },
+      "command": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "key"
+                  },
+                  "optional": false
+                },
+                "key": {
+                  "fieldType": {
+                    "type": "union",
+                    "value": [
+                      {
+                        "type": "literal",
+                        "value": "up"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "down"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "left"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "right"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "ok"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "back"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "home"
+                      }
+                    ]
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "playPause"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "seek"
+                  },
+                  "optional": false
+                },
+                "by": {
+                  "fieldType": {
+                    "type": "number"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "open"
+                  },
+                  "optional": false
+                },
+                "path": {
+                  "fieldType": {
+                    "type": "string"
+                  },
+                  "optional": false
+                },
+                "play": {
+                  "fieldType": {
+                    "type": "boolean"
+                  },
+                  "optional": false
+                }
+              }
+            }
+          ]
+        },
+        "optional": false
+      }
+    }
+  },
   "simkl:disconnect": {
     "kind": "mutation",
     "args": {

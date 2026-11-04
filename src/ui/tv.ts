@@ -52,7 +52,7 @@ export function startTv() {
   window.addEventListener("keydown", onKey, { capture: true });
   // The app hands the remote's arrows and OK to the page (from 1.7), so WebView's own focus moves stay out of it.
   if (android?.takeRemote) {
-    (window as { kridaRemote?: (key: string) => string }).kridaRemote = remote;
+    (window as { kridaRemote?: (key: string) => string }).kridaRemote = pressRemote;
     android.takeRemote();
   }
   // Back on Home, Search or Library goes to the rail, the way out of a long page of rows. The page's own back
@@ -161,12 +161,12 @@ function move(to: HTMLElement, direction: Direction) {
 }
 
 /**
- * One press of the remote, from the app: the same keydown a keyboard sends, to the page's listeners (this file, the
+ * One press of the remote, from the app (or the phone's remote, src/features/remote): the same keydown a keyboard sends, to the page's listeners (this file, the
  * player's keys, menus). Nothing does a key's default for an event a page made, so OK presses the focused control
  * here, a field's arrows move its caret, and a slider's step it. Answers "type" for OK on a text field, so the app
  * brings up the TV's keyboard.
  */
-function remote(key: string) {
+export function pressRemote(key: string) {
   const at = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
   const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
   at.dispatchEvent(event);

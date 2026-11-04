@@ -25,6 +25,9 @@ written rows, so:
 - Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
   the exact spot).
 - Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.
+- A TV running Krida reports to its `screens` row when what it shows changes, every 30 s while a film plays and once a
+  minute otherwise; each phone-remote press writes that row. Both re-run only two one-row queries (`screens.commands`
+  on the TV, `screens.mine` on a phone with Settings or the Remote open).
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
   title page on hover, and the dock's places their first queries (`src/data/prefetch.ts`).
 - Home's queries and catalog rows keep their last result in localStorage (`useStoredQuery`, `useStored`,

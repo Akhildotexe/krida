@@ -29,6 +29,7 @@ import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav, TvRail } from "./app/nav";
 import { useTvShell } from "./app/tvShell";
+import { Remote, useTvScreen } from "./features/remote";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
 import { cx, Spinner } from "./ui/ui";
@@ -61,8 +62,9 @@ function Gate() {
   useOfflineNotice();
   const watching = useLocation().pathname.startsWith("/watch/");
   useNewBuildNotice(watching);
-  // Around the player too: the remote's Home button leaves it.
+  // Around the player too: the remote's Home button leaves it, and the phone's remote reaches it.
   useTvShell();
+  useTvScreen();
   useAppUpdateNotice(watching);
   useWhatsNew(watching);
   // Opening on Home or the Library, its first queries go out with the session check rather than after it.
@@ -191,6 +193,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="person/:id" element={<Person />} />
                     <Route path="library" element={null} />
                     <Route path="settings/:section?" element={<Settings />} />
+                    <Route path="remote" element={<Remote />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />
                     <Route path="*" element={<NotFound />} />
                   </Route>

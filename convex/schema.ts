@@ -19,6 +19,24 @@ export const mediaValidator = v.object({
   ref: v.optional(v.object({ imdbId: v.string(), season: v.optional(v.number()), episode: v.optional(v.number()) })),
 });
 
+/** What a phone can ask a TV to do (convex/screens.ts). */
+export const screenCommandValidator = v.union(
+  v.object({ kind: v.literal("key"), key: v.union(v.literal("up"), v.literal("down"), v.literal("left"), v.literal("right"), v.literal("ok"), v.literal("back"), v.literal("home")) }),
+  v.object({ kind: v.literal("playPause") }),
+  v.object({ kind: v.literal("seek"), by: v.number() }),
+  v.object({ kind: v.literal("open"), path: v.string(), play: v.boolean() }),
+);
+
+/** What a TV is showing, for the phone's remote. */
+export const screenStateValidator = v.object({
+  path: v.string(),
+  title: v.string(),
+  watching: v.boolean(),
+  paused: v.optional(v.boolean()),
+  position: v.optional(v.number()),
+  duration: v.optional(v.number()),
+});
+
 export const prefsValidator = v.object({
   audioLang: v.string(),
   subLang: v.optional(v.string()),
@@ -447,6 +465,16 @@ export default defineSchema({
     createdAt: v.number(),
     lastUsedAt: v.number(),
   }).index("by_tokenHash", ["tokenHash"]),
+
+  // A TV running Krida, which a phone signed in to the same profile can drive (convex/screens.ts). It reports what
+  // it shows; a phone's presses wait in `commands`, the last few kept so quick presses aren't lost between updates.
+  screens: defineTable({
+    profileId: v.id("profiles"),
+    name: v.string(),
+    lastSeen: v.number(),
+    state: screenStateValidator,
+    commands: v.array(v.object({ seq: v.number(), command: screenCommandValidator })),
+  }).index("by_profile", ["profileId"]),
 
   library: defineTable({
     profileId: v.id("profiles"),

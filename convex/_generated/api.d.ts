@@ -52,6 +52,7 @@ import type * as progress from "../progress.js";
 import type * as ratings from "../ratings.js";
 import type * as recs from "../recs.js";
 import type * as rooms from "../rooms.js";
+import type * as screens from "../screens.js";
 import type * as simkl from "../simkl.js";
 import type * as sources from "../sources.js";
 import type * as sync from "../sync.js";
@@ -110,6 +111,7 @@ declare const fullApi: ApiFromModules<{
   ratings: typeof ratings;
   recs: typeof recs;
   rooms: typeof rooms;
+  screens: typeof screens;
   simkl: typeof simkl;
   sources: typeof sources;
   sync: typeof sync;
