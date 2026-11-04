@@ -1,5 +1,5 @@
 // The phone as the TV's remote: what the TV shows, a pad for its focus, and the player's buttons while a film plays.
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowCounterClockwiseIcon,
   ArrowClockwiseIcon,
@@ -26,9 +26,10 @@ export function RemotePage() {
   const screens = useScreens();
   const send = useSendToScreen();
   const screen = screens?.[0];
-  // Shows the press at once; the TV's own report comes a moment later.
-  const [paused, setPaused] = useState<boolean | undefined>(undefined);
-  useEffect(() => setPaused(screen?.state.paused), [screen?.state.paused]);
+  // Shows the press at once; the TV's own report comes a moment later and takes over once it differs from the one
+  // the press was made on.
+  const [pressed, setPressed] = useState<{ paused: boolean; on: boolean | undefined } | null>(null);
+  const paused = pressed && pressed.on === screen?.state.paused ? pressed.paused : screen?.state.paused;
 
   if (screens === undefined) return <main className="min-h-[60dvh]" />;
   if (!screen)
@@ -106,7 +107,7 @@ export function RemotePage() {
               label={paused ? "Play" : "Pause"}
               primary
               onPress={() => {
-                setPaused((p) => !p);
+                setPressed({ paused: !paused, on: state.paused });
                 press({ kind: "playPause" });
               }}
             >
