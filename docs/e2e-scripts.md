@@ -13,8 +13,7 @@ survive a reload, stay per profile, and the off switch empties them.
 `node --import ./scripts/picks/resolve.mjs scripts/e2e-wrapped.ts` needs the QA app: a published Claude Wrapped shows
 its chapters in order under "Written by Claude", ends on its persona card, the card downloads, it fits a phone, the
 other profile keeps the computed Wrapped, and `aiWrapped.clear` brings the computed one back. To see what Claude really
-writes, run `scripts/picks/wrapped.ts --person Regress-QA-one --publish` (without `--prod`) against the QA app; open
-Stats once first so the profile has stats.
+writes, run `scripts/picks/wrapped.ts --person Regress-QA-one --publish` (without `--prod`) against the QA app. It computes the profile's stats first when a recent change cleared them.
 
 ## Where they point
 

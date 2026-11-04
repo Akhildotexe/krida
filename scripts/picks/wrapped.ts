@@ -62,7 +62,8 @@ async function run() {
     tracked: readTable("tracked", prod), viewing: readTable("viewing", prod), library: readTable("library", prod),
     feedback: readTable("feedback", prod), progress: readTable("progress", prod), unwatched: readTable("unwatched", prod),
   };
-  const wrapped = readTable<{ profileId: string; version: number; stats?: Stats }>("wrapped", prod);
+  const statsOf = (profileId: string) =>
+    readTable<{ profileId: string; version: number; stats?: Stats }>("wrapped", prod).find((w) => w.profileId === profileId && w.version === STATS_VERSION)?.stats;
   // Anime have no poster under their own id elsewhere, so the one Krida saved with the title is kept.
   const posters = new Map<string, string>();
   for (const row of Object.values(tables).flat() as Posters[]) {
@@ -75,8 +76,14 @@ async function run() {
     const profile = profiles.find((p) => p.name === name);
     if (!profile) throw new Error(`No profile named ${name}`);
     if (!prod) assertQaProfile(name);
-    const stats = wrapped.find((w) => w.profileId === profile._id && w.version === STATS_VERSION)?.stats;
-    if (!stats) throw new Error(`${name} has no stats yet. Open Stats in Library once, then run this again.`);
+    let stats = statsOf(profile._id);
+    // Any change to the history clears the stats until Stats is opened or the nightly run, so a busy day leaves none.
+    if (!stats) {
+      say(`${name}: no current stats, computing them`);
+      runFunction("wrapped:compute", { profileId: profile._id }, prod);
+      stats = statsOf(profile._id);
+    }
+    if (!stats) throw new Error(`${name}'s stats changed while they were computed. Run this again.`);
     const slug = name.toLowerCase();
     const friend = stats.friend?.name ?? "their friend";
     const history = historyLines(tables, profile._id);
