@@ -55,6 +55,9 @@ export class YouTubeVideo extends EventTarget {
       `https://www.youtube-nocookie.com/embed/${videoId}?controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1` +
       `&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
     frame.allow = "autoplay; encrypted-media";
+    // The site sends no referrer at all (vercel.json), and YouTube refuses an embed that doesn't say where it is:
+    // "Video player configuration error", 153 (November 2026, in the Windows app and the site alike).
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.title = "YouTube";
     // Krida's controls take the clicks; YouTube's player only shows the picture.
     frame.className = "pointer-events-none absolute inset-0 h-full w-full border-0";

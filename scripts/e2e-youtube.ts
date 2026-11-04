@@ -20,6 +20,20 @@ writeFileSync(FAULT_FILE, "no-sources");
 const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const { check, finish } = checks(page);
+// The live site's pages say "no referrer" (vercel.json); Vite's don't. YouTube refuses an embed that doesn't say
+// where it is (error 153), so the pages here say it too, as a meta tag (rewriting the response's header would make
+// Chrome treat the page as public and block the local backend).
+await page.addInitScript(() => {
+  if (window !== window.top) return;
+  const add = () => {
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "no-referrer";
+    document.head.prepend(meta);
+  };
+  if (document.head) add();
+  else document.addEventListener("DOMContentLoaded", add);
+});
 try {
   await signIn(page, s.url, s.profiles[0]);
   await page.goto(`${s.url}/title/movie/tt0813548`);
@@ -45,6 +59,8 @@ try {
   const later = await timeNow();
   await page.screenshot({ path: `${out}/playing.png` });
   writeFileSync(`${out}/playing.aria.txt`, await page.locator("body").ariaSnapshot());
+  const playing = await page.locator("body").ariaSnapshot();
+  check("YouTube didn't refuse it", !/YouTube couldn’t play it|YouTube only lets it play/.test(playing));
   check(`it plays: the time moved from ${first} to ${later}`, !!first && !!later && first !== later);
 
   await page.keyboard.press("Space");
