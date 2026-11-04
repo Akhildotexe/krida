@@ -166,6 +166,23 @@ describe("following a download", () => {
   });
 });
 
+describe("handing copies to TorBox", () => {
+  test("goes one title at a time, and a turn its action never ended passes on after 3 minutes", async () => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    expect(await t.mutation(internal.downloads.beginHandOff, { token: 1 })).toBe(true);
+    expect(await t.mutation(internal.downloads.beginHandOff, { token: 2 })).toBe(false);
+    // Only the holder ends its turn.
+    await t.mutation(internal.downloads.endHandOff, { token: 2 });
+    expect(await t.mutation(internal.downloads.beginHandOff, { token: 2 })).toBe(false);
+    await t.mutation(internal.downloads.endHandOff, { token: 1 });
+    expect(await t.mutation(internal.downloads.beginHandOff, { token: 2 })).toBe(true);
+    vi.advanceTimersByTime(3 * 60 * 1000 + 1);
+    expect(await t.mutation(internal.downloads.beginHandOff, { token: 3 })).toBe(true);
+    vi.useRealTimers();
+  });
+});
+
 describe("the overnight limit", () => {
   test("counts titles being handed to TorBox, not just downloading ones, and not the one asking", async () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));

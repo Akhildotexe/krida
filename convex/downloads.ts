@@ -78,6 +78,7 @@ function shown(row: Row) {
     found: row.found, updatedAt: row.updatedAt, readyAt: row.readyAt,
     copy: best && { label: best.label, seeds: best.seeds, speed: best.speed },
     racing: live.length > 1 ? live.length : undefined,
+    tried: row.tried.length,
   };
 }
 export type DownloadView = ReturnType<typeof shown>;
@@ -252,25 +253,66 @@ async function start(
   const now = Date.now();
   const added: Copy[] = [];
   let lastError: unknown;
-  let before = new Set(torrents.map((t) => t.id));
-  for (const option of chosen) {
-    const item = items[option.index] as RawSource;
-    try {
-      const { torrentId, hash, after } = await handToTorbox(item, before);
-      before = after;
-      added.push({
-        sourceKey: option.key, label: copyLabel(option), seeders: option.seeders, torrentId, hash,
-        status: "downloading", progress: 0, movedAt: now, addedAt: now,
-      });
-    } catch (error) {
-      lastError = error;
-      await ctx.runMutation(internal.downloads.tried, { key, sourceKey: option.key });
+  // A copy is known by being the torrent that wasn't on the account before, so two titles handing copies over at
+  // once took each other's (November 2026: Godavari and Nuvve Nuvve on one torrent). One hand-off at a time.
+  const token = await handOffTurn(ctx);
+  try {
+    let before = new Set((await torboxTorrents()).map((t) => t.id));
+    for (const option of chosen) {
+      const item = items[option.index] as RawSource;
+      try {
+        const { torrentId, hash, after } = await handToTorbox(item, before);
+        before = after;
+        added.push({
+          sourceKey: option.key, label: copyLabel(option), seeders: option.seeders, torrentId, hash,
+          status: "downloading", progress: 0, movedAt: now, addedAt: now,
+        });
+      } catch (error) {
+        lastError = error;
+        await ctx.runMutation(internal.downloads.tried, { key, sourceKey: option.key });
+      }
     }
+  } finally {
+    await ctx.runMutation(internal.downloads.endHandOff, { token });
   }
   if (added.length === 0) throw lastError ?? new SourceError("TorBox didn’t take this copy.");
   await ctx.runMutation(internal.downloads.started, { key, copies: added });
   await ctx.runMutation(internal.downloads.bookTick, {});
 }
+
+/** A hand-off nobody ended in this long died with its action; the next one may go. Two copies take about a minute. */
+const HAND_OFF_TTL_MS = 3 * 60 * 1000;
+
+/** Waits for this action's turn to hand copies to TorBox and returns the token that ends it. */
+async function handOffTurn(ctx: ActionCtx) {
+  const token = Math.random();
+  for (let waited = 0; ; waited += 2000) {
+    if (await ctx.runMutation(internal.downloads.beginHandOff, { token })) return token;
+    if (waited > HAND_OFF_TTL_MS) throw new SourceError("Another title is still being handed to TorBox. Try again in a minute.");
+    await sleep(2000);
+  }
+}
+
+/** Takes the hand-off turn (the `jobs` row "torbox-add": `since` when taken, `ranAt` the holder's token) if it's free. */
+export const beginHandOff = internalMutation({
+  args: { token: v.number() },
+  handler: async (ctx, { token }) => {
+    const now = Date.now();
+    const row = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "torbox-add")).first();
+    if (row?.since && now - row.since < HAND_OFF_TTL_MS) return false;
+    if (row) await ctx.db.patch(row._id, { since: now, ranAt: token });
+    else await ctx.db.insert("jobs", { name: "torbox-add", since: now, ranAt: token });
+    return true;
+  },
+});
+
+export const endHandOff = internalMutation({
+  args: { token: v.number() },
+  handler: async (ctx, { token }) => {
+    const row = await ctx.db.query("jobs").withIndex("by_name", (q) => q.eq("name", "torbox-add")).first();
+    if (row?.ranAt === token) await ctx.db.patch(row._id, { since: undefined, ranAt: undefined });
+  },
+});
 
 export const member = internalQuery({
   args: { token: v.string() },

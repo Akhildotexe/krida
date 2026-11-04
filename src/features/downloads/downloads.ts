@@ -100,11 +100,13 @@ export function timeLeft(eta?: number) {
 export const isActive = (d: Pick<Download, "state">) => d.state === "adding" || d.state === "waiting" || d.state === "getting";
 
 /** The line under a download's bar: how long, how many share it, or what it's waiting for. */
-export function downloadLine(d: Pick<Download, "state" | "progress" | "eta" | "note" | "copy" | "racing">) {
+export function downloadLine(d: Pick<Download, "state" | "progress" | "eta" | "note" | "copy" | "racing" | "tried">) {
   if (d.note) return d.note;
   if (d.state === "adding") return "Handing it to TorBox. This can take a minute.";
   if (d.state === "waiting") return "Waiting for a free TorBox slot";
-  if (d.progress === 0) return d.racing ? `Trying ${d.racing} copies, finding people sharing them…` : "Finding people sharing it…";
+  // Old films often have nobody online sharing them; saying so shows it isn't frozen.
+  const before = d.tried ? `${d.tried === 1 ? "A copy" : `${d.tried} copies`} had nobody sharing. ` : "";
+  if (d.progress === 0) return `${before}${d.racing ? `Trying ${d.racing} copies, finding people sharing them…` : "Finding people sharing it…"}`;
   const parts = [timeLeft(d.eta), d.copy?.seeds ? `${d.copy.seeds} sharing` : undefined].filter(Boolean);
   return parts.join(" · ") || "Downloading";
 }
