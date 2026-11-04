@@ -30,6 +30,7 @@ import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
 import { FITS, type Fit } from "./touch";
 import type { useSubtitles } from "./useSubtitles";
+import { streamOf } from "./youtubeVideo";
 
 type Next = Extract<UpNext, { kind: "next" | "episode" }>;
 
@@ -85,7 +86,7 @@ export function PlayerControls(props: {
 }) {
   const { room, video, visible, paused, duration, marks, preview, volume, muted, fullscreen, menu, setMenu, closeMenu, nextUp, episodesOpen, partyButton, audio, setAudio, subtitles, automatic, togglePlay, seekTo, skipBy, aim, setVolume, toggleFullscreen, playNext, fit, bars, deband, pip, onEpisodes, onSources, onReact } = props;
   const m = room.media!;
-  const stream = room.stream!;
+  const stream = streamOf(room);
   const isSeries = m.type === "series";
   const manyAudios = stream.audios.length > 1;
   const { others, mine, setMine, whoHasIt } = automatic;

@@ -5,6 +5,7 @@ import type { Member, RoomData } from "../party";
 import type { Playback, useRoomSync } from "./playbackSync";
 import { inside, landing, skippedAt, type Part } from "./skips";
 import type { SkipPart } from "./automatic";
+import { streamOf } from "./youtubeVideo";
 
 /** How long "Skipped intro" offers Watch it. A toast with a button gets time to read and reach. */
 export const RECEIPT_SECONDS = 8;
@@ -126,7 +127,7 @@ export function useAutoSkip({ video, room, iLead, waitingForOthers, autoParts, d
   seekTo: (t: number, action?: "seek" | "skip") => void;
   serverNow: () => number;
 }) {
-  const stream = room.stream!;
+  const stream = streamOf(room);
   const lastTick = useRef<number | null>(null);
   // The title was ready but not yet started when this screen opened it.
   const openedHere = useRef(room.playback.action === "ready");

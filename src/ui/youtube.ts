@@ -11,6 +11,12 @@ export type YouTubePlayer = {
   /** Switches to another video and plays it. */
   loadVideoById(options: { videoId: string; startSeconds?: number }): void;
   destroy(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  /** 0 to 1: how much of the video has loaded. */
+  getVideoLoadedFraction(): number;
+  setPlaybackRate(rate: number): void;
 };
 
 type YouTubeApi = {

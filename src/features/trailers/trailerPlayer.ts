@@ -1,4 +1,4 @@
-import { loadYouTube, type YouTubePlayer } from "./youtube";
+import { loadYouTube, type YouTubePlayer } from "../../ui/youtube";
 
 /**
  * What plays Home's muted trailers. A title's IMDb trailer file plays in a plain <video>: nothing is drawn

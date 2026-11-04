@@ -2,3 +2,4 @@
 export { type Media, type ProgressItem, errorMessage, mediaFor, playTarget, usePlay, useStartParty, useSuggest, useWarmOnHover, useWarmSources, useWatchAfter } from "./play";
 export { usePlayTitle, useTitleTarget } from "./playTitle";
 export { SourcesSheet } from "./sources";
+export { type YouTubeUpload, usePlayYouTube, useYouTubeUpload } from "./youtube";

@@ -139,7 +139,7 @@ function Room({ room }: { room: RoomData }) {
   }, [room.status]);
 
   // Outside the player (preparing, an error) we're still here and watching the screen.
-  const playing = room.status === "ready" && !!room.stream;
+  const playing = room.status === "ready" && (!!room.stream || !!room.youtube);
   useEffect(() => {
     if (playing) return;
     const beat = () => void heartbeat({ token, roomId: room._id, watching: true, screen: currentScreen() }).catch(() => {});
@@ -189,7 +189,7 @@ function Room({ room }: { room: RoomData }) {
     >
       {playing ? (
         <Player
-          key={room.stream!._id}
+          key={room.stream?._id ?? room.youtube?.videoId}
           room={room}
           online={online}
           panelOpen={partyOpen || episodesOpen}

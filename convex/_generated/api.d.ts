@@ -46,6 +46,7 @@ import type * as lib_telemetry from "../lib/telemetry.js";
 import type * as lib_titleIds from "../lib/titleIds.js";
 import type * as lib_unwatched from "../lib/unwatched.js";
 import type * as lib_watchStatus from "../lib/watchStatus.js";
+import type * as lib_youtube from "../lib/youtube.js";
 import type * as library from "../library.js";
 import type * as logs from "../logs.js";
 import type * as messages from "../messages.js";
@@ -62,6 +63,7 @@ import type * as sync from "../sync.js";
 import type * as titles from "../titles.js";
 import type * as trailers from "../trailers.js";
 import type * as wrapped from "../wrapped.js";
+import type * as youtube from "../youtube.js";
 
 import type {
   ApiFromModules,
@@ -108,6 +110,7 @@ declare const fullApi: ApiFromModules<{
   "lib/titleIds": typeof lib_titleIds;
   "lib/unwatched": typeof lib_unwatched;
   "lib/watchStatus": typeof lib_watchStatus;
+  "lib/youtube": typeof lib_youtube;
   library: typeof library;
   logs: typeof logs;
   messages: typeof messages;
@@ -124,6 +127,7 @@ declare const fullApi: ApiFromModules<{
   titles: typeof titles;
   trailers: typeof trailers;
   wrapped: typeof wrapped;
+  youtube: typeof youtube;
 }>;
 
 /**

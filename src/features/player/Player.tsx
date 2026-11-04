@@ -27,6 +27,7 @@ import { playerMarks, useAutoSkip, useBufferingHold } from "./together";
 import { useUpNextFlow } from "./upNext";
 import { usePresence, useSaveProgress } from "./useProgress";
 import { useSubtitles } from "./useSubtitles";
+import { streamOf, useYouTubeVideo } from "./youtubeVideo";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
@@ -76,12 +77,16 @@ export function Player({
   onAudioLanguage: (language: string | undefined) => void;
 }) {
   const { token, me } = useAuthed();
-  const stream = room.stream!;
+  const stream = streamOf(room);
   const [element, setElement] = useState<HTMLVideoElement | null>(null);
-  // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts).
-  const mpv = useMpvVideo();
-  const video = mpv ? (mpv as unknown as HTMLVideoElement) : element;
-  usePlaybackHealth(video, stream, !!mpv);
+  // Watch on YouTube: YouTube's player stands in for the element, under the controls (youtubeVideo.ts).
+  const youtubeLayer = useYouTubeVideo(room.youtube?.videoId);
+  const youtube = youtubeLayer.video;
+  // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts). Not YouTube's.
+  const desktopMpv = useMpvVideo();
+  const mpv = room.youtube ? null : desktopMpv;
+  const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null) : mpv ? (mpv as unknown as HTMLVideoElement) : element;
+  usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
   const advance = useMutation(api.rooms.advance);
@@ -104,7 +109,7 @@ export function Player({
   const [audio, setAudio] = useState(preferredAudio);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
   // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
-  const preview = useFramePreview(`${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, stream.size, video);
+  const preview = useFramePreview(room.youtube ? "" : `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, stream.size, video);
 
   const fullscreen = useFullscreen();
   const [blocked, setBlocked] = useState(false);
@@ -144,7 +149,13 @@ export function Player({
   });
 
   // ----- the stream, the element's state, and starting once ready
-  useHlsStream(mpv ? null : video, src, sync, setFatal);
+  useHlsStream(mpv || room.youtube ? null : video, src, sync, setFatal);
+  useEffect(() => {
+    if (!youtube) return;
+    const refused = () => setFatal(youtube.refusal ?? "YouTube couldn’t play it.");
+    youtube.addEventListener("error", refused);
+    return () => youtube.removeEventListener("error", refused);
+  }, [youtube]);
   useDesktopStream({
     video: mpv,
     streamId: stream._id,
@@ -355,6 +366,7 @@ export function Player({
       onPointerMove={wakeFor}
       onPointerDown={wakeFor}
     >
+      {room.youtube && <div ref={youtubeLayer.host} className="absolute inset-0 bg-black" />}
       <video
         ref={setElement}
         playsInline
@@ -364,7 +376,7 @@ export function Player({
         // clear, over mpv's picture, and still takes the clicks.
         className={cx(
           "absolute inset-0 h-full w-full touch-none object-contain transition-[scale] duration-300 ease-spring",
-          mpv ? "bg-transparent" : "bg-black",
+          mpv || room.youtube ? "bg-transparent" : "bg-black",
         )}
         style={{ filter: brightnessFilter(touch.brightness), scale: fitScale }}
         {...touch.handlers}

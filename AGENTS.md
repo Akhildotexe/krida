@@ -41,6 +41,7 @@ Deeper docs, read the one that matches your task:
 - `docs/recommendations.md`: how picks are scored and when they refresh.
 - `docs/simkl.md`: Simkl sync both ways, the outbox, ratings, redirect URLs.
 - `docs/downloads.md`: Get it and the overnight job: getting titles onto TorBox, which copy, TorBox's limits.
+- `docs/youtube.md`: Watch on YouTube for films with no copy anyone shares: finding the upload, playing it synced.
 - `docs/database-reads.md`: Convex bandwidth rules. Read before adding a query.
 - `docs/performance.md`: speed notes, perf measurements, what bubbles cost.
 - `docs/e2e-scripts.md`: what each e2e script checks and which profile it needs.

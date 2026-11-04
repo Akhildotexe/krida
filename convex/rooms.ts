@@ -3,9 +3,9 @@ import { internalQuery, query } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
-import { mediaValidator, screenValidator, sourceFallbackValidator, sourceSummaryValidator, suggestionValidator } from "./schema";
+import { mediaValidator, screenValidator, sourceFallbackValidator, sourceSummaryValidator, suggestionValidator, youtubeUploadValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, bingeFor, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, bingeFor, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, startYouTube, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -25,6 +25,35 @@ export const create = mutation({
     await upsertMember(ctx, roomId, profile._id, true, screen);
     await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, key: sourceKey, startAt, by: profile._id });
     return roomId;
+  },
+});
+
+/** Watch on YouTube: a film's upload, in the party you're in or a room of your own. */
+export const playYouTube = mutation({
+  args: {
+    token: v.string(),
+    roomId: v.optional(v.id("rooms")),
+    media: mediaValidator,
+    upload: youtubeUploadValidator,
+    startAt: v.optional(v.number()),
+    screen: v.optional(screenValidator),
+  },
+  handler: async (ctx, { token, roomId, media, upload, startAt = 0, screen }) => {
+    const profile = await requireProfile(ctx, token);
+    if (isGuest(profile)) throw guestOnly();
+    if (!/^[\w-]{11}$/.test(upload.videoId)) throw new ConvexError({ code: "INVALID", message: "That isn’t a YouTube video" });
+    if (roomId) {
+      const room = await getRoomOrThrow(ctx, roomId);
+      await requireMember(ctx, roomId, profile._id);
+      await upsertMember(ctx, roomId, profile._id);
+      await startYouTube(ctx, room, { media, upload, startAt, by: profile._id });
+      if (room.kind === "party") await event(ctx, roomId, profile._id, `put on ${mediaTitle(media)} from YouTube`);
+      return roomId;
+    }
+    const id = await newRoom(ctx, profile._id, "solo", media);
+    await upsertMember(ctx, id, profile._id, true, screen);
+    await startYouTube(ctx, (await ctx.db.get(id))!, { media, upload, startAt, by: profile._id });
+    return id;
   },
 });
 
@@ -107,6 +136,7 @@ export const get = query({
       fetchable: room.fetchable,
       source: room.source,
       sourceIndex: room.sourceIndex,
+      youtube: room.youtube,
       sourceKey: stream?.sourceKey,
       // The binge group the next episodes try first, so the player warms them again after a pick.
       binge: room.binge?.group,

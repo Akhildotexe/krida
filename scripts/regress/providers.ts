@@ -58,8 +58,9 @@ const SOURCES = [
 
 /**
  * A fault an e2e script asks for by writing its name here (scripts/e2e-play-errors.ts), read on every list request:
- * "rate-limit" (how AIOStreams says so: an HTTP 200 whose only stream is the problem), "down" (a 502), or
- * "broken-links" (sources whose links answer 404). No file, no fault.
+ * "rate-limit" (how AIOStreams says so: an HTTP 200 whose only stream is the problem), "down" (a 502),
+ * "broken-links" (sources whose links answer 404), or "no-sources" (nothing at all, as for a film nobody shares).
+ * No file, no fault.
  */
 export const FAULT_FILE = join(import.meta.dirname, "../../.qa/aio-fault");
 const fault = () => (existsSync(FAULT_FILE) ? readFileSync(FAULT_FILE, "utf8").trim() : "");
@@ -92,6 +93,7 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
         res.writeHead(502);
         return res.end("Bad gateway");
       }
+      if (now === "no-sources") return json({ streams: [] });
       const link = now === "broken-links" ? "gone" : "play";
       return json({ streams: SOURCES.map((s, i) => ({ ...s, url: `${base}/${link}/${i + 1}`, behaviorHints: { filename: `${s.description.split("\n")[0]}.mkv`, videoSize: s.size } })) });
     }

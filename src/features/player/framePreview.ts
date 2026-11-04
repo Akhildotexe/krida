@@ -199,6 +199,8 @@ export class FramePreview {
   /** The file's own keyframes when a server can read them, else TorBox's HLS; with what this device kept. */
   private loadSource() {
     const generation = this.generation;
+    // No file to read frames from (a YouTube film): the timeline shows just the time.
+    if (!this.src) return Promise.resolve();
     this.loadingSource ??= (async () => {
       const source = (this.size ? await fileSource(this.size).catch(() => null) : null) ?? (await hlsSource(this.src));
       if (generation !== this.generation) return;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useModalMark } from "../../ui/modal";
 import { ArrowUpRightIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
-import { loadYouTube, youtubeError } from "./youtube";
+import { loadYouTube, youtubeError } from "../../ui/youtube";
 import { Art } from "../../ui/artwork";
 import { ButtonLink, IconButton, Spinner } from "../../ui/ui";
 

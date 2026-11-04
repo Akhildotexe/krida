@@ -4,6 +4,7 @@ import type { useMutation } from "convex/react";
 import type { api } from "../../../convex/_generated/api";
 import type { Media } from "../play";
 import type { RoomData, UpNext } from "../party";
+import { streamOf } from "./youtubeVideo";
 
 /** Titles in a row that may start on their own before asking whether anyone's still there. */
 const STILL_WATCHING_AFTER = 3;
@@ -30,7 +31,7 @@ export function useUpNextFlow({ room, upNext, time, duration, ended, autoNextOn,
 }) {
   const { requestSwitch, advance, warmNext, watchCreditsFor } = mutations;
   const m = room.media!;
-  const stream = room.stream!;
+  const stream = streamOf(room);
   const nextUp = upNext.kind === "next" || upNext.kind === "episode" ? upNext : undefined;
 
   // Skipping ahead mid-title is a switch, so it asks anyone else watching first.

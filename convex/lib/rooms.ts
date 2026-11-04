@@ -266,6 +266,7 @@ export async function startJob(
   const switching = !!args.media && args.media.videoId !== room.media?.videoId;
   await ctx.db.patch(room._id, {
     ...(args.media ? { media: args.media, streamId: undefined, source: undefined, sourceIndex: undefined } : {}),
+    youtube: undefined,
     // A new title settles whatever was pending about the old one.
     ...(switching
       ? {
@@ -308,6 +309,46 @@ export async function startJob(
     key: args.key,
     startAt: args.startAt,
     screen: await screenFor(ctx, room._id, args.by),
+  });
+}
+
+/**
+ * Puts a film's YouTube upload on in a room: ready at once, with no TorBox job. Whoever asked presses play for
+ * everyone once YouTube's player can, as with a file (`setReady`).
+ */
+export async function startYouTube(
+  ctx: MutationCtx,
+  room: Doc<"rooms">,
+  args: { media: Media; upload: Doc<"rooms">["youtube"] & {}; startAt: number; by: Id<"profiles"> },
+) {
+  const now = Date.now();
+  const switching = args.media.videoId !== room.media?.videoId;
+  await ctx.db.patch(room._id, {
+    media: args.media,
+    youtube: args.upload,
+    streamId: undefined,
+    source: undefined,
+    sourceIndex: undefined,
+    ...(switching
+      ? { stopAfter: undefined, credits: undefined, suggestions: (room.suggestions ?? []).filter((s) => s.media.videoId !== args.media.videoId) }
+      : {}),
+    queue: (room.queue ?? []).filter((q) => q.media.videoId !== args.media.videoId),
+    next: room.next?.media.videoId === args.media.videoId ? (room.queue ?? []).find((q) => q.media.videoId !== args.media.videoId) : room.next,
+    starting: undefined,
+    switchRequest: undefined,
+    status: "ready",
+    step: undefined,
+    stepNote: undefined,
+    error: undefined,
+    errorDetail: undefined,
+    sourceFallback: undefined,
+    fetchable: undefined,
+    // A TorBox job still running for the room finds it moved on and stops.
+    jobId: (room.jobId ?? 0) + 1,
+    requestedBy: args.by,
+    autoStreak: 0,
+    lastActiveAt: now,
+    playback: { ...room.playback, playing: false, position: args.startAt, anchorAt: now, seq: room.playback.seq + 1, action: "ready", by: args.by },
   });
 }
 

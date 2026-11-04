@@ -2,6 +2,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { statsValidator, storyValidator } from "./lib/statsShape";
 
+/** A YouTube upload of a film: what plays, and whose channel it's on. */
+export const youtubeUploadValidator = v.object({ videoId: v.string(), title: v.string(), channel: v.string(), minutes: v.number() });
+
 export const mediaValidator = v.object({
   type: v.union(v.literal("movie"), v.literal("series")),
   imdbId: v.string(),
@@ -571,6 +574,13 @@ export default defineSchema({
     readyAt: v.optional(v.number()),
   }).index("by_key", ["key"]).index("by_state", ["state", "updatedAt"]),
 
+  // A film's full-length upload on YouTube, or none, as the last search found it (convex/youtube.ts).
+  youtubeUploads: defineTable({
+    imdbId: v.string(),
+    upload: v.optional(youtubeUploadValidator),
+    checkedAt: v.number(),
+  }).index("by_imdb", ["imdbId"]),
+
   // When each source list was fetched, and whether a fetch is under way (the others wait for its answer).
   sourceFetches: defineTable({
     key: v.string(),
@@ -665,6 +675,8 @@ export default defineSchema({
     // Someone picked a source of this show (`media.imdbId`): its next episodes try the same binge group first.
     binge: v.optional(v.object({ show: v.string(), group: v.string() })),
     streamId: v.optional(v.id("streams")),
+    // Playing a YouTube upload instead of a file on TorBox (convex/youtube.ts): no stream then.
+    youtube: v.optional(youtubeUploadValidator),
     source: v.optional(sourceSummaryValidator),
     sourceIndex: v.optional(v.number()),
     jobId: v.optional(v.number()),

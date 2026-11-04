@@ -7,10 +7,11 @@ import type { RoomData } from "../party";
 import type { MpvVideo } from "./desktop";
 import { choiceFor, recallSubtitles, rememberSubtitles, startingSubtitles } from "./subtitleMemory";
 import { bestSubtitles, cuesAt, loadCues, nextCueChange, useSubtitleOptions, type Cue, type FileSubtitle } from "./subtitles";
+import { streamOf } from "./youtubeVideo";
 
 export function useSubtitles(video: HTMLVideoElement | null, room: RoomData, me: Me, mpv: MpvVideo | null) {
   const m = room.media!;
-  const stream = room.stream!;
+  const stream = streamOf(room);
   // Subtitles are indexed by IMDb; anime episodes look them up through their IMDb mapping.
   const subtitleId = m.ref
     ? m.ref.season !== undefined && m.ref.episode !== undefined

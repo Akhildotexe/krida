@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { ArrowClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, XIcon, YoutubeLogoIcon } from "@phosphor-icons/react";
 import { formatSize } from "../../ui/format";
 import { Button } from "../../ui/ui";
-import type { Media } from "../play";
+import { usePlayYouTube, useYouTubeUpload, type Media, type YouTubeUpload } from "../play";
 import { DownloadProgress } from "./DownloadProgress";
 import { downloadLine, downloadKey, isActive, useDownload, useGetIt, useOffer, useStopDownload, type Offer } from "./downloads";
 
@@ -16,6 +16,22 @@ export function useTitleDownload(media: Media | undefined): { main?: ReactNode; 
   const offer = useOffer(media, download?.state === "ready");
   const getIt = useGetIt();
   const stop = useStopDownload();
+  // Nothing on TorBox to play: the film's full upload on YouTube, if its label put one up.
+  const youtube = useYouTubeUpload(media, offer?.readiness === "none" || (!!download && (isActive(download) || download.state === "failed")));
+  const playYouTube = usePlayYouTube();
+  const onYouTube = (primary: boolean) =>
+    youtube &&
+    media && (
+      <Button
+        variant={primary ? "primary" : "ghost"}
+        size={primary ? "lg" : undefined}
+        icon={<YoutubeLogoIcon weight={primary ? "fill" : "bold"} />}
+        onClick={() => void playYouTube(media, youtube)}
+        className={primary ? "min-w-0" : "-my-2"}
+      >
+        <span className="truncate">Watch on YouTube</span>
+      </Button>
+    );
   const [asking, setAsking] = useState(false);
   // "Downloaded" is news on the visit after it finished, not a week later.
   const [openedAt] = useState(() => Date.now());
@@ -35,6 +51,7 @@ export function useTitleDownload(media: Media | undefined): { main?: ReactNode; 
           <Button variant="ghost" icon={<XIcon />} onClick={() => void stop(downloadKey(media))} className="-my-2 shrink-0">
             Stop
           </Button>
+          {onYouTube(false)}
         </p>
       ),
     };
@@ -60,12 +77,18 @@ export function useTitleDownload(media: Media | undefined): { main?: ReactNode; 
               <span className="truncate">{failed ? "Try another copy" : "Get it"}</span>
             </Button>
           ),
-          note: <p className="text-body text-pretty text-fg-muted">{failed ?? notOnTorbox(offer)}</p>,
-        }
-      : {
           note: (
             <p className="flex flex-wrap items-center gap-x-2 text-body text-fg-muted max-md:justify-center">
-              <span className="text-pretty">{failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now."}</span>
+              <span className="text-pretty">{failed ?? notOnTorbox(offer)}</span>
+              {onYouTube(false)}
+            </p>
+          ),
+        }
+      : {
+          main: onYouTube(true) || undefined,
+          note: (
+            <p className="flex flex-wrap items-center gap-x-2 text-body text-fg-muted max-md:justify-center">
+              <span className="text-pretty">{youtube ? onYouTubeLine(youtube, failed) : (failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now.")}</span>
               {/* Every copy failed: trying them again is worth it later, when someone may be sharing one. */}
               {failed && (
                 <Button variant="ghost" icon={<ArrowClockwiseIcon weight="bold" />} loading={asking} onClick={() => void get()} className="-my-2">
@@ -100,4 +123,9 @@ function notOnTorbox(offer: Offer) {
 function weakLine(offer: Offer) {
   const now = offer.ready?.resolution === "SD" ? "SD" : offer.ready?.resolution ?? offer.ready?.quality ?? "a weak copy";
   return `The best copy ready to play is ${now}.`;
+}
+
+/** Why the main button is YouTube's: nothing on TorBox, and where the upload is. */
+function onYouTubeLine(upload: YouTubeUpload, failed?: string) {
+  return `${failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now."} It’s up in full on YouTube, on ${upload.channel}.`;
 }
