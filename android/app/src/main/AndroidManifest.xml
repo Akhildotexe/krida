@@ -13,6 +13,8 @@
 
     <!-- The TV's dock opens SmartTube (or YouTube's own TV app) by name (Bridge.openTvApp). -->
     <queries>
+        <package android:name="org.smarttube.stable" />
+        <package android:name="org.smarttube.beta" />
         <package android:name="com.teamsmart.videomanager.tv" />
         <package android:name="com.liskovsoft.smarttubetv.beta" />
         <package android:name="com.google.android.youtube.tv" />

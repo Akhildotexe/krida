@@ -540,9 +540,14 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val ACTION_MEDIA = "tv.krida.app.MEDIA"
-        /** SmartTube (stable, then beta), then YouTube's own TV app. */
+        /** A remote's play and pause keys. */
         val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
-        val YOUTUBE_APPS = listOf("com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta", "com.google.android.youtube.tv")
+        /** SmartTube (stable, then beta, by its current names and then its old ones), then YouTube's own TV app. */
+        val YOUTUBE_APPS = listOf(
+            "org.smarttube.stable", "org.smarttube.beta",
+            "com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta",
+            "com.google.android.youtube.tv",
+        )
         /** Roughly how the eye sees light: what Android's own brightness slider uses. */
         const val GAMMA = 2.2f
     }
