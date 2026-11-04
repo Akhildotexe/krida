@@ -189,7 +189,8 @@ function candidates(not?: HTMLElement) {
 
 /** With nothing focused, the page's main action (Play, Resume), else the control nearest the top left on screen. */
 function first() {
-  const all = candidates().filter((el) => !el.closest(RAIL));
+  // A toast's buttons stay in reach of the arrows (an invite waits to be answered), but never take a new page's focus.
+  const all = candidates().filter((el) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]"));
   const main = all.find((el) => el.dataset.variant === "primary" && el.closest("main"));
   if (main) return main;
   const onScreen = all.filter((el) => {
