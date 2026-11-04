@@ -50,6 +50,8 @@ export function startTv() {
   // Capture, so a move that lands is the arrow's only effect (the player's arrows seek). A move that finds nothing
   // carries on to whoever listens: the player's arrows still seek with nothing focused.
   window.addEventListener("keydown", onKey, { capture: true });
+  document.addEventListener("focusin", (e) => mark(e.target instanceof HTMLElement ? e.target : null));
+  document.addEventListener("focusout", (e) => !e.relatedTarget && mark(null));
   // The app hands the remote's arrows and OK to the page (from 1.7), so WebView's own focus moves stay out of it.
   if (android?.takeRemote) {
     (window as { kridaRemote?: (key: string) => string }).kridaRemote = pressRemote;
@@ -60,6 +62,27 @@ export function startTv() {
   const page = window as { kridaBack?: () => boolean };
   const pageBack = page.kridaBack;
   page.kridaBack = () => pageBack?.() === true || toRail();
+}
+
+const marked: { row: Element | null; card: Element | null } = { row: null, card: null };
+
+/**
+ * Marks the row focus is in (`data-tv-row`) and the card in it (`data-tv-here`), so styles.css can dim the rest of
+ * the row by touching two rows' attributes instead of matching :has(:focus) against every row on each press.
+ */
+function mark(at: HTMLElement | null) {
+  const row = at?.closest("[data-rail]") ?? null;
+  const card = row ? ([...row.children].find((child) => child.contains(at)) ?? null) : null;
+  if (marked.row !== row) {
+    marked.row?.removeAttribute("data-tv-row");
+    row?.setAttribute("data-tv-row", "");
+    marked.row = row;
+  }
+  if (marked.card !== card) {
+    marked.card?.removeAttribute("data-tv-here");
+    card?.setAttribute("data-tv-here", "");
+    marked.card = card;
+  }
 }
 
 /**
@@ -119,7 +142,8 @@ function target(from: HTMLElement, direction: Direction) {
     // The row's own cards come first, however far: a Top 10 card's numeral leaves a wide gap to the one before it.
     const row = direction === "left" || direction === "right" ? from.closest("[data-rail]") : null;
     const next = row
-      ? (nearest(from, direction, (el) => row.contains(el)) ?? (direction === "left" ? nearest(from, direction, (el) => !!el.closest(RAIL)) : null))
+      ? (nearest(from, direction, undefined, row) ??
+        (direction === "left" ? nearest(from, direction, undefined, document.querySelector(RAIL) ?? undefined) : null))
       : nearest(from, direction, (el) => direction === "left" || !el.closest(RAIL));
     if (next?.closest(RAIL)) lastOnPage = from;
     return next;
@@ -129,7 +153,7 @@ function target(from: HTMLElement, direction: Direction) {
     return nearest(from, direction, (el) => !rail.contains(el));
   }
   if (direction === "left") return null;
-  return nearest(from, direction, (el) => rail.contains(el));
+  return nearest(from, direction, undefined, rail);
 }
 
 /**
@@ -224,24 +248,20 @@ function box(el: HTMLElement) {
   return el.closest('[role="search"]')?.getBoundingClientRect() ?? own;
 }
 
-function candidates(not?: HTMLElement) {
-  return [...scope().querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el !== not && !el.contains(not ?? null) && shown(el));
-}
-
 /** With nothing focused, the page's main action (Play, Resume), else the control nearest the top left on screen. */
 function first() {
   // A toast's buttons stay in reach of the arrows (an invite waits to be answered), but never take a new page's focus.
-  const all = candidates().filter((el) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]"));
-  const main = all.find((el) => el.dataset.variant === "primary" && el.closest("main"));
+  const ok = (el: HTMLElement) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]") && shown(el);
+  const layer = scope();
+  const main = [...layer.querySelectorAll<HTMLElement>('main [data-variant="primary"]')].find(ok);
   if (main) return main;
-  const onScreen = all.filter((el) => {
+  const onScreen: [number, HTMLElement][] = [];
+  for (const el of layer.querySelectorAll<HTMLElement>(FOCUSABLE)) {
     const b = box(el);
-    return b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth;
-  });
-  return onScreen.sort((a, b) => score(box(a)) - score(box(b)))[0] ?? null;
-  function score(box: DOMRect) {
-    return box.top * 2 + box.left;
+    if (b.width && b.height && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth) onScreen.push([b.top * 2 + b.left, el]);
   }
+  onScreen.sort((x, y) => x[0] - y[0]);
+  return onScreen.find(([, el]) => ok(el))?.[1] ?? null;
 }
 
 /**
@@ -249,28 +269,28 @@ function first() {
  * the arrow plus three times how far off to the side, so the next card in a row beats a nearer one in the row
  * below.
  */
-function nearest(from: HTMLElement, direction: Direction, keep: (el: HTMLElement) => boolean = () => true) {
+function nearest(from: HTMLElement, direction: Direction, keep: (el: HTMLElement) => boolean = () => true, within: ParentNode = scope()) {
   const a = box(from);
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
   // Leaving Search leaves its buttons too: they fold away as the field loses focus.
   const search = from.closest('[role="search"]');
-  for (const el of candidates(from)) {
-    if (search?.contains(el) || !keep(el)) continue;
+  // Where each one is first, which is cheap; whether it shows (a style check) only for the closest few. Home has
+  // hundreds of controls, and a TV's chip felt every one of them on each press.
+  const ranked: [number, HTMLElement][] = [];
+  for (const el of within.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+    if (el === from || el.contains(from)) continue;
     const b = box(el);
+    if (!b.width || !b.height) continue;
     const along =
       direction === "right" ? b.left - a.right : direction === "left" ? a.left - b.right : direction === "down" ? b.top - a.bottom : a.top - b.bottom;
     // A little overlap counts: rounded pills and outlines touch.
     if (along < -8) continue;
     const off =
       direction === "left" || direction === "right" ? gap(a.top, a.bottom, b.top, b.bottom) : gap(a.left, a.right, b.left, b.right);
-    const score = Math.max(0, along) + off * 3;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
-    }
+    ranked.push([Math.max(0, along) + off * 3, el]);
   }
-  return best;
+  ranked.sort((x, y) => x[0] - y[0]);
+  for (const [, el] of ranked) if (!search?.contains(el) && keep(el) && shown(el)) return el;
+  return null;
 }
 
 /** How far apart two spans are on one axis, 0 when they overlap. */

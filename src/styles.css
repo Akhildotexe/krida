@@ -996,17 +996,19 @@ html[data-tv] {
   & [data-rail] p {
     transition: opacity 200ms ease-out;
   }
-  & [data-rail]:has(:focus) > :not(:has(:focus)) :is(img, video) {
+  /* data-tv-row and data-tv-here (tv.ts) mark the focused row and its card: a :has(:focus) here restyled every
+     row's thousand elements on each press, which a TV's chip felt. */
+  & [data-tv-row] > :not([data-tv-here]) :is(img, video) {
     filter: brightness(0.42) saturate(0.75);
   }
-  & [data-rail]:has(:focus) > :not(:has(:focus)) p {
+  & [data-tv-row] > :not([data-tv-here]) p {
     opacity: 0.55;
   }
-  & [data-card]:has(> :first-child:focus) > :first-child > .relative {
+  & [data-card] > :first-child:focus > .relative {
     box-shadow: 0 18px 34px -14px oklch(0 0 0 / 0.95);
     transform: scale(1.07);
   }
-  & [data-card]:has(> :first-child:focus) p {
+  & [data-card] > :first-child:focus p {
     color: var(--color-fg);
   }
   /* A card's own buttons (Plan to watch, Rate, Remove) are for a pointer; on a TV they're on its title page, and a
