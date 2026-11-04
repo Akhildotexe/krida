@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -52,6 +54,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -80,6 +83,9 @@ class MainActivity : ComponentActivity() {
     /** The status bar, navigation bar and cutout, in CSS pixels, for the page to keep its content clear of. */
     var pageInsets = JSONObject()
         private set
+
+    /** Google TV or Android TV: Krida is the home screen there, driven by a remote. */
+    val isTv by lazy { getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
 
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     val updates by lazy { Updates(this) }
@@ -132,6 +138,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
 
+        if (isTv) becomeHome()
         ContextCompat.registerReceiver(this, mediaButton, IntentFilter(ACTION_MEDIA), ContextCompat.RECEIVER_NOT_EXPORTED)
         onBackPressedDispatcher.addCallback(this) { back() }
 
@@ -289,8 +296,43 @@ class MainActivity : ComponentActivity() {
                 handled == "true" -> Unit
                 fullscreen != null -> fullscreenDone?.onCustomViewHidden()
                 web.canGoBack() -> web.goBack()
+                // On a TV Krida is the home screen: there's nothing behind it to go back to.
+                isTv -> Unit
                 else -> moveTaskToBack(true)
             }
+        }
+    }
+
+    // ----- the TV
+
+    /**
+     * Turns on the home-screen alias (.TvHome in the manifest), so the Home button and switching on open Krida. It's
+     * off in the manifest so a phone never offers Krida as its home screen. Google TV's own launcher still wins until
+     * it's disabled over adb (android/README.md, Krida on a TV).
+     */
+    private fun becomeHome() {
+        val home = ComponentName(this, "$packageName.TvHome")
+        if (packageManager.getComponentEnabledSetting(home) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return
+        packageManager.setComponentEnabledSetting(home, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+    }
+
+    /** What the TV's dock can open, by the page's name for it. SmartTube comes first, then YouTube's own TV app. */
+    private fun tvAppIntent(name: String): Intent? = when (name) {
+        "youtube" -> YOUTUBE_APPS.firstNotNullOfOrNull { packageManager.getLeanbackLaunchIntentForPackage(it) ?: packageManager.getLaunchIntentForPackage(it) }
+        "settings" -> Intent(Settings.ACTION_SETTINGS).takeIf { it.resolveActivity(packageManager) != null }
+        else -> null
+    }
+
+    fun tvApps(): JSONArray = JSONArray().apply {
+        if (isTv) for (name in listOf("youtube", "settings")) if (tvAppIntent(name) != null) put(name)
+    }
+
+    fun openTvApp(name: String) {
+        val intent = tvAppIntent(name) ?: return
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            // Uninstalled since the dock was drawn: stay put.
         }
     }
 
@@ -380,6 +422,13 @@ class MainActivity : ComponentActivity() {
     /** In the player, the volume keys move the phone's volume quietly and the page shows its own meter. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
+        // A remote's play/pause key, as the small window's button does.
+        if (inPlayer && key in MEDIA_KEYS) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                emit("media", "action" to if (key == KeyEvent.KEYCODE_MEDIA_PAUSE) "pause" else "toggle")
+            }
+            return true
+        }
         if (inPlayer && (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 val direction = if (key == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
@@ -491,6 +540,9 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val ACTION_MEDIA = "tv.krida.app.MEDIA"
+        /** SmartTube (stable, then beta), then YouTube's own TV app. */
+        val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        val YOUTUBE_APPS = listOf("com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta", "com.google.android.youtube.tv")
         /** Roughly how the eye sees light: what Android's own brightness slider uses. */
         const val GAMMA = 2.2f
     }

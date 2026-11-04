@@ -210,7 +210,7 @@ export function PlayerControls(props: {
       */}
       <div className="flex items-center gap-2">
         <Glass {...capsuleBubble()} className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
-          <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} className={cx(CAP, "text-[24px]")}>
+          <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} data-player-play className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
           </IconButton>

@@ -31,6 +31,11 @@ type Bridge = {
   setOrientation(kind: "landscape" | "any"): void;
   canPictureInPicture(): boolean;
   enterPictureInPicture(): void;
+  /** A TV (Google TV, Android TV), driven by a remote (tv.ts). Missing before the TV app. */
+  isTv?(): boolean;
+  /** JSON list of the other apps the TV's dock can open, of "youtube" and "settings". */
+  tvApps?(): string;
+  openTvApp?(app: string): void;
 };
 
 export const android: Bridge | null = (window as { KridaAndroid?: Bridge }).KridaAndroid ?? null;

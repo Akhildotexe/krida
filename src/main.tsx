@@ -19,6 +19,7 @@ import { KridaBubbles } from "./ui/bubbles";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
+import { startTv } from "./ui/tv";
 import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline, useWhatsNew } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -49,6 +50,7 @@ applySurfaces();
 startKeyboardRepair();
 startInstallPrompt();
 startAndroid();
+startTv();
 // Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 

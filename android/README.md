@@ -79,3 +79,23 @@ cd .. && node scripts/e2e-android.ts emulator-5584
 `adb reverse`, wipes the app's data, and drives the WebView through Playwright's `_android`. Plain
 `connectOverCDP` to the WebView fails ("Browser context management is not supported"). Other agents' emulators may
 be running on the same Mac (`adb devices`): pass the serial, and leave theirs alone.
+
+## Krida on a TV
+
+The same APK runs on Google TV. There (`MainActivity.isTv`, the TV's UI mode) it shows in the TV's app row
+(`LEANBACK_LAUNCHER` and `drawable-xhdpi/tv_banner.png`) and turns on `.TvHome`, the manifest's home-screen alias, so
+Home and switching on open Krida. The alias ships off, so a phone never offers Krida as its home screen.
+
+The page hears it's on a TV from `KridaAndroid.isTv()` (`src/ui/tv.ts`): the remote's arrows move focus to the nearest
+control, OK presses it (or plays and pauses in the player), and Back on Home, Search or Library goes to the dock. The
+dock adds YouTube (SmartTube first, then YouTube's TV app) and the TV's settings (`tvApps`, `openTvApp`). In a browser,
+`?tv` on a dev server shows the same.
+
+Google TV keeps its own home screen until it's disabled over adb. Check the names on the TV first, then disable, never
+uninstall; `pm enable` brings each back:
+
+```sh
+adb shell pm list packages | grep -i -E "launcher|setupwraith"
+adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
+adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
+```

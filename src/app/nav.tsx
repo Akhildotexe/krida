@@ -16,7 +16,9 @@ import {
   MagnifyingGlassIcon,
   SignOutIcon,
   UserSwitchIcon,
+  YoutubeLogoIcon,
 } from "@phosphor-icons/react";
+import { openTvApp, type TvApp, tvApps } from "../ui/tv";
 import { useSession } from "../data/session";
 import { useUpdateProfile } from "../data/profile";
 import { PartyNavButton, usePartyEntry } from "../features/party";
@@ -275,7 +277,38 @@ export function NavDock() {
       <Glass {...barBubble()} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
         <NavSearch anchor={search} bubble={searchBubble} />
       </Glass>
+      <TvApps />
     </nav>
+  );
+}
+
+const tvAppLabels = {
+  youtube: { label: "YouTube", icon: YoutubeLogoIcon },
+  settings: { label: "TV settings", icon: GearSixIcon },
+} satisfies Record<TvApp, { label: string; icon: typeof GearSixIcon }>;
+
+/** On a TV, where Krida is the home screen, the dock also opens the TV's other apps: YouTube and its settings. */
+function TvApps() {
+  const [apps] = useState(tvApps);
+  if (!apps.length) return null;
+  return (
+    <Glass {...barBubble()} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
+      {apps.map((app) => {
+        const { label, icon: Icon } = tvAppLabels[app];
+        return (
+          <button
+            key={app}
+            type="button"
+            aria-label={label}
+            onClick={() => openTvApp(app)}
+            className="dock-item press fill-hover relative z-1 grid size-13 place-items-center rounded-full text-fg-muted hover:text-fg"
+          >
+            <Icon aria-hidden size={24} />
+            <DockTip>{label}</DockTip>
+          </button>
+        );
+      })}
+    </Glass>
   );
 }
 

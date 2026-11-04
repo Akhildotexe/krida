@@ -1,5 +1,6 @@
 // The player's keyboard, and the controls hiding when nobody's moving.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tv } from "../../ui/tv";
 
 /** Controls show while the pointer moves, and hide 2.8 seconds after it stops. */
 export function useAutoHide() {
@@ -87,6 +88,22 @@ export function usePlayerKeys(keys: Keys) {
       }
       // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
       if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
+      // A remote's OK on the picture plays or pauses, and up or down brings the controls with Play focused, where
+      // the arrows move between them (tv.ts). A TV has its own volume keys.
+      if (tv && !target.closest('button, a[href], [role="button"], [role="switch"]')) {
+        if (key === "enter") {
+          e.preventDefault();
+          togglePlay();
+          wake();
+          return;
+        }
+        if (key === "arrowup" || key === "arrowdown") {
+          e.preventDefault();
+          wake();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-player-play]")?.focus());
+          return;
+        }
+      }
       if (key === " " || key === "k") {
         e.preventDefault();
         togglePlay();
