@@ -179,6 +179,10 @@ export default defineSchema({
     order: v.number(),
     failedAttempts: v.number(),
     lockedUntil: v.optional(v.number()),
+    // A 4-digit PIN, hashed with `salt` like the password. It signs in only on a trusted device (`devices`).
+    pinHash: v.optional(v.string()),
+    pinFailedAttempts: v.optional(v.number()),
+    pinLockedUntil: v.optional(v.number()),
     prefs: prefsValidator,
     recsJobId: v.optional(v.id("_scheduled_functions")),
     expiresAt: v.optional(v.number()),
@@ -435,6 +439,14 @@ export default defineSchema({
   })
     .index("by_tokenHash", ["tokenHash"])
     .index("by_profile", ["profileId"]),
+
+  // Browsers where someone signed in with a password once. Only these can sign in with a PIN, so a PIN can't be
+  // guessed from anywhere else. The token is the browser's to keep (localStorage); this holds its hash.
+  devices: defineTable({
+    tokenHash: v.string(),
+    createdAt: v.number(),
+    lastUsedAt: v.number(),
+  }).index("by_tokenHash", ["tokenHash"]),
 
   library: defineTable({
     profileId: v.id("profiles"),

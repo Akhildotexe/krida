@@ -1,11 +1,11 @@
-// Settings → Profile: the name and the password.
+// Settings → Profile and Account: the name, the password and the PIN.
 import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { errorMessage } from "../play";
-import { Button } from "../../ui/ui";
+import { Button, cx } from "../../ui/ui";
 import { Field, inputClass } from "./settingsParts";
 
 export function NameField() {
@@ -53,7 +53,7 @@ export function NameField() {
 }
 
 export function PasswordForm() {
-  const { token } = useAuthed();
+  const { token, me } = useAuthed();
   const change = useMutation(api.profiles.changePassword);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -77,7 +77,8 @@ export function PasswordForm() {
           if (result.ok) {
             setCurrent("");
             setNext("");
-            toast("Password changed. Other devices were signed out.");
+            // The PIN was hashed with the old password's salt, so the server removed it.
+            toast(me.hasPin ? "Password changed. Other devices were signed out, and your PIN was removed." : "Password changed. Other devices were signed out.");
           } else setErrors({ [result.field]: result.message });
         } finally {
           setSaving(false);
@@ -108,6 +109,62 @@ export function PasswordForm() {
       <div>
         <Button type="submit" loading={saving}>
           Change password
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function PinForm() {
+  const { token, me } = useAuthed();
+  const setPin = useMutation(api.profiles.setPin);
+  const [pin, setPinValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!/^\d{4}$/.test(pin)) return setError("Use exactly 4 digits");
+        setSaving(true);
+        try {
+          const result = await setPin({ token, pin });
+          if (result.ok) {
+            setPinValue("");
+            toast(me.hasPin ? "PIN changed." : "PIN set. Pick your profile on a device you've signed in on, and enter it.");
+          } else setError(result.message);
+        } catch (err) {
+          setError(errorMessage(err, "Couldn't save the PIN"));
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <Field
+        label={me.hasPin ? "New PIN" : "PIN"}
+        htmlFor="pin"
+        hint={me.hasPin ? "Your PIN is on. Enter 4 new digits to change it." : "4 digits."}
+        error={error}
+      >
+        <input
+          id="pin"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={4}
+          value={pin}
+          onChange={(e) => {
+            setPinValue(e.target.value.replace(/\D/g, "").slice(0, 4));
+            setError(null);
+          }}
+          className={cx(inputClass, "max-w-40 tracking-[0.4em]")}
+        />
+      </Field>
+      <div>
+        <Button type="submit" loading={saving}>
+          {me.hasPin ? "Change PIN" : "Set PIN"}
         </Button>
       </div>
     </form>

@@ -12,6 +12,7 @@ import {
   HouseIcon,
   LockIcon,
   MonitorIcon,
+  NumpadIcon,
   SignOutIcon,
   UserIcon,
 } from "@phosphor-icons/react";
@@ -27,7 +28,7 @@ import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
 import { useOpenFullscreen } from "../../data/desktop";
 import { Field, Group, SelectRow, Switch } from "./settingsParts";
-import { NameField, PasswordForm } from "./profileFields";
+import { NameField, PasswordForm, PinForm } from "./profileFields";
 import { SimklConnection } from "./simklSettings";
 import { Ratings } from "./ratingsSettings";
 import { HomeRows } from "./homeRowsSettings";
@@ -237,6 +238,14 @@ function AccountSection() {
   );
 }
 
+function PinSection() {
+  return (
+    <Group>
+      <PinForm />
+    </Group>
+  );
+}
+
 type SectionDef = { id: string; title: string; lede: string; icon: React.ReactNode; body: React.ReactNode; value?: string };
 
 /** The sections, in the order the list shows them. The app's own appears only in Krida's apps. */
@@ -274,6 +283,14 @@ function useSections(): SectionDef[][] {
         value: me.prefs.private ? "On" : "Off",
       },
       { id: "account", title: "Account", lede: "The password for your profile. Changing it signs out your other devices.", icon: <LockIcon />, body: <AccountSection /> },
+      {
+        id: "pin",
+        title: "PIN",
+        lede: "Four digits that sign you in, instead of your password, on a device where you've used your password once, like the TV.",
+        icon: <NumpadIcon />,
+        body: <PinSection />,
+        value: me.hasPin ? "On" : "Off",
+      },
     ],
   ];
 }

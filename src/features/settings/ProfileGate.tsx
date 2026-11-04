@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
-import { ArrowRightIcon, ArrowLeftIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, ArrowLeftIcon, BackspaceIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useSession } from "../../data/session";
+import { deviceToken, rememberDevice } from "../../data/device";
 import { Avatar, Button, cx, IconButton, Spinner } from "../../ui/ui";
 import { Wordmark } from "../../ui/wordmark";
 import { isPreviewBuild, onProduction, switchBackend } from "../../data/backend";
@@ -14,6 +15,13 @@ export function ProfileGate() {
   const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);
   const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
   const profile = profiles?.find((p) => p._id === selected);
+  // A profile with a PIN gets the number pad in a browser that signed in with a password before. Set when the
+  // person asks for the password instead, or the pad hands over with a notice of why (no longer trusted, no PIN).
+  const [passwordInstead, setPasswordInstead] = useState<{ notice?: string } | null>(null);
+  const pick = (id: Id<"profiles"> | null) => {
+    setSelected(id);
+    setPasswordInstead(null);
+  };
 
   return (
     <main className="relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16">
@@ -22,25 +30,32 @@ export function ProfileGate() {
         <Wordmark className="text-display" />
         {profiles === undefined ? (
           <Spinner className="text-fg-faint" />
+        ) : profile && profile.hasPin && !passwordInstead && deviceToken() ? (
+          <PinStep key={profile._id} profile={profile} onBack={() => pick(null)} onPassword={(notice) => setPasswordInstead({ notice })} />
         ) : profile ? (
-          <PasswordStep key={profile._id} profile={profile} onBack={() => setSelected(null)} />
+          <PasswordStep key={profile._id} profile={profile} notice={passwordInstead?.notice} onBack={() => pick(null)} />
         ) : (
           <div className="flex flex-col items-center gap-8">
             <h1 className="text-title font-medium text-fg-muted">Who’s watching?</h1>
             <ul className="flex flex-wrap justify-center gap-8">
               {profiles.map((p, i) => (
                 <li key={p._id} className="rise-in" style={{ ["--i" as string]: i }}>
+                  {/* Focus rings the round avatar, in the TV's white glow, rather than the box around it. An outline, since
+                      Avatar's own inline shadow hides any ring. */}
                   <button
-                    onClick={() => setSelected(p._id)}
-                    className="group press flex flex-col items-center gap-3 rounded-sheet p-2"
+                    onClick={() => pick(p._id)}
+                    className="group press flex flex-col items-center gap-3 rounded-sheet p-2 focus-visible:shadow-none focus-visible:outline-none"
                   >
                     <Avatar
                       name={p.name}
                       hue={p.hue}
                       size={112}
-                      className="ring-0 ring-fg/80 ring-offset-4 ring-offset-page group-hover:ring-2"
+                      className={cx(
+                        "outline-0 outline-offset-4 outline-fg/80 group-hover:outline-2",
+                        "group-focus-visible:outline-3 group-focus-visible:outline-fg group-focus-visible:drop-shadow-[0_0_12px_oklch(1_0_0/0.35)]",
+                      )}
                     />
-                    <span className="text-subhead text-fg-muted group-hover:text-fg">{p.name}</span>
+                    <span className="text-subhead text-fg-muted group-hover:text-fg group-focus-visible:text-fg">{p.name}</span>
                   </button>
                 </li>
               ))}
@@ -92,17 +107,13 @@ function BackendSwitch() {
   );
 }
 
-function PasswordStep({
-  profile,
-  onBack,
-}: {
-  profile: { _id: Id<"profiles">; name: string; hue: number };
-  onBack: () => void;
-}) {
+type GateProfile = { _id: Id<"profiles">; name: string; hue: number };
+
+function PasswordStep({ profile, notice, onBack }: { profile: GateProfile; notice?: string; onBack: () => void }) {
   const { setToken } = useSession();
   const signIn = useMutation(api.profiles.signIn);
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(notice ?? null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -121,9 +132,12 @@ function PasswordStep({
     setBusy(true);
     setError(null);
     try {
-      const result = await signIn({ profileId: profile._id, password });
-      if (result.ok) setToken(result.token);
-      else {
+      const result = await signIn({ profileId: profile._id, password, deviceToken: deviceToken() ?? undefined });
+      if (result.ok) {
+        // Older backends don't send one; keep what this browser has.
+        if (result.deviceToken) rememberDevice(result.deviceToken);
+        setToken(result.token);
+      } else {
         setError(result.message);
         setPassword("");
         input.current?.focus();
@@ -186,6 +200,128 @@ function PasswordStep({
         Switch profile
       </Button>
     </form>
+  );
+}
+
+const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "delete"] as const;
+
+/**
+ * A 4-digit PIN on a number pad, made for a TV remote: the arrows move between keys, OK presses one, and the
+ * remote's (or a keyboard's) digit keys type. It signs in on the fourth digit; a wrong PIN shakes the dots.
+ */
+function PinStep({ profile, onBack, onPassword }: { profile: GateProfile; onBack: () => void; onPassword: (notice?: string) => void }) {
+  const { setToken } = useSession();
+  const signIn = useMutation(api.profiles.signInWithPin);
+  const [digits, setDigits] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // Bumped on each wrong PIN, so the shake plays again.
+  const [shakes, setShakes] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // Read by the key handler between renders: two digits in one frame must both count.
+  const typed = useRef("");
+  const checking = useRef(false);
+  const firstKey = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    firstKey.current?.focus();
+  }, []);
+
+  const set = (next: string) => {
+    typed.current = next;
+    setDigits(next);
+  };
+
+  const submit = async (pin: string) => {
+    const device = deviceToken();
+    if (!device) return onPassword();
+    checking.current = true;
+    setBusy(true);
+    try {
+      const result = await signIn({ profileId: profile._id, pin, deviceToken: device });
+      if (result.ok) return setToken(result.token);
+      setError(result.message);
+      setShakes((n) => n + 1);
+    } catch (err) {
+      const data = err instanceof ConvexError ? (err.data as { code: string; message: string }) : null;
+      if (data?.code === "UNTRUSTED") rememberDevice(null);
+      if (data?.code === "UNTRUSTED" || data?.code === "NO_PIN") return onPassword(data.message);
+      setError(data?.message ?? "Couldn't sign in. Try again.");
+      setShakes((n) => n + 1);
+    } finally {
+      checking.current = false;
+      setBusy(false);
+    }
+    set("");
+  };
+
+  const press = (key: (typeof KEYS)[number]) => {
+    if (key === "back") return onBack();
+    if (checking.current) return;
+    if (key === "delete") return set(typed.current.slice(0, -1));
+    if (typed.current.length >= 4) return;
+    const next = typed.current + key;
+    set(next);
+    setError(null);
+    if (next.length === 4) void submit(next);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) press(e.key as (typeof KEYS)[number]);
+      else if (e.key === "Backspace") press("delete");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <div className="rise-in flex w-full flex-col items-center gap-8 sm:flex-row sm:justify-center sm:gap-14">
+      <div className="flex flex-col items-center gap-5">
+        <div className="flex flex-col items-center gap-3">
+          <Avatar name={profile.name} hue={profile.hue} size={96} />
+          <h1 className="text-title font-semibold">{profile.name}</h1>
+        </div>
+        <div key={shakes} aria-hidden className={cx("flex gap-4", shakes > 0 && "shake")}>
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className={cx(
+                "size-3.5 rounded-full transition-colors duration-100",
+                i < digits.length ? "bg-fg" : error ? "ring-2 ring-danger/70 ring-inset" : "ring-2 ring-fg-faint ring-inset",
+              )}
+            />
+          ))}
+        </div>
+        <p role="alert" className="min-h-5 max-w-[26ch] text-center text-body text-danger">
+          {error ?? <span className="text-fg-faint">{busy ? "Signing in…" : "Enter your PIN"}</span>}
+        </p>
+        <Button type="button" variant="ghost" onClick={() => onPassword()}>
+          Use password
+        </Button>
+      </div>
+      <div role="group" aria-label="PIN pad" aria-busy={busy || undefined} className="grid grid-cols-3 gap-3">
+        {KEYS.map((key) => (
+          <button
+            key={key}
+            ref={key === "1" ? firstKey : undefined}
+            type="button"
+            onClick={() => press(key)}
+            aria-label={key === "back" ? "Switch profile" : key === "delete" ? "Delete" : undefined}
+            className={cx(
+              "press grid size-16 place-items-center rounded-full",
+              key === "back" || key === "delete"
+                ? "fill-hover text-[24px] text-fg-muted hover:bg-white/8 hover:text-fg"
+                : "fill-quiet bg-white/6 font-display text-title font-medium text-fg tabular-nums",
+            )}
+          >
+            {key === "back" ? <ArrowLeftIcon /> : key === "delete" ? <BackspaceIcon /> : key}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

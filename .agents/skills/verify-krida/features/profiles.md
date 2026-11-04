@@ -1,7 +1,8 @@
 # Profile gate and sign-in
 
 Krida opens on a screen of profiles. Choosing one asks for its password; signing in opens Home. A wrong password says
-so and keeps you on the gate.
+so and keeps you on the gate. A profile with a PIN (Settings → PIN) asks for the PIN on a number pad instead, but only
+in a browser that signed in with a password before (it keeps a device token).
 
 ## Sub-features
 
@@ -9,6 +10,9 @@ so and keeps you on the gate.
 - `gate-sign-in` signs in with the right password and opens Home.
 - `gate-wrong` refuses a wrong password with "Wrong password. Check it and try again."
 - `gate-switch` goes back to the list with `Switch profile`.
+- `gate-pin` shows the number pad (group `PIN pad`, keys `1`…`9`, `Switch profile`, `0`, `Delete`) when the profile
+  has a PIN and the browser has a device token; it signs in on the fourth digit, and "Wrong PIN. Try again." shakes
+  the dots. `Use password` switches to the password form.
 
 ## How to get to it (user POV)
 
@@ -24,8 +28,13 @@ Preconditions: QA app up; signed out (a fresh browser context is signed out).
   `getByRole("button", { name: "Sign in", exact: true })`. The text "Wrong password. Check it and try again." shows.
 - **Sign in.** Fill the real password and sign in. `getByRole("link", { name: "Krida home" })` shows.
 - **Proof.** Screenshot and aria snapshot of the gate with the password filled and of Home after.
+- **PIN, as a TV remote.** `node scripts/e2e-tv-pin.ts` drives all of it at 960×540 with `?tv`, keys only.
 
 ## Gotchas
 
 - Five wrong passwords lock the profile for a while (`failedAttempts`, `lockedUntil`). Don't loop on wrong passwords.
 - The session lives in `localStorage` under `krida.session`; a new browser context starts signed out.
+- The device token lives under `krida.device` and survives signing out. A new context has none, so it gets the
+  password form even for a profile with a PIN.
+- Five wrong PINs lock that profile's PIN for 15 minutes (`pinFailedAttempts`, `pinLockedUntil`); the password still
+  works. Changing or resetting the password removes the PIN.

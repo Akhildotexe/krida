@@ -696,6 +696,29 @@ html[data-party-open] {
   animation-delay: calc(var(--i, 0) * 30ms);
 }
 
+/* A wrong PIN: the dots shake their head, a short side to side that settles. */
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+  20% {
+    translate: -10px;
+  }
+  40% {
+    translate: 8px;
+  }
+  60% {
+    translate: -5px;
+  }
+  80% {
+    translate: 2px;
+  }
+}
+@utility shake {
+  animation: shake 320ms var(--ease-snappy);
+}
+
 @keyframes shimmer {
   from {
     background-position: 100% 0;
@@ -745,6 +768,9 @@ html[data-party-open] {
   }
   .rise-in {
     animation-name: fade-only;
+  }
+  .shake {
+    animation: none;
   }
   .skeleton {
     animation: none;

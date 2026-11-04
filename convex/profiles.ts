@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { internalQuery, query, type MutationCtx } from "./_generated/server";
+import { internalQuery, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { prefsValidator } from "./schema";
 import { internal } from "./_generated/api";
@@ -18,6 +18,11 @@ import {
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 5 * 60 * 1000;
+// A PIN has 10,000 values, so it gets the same five tries and a longer wait, and works only on a trusted device.
+const PIN = /^\d{4}$/;
+const PIN_MAX_ATTEMPTS = 5;
+export const PIN_LOCK_MS = 15 * 60 * 1000;
+const NO_PIN = { pinHash: undefined, pinFailedAttempts: undefined, pinLockedUntil: undefined };
 export const TEMPORARY_PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const inviteTemporary = mutation({
@@ -103,7 +108,7 @@ export const list = query({
   handler: async (ctx) => {
     const profiles = await ctx.db.query("profiles").collect();
     return profiles.filter((p) => p.expiresAt === undefined || p.expiresAt > Date.now())
-      .sort((a, b) => a.order - b.order).map(publicProfile);
+      .sort((a, b) => a.order - b.order).map((p) => ({ ...publicProfile(p), hasPin: p.pinHash !== undefined }));
   },
 });
 
@@ -112,13 +117,14 @@ export const me = query({
   handler: async (ctx, { token }) => {
     const profile = await profileFromToken(ctx, token);
     if (!profile) return null;
-    return { ...publicProfile(profile), prefs: profile.prefs };
+    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs };
   },
 });
 
 export const signIn = mutation({
-  args: { profileId: v.id("profiles"), password: v.string() },
-  handler: async (ctx, { profileId, password }) => {
+  // `deviceToken`: the one this browser was given before, so it keeps a single one.
+  args: { profileId: v.id("profiles"), password: v.string(), deviceToken: v.optional(v.string()) },
+  handler: async (ctx, { profileId, password, deviceToken }) => {
     const profile = await ctx.db.get(profileId);
     if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
     if (profile.expiresAt !== undefined)
@@ -143,11 +149,71 @@ export const signIn = mutation({
       return { ok: false as const, message: "Wrong password. Check it and try again." };
     }
     await ctx.db.patch(profileId, { failedAttempts: 0, lockedUntil: undefined });
-    const token = randomHex(32);
-    await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: now });
-    return { ok: true as const, token };
+    const token = await startSession(ctx, profileId, now);
+    return { ok: true as const, token, deviceToken: await trustDevice(ctx, deviceToken, now) };
   },
 });
+
+/** Signs in with a profile's 4-digit PIN, only from a browser that signed in with a password before. */
+export const signInWithPin = mutation({
+  args: { profileId: v.id("profiles"), pin: v.string(), deviceToken: v.string() },
+  handler: async (ctx, { profileId, pin, deviceToken }) => {
+    const device = await findDevice(ctx, deviceToken);
+    if (!device)
+      throw new ConvexError({ code: "UNTRUSTED", message: "Sign in with your password once on this device to use your PIN" });
+    if (!PIN.test(pin)) throw new ConvexError({ code: "INVALID", message: "Enter 4 digits" });
+    const profile = await ctx.db.get(profileId);
+    if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
+    if (profile.expiresAt !== undefined || profile.pinHash === undefined)
+      throw new ConvexError({ code: "NO_PIN", message: "This profile has no PIN. Use your password." });
+    const now = Date.now();
+    if (profile.pinLockedUntil && profile.pinLockedUntil > now) {
+      const minutes = Math.ceil((profile.pinLockedUntil - now) / 60000);
+      throw new ConvexError({ code: "LOCKED", message: `Too many wrong PINs. Try again in ${minutes} min, or use your password.` });
+    }
+    const hash = await hashPassword(pin, profile.salt);
+    if (!safeEqual(hash, profile.pinHash)) {
+      const pinFailedAttempts = (profile.pinFailedAttempts ?? 0) + 1;
+      const locked = pinFailedAttempts >= PIN_MAX_ATTEMPTS;
+      await ctx.db.patch(profileId, {
+        pinFailedAttempts: locked ? 0 : pinFailedAttempts,
+        pinLockedUntil: locked ? now + PIN_LOCK_MS : undefined,
+      });
+      // Returned, not thrown: a thrown error would roll back the attempt counter.
+      return {
+        ok: false as const,
+        message: locked ? "Too many wrong PINs. Try again in 15 min, or use your password." : "Wrong PIN. Try again.",
+      };
+    }
+    await ctx.db.patch(profileId, { pinFailedAttempts: 0, pinLockedUntil: undefined });
+    await ctx.db.patch(device._id, { lastUsedAt: now });
+    return { ok: true as const, token: await startSession(ctx, profileId, now) };
+  },
+});
+
+async function startSession(ctx: MutationCtx, profileId: Id<"profiles">, now: number) {
+  const token = randomHex(32);
+  await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: now });
+  return token;
+}
+
+async function findDevice(ctx: QueryCtx, deviceToken: string | undefined) {
+  if (!deviceToken) return null;
+  const tokenHash = await sha256(deviceToken);
+  return await ctx.db.query("devices").withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash)).unique();
+}
+
+/** The token this browser keeps for PIN sign-ins: the one it sent while that's still known, else a new one. */
+async function trustDevice(ctx: MutationCtx, sent: string | undefined, now: number) {
+  const known = await findDevice(ctx, sent);
+  if (sent && known) {
+    await ctx.db.patch(known._id, { lastUsedAt: now });
+    return sent;
+  }
+  const deviceToken = randomHex(32);
+  await ctx.db.insert("devices", { tokenHash: await sha256(deviceToken), createdAt: now, lastUsedAt: now });
+  return deviceToken;
+}
 
 export const signOut = mutation({
   args: { token: v.string() },
@@ -202,7 +268,8 @@ export const changePassword = mutation({
       return { ok: false as const, field: "next" as const, message: "Use at least 6 characters" };
     }
     const salt = randomHex(16);
-    await ctx.db.patch(profile._id, { salt, passwordHash: await hashPassword(next, salt) });
+    // The PIN was hashed with the old salt, so it goes with the old password.
+    await ctx.db.patch(profile._id, { salt, passwordHash: await hashPassword(next, salt), ...NO_PIN });
     // Sign out every other device that used the old password.
     const keep = await sha256(token);
     const sessions = await ctx.db
@@ -210,6 +277,18 @@ export const changePassword = mutation({
       .withIndex("by_profile", (q) => q.eq("profileId", profile._id))
       .collect();
     for (const s of sessions) if (s.tokenHash !== keep) await ctx.db.delete(s._id);
+    return { ok: true as const };
+  },
+});
+
+export const setPin = mutation({
+  args: { token: v.string(), pin: v.string() },
+  handler: async (ctx, { token, pin }) => {
+    const profile = await requireProfile(ctx, token);
+    if (profile.expiresAt !== undefined)
+      throw new ConvexError({ code: "FORBIDDEN", message: "Temporary profiles can't have a PIN" });
+    if (!PIN.test(pin)) return { ok: false as const, message: "Use exactly 4 digits" };
+    await ctx.db.patch(profile._id, { pinHash: await hashPassword(pin, profile.salt), pinFailedAttempts: 0, pinLockedUntil: undefined });
     return { ok: true as const };
   },
 });
@@ -262,7 +341,21 @@ export const resetPassword = internalMutation({
       passwordHash: await hashPassword(password, salt),
       failedAttempts: 0,
       lockedUntil: undefined,
+      // Hashed with the old salt, so it can't be checked any more.
+      ...NO_PIN,
     });
+  },
+});
+
+/** Sets a profile's PIN from the CLI. */
+export const setPinFor = internalMutation({
+  args: { name: v.string(), pin: v.string(), confirmProd: v.optional(v.boolean()) },
+  handler: async (ctx, { name, pin, confirmProd }) => {
+    assertSafeTarget("profiles:setPinFor", confirmProd);
+    if (!PIN.test(pin)) throw new Error("A PIN is exactly 4 digits");
+    const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
+    if (!profile) throw new Error("No such profile");
+    await ctx.db.patch(profile._id, { pinHash: await hashPassword(pin, profile.salt), pinFailedAttempts: 0, pinLockedUntil: undefined });
   },
 });
 

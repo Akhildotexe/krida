@@ -1187,6 +1187,23 @@
       }
     }
   },
+  "profiles:setPin": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "pin": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
   "profiles:signIn": {
     "kind": "mutation",
     "args": {
@@ -1198,6 +1215,36 @@
         "optional": false
       },
       "password": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "deviceToken": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      }
+    }
+  },
+  "profiles:signInWithPin": {
+    "kind": "mutation",
+    "args": {
+      "profileId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "profiles"
+        },
+        "optional": false
+      },
+      "pin": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "deviceToken": {
         "fieldType": {
           "type": "string"
         },
