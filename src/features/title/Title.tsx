@@ -32,6 +32,7 @@ import { MoreLikeThis } from "./moreLikeThis";
 import { lookupOf } from "./lookup";
 import { useArtTint } from "../../ui/artTint";
 import { PlayOnTvButton } from "../remote";
+import { useGetIt, useTitleDownload } from "../downloads";
 
 export function TitlePage() {
   const { type, id } = useParams<{ type: "movie" | "series"; id: string }>();
@@ -152,6 +153,9 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   // Once Play knows which episode it means.
   useWarmSources(progress !== undefined && simkl !== undefined ? targetMedia : undefined);
   const warmPlay = useWarmOnHover(targetMedia);
+  // Nothing good on TorBox for it: Get it, or how far along that is, takes Play's place.
+  const download = useTitleDownload(progress !== undefined && simkl !== undefined ? targetMedia : undefined);
+  const getIt = useGetIt();
 
   const year = meta.releaseInfo ?? meta.year;
   const item = { id: meta.id, type: meta.type, name: meta.name, poster: meta.poster, year };
@@ -280,12 +284,12 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
                 </>
               ) : picking ? (
                 <>
-                  {playButton()}
+                  {download.main ?? playButton()}
                   {suggestButton(false)}
                 </>
               ) : (
                 <>
-                  {playButton()}
+                  {download.main ?? playButton()}
                   <PlayOnTvButton />
                 </>
               )}
@@ -320,6 +324,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               </IconButton>
             </Glass>
           </div>
+          {download.note}
           <Credits meta={meta} className="max-md:order-1 max-md:mt-0 max-md:self-stretch max-md:text-left short:order-1" />
         </div>
       </section>
@@ -345,6 +350,11 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
       <SourcesSheet
         media={sourcesFor}
         onClose={() => setSourcesFor(null)}
+        onGet={(key) => {
+          const media = sourcesFor!;
+          setSourcesFor(null);
+          void getIt(media, key);
+        }}
         onPick={(index, key) => {
           const media = sourcesFor!;
           setSourcesFor(null);

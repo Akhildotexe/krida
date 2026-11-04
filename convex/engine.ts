@@ -3,8 +3,8 @@ import { internalAction, internalQuery, type ActionCtx } from "./_generated/serv
 import { internalMutation } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { createStream, fetchSegments, resolveToTorbox, SlowSource, SourceError, UnavailableSource, type FailKind, type RawSource } from "./lib/providers";
-import { parseSource } from "./lib/parse";
+import { createStream, fetchSegments, NotOnTorbox, resolveToTorbox, SlowSource, SourceError, UnavailableSource, type FailKind, type RawSource } from "./lib/providers";
+import { parseSource, pending } from "./lib/parse";
 import { contextFor, languageFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { sha256 } from "./lib/auth";
 import { listKey, loadSources } from "./sources";
@@ -70,11 +70,12 @@ function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice, 
   const { options, best, pick } = rankSources(items, ctx);
   const at = choice.key === undefined ? choice.index : items.findIndex(item => sourceKey(item) === choice.key);
   if (at === -1) throw new SourceError("That source isn’t listed anymore. Pick another one.");
+  if (at !== undefined && items[at] && pending(items[at])) throw new NotOnTorbox("That copy isn’t on TorBox yet. Get it to download it first.");
   const inGroup = (o: { indices: number[] }) => !!binge && o.indices.some(i => items[i]?.bingeGroup === binge);
   const kept = at === undefined ? best.find(o => inGroup(o) && !o.mismatch && o.cached) : undefined;
   const selected = at === undefined ? kept ?? pick : options.find(o => o.indices.includes(at));
   const language = languageFor(ctx.audioLang);
-  const compatible = best.filter(o => !o.mismatch && (!language || !selected?.languages.includes(language) || o.languages.includes(language)));
+  const compatible = best.filter(o => !o.mismatch && !o.uncached && (!language || !selected?.languages.includes(language) || o.languages.includes(language)));
   const sameQuality = compatible
     .filter(o => o !== selected && o.resolution === selected?.resolution)
     .sort((a, b) => Number(inGroup(b)) - Number(inGroup(a)));
@@ -84,7 +85,8 @@ function chosenCandidates(items: RawSource[], ctx: RankContext, choice: Choice, 
     : [...copies, ...sameQuality.flatMap(o => o.indices), ...(selected ? [] : best.flatMap(o => o.indices))];
   const lower = compatible.find(o => o.resolution && Number.parseInt(o.resolution) < Number.parseInt(selected?.resolution ?? ""));
   return {
-    indices: indices.filter(i => !items[i]?.unavailable).slice(0, AUTO_TRIES),
+    // A copy TorBox doesn't have yet would only start a download that Play can't wait for.
+    indices: indices.filter(i => items[i] && !items[i].unavailable && !pending(items[i])).slice(0, AUTO_TRIES),
     fallback: lower ? { index: lower.index, key: lower.key, resolution: lower.resolution! } : undefined,
   };
 }
@@ -152,6 +154,7 @@ async function buildStream(
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
   const ranking = rankContext(media, viewer);
   const { indices: candidates, fallback } = chosenCandidates(items, ranking, choice, viewer.binge);
+  if (candidates.length === 0 && items.some(pending)) throw new NotOnTorbox("This isn’t on TorBox yet. Get it, and it plays once it’s downloaded.");
 
   const errors: unknown[] = [];
   let note = olderFrom === undefined ? undefined : "AIOStreams isn’t answering, so Krida is using the sources it found earlier.";
@@ -342,6 +345,7 @@ export const prepare = internalAction({
         roomId, jobId, error: message,
         detail: error instanceof PlaybackUnavailable ? error.detail : undefined,
         fallback: error instanceof PlaybackUnavailable ? error.fallback : undefined,
+        fetchable: error instanceof NotOnTorbox || undefined,
       });
       await ctx.runMutation(internal.logs.playFailed, { videoId: media.videoId, message });
       // After the room has its message, so reporting never holds the error screen.

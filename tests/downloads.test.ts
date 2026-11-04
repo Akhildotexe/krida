@@ -1,0 +1,197 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { copiesToStart, follow, NO_START_MS, offerFor, STALL_MS, type CopyState } from "../convex/lib/downloads";
+import { sourceKey } from "../convex/lib/rank";
+
+// What AIOStreams lists: ⚡ on TorBox now, ⏳ a torrent TorBox doesn't have yet.
+type Copy = { ready?: boolean; res?: string; quality?: string; size?: number; seeders?: number; langs?: string };
+const copy = (filename: string, { ready = false, res = "1080p", quality = "WEB-DL", size = 3e9, seeders, langs = "Telugu" }: Copy = {}) => ({
+  url: `https://addon.invalid/${encodeURIComponent(filename)}`,
+  name: `[TB${ready ? "⚡" : "⏳"}] MediaFusion ${res}`,
+  description: `🎥 ${quality}\n📦 ${(size / 1e9).toFixed(2)} GB${seeders !== undefined ? ` 👥 ${seeders}` : ""}\n🌎 ${langs}`,
+  filename,
+  size,
+});
+const film = { type: "movie" as const, audioLang: "tel" };
+
+describe("offerFor", () => {
+  test("a title with nothing on TorBox offers the best copy to download, and Play picks nothing", () => {
+    const items = [
+      copy("Old.Film.2008.480p.DVDRip.mkv", { res: "480p", size: 1.5e9, seeders: 13 }),
+      copy("Old.Film.2008.1080p.WEB-DL.mkv", { size: 3.4e9 }),
+      copy("Old.Film.2008.720p.DVDRip.mkv", { res: "720p", size: 1.6e9, seeders: 2 }),
+    ];
+    const offer = offerFor(items, film);
+    expect(offer.readiness).toBe("none");
+    expect(offer.ready).toBeUndefined();
+    expect(offer.copies.map((o) => o.filename)).toEqual([
+      "Old.Film.2008.1080p.WEB-DL.mkv",
+      "Old.Film.2008.720p.DVDRip.mkv",
+      "Old.Film.2008.480p.DVDRip.mkv",
+    ]);
+  });
+
+  test("a good copy on TorBox offers nothing to download", () => {
+    const items = [copy("Film.1080p.WEB-DL.mkv", { ready: true }), copy("Film.2160p.WEB-DL.mkv", { res: "2160p", size: 9e9, seeders: 40 })];
+    expect(offerFor(items, film)).toEqual({ readiness: "good", ready: { resolution: "1080p", quality: "WEB-DL" }, copies: [] });
+  });
+
+  test("only SD ready offers a sharper copy, never another SD one", () => {
+    const items = [
+      copy("Film.480p.DVDRip.mkv", { ready: true, res: "480p", size: 0.7e9 }),
+      copy("Film.576p.DVDRip.mkv", { res: "576p", size: 1e9, seeders: 50 }),
+      copy("Film.720p.WEB-DL.mkv", { res: "720p", size: 1.5e9, seeders: 5 }),
+    ];
+    const offer = offerFor(items, film);
+    expect(offer.readiness).toBe("weak");
+    expect(offer.ready).toEqual({ resolution: "SD", quality: "WEB-DL" });
+    expect(offer.copies.map((o) => o.filename)).toEqual(["Film.720p.WEB-DL.mkv"]);
+  });
+
+  test("copies with nobody sharing, cams, and ones already tried are never offered", () => {
+    const tried = copy("Film.1080p.WEB-DL.mkv", { seeders: 30 });
+    const items = [
+      tried,
+      copy("Film.1080p.HDCAM.mkv", { quality: "HDCAM", seeders: 90 }),
+      copy("Film.720p.WEB-DL.mkv", { res: "720p", seeders: 0 }),
+      copy("Film.720p.BluRay.mkv", { res: "720p", quality: "BluRay", seeders: 4 }),
+    ];
+    expect(offerFor(items, film, [sourceKey(tried)]).copies.map((o) => o.filename)).toEqual(["Film.720p.BluRay.mkv"]);
+  });
+
+  test("another film with a close name isn't downloaded; another language's name for this one is", () => {
+    const named = { ...film, name: "Wildwood" };
+    const items = [copy("Wildwitch.2018.1080p.WEB-DL.mkv", { seeders: 40 }), copy("Wildwood.2025.720p.WEB-DL.mkv", { res: "720p", seeders: 5 })];
+    expect(offerFor(items, named, [], "2025").copies.map((o) => o.filename)).toEqual(["Wildwood.2025.720p.WEB-DL.mkv"]);
+    const goat = [copy("Aadujeevitham (2024) Malayalam 1080p WEB-DL.mkv", { seeders: 12 })];
+    expect(offerFor(goat, { ...film, name: "The Goat Life" }, [], "2024").copies.map((o) => o.filename)).toEqual(["Aadujeevitham (2024) Malayalam 1080p WEB-DL.mkv"]);
+  });
+
+  test("a film too big to finish tonight isn't offered", () => {
+    const items = [copy("Film.2160p.Remux.mkv", { res: "2160p", size: 60e9, seeders: 30 }), copy("Film.1080p.WEB-DL.mkv", { seeders: 3 })];
+    expect(offerFor(items, film).copies.map((o) => o.filename)).toEqual(["Film.1080p.WEB-DL.mkv"]);
+  });
+});
+
+describe("copiesToStart", () => {
+  const offer = (seeders?: number) =>
+    offerFor([copy("A.1080p.WEB-DL.mkv", { seeders }), copy("B.720p.WEB-DL.mkv", { res: "720p", seeders: 3 })], film).copies;
+
+  test("Get it races the two best copies when nobody knows how many share the best", () => {
+    expect(copiesToStart(offer(), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv", "B.720p.WEB-DL.mkv"]);
+    expect(copiesToStart(offer(4), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv", "B.720p.WEB-DL.mkv"]);
+  });
+
+  test("a well-shared best copy goes alone, and the overnight job never races", () => {
+    expect(copiesToStart(offer(40), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv"]);
+    expect(copiesToStart(offer(), false).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv"]);
+  });
+});
+
+describe("follow", () => {
+  const added = 1_000_000;
+  const start: CopyState = { status: "downloading", progress: 0, movedAt: added, addedAt: added };
+
+  test("progress moves the copy along and keeps when it last moved", () => {
+    const next = follow(start, { id: 1, download_state: "downloading", progress: 0.42, seeds: 8, download_speed: 2e6, eta: 600 }, added + 60_000);
+    expect(next).toEqual({ status: "downloading", progress: 0.42, movedAt: added + 60_000, addedAt: added, seeds: 8, speed: 2e6, eta: 600 });
+  });
+
+  test("a finished or cached torrent is done", () => {
+    expect(follow(start, { id: 1, download_state: "cached", progress: 1 }, added).status).toBe("done");
+    expect(follow(start, { id: 1, download_state: "uploading", progress: 0.99, download_finished: true }, added).progress).toBe(1);
+  });
+
+  test("a copy that never starts, or stops moving, is stalled", () => {
+    expect(follow(start, { id: 1, download_state: "metaDL", progress: 0 }, added + NO_START_MS - 1).status).toBe("downloading");
+    expect(follow(start, { id: 1, download_state: "metaDL", progress: 0 }, added + NO_START_MS + 1).status).toBe("stalled");
+    const moving = { ...start, progress: 0.3, movedAt: added };
+    expect(follow(moving, { id: 1, download_state: "stalled", progress: 0.3 }, added + STALL_MS + 1).status).toBe("stalled");
+  });
+
+  test("a torrent TorBox dropped is removed", () => {
+    expect(follow(start, undefined, added).status).toBe("removed");
+  });
+});
+
+describe("following a download", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("each check books the next while something downloads, and moves its progress", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (url: string | URL) =>
+      String(url).includes("/torrents/mylist?bypass_cache=true&id=7")
+        ? Response.json({ success: true, data: { id: 7, download_state: "downloading", progress: 0.25, seeds: 5, eta: 900 } })
+        : new Response("{}", { status: 500 }),
+    );
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("downloads", {
+        key: "movie:tt1", media: { type: "movie", imdbId: "tt1", videoId: "tt1", name: "Old film" }, why: "asked", state: "getting",
+        copies: [{ sourceKey: "a", label: "1080p WEB-DL · 3.4 GB", torrentId: 7, status: "downloading", progress: 0, movedAt: now, addedAt: now }],
+        tried: [], progress: 0, createdAt: now, updatedAt: now,
+      });
+    });
+    const ticks = () => t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("tick")).map((j) => j.state.kind));
+    await t.mutation(internal.downloads.bookTick, {});
+    expect(await ticks()).toEqual(["pending"]);
+    // The first check runs, and leaves the next one booked.
+    vi.advanceTimersByTime(31_000);
+    await t.finishInProgressScheduledFunctions();
+    expect(await ticks()).toEqual(["success", "pending"]);
+    const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
+    expect([row?.progress, row?.eta, row?.copies[0].seeds]).toEqual([0.25, 900, 5]);
+  });
+});
+
+describe("Play", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 500 }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("never hands TorBox a copy it doesn't have, and offers Get it instead", async () => {
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      fetched.push(String(url));
+      return new Response("{}", { status: 500 });
+    });
+    const roomId = await t.run(async (ctx) => {
+      const profileId = await ctx.db.insert("profiles", {
+        name: "Downloads test", hue: 145, passwordHash: "unused", salt: "unused", order: 0, failedAttempts: 0, prefs: { audioLang: "tel", sounds: false },
+      });
+      const now = Date.now();
+      return await ctx.db.insert("rooms", {
+        hostId: profileId, kind: "solo", media: { type: "movie", imdbId: "tt1210817", videoId: "tt1210817", name: "Old film" },
+        status: "preparing", requestedBy: profileId, jobId: 1,
+        playback: { playing: false, position: 0, anchorAt: now, seq: 0 }, createdAt: now, lastActiveAt: now,
+      });
+    });
+    const file = await t.run(async (ctx) => await ctx.storage.store(new Blob([JSON.stringify([copy("Old.1080p.WEB-DL.mkv"), copy("Old.720p.WEB-DL.mkv", { res: "720p" })])])));
+    await t.mutation(internal.sources.putList, { key: "movie:tt1210817", file });
+    await t.action(internal.engine.prepare, { roomId, jobId: 1, startAt: 0 });
+    expect(fetched.filter((u) => u.startsWith("https://addon.invalid/"))).toEqual([]);
+    expect(await t.run(async (ctx) => await ctx.db.get(roomId))).toMatchObject({
+      status: "error",
+      error: "This isn’t on TorBox yet. Get it, and it plays once it’s downloaded.",
+      fetchable: true,
+    });
+  });
+});

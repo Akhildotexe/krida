@@ -104,6 +104,7 @@ export const get = query({
       error: room.error,
       errorDetail: room.errorDetail,
       sourceFallback: room.sourceFallback,
+      fetchable: room.fetchable,
       source: room.source,
       sourceIndex: room.sourceIndex,
       sourceKey: stream?.sourceKey,
@@ -874,6 +875,7 @@ export const setReady = internalMutation({
       error: undefined,
       errorDetail: undefined,
       sourceFallback: undefined,
+      fetchable: undefined,
       streamId,
       sourceIndex,
       source,
@@ -892,11 +894,16 @@ export const setReady = internalMutation({
 });
 
 export const setError = internalMutation({
-  args: { roomId: v.id("rooms"), jobId: v.number(), error: v.string(), detail: v.optional(v.string()), fallback: v.optional(sourceFallbackValidator) },
-  handler: async (ctx, { roomId, jobId, error, detail, fallback }) => {
+  args: {
+    roomId: v.id("rooms"), jobId: v.number(), error: v.string(), detail: v.optional(v.string()), fallback: v.optional(sourceFallbackValidator),
+    fetchable: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { roomId, jobId, error, detail, fallback, fetchable }) => {
     const room = await ctx.db.get(roomId);
     if (!room || room.jobId !== jobId) return;
-    await ctx.db.patch(roomId, { status: "error", step: undefined, stepNote: undefined, error, errorDetail: detail, sourceFallback: fallback });
+    await ctx.db.patch(roomId, {
+      status: "error", step: undefined, stepNote: undefined, error, errorDetail: detail, sourceFallback: fallback, fetchable,
+    });
   },
 });
 

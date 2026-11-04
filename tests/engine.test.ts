@@ -656,6 +656,16 @@ describe("when AIOStreams gives no list", () => {
     expect(await t.mutation(internal.sources.claimList, { key: `series:${videoId}` })).toHaveProperty("claimedAt");
   });
 
+  test("ElfHosted's rate limit clip is no source: AIOStreams is busy", async () => {
+    const clip = () => Response.json({ streams: [{ name: "[🐢] AIOStreams", url: "https://elfhosted.com/assets/public-rate-limit-exceeded.mp4" }] });
+    stub(clip, clip);
+    const { t, roomId } = await roomWithoutList();
+    await play(t, roomId);
+    expect(tried()).toEqual([]);
+    expect(fetched.filter((u) => u.includes("rate-limit"))).toEqual([]);
+    expect((await room(t, roomId))?.error).toBe("AIOStreams is busy right now. Try again in a minute.");
+  });
+
   test("addons that all failed are named", async () => {
     stub(addonsFailed, addonsFailed);
     const { t, roomId } = await roomWithoutList();

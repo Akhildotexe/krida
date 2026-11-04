@@ -15,6 +15,7 @@ import { playReady } from "../../ui/sound";
 import { ButtonLink, cx, IconButton, Spinner } from "../../ui/ui";
 import { desktopApp } from "../../data/desktop";
 import { usePartyPanel, SwitchPrompt, EpisodesPanel, PartyButton, PartyPanel, useUpNext, ArrivalBanner, useEventToasts, useJoinMoments, useReactionSounds, ONLINE_MS, useServerNow, type RoomData } from "../party";
+import { useGetIt } from "../downloads";
 import { Preparing } from "./Preparing";
 import { Player } from "./Player";
 import { useReleaseOrientation } from "./touch";
@@ -101,6 +102,7 @@ function Room({ room }: { room: RoomData }) {
   const partyOpen = panel === "party";
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const chooseSource = useMutation(api.rooms.chooseSource);
+  const getIt = useGetIt();
   const retry = useMutation(api.rooms.retry);
   const listSources = useAction(api.sources.listRanked);
   const [refreshing, setRefreshing] = useState(false);
@@ -240,6 +242,10 @@ function Room({ room }: { room: RoomData }) {
         onPick={(index, key) => {
           setSourcesOpen(false);
           void chooseSource({ token, roomId: room._id, index, key });
+        }}
+        onGet={(key) => {
+          setSourcesOpen(false);
+          void getIt(media as Media, key);
         }}
       />
 

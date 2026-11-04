@@ -229,12 +229,13 @@ export function rankSources(items: Listing[], ctx: RankContext) {
       );
     if (same) {
       // Play a cached copy when there is one; the other copies are fallbacks.
-      if (!item.unavailable && (same.unavailable || (info.cached && !same.cached))) {
+      if (!item.unavailable && (same.unavailable || (info.cached && !same.cached) || (same.uncached && !info.uncached))) {
         same.indices.unshift(index);
         same.keys.unshift(listing);
         same.index = index;
         same.key = listing;
         same.cached = info.cached;
+        same.uncached = info.uncached;
         same.unavailable = undefined;
       } else {
         same.indices.push(index);
@@ -272,7 +273,7 @@ export function rankSources(items: Listing[], ctx: RankContext) {
   }));
   const best = ranked.filter(o => !o.unavailable).sort((a, b) => b.score - a.score);
   const pick =
-    best.find((o) => o.speed === "smooth" && !o.mismatch && !o.upscale && o.cached) ?? best.find((o) => !o.mismatch);
+    best.find((o) => o.speed === "smooth" && !o.mismatch && !o.upscale && o.cached) ?? best.find((o) => !o.mismatch && !o.uncached);
   return { options: ranked, best, pick };
 }
 

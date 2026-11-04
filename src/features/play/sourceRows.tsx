@@ -5,6 +5,7 @@ import {
   ArrowUpIcon,
   CaretDownIcon,
   CheckIcon,
+  DownloadSimpleIcon,
   PlayIcon,
   SparkleIcon,
   SubtitlesIcon,
@@ -214,12 +215,15 @@ export function SourceRow({
   open,
   onToggle,
   onPick,
+  canGet,
 }: {
   option: SourceOption;
   current: boolean;
   open: boolean;
   onToggle: () => void;
+  /** Plays the copy, or for one TorBox doesn't have yet, gets it. */
   onPick: () => void;
+  canGet: boolean;
 }) {
   const audio = audioLabel(o);
   const subs = subsLabel(o);
@@ -234,7 +238,8 @@ export function SourceRow({
       <div className={cx("flex rounded-card", current ? "lens" : "fill-hover hover:bg-white/6")}>
         <button
           onClick={onPick}
-          disabled={o.unavailable}
+          disabled={o.unavailable || (o.uncached && !canGet)}
+          aria-label={o.uncached && canGet ? `Get ${resLabel(o.resolution) ?? "this copy"}` : undefined}
           aria-current={current || undefined}
           className={cx(COLS, "press-soft min-h-12 min-w-0 flex-1 py-2 pr-3 pl-2 text-left disabled:opacity-50 narrow:pr-2")}
         >
@@ -255,6 +260,11 @@ export function SourceRow({
             </span>
             {o.unavailable ? (
               <span className="truncate text-caption text-fg-muted">Unavailable right now</span>
+            ) : o.uncached ? (
+              <span className="flex min-w-0 items-center gap-1 text-caption text-fg-faint">
+                <DownloadSimpleIcon className="shrink-0" aria-hidden />
+                <span className="truncate">{o.seeders === undefined ? "Sharing not listed" : o.seeders === 0 ? "Nobody sharing it" : `${o.seeders} sharing it`}</span>
+              </span>
             ) : o.mismatch ? (
               <span className="truncate text-caption font-medium text-danger">{mismatchLabel(o.mismatch)}</span>
             ) : (
@@ -286,7 +296,7 @@ export function SourceRow({
           <CaretDownIcon className={cx("transition-transform duration-150 ease-out", open && "rotate-180")} />
         </button>
       </div>
-      {open && <SourceDetails id={detailsId} option={o} current={current} onPick={onPick} />}
+      {open && <SourceDetails id={detailsId} option={o} current={current} onPick={onPick} canGet={canGet} />}
     </li>
   );
 }
@@ -296,11 +306,13 @@ function SourceDetails({
   option: o,
   current,
   onPick,
+  canGet,
 }: {
   id: string;
   option: SourceOption;
   current: boolean;
   onPick: () => void;
+  canGet: boolean;
 }) {
   const video = [
     resLabel(o.resolution),
@@ -381,11 +393,17 @@ function SourceDetails({
           </div>
         ))}
       </dl>
-      {!current && !o.unavailable && (
+      {!current && !o.unavailable && (o.uncached ? (
+        canGet && (
+          <Button icon={<DownloadSimpleIcon weight="bold" />} onClick={onPick} className="self-start">
+            Get this copy
+          </Button>
+        )
+      ) : (
         <Button icon={<PlayIcon weight="fill" />} onClick={onPick} className="self-start">
           Play this source
         </Button>
-      )}
+      ))}
     </div>
   );
 }

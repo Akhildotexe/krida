@@ -202,6 +202,9 @@ export default defineSchema({
     pinFailedAttempts: v.optional(v.number()),
     pinLockedUntil: v.optional(v.number()),
     prefs: prefsValidator,
+    // Get this profile's Plan to watch and top picks onto TorBox overnight where no good copy is there (downloads.ts).
+    // Unset means on.
+    prepare: v.optional(v.boolean()),
     recsJobId: v.optional(v.id("_scheduled_functions")),
     expiresAt: v.optional(v.number()),
   }),
@@ -523,6 +526,48 @@ export default defineSchema({
     fetchedAt: v.number(),
   }).index("by_key", ["key"]).index("by_fetchedAt", ["fetchedAt"]),
 
+  // Titles Krida is getting onto TorBox, or has looked at for it (docs/downloads.md). One row per episode or film,
+  // shared by both profiles, since TorBox is.
+  downloads: defineTable({
+    // `listKey`: "movie:tt123", "series:tt123:1:1".
+    key: v.string(),
+    media: mediaValidator,
+    // Someone pressed Get it, or the overnight job got their Plan to watch or picks ready.
+    why: v.union(v.literal("asked"), v.literal("plan"), v.literal("pick")),
+    by: v.optional(v.id("profiles")),
+    // adding: being handed to TorBox (a copy's link takes 10-50 s). waiting: for a free slot. getting: on TorBox,
+    // downloading. fine: the job found a good copy already there.
+    state: v.union(
+      v.literal("adding"), v.literal("waiting"), v.literal("getting"), v.literal("ready"), v.literal("failed"), v.literal("cancelled"), v.literal("fine"),
+    ),
+    // The copies on TorBox for this title: more than one races when nobody knows how many seed the best.
+    copies: v.array(v.object({
+      sourceKey: v.string(),
+      label: v.string(),
+      seeders: v.optional(v.number()),
+      torrentId: v.optional(v.number()),
+      hash: v.optional(v.string()),
+      status: v.union(v.literal("adding"), v.literal("queued"), v.literal("downloading"), v.literal("done"), v.literal("stalled"), v.literal("removed")),
+      progress: v.number(),
+      movedAt: v.number(),
+      addedAt: v.number(),
+      seeds: v.optional(v.number()),
+      speed: v.optional(v.number()),
+      eta: v.optional(v.number()),
+    })),
+    // Listings already tried and dropped, so a retry takes the next one.
+    tried: v.array(v.string()),
+    // The furthest copy, rounded to a percent so a tick that changes nothing writes nothing.
+    progress: v.number(),
+    eta: v.optional(v.number()),
+    note: v.optional(v.string()),
+    // What the job last found ("Ready in 1080p", "No copy with seeders"), for Settings.
+    found: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    readyAt: v.optional(v.number()),
+  }).index("by_key", ["key"]).index("by_state", ["state", "updatedAt"]),
+
   // When each source list was fetched, and whether a fetch is under way (the others wait for its answer).
   sourceFetches: defineTable({
     key: v.string(),
@@ -612,6 +657,8 @@ export default defineSchema({
     error: v.optional(v.string()),
     errorDetail: v.optional(v.string()),
     sourceFallback: v.optional(sourceFallbackValidator),
+    // Nothing for this is on TorBox yet, but a copy can be downloaded: the error offers Get it.
+    fetchable: v.optional(v.boolean()),
     // Someone picked a source of this show (`media.imdbId`): its next episodes try the same binge group first.
     binge: v.optional(v.object({ show: v.string(), group: v.string() })),
     streamId: v.optional(v.id("streams")),

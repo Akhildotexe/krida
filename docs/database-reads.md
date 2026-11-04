@@ -22,6 +22,9 @@ written rows, so:
   and reading one costs no database reads.
 - Party housekeeping (`rooms.sweep`) books itself every 2 minutes while a room is open, with a 15-minute cron behind
   it. Every deployment, previews included, pays for each cron run with nobody watching.
+- Downloads (`convex/downloads.ts`) check TorBox every 30 s only while something is downloading, and write a row only
+  when its percent, minutes left or state changed. `downloads.forTitle` reads one row; `downloads.list` (Settings →
+  Downloads) reads at most about 100.
 - Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
   the exact spot).
 - Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.

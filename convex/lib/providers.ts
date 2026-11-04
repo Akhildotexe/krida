@@ -1,5 +1,6 @@
 import { parseDuration } from "./parse";
 import { namesEpisode, type RankContext } from "./rank";
+import type { TorboxTorrent } from "./downloads";
 
 // Convex provides process.env in every runtime; declared here so the web app's typecheck agrees.
 declare const process: { env: Record<string, string | undefined> };
@@ -37,6 +38,9 @@ export class NoList extends SourceError {}
 /** A link its host says is gone (404 or 410). Play skips it until the title's list is fetched again. */
 export class UnavailableSource extends SourceError {}
 
+/** Nothing worth playing is on TorBox yet, though a copy could be downloaded: Play offers Get it instead. */
+export class NotOnTorbox extends SourceError {}
+
 // ---------- AIOStreams ----------
 
 let cachedEncryptedPassword: string | undefined;
@@ -73,6 +77,7 @@ export type RawSource = {
 };
 
 const busy = () => new NoList("AIOStreams is busy right now. Try again in a minute.");
+const RATE_LIMIT_CLIP = /rate-limit-exceeded/i;
 const notAnswering = () => new NoList("AIOStreams isn’t answering right now. Try again in a few minutes.");
 
 /**
@@ -112,8 +117,11 @@ export async function fetchSources(type: string, videoId: string): Promise<RawSo
   } finally {
     clearTimeout(timer);
   }
-  const playable = streams.filter((s) => typeof s.url === "string");
+  // ElfHosted's own rate limit answers with a clip saying so, listed as a stream (checked November 2026).
+  const limited = streams.some((s) => typeof s.url === "string" && RATE_LIMIT_CLIP.test(s.url));
+  const playable = streams.filter((s) => typeof s.url === "string" && !RATE_LIMIT_CLIP.test(s.url));
   if (playable.length === 0) {
+    if (limited) throw busy();
     const problem = problemsInstead(streams);
     if (problem) throw problem;
   }
@@ -141,6 +149,73 @@ async function torbox(path: string, signal?: AbortSignal) {
   }
   return body.data;
 }
+
+async function torboxPost(path: string, body: Record<string, unknown>) {
+  const res = await fetch(`${torboxApi()}${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${torboxKey()}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) throw new SourceError(`TorBox: ${data?.detail || data?.error || `HTTP ${res.status}`}`, "torbox");
+  return data.data;
+}
+
+/** Every torrent on the account, fresh rather than TorBox's few-seconds cache: one call however many are followed. */
+export async function torboxTorrents(): Promise<(TorboxTorrent & { name?: string; size?: number; created_at?: string })[]> {
+  return ((await torbox("/torrents/mylist?bypass_cache=true")) as any[]) ?? [];
+}
+
+/** Frees the slot of a copy that stalled or lost its race. A torrent already gone counts as removed. */
+export async function removeTorrent(torrentId: number) {
+  await torboxPost("/torrents/controltorrent", { torrent_id: torrentId, operation: "delete" }).catch((error) => {
+    if (!/not found|does not exist/i.test(error instanceof Error ? error.message : "")) throw error;
+  });
+}
+
+/** One torrent on the account, or undefined once TorBox no longer has it. A few hundred bytes, unlike the whole list. */
+export async function torboxTorrent(id: number): Promise<TorboxTorrent | undefined> {
+  const res = await fetch(`${torboxApi()}/torrents/mylist?bypass_cache=true&id=${id}`, { headers: { authorization: `Bearer ${torboxKey()}` } });
+  const body = await res.json().catch(() => null);
+  if (res.status === 404 || body?.error === "ITEM_NOT_FOUND") return undefined;
+  if (!res.ok || !body?.success) throw new SourceError(`TorBox: ${body?.detail || `HTTP ${res.status}`}`, "torbox");
+  return body.data;
+}
+
+/**
+ * Hands a copy TorBox doesn't have to TorBox. AIOStreams' links are sealed, so the copy's own link does it: the addon
+ * behind it adds the torrent and answers with a placeholder clip (checked November 2026: MediaFusion took 9 s, then
+ * ElfHosted's "slate"). The torrent is the one that wasn't on the account `before` (ids from `torboxTorrents`); until
+ * TorBox reads its metadata its name is its hash and its size -1, so a listing's name or size only finds one that was
+ * already there.
+ */
+export async function handToTorbox(source: RawSource, before: Set<number>) {
+  let url = source.url;
+  for (let hop = 0; hop < 5; hop++) {
+    const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(60_000) })
+      .catch(() => { throw new SourceError("AIOStreams couldn’t be reached", "unreachable"); });
+    await res.body?.cancel();
+    const location = res.headers.get("location");
+    if (!location) {
+      if (res.status >= 400) throw new SourceError(`The copy’s link answered ${res.status}`, "brokenLink");
+      break;
+    }
+    url = new URL(location, url).toString();
+    // The placeholder clip: the torrent is on TorBox by now.
+    if (/slate\./.test(new URL(url).host)) break;
+  }
+  const list = await torboxTorrents();
+  const added = list.filter((t) => !before.has(t.id)).sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
+  const named = (t: { name?: string }) => !!source.filename && !!t.name && simpleName(source.filename) === simpleName(t.name);
+  const sized = (t: { size?: number }) => !!source.size && !!t.size && Math.abs(t.size - source.size) / source.size < 0.02;
+  const torrent = added[0] ?? list.find((t) => named(t) && sized(t));
+  if (!torrent) throw new SourceError("TorBox didn’t take this copy.", "notCached");
+  const hash = torrent.hash ?? (/^[a-f0-9]{40}$/i.test(torrent.name ?? "") ? torrent.name : undefined);
+  // What's on the account now, so the next copy handed over is told apart the same way.
+  return { torrentId: torrent.id, hash: hash?.toLowerCase(), after: new Set(list.map((t) => t.id)) };
+}
+
+const simpleName = (name: string) => name.toLowerCase().replace(/\.(mkv|mp4|avi|m4v)$/, "").replace(/[^a-z0-9]+/g, "");
 
 /** A source that didn't reach TorBox within its time: the next copy is tried. `host` is the step it was waiting on. */
 export class SlowSource extends SourceError {

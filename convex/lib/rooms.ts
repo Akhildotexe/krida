@@ -286,6 +286,7 @@ export async function startJob(
     error: undefined,
     errorDetail: undefined,
     sourceFallback: undefined,
+    fetchable: undefined,
     jobId,
     requestedBy: args.by,
     autoStreak: args.autoStreak ?? 0,

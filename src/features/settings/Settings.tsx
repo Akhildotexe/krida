@@ -5,6 +5,7 @@ import {
   CaretRightIcon,
   DesktopIcon,
   DeviceMobileIcon,
+  DownloadSimpleIcon,
   ExportIcon,
   EyeSlashIcon,
   FilmStripIcon,
@@ -34,6 +35,8 @@ import { SimklConnection } from "./simklSettings";
 import { Ratings } from "./ratingsSettings";
 import { HomeRows } from "./homeRowsSettings";
 import { AppSettings } from "./appSettings";
+import { Downloads } from "./downloadsSettings";
+import { useDownloadCount } from "../downloads";
 import { useScreens } from "../remote";
 
 const HUES: { hue: number; name: string }[] = [
@@ -254,6 +257,7 @@ type SectionDef = { id: string; title: string; lede: string; icon: React.ReactNo
 function useSections(): SectionDef[][] {
   const { me } = useAuthed();
   const app = useAppUpdate();
+  const downloading = useDownloadCount();
   const appSection: SectionDef[] = app
     ? [
         {
@@ -270,6 +274,14 @@ function useSections(): SectionDef[][] {
     [
       { id: "profile", title: "Profile", lede: "Your name and colour, as your friends see them.", icon: <UserIcon />, body: <ProfileSection /> },
       { id: "playback", title: "Playback", lede: "How films and episodes start and what plays next.", icon: <FilmStripIcon />, body: <PlaybackSection /> },
+      {
+        id: "downloads",
+        title: "Downloads",
+        lede: "Titles Krida is getting onto TorBox because no good copy was there, and getting your lists ready overnight.",
+        icon: <DownloadSimpleIcon />,
+        body: <Downloads />,
+        value: downloading ? `${downloading} downloading` : undefined,
+      },
       { id: "taste", title: "Your taste", lede: "Where your picks come from: Simkl and your ratings.", icon: <HeartIcon />, body: <TasteSection /> },
       { id: "home", title: "Home", lede: "What Home shows, and in what order.", icon: <HouseIcon />, body: <HomeSection /> },
     ],

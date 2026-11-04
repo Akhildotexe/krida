@@ -1,6 +1,8 @@
 export type SourceInfo = {
   addon: string;
   cached: boolean;
+  /** AIOStreams marks a torrent TorBox doesn't have yet (⏳): it plays only once Krida has downloaded it. */
+  uncached: boolean;
   resolution?: string;
   quality?: string;
   codec?: string;
@@ -26,6 +28,14 @@ export type SourceInfo = {
   path?: string;
   upscale: boolean;
 };
+
+function seedersIn(description: string) {
+  const n = Number.parseInt(field(description, "👥") ?? "", 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** A listing AIOStreams marks as not on TorBox yet, without parsing the rest of it. */
+export const pending = (item: { name: string }) => /⏳/u.test(item.name);
 
 const first = (text: string, pairs: [RegExp, string][]) => pairs.find(([re]) => re.test(text))?.[1];
 const UNITS = { TB: 1e12, GB: 1e9, MB: 1e6 } as const;
@@ -157,6 +167,7 @@ export function parseSource(
   return {
     addon,
     cached: /⚡/u.test(name),
+    uncached: pending({ name }),
     resolution,
     quality,
     codec,
@@ -164,7 +175,8 @@ export function parseSource(
     hdr,
     audio,
     channels,
-    seeders: Number(field(description, "👥")) || undefined,
+    // 0 is kept: nobody sharing a torrent TorBox doesn't have means it will never download.
+    seeders: seedersIn(description),
     // "Comet|StremThru" is Comet reading StremThru's index; the index is the useful part.
     indexer: field(description, "🔍")?.split("|").pop()?.trim() || undefined,
     group: field(description, "🏷"),

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowClockwiseIcon, CheckIcon, FilmStripIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckIcon, DownloadSimpleIcon, FilmStripIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { downloadLine, isActive, useDownload, useGetIt } from "../downloads";
 import { art } from "../../data/cinemeta";
 import { episodeLabel } from "../../ui/format";
 import { Art, TitleArt } from "../../ui/artwork";
@@ -9,6 +10,53 @@ import type { RoomData } from "../party";
 const STEPS = ["Finding sources…", "Adding to TorBox…", "Starting stream…"];
 /** Most steps take a second or two; past this one says so and offers picking a source more plainly. */
 const SLOW_STEP_MS = 10_000;
+
+/**
+ * Play found nothing on TorBox, but a copy can be downloaded: Get it here, then how far along it is. Play works once
+ * it's done; the title page and Settings → Downloads follow it too, so nobody has to wait on this screen.
+ */
+function NotOnTorbox({ media, onSources }: { media: NonNullable<RoomData["media"]>; onSources: () => void }) {
+  const download = useDownload(media);
+  const getIt = useGetIt();
+  const [asking, setAsking] = useState(false);
+  const active = download && isActive(download);
+  return (
+    <div className="flex max-w-md flex-col items-center gap-4">
+      <div className="flex flex-col items-center gap-1.5">
+        <p className="flex items-center gap-2 text-subhead font-medium text-fg">
+          <DownloadSimpleIcon className="shrink-0" size={20} />
+          {active ? `Getting it · ${Math.round(download.progress * 100)}%` : download?.state === "ready" ? "It’s on TorBox now" : "This isn’t on TorBox yet"}
+        </p>
+        <p className="text-body text-pretty text-fg-muted">
+          {active
+            ? `${downloadLine(download)}. It plays once it’s downloaded; you don’t have to wait here.`
+            : download?.state === "ready"
+              ? "Go back and press Play."
+              : "Krida can download a copy to TorBox. Old and rare titles can take a while."}
+        </p>
+      </div>
+      {!active && download?.state !== "ready" && (
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button
+            variant="primary"
+            icon={<DownloadSimpleIcon weight="bold" />}
+            loading={asking}
+            onClick={async () => {
+              setAsking(true);
+              await getIt(media);
+              setAsking(false);
+            }}
+          >
+            Get it
+          </Button>
+          <Button icon={<FilmStripIcon />} onClick={onSources}>
+            Choose a copy
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Between picking a title and the picture starting: what's happening, and who picked it. */
 export function Preparing({
@@ -59,7 +107,9 @@ export function Preparing({
             </p>
           )}
         </div>
-        {room.status === "error" ? (
+        {room.status === "error" && room.fetchable ? (
+          <NotOnTorbox media={m} onSources={onSources} />
+        ) : room.status === "error" ? (
           <div className="flex max-w-md flex-col items-center gap-4">
             <div className="flex flex-col items-center gap-1.5">
               <p className="flex items-center gap-2 text-subhead font-medium text-fg">

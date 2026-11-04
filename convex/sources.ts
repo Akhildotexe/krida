@@ -121,6 +121,15 @@ export const sweep = internalMutation({
   },
 });
 
+/** A copy of this title just finished downloading: the next Play asks AIOStreams again, which now lists it as ready. */
+export const expire = internalMutation({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    const status = await statusOf(ctx, key);
+    if (status?.fetchedAt) await ctx.db.patch(status._id, { fetchedAt: undefined });
+  },
+});
+
 /** The last list fetched for a title, however old (lists are kept two days), for when AIOStreams gives none. */
 export const olderList = internalQuery({
   args: { key: v.string() },

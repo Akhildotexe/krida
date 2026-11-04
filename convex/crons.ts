@@ -8,6 +8,10 @@ const crons = cronJobs();
 // cost each deployment, previews included, 1,440 calls a day with nobody watching.
 crons.interval("sweep parties", { minutes: 15 }, internal.rooms.sweep, {});
 
+// Get each profile's Plan to watch and top picks onto TorBox where no good copy is there (docs/downloads.md), early
+// enough (1 a.m. US Central) that slow torrents are done by the evening. Production only.
+crons.daily("prepare lists", { hourUTC: 7, minuteUTC: 0 }, internal.downloads.prepare, {});
+
 // Library stats and Wrapped, overnight (US Central) so they're fresh in the morning.
 crons.daily("compute stats", { hourUTC: 9, minuteUTC: 0 }, internal.wrapped.computeAll, {});
 

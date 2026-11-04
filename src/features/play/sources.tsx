@@ -30,17 +30,21 @@ type Pick = (index: number, key: string) => void;
 /** What is playing: by key when the stream has one, else by list position (streams prepared before keys). */
 type Current = { currentIndex?: number; currentKey?: string };
 
+/** Get a copy TorBox doesn't have yet, by its key. Without it, those copies are listed but can't be picked. */
+type Get = { onGet?: (key: string) => void };
+
 export function SourcesSheet({
   media,
   onClose,
   onPick,
   currentIndex,
   currentKey,
+  onGet,
 }: {
   media: Media | null;
   onClose: () => void;
   onPick: Pick;
-} & Current) {
+} & Current & Get) {
   const { token } = useAuthed();
   const list = useAction(api.sources.listRanked);
   const [state, setState] = useState<SourcesState>({ loading: false });
@@ -96,6 +100,7 @@ export function SourcesSheet({
         currentIndex={currentIndex}
         currentKey={currentKey}
         onPick={onPick}
+        onGet={onGet}
         onRetry={() => load(true)}
       />
     </Sheet>
@@ -109,6 +114,7 @@ export function SourcesPanel({
   currentIndex,
   currentKey,
   onPick,
+  onGet,
   onRetry,
 }: {
   state: SourcesState;
@@ -116,7 +122,7 @@ export function SourcesPanel({
   art?: string;
   onPick: Pick;
   onRetry: () => void;
-} & Current) {
+} & Current & Get) {
   if (state.loading || (!state.data && !state.error)) return <Loading />;
   if (state.error) {
     return (
@@ -140,7 +146,7 @@ export function SourcesPanel({
     );
   }
   return (
-    <SourceList data={state.data!} art={art} currentIndex={currentIndex} currentKey={currentKey} onPick={onPick} />
+    <SourceList data={state.data!} art={art} currentIndex={currentIndex} currentKey={currentKey} onPick={onPick} onGet={onGet} />
   );
 }
 
@@ -150,11 +156,12 @@ function SourceList({
   currentIndex,
   currentKey,
   onPick,
+  onGet,
 }: {
   data: SourceList;
   art?: string;
   onPick: Pick;
-} & Current) {
+} & Current & Get) {
   const { options } = data;
   const [res, setRes] = useState("all");
   const [audio, setAudio] = useState(ANY);
@@ -201,6 +208,9 @@ function SourceList({
   const sorted = [...matches].sort(compare(sort));
   const likely = sorted.filter((o) => !o.mismatch || isCurrent(o));
   const odd = sorted.filter((o) => o.mismatch && !isCurrent(o));
+  // Copies TorBox doesn't have yet come after the ones that play now, as their own list.
+  const ready = likely.filter((o) => !o.uncached);
+  const toGet = likely.filter((o) => o.uncached);
 
   const row = (o: SourceOption) => (
     <SourceRow
@@ -209,7 +219,8 @@ function SourceList({
       current={isCurrent(o)}
       open={open === o.index}
       onToggle={() => setOpen(open === o.index ? null : o.index)}
-      onPick={() => onPick(o.index, o.key)}
+      onPick={o.uncached ? () => onGet?.(o.key) : () => onPick(o.index, o.key)}
+      canGet={!!onGet}
     />
   );
 
@@ -280,7 +291,18 @@ function SourceList({
           />
         ) : (
           <>
-            <ul className="source-list -mx-2 flex flex-col">{likely.map(row)}</ul>
+            {ready.length > 0 && <ul className="source-list -mx-2 flex flex-col">{ready.map(row)}</ul>}
+            {toGet.length > 0 && (
+              <>
+                <h3 className={cx("text-body font-semibold", ready.length > 0 ? "mt-6" : "mt-2")}>Not on TorBox yet</h3>
+                <p className="mb-2 text-caption text-pretty text-fg-faint">
+                  {onGet
+                    ? "Get one and Krida downloads it to TorBox. It plays once it’s done."
+                    : "These play once they’re downloaded to TorBox. Get one from the title’s page."}
+                </p>
+                <ul className="source-list -mx-2 flex flex-col">{toGet.map(row)}</ul>
+              </>
+            )}
             {odd.length > 0 && (
               <>
                 <button
