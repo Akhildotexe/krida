@@ -118,11 +118,13 @@ export const list = query({
     const profile = await requireProfile(ctx, token);
     const take = (state: Row["state"], n: number) =>
       ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", state)).order("desc").take(n);
-    const [adding, waiting, getting, ready, failed] = await Promise.all([
-      take("adding", 10), take("waiting", 40), take("getting", 20), take("ready", 30), take("failed", 15),
+    const [adding, waiting, getting, ready, failed, fine] = await Promise.all([
+      take("adding", 10), take("waiting", 40), take("getting", 20), take("ready", 30), take("failed", 15), take("fine", 60),
     ]);
     return {
       active: [...adding, ...getting, ...waiting].map(shown), ready: ready.map(shown), failed: failed.map(shown),
+      // Titles the overnight job found a good copy of already: ready to play, nothing to download.
+      fine: fine.map(shown),
       slots: TORBOX_SLOTS, autoSlots: AUTO_SLOTS, prepare: profile.prepare !== false,
     };
   },

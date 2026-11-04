@@ -38,14 +38,17 @@ export function Downloads() {
           <Section title="Downloading" empty="Nothing is downloading. Get it on a title that isn’t on TorBox starts one.">
             {list.active.map((d) => <Row key={d.key} download={d} />)}
           </Section>
-          {list.ready.length > 0 && (
-            <Section title="Ready">
-              {list.ready.map((d) => <Row key={d.key} download={d} />)}
-            </Section>
-          )}
+          <Section title="Ready" empty="Nothing has finished downloading yet. Titles show here once they do, ready to play.">
+            {list.ready.map((d) => <Row key={d.key} download={d} />)}
+          </Section>
           {list.failed.length > 0 && (
             <Section title="Didn’t work">
               {list.failed.map((d) => <Row key={d.key} download={d} />)}
+            </Section>
+          )}
+          {list.fine.length > 0 && (
+            <Section title="Already on TorBox">
+              {list.fine.map((d) => <Row key={d.key} download={d} />)}
             </Section>
           )}
           <p className="max-w-[60ch] text-body text-fg-faint">
