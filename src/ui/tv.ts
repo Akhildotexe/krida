@@ -6,7 +6,8 @@
  */
 import { android } from "./android";
 
-export const tv = android?.isTv?.() === true || (import.meta.env.DEV && new URLSearchParams(location.search).has("tv"));
+export const tv =
+  android?.isTv?.() === true || (import.meta.env.DEV && typeof location !== "undefined" && new URLSearchParams(location.search).has("tv"));
 
 /** The other apps the TV's rail can open, as the app reports them (none in a browser). */
 export type TvApp = "youtube" | "settings";
