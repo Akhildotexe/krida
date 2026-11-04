@@ -99,7 +99,7 @@ export function TopNav() {
   const scrolled = useScrolled();
   const top = isTopLevel(useLocation().pathname);
   return (
-    <header className="pointer-events-none fixed top-0 right-0 left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
+    <header data-topnav className="pointer-events-none fixed top-0 right-0 left-(--rail-pad,0px) z-40 pt-[var(--inset-top)]">
       {/* The scroll edge: what scrolls up under the wordmark and the back button dims away instead of meeting them.
           It runs on under a sideways phone's rail, so the artwork there dims with the rest. */}
       <div aria-hidden className="absolute top-0 right-0 left-[calc(var(--rail-pad,0px)*-1)] h-28 bg-linear-to-b from-page/90 via-page/50 to-transparent" />
@@ -277,7 +277,6 @@ export function NavDock() {
       <Glass {...barBubble()} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
         <NavSearch anchor={search} bubble={searchBubble} />
       </Glass>
-      <TvApps />
     </nav>
   );
 }
@@ -287,28 +286,38 @@ const tvAppLabels = {
   settings: { label: "TV settings", icon: GearSixIcon },
 } satisfies Record<TvApp, { label: string; icon: typeof GearSixIcon }>;
 
-/** On a TV, where Krida is the home screen, the dock also opens the TV's other apps: YouTube and its settings. */
-function TvApps() {
+const tvItem = "dock-item press relative grid size-13 place-items-center rounded-full";
+
+/**
+ * The nav on a TV: a rail at the left edge, as Google's TV guidelines and YouTube, Disney+ and Apple TV have it. Icons
+ * while you browse; moving into it with Left or Back shows each one's name and dims the page behind (styles.css,
+ * `.tv-rail`). You at the top, then Search and the places, and at the bottom the TV's other apps: YouTube and its
+ * settings. A bottom dock covered the rows you were browsing and caught every other Down.
+ */
+export function TvRail() {
   const [apps] = useState(tvApps);
-  if (!apps.length) return null;
+  const { me } = useSession();
   return (
-    <Glass {...barBubble()} className="bubble-bar relative flex h-16 items-center gap-1 rounded-full p-1.5">
+    <nav aria-label="Main" className="tv-rail fixed inset-y-0 left-0 z-40 flex flex-col gap-2 py-[27px] pl-2">
+      <NavLink to="/settings" aria-label={me?.name ?? "You"} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10" : "fill-hover")}>
+        <YouAvatar size={32} />
+      </NavLink>
+      {[links[1], links[0], links[2]].map(({ to, id, end, label, icon: Icon }) => (
+        <NavLink key={id} to={to} end={end} aria-label={label} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10 text-fg" : "fill-hover text-fg-muted")}>
+          {({ isActive }) => <Icon aria-hidden size={24} weight={isActive ? "fill" : "regular"} />}
+        </NavLink>
+      ))}
+      <PartyNavButton />
+      <span className="flex-1" />
       {apps.map((app) => {
         const { label, icon: Icon } = tvAppLabels[app];
         return (
-          <button
-            key={app}
-            type="button"
-            aria-label={label}
-            onClick={() => openTvApp(app)}
-            className="dock-item press fill-hover relative z-1 grid size-13 place-items-center rounded-full text-fg-muted hover:text-fg"
-          >
+          <button key={app} type="button" aria-label={label} onClick={() => openTvApp(app)} className={cx(tvItem, "fill-hover text-fg-muted")}>
             <Icon aria-hidden size={24} />
-            <DockTip>{label}</DockTip>
           </button>
         );
       })}
-    </Glass>
+    </nav>
   );
 }
 

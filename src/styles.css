@@ -906,3 +906,69 @@ html {
     display: none;
   }
 }
+
+/*
+ * The TV (src/ui/tv.ts, TvRail in nav.tsx). The rail is 52px of icons 8px from the edge; the page makes room for it
+ * as for a sideways phone's, and artwork bleeds back under it. Moving into the rail names each place and dims the
+ * page behind, as Google TV's own drawer does. Rows leave room above and below for the focus glow, which their
+ * sideways scroll would clip, and drop snapping: tv.ts slides the focused card to the row's edge itself.
+ */
+html[data-tv] {
+  --rail-pad: 56px;
+  --toast-bottom: 27px;
+  & .dock-tip {
+    display: none;
+  }
+  & [data-rail] {
+    scroll-snap-type: none;
+    /* Inside the row's own box: a row off screen skips its paint (rail.tsx), which clips to that box. */
+    padding-block: 22px;
+    /* The card that slid past the key line hides instead of peeking out between the rail and the focused card. */
+    clip-path: inset(-40px 0 -40px 36px);
+  }
+  /* The remote's Back button goes back, and the rail is the way home: no wordmark or back button over the art. */
+  & [data-topnav] {
+    display: none;
+  }
+}
+.tv-rail {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    width: 300px;
+    background: linear-gradient(90deg, var(--color-page) 60%, transparent);
+    opacity: 0;
+    transition: opacity 200ms var(--ease-snappy);
+    pointer-events: none;
+  }
+  & .dock-item::after {
+    content: attr(aria-label);
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 14px);
+    translate: 0 -50%;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-subhead);
+    font-weight: 600;
+    color: var(--color-fg-muted);
+    opacity: 0;
+    transition: opacity 150ms ease-out;
+    pointer-events: none;
+  }
+  &:focus-within {
+    &::before {
+      opacity: 1;
+    }
+    & .dock-item::after {
+      opacity: 1;
+    }
+    & .dock-item:focus-visible::after {
+      color: var(--color-fg);
+    }
+  }
+}

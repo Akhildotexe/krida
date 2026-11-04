@@ -1,17 +1,18 @@
 /**
  * Krida on a TV: the Android app on Google TV, driven by a remote. The remote has arrows, OK and Back, and no
  * pointer, so the arrows move focus to the nearest control in their direction, as every TV app does, and the focused
- * control glows. In a browser, `?tv` in dev shows the same.
+ * control glows. The places live in a rail at the left (TvRail in nav.tsx), as Google's TV guidelines have it. In a
+ * browser, `?tv` in dev shows the same.
  */
 import { android } from "./android";
 
 export const tv = android?.isTv?.() === true || (import.meta.env.DEV && new URLSearchParams(location.search).has("tv"));
 
-/** The other apps the TV's dock can open, as the app reports them (none in a browser). */
+/** The other apps the TV's rail can open, as the app reports them (none in a browser). */
 export type TvApp = "youtube" | "settings";
 
 export function tvApps(): TvApp[] {
-  // A browser in dev shows the dock as the TV has it; pressing does nothing there.
+  // A browser in dev shows the rail as the TV has it; pressing does nothing there.
   if (!android?.tvApps) return tv ? ["youtube", "settings"] : [];
   return JSON.parse(android.tvApps()) as TvApp[];
 }
@@ -34,32 +35,50 @@ const FOCUSABLE = [
   '[role="menuitem"]',
 ].join(",");
 
+const RAIL = 'nav[aria-label="Main"]';
+
 type Direction = "up" | "down" | "left" | "right";
 const directions: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+
+/** Where focus was on the page before it went into the rail, so Right goes back to it. */
+let lastOnPage: HTMLElement | null = null;
 
 export function startTv() {
   if (!tv) return;
   document.documentElement.dataset.tv = "";
   // Capture, so a move that lands is the arrow's only effect (the player's arrows seek). A move that finds nothing
   // carries on to whoever listens: the player's arrows still seek with nothing focused.
-  window.addEventListener("keydown", onArrow, { capture: true });
-  // Back on Home, Search or Library goes to the dock, the way out of a long page of rows. The page's own back
+  window.addEventListener("keydown", onKey, { capture: true });
+  // Back on Home, Search or Library goes to the rail, the way out of a long page of rows. The page's own back
   // (android.ts: sheets, full screen) goes first.
   const page = window as { kridaBack?: () => boolean };
   const pageBack = page.kridaBack;
-  page.kridaBack = () => pageBack?.() === true || toDock();
+  page.kridaBack = () => pageBack?.() === true || toRail();
 }
 
-function toDock() {
+/**
+ * Focuses the page's main action (Play, Resume), as a new page does on a TV. Until a press, it may move focus again to
+ * a main action that has only just loaded; `force` says so. Answers whether a main action has focus.
+ */
+export function focusFirst(force = false) {
+  const now = document.activeElement;
+  const focused = now instanceof HTMLElement && now !== document.body;
+  if (focused && (!force || now.dataset.variant === "primary")) return focused;
+  const next = first();
+  if (next && next !== now) move(next, "down");
+  return next?.dataset.variant === "primary";
+}
+
+function toRail() {
   if (!["/", "/search", "/library"].includes(location.pathname) || document.documentElement.hasAttribute("data-player")) return false;
-  if (document.activeElement?.closest('nav[aria-label="Main"]')) return false;
-  const here = document.querySelector<HTMLElement>('nav[aria-label="Main"] [aria-current="page"]');
+  if (document.activeElement?.closest(RAIL)) return false;
+  const here = document.querySelector<HTMLElement>(`${RAIL} [aria-current="page"]`) ?? document.querySelector<HTMLElement>(`${RAIL} a[href]`);
   if (!here) return false;
-  move(here, "down");
+  move(here, "left");
   return true;
 }
 
-function onArrow(e: KeyboardEvent) {
+function onKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   // A new page starts with nothing focused: OK, like an arrow, lands on its main action.
@@ -76,16 +95,59 @@ function onArrow(e: KeyboardEvent) {
   if (from && keepsArrow(from, direction)) return;
   // In the player with nothing focused, the arrows are the player's: they seek, and up or down shows its controls.
   if (!from && document.documentElement.hasAttribute("data-player")) return;
-  const next = from ? nearest(from, direction) : first();
+  const next = from ? target(from, direction) : first();
   if (!next) return;
   e.preventDefault();
   e.stopPropagation();
   move(next, direction);
 }
 
+/**
+ * Where an arrow goes. On the page, only Left reaches the rail; in the rail, up and down stay in it and Right goes
+ * back to where you were on the page.
+ */
+function target(from: HTMLElement, direction: Direction) {
+  const rail = from.closest<HTMLElement>(RAIL);
+  if (!rail) {
+    const next = nearest(from, direction, (el) => direction === "left" || !el.closest(RAIL));
+    if (next?.closest(RAIL)) lastOnPage = from;
+    return next;
+  }
+  if (direction === "right") {
+    if (lastOnPage?.isConnected && shown(lastOnPage)) return lastOnPage;
+    return nearest(from, direction, (el) => !rail.contains(el));
+  }
+  if (direction === "left") return null;
+  return nearest(from, direction, (el) => rail.contains(el));
+}
+
+/**
+ * Focuses it and brings it into view the way TV apps do. In a row the card slides to the row's left edge, the key
+ * line focus holds while the row moves under it. Going up and down, the page scrolls so the row sits in the upper
+ * part of the screen with its heading in view; anything near the top of the page brings the page back to its top,
+ * so the hero is never cut off.
+ */
 function move(to: HTMLElement, direction: Direction) {
   to.focus({ preventScroll: true });
-  to.scrollIntoView({ block: direction === "up" || direction === "down" ? "center" : "nearest", inline: "nearest", behavior: "smooth" });
+  const row = to.closest<HTMLElement>("[data-rail]");
+  if (row) {
+    const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const by = box(to).left - row.getBoundingClientRect().left - pad;
+    if (Math.abs(by) > 1) row.scrollBy({ left: by, behavior: "smooth" });
+  }
+  if (direction === "left" || direction === "right") {
+    if (!row) to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    return;
+  }
+  if (to.closest(RAIL)) return;
+  const top = box(to).top + scrollY;
+  if (top < innerHeight * 0.9) {
+    scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  const section = row?.closest("section");
+  if (section) scrollTo({ top: section.getBoundingClientRect().top + scrollY - innerHeight * 0.2, behavior: "smooth" });
+  else to.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
 /** A field keeps the arrows that move its caret, and a slider the ones that move it. */
@@ -108,7 +170,7 @@ function scope(): ParentNode {
 
 function shown(el: HTMLElement) {
   const b = box(el);
-  // A field may be see-through until focused: the dock's Search is a round bubble that stretches into one.
+  // A field may be see-through until focused.
   const checkOpacity = !(el instanceof HTMLInputElement);
   return b.width > 0 && b.height > 0 && el.checkVisibility({ checkOpacity, checkVisibilityCSS: true }) && !el.closest("[inert], [aria-hidden=true]");
 }
@@ -126,7 +188,7 @@ function candidates(not?: HTMLElement) {
 
 /** With nothing focused, the page's main action (Play, Resume), else the control nearest the top left on screen. */
 function first() {
-  const all = candidates();
+  const all = candidates().filter((el) => !el.closest(RAIL));
   const main = all.find((el) => el.dataset.variant === "primary" && el.closest("main"));
   if (main) return main;
   const onScreen = all.filter((el) => {
@@ -144,17 +206,14 @@ function first() {
  * the arrow plus three times how far off to the side, so the next card in a row beats a nearer one in the row
  * below.
  */
-function nearest(from: HTMLElement, direction: Direction) {
+function nearest(from: HTMLElement, direction: Direction, keep: (el: HTMLElement) => boolean = () => true) {
   const a = box(from);
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
-  // Sideways in the dock stays in the dock: the page's cards pass under it.
-  const bar = direction === "left" || direction === "right" ? from.closest("nav") : null;
   // Leaving Search leaves its buttons too: they fold away as the field loses focus.
   const search = from.closest('[role="search"]');
-  const near = candidates(from).filter((el) => !search?.contains(el));
-  const inBar = bar ? near.filter((el) => bar.contains(el)) : [];
-  for (const el of inBar.length ? inBar : near) {
+  for (const el of candidates(from)) {
+    if (search?.contains(el) || !keep(el)) continue;
     const b = box(el);
     const along =
       direction === "right" ? b.left - a.right : direction === "left" ? a.left - b.right : direction === "down" ? b.top - a.bottom : a.top - b.bottom;

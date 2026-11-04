@@ -46,6 +46,8 @@ export type AndroidEvent =
   | { type: "volume"; value: number }
   | { type: "pip"; on: boolean }
   | { type: "media"; action: "toggle" | "pause" }
+  /** The TV remote's Home button, while Krida is the TV's home screen. */
+  | { type: "home" }
   | { type: "update"; state: "idle" | "checking" | "current" | "downloading" | "ready" | "failed"; version: string | null };
 
 export function onAndroid(listener: (event: AndroidEvent) => void) {

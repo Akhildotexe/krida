@@ -339,6 +339,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.data != null) web.loadUrl(urlFor(intent))
+        // The remote's Home button, with Krida already the screen: the page goes to Home (src/app/tvShell.ts).
+        else if (isTv && intent.hasCategory(Intent.CATEGORY_HOME)) emit("home")
     }
 
     /** A Krida link (an invite, a shortcut) on whichever site this build opens. */

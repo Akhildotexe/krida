@@ -86,10 +86,11 @@ The same APK runs on Google TV. There (`MainActivity.isTv`, the TV's UI mode) it
 (`LEANBACK_LAUNCHER` and `drawable-xhdpi/tv_banner.png`) and turns on `.TvHome`, the manifest's home-screen alias, so
 Home and switching on open Krida. The alias ships off, so a phone never offers Krida as its home screen.
 
-The page hears it's on a TV from `KridaAndroid.isTv()` (`src/ui/tv.ts`): the remote's arrows move focus to the nearest
-control, OK presses it (or plays and pauses in the player), and Back on Home, Search or Library goes to the dock. The
-dock adds YouTube (SmartTube first, then YouTube's TV app) and the TV's settings (`tvApps`, `openTvApp`). In a browser,
-`?tv` on a dev server shows the same.
+The page hears it's on a TV from `KridaAndroid.isTv()` (`src/ui/tv.ts`): the places move to a rail at the left
+(`TvRail`), the remote's arrows move focus to the nearest control, OK presses it (or plays and pauses in the player),
+Left from a row's first card or Back on Home, Search or Library goes to the rail, and the remote's Home button goes
+to Home from anywhere (the `home` event, `src/app/tvShell.ts`). The rail ends with YouTube (SmartTube first, then
+YouTube's TV app) and the TV's settings (`tvApps`, `openTvApp`). In a browser, `?tv` on a dev server shows the same.
 
 Google TV keeps its own home screen until it's disabled over adb. Check the names on the TV first, then disable, never
 uninstall; `pm enable` brings each back:
