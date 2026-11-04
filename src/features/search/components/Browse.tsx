@@ -53,31 +53,13 @@ const toggleDecade = (from: number) => (t: Tags) => ({
   years: t.years?.from === from && t.years.to === from + 9 ? undefined : { from, to: from + 9 },
 });
 
-export function Chip({
-  on,
-  onClick,
-  label,
-  className,
-  children,
-}: {
-  on?: boolean;
-  onClick: () => void;
-  label?: string;
-  className?: string;
-  children: ReactNode;
-}) {
+export function Chip({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <button
-      aria-label={label}
       onClick={onClick}
-      className={cx(
-        "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-body font-medium md:h-9",
-        // Lit like the selection everywhere else; white fill is kept for Play.
-        on ? "lens text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
-        className,
-      )}
+      className="press fill-quiet inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-white/6 px-3.5 text-body font-medium text-fg-muted hover:bg-white/10 hover:text-fg md:h-9"
     >
-      {!on && <Film />}
+      <Film />
       {children}
     </button>
   );
@@ -250,18 +232,17 @@ const SORTS: { value: Tags["sort"]; label: string; hint: string }[] = [
   { value: "new", label: "New", hint: "Out in the last 18 months" },
 ];
 
+/** "Telugu", "Telugu, Hindi", then "Telugu +2": enough to recognise without pushing the other menus off the line. */
+const listLabel = (names: string[]) =>
+  names.length === 0 ? undefined : names.length <= 2 ? names.join(", ") : `${names[0]} +${names.length - 1}`;
+
 /**
- * While tags are in the search: each one as a chip that removes it, then a menu per kind of tag to add or
- * swap one, all on one line with `end` (Movies or Shows) at its far side. Languages and genres add up, so
- * their menus stay open; one range of years and one lowest rating apply, so picking another swaps it.
+ * While tags are in the search: a menu per kind of tag, all on one line with `end` (Movies or Shows) at its far
+ * side. A menu in use names what's chosen and has its own clear button, so the line never grows a second row of
+ * chips. Languages and genres add up, so their menus stay open; one range of years and one lowest rating apply,
+ * so picking another swaps it.
  */
 export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit; end?: ReactNode }) {
-  const active: { key: string; label: string; remove: (t: Tags) => Tags }[] = [];
-  if (tags?.years) active.push({ key: "years", label: yearsLabel(tags.years), remove: (t) => ({ ...t, years: undefined }) });
-  for (const l of tags?.languages ?? []) active.push({ key: `language:${l}`, label: languageName(l), remove: toggleLanguage(l) });
-  for (const g of tags?.genres ?? []) active.push({ key: g, label: g, remove: toggleGenre(g) });
-  if (tags?.rating) active.push({ key: "rating", label: `Rated ${tags.rating}+`, remove: (t) => ({ ...t, rating: undefined }) });
-
   const decade = (from: number) => tags?.years?.from === from && tags.years.to === from + 9;
   const sort = SORTS.find((o) => o.value === tags?.sort) ?? SORTS[0];
   return (
@@ -269,36 +250,31 @@ export function TagBar({ tags, onEdit, end }: { tags: Tags | null; onEdit: Edit;
     <div className="flex flex-col gap-3 md:flex-row md:items-center">
       {end && <div className="md:order-last md:ml-auto">{end}</div>}
       <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 scrollbar-none max-md:scroll-fade-x md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
-        {active.length > 0 && (
-          <>
-            <div role="group" aria-label="Your tags" className="contents">
-              {active.map((a) => (
-                <Chip key={a.key} on onClick={() => onEdit(a.remove)} label={`Remove ${a.label}`} className="pr-2.5">
-                  {a.label}
-                  <XIcon aria-hidden weight="bold" className="text-fg-muted" />
-                </Chip>
-              ))}
-            </div>
-            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
-          </>
-        )}
         <TagMenu
           label="Language"
           multi
+          value={listLabel(tags?.languages.map(languageName) ?? [])}
+          onClear={() => onEdit((t) => ({ ...t, languages: [] }))}
           options={LANGUAGES.map((l) => ({ key: l.code, label: l.name, on: !!tags?.languages.includes(l.code), pick: () => onEdit(toggleLanguage(l.code)) }))}
         />
         <TagMenu
           label="Genre"
           multi
+          value={listLabel(tags?.genres ?? [])}
+          onClear={() => onEdit((t) => ({ ...t, genres: [] }))}
           options={GENRES.map((g) => ({ key: g.name, label: g.name, on: !!tags?.genres.includes(g.name), pick: () => onEdit(toggleGenre(g.name)) }))}
         />
         <TagMenu
           label="Released"
+          value={tags?.years && yearsLabel(tags.years)}
+          onClear={() => onEdit((t) => ({ ...t, years: undefined }))}
           options={DECADES.map((from) => ({ key: String(from), label: decadeLabel(from), on: decade(from), pick: () => onEdit(toggleDecade(from)) }))}
           footer={<YearRange value={tags?.years} onChange={(years) => onEdit((t) => ({ ...t, years }))} className="px-1.5 pt-1.5 pb-0.5" />}
         />
         <TagMenu
           label="Rating"
+          value={tags?.rating ? `Rated ${tags.rating}+` : undefined}
+          onClear={() => onEdit((t) => ({ ...t, rating: undefined }))}
           options={[undefined, ...RATINGS].map((r) => ({
             key: String(r),
             label: r ? `${r} and up` : "Any rating",
@@ -328,12 +304,14 @@ type TagOption = { key: string; label: string; hint?: string; on: boolean; pick:
 
 /**
  * A chip that opens a menu of one kind of tag. `multi` keeps it open, so several can be picked in a row.
- * `value` replaces the label when the menu is a setting with something other than its default chosen.
+ * `value` replaces the label when something other than the default is chosen. With `onClear` that's a tag:
+ * the chip lights up like a chosen one and gets an ✕ beside it that takes it out in one tap.
  * `footer` sits under the list, for controls that aren't menu items (Released's From and To).
  */
-function TagMenu({ label, value, options, multi, footer }: {
+function TagMenu({ label, value, onClear, options, multi, footer }: {
   label: string;
   value?: string;
+  onClear?: () => void;
   options: TagOption[];
   multi?: boolean;
   footer?: ReactNode;
@@ -348,29 +326,53 @@ function TagMenu({ label, value, options, multi, footer }: {
   };
   const panel = useRef<HTMLDivElement>(null);
   useDismiss(open, close, trigger, panel);
+  const tag = !!value && !!onClear;
   return (
     <>
-      <button
-        ref={trigger}
-        aria-haspopup="menu"
-        aria-controls={id}
-        aria-expanded={open}
-        aria-label={value ? `${label}: ${value}` : undefined}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          e.preventDefault();
-          setOpen(true);
-        }}
+      {/* One pill, two targets when it's a tag: the name opens the menu, the ✕ clears it. The wrapper is always
+          there, so the menu button is never remounted and keeps focus and its menu's anchor as a tag comes and goes. */}
+      <span
         className={cx(
-          "press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3 pl-3.5 text-body font-medium md:h-9",
-          open ? "fill-raised bg-white/12 text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg",
+          "inline-flex shrink-0 items-center rounded-full",
+          tag && "lens transition-transform duration-100 ease-out has-[button:active]:scale-[0.97]",
         )}
       >
-        <Film />
-        {value ?? label}
-        <CaretDownIcon aria-hidden weight="bold" className="text-[0.8em] text-fg-faint" />
-      </button>
+        <button
+          ref={trigger}
+          aria-haspopup="menu"
+          aria-controls={id}
+          aria-expanded={open}
+          aria-label={value ? `${label}: ${value}` : undefined}
+          onClick={() => setOpen(!open)}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            e.preventDefault();
+            setOpen(true);
+          }}
+          className={cx(
+            "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full pl-3.5 text-body font-medium md:h-9",
+            tag
+              ? cx("pr-1 text-fg", open && "bg-white/8")
+              : cx("press pr-3", open ? "fill-raised bg-white/12 text-fg" : "fill-quiet bg-white/6 text-fg-muted hover:bg-white/10 hover:text-fg"),
+          )}
+        >
+          {!tag && <Film />}
+          {value ?? label}
+          <CaretDownIcon aria-hidden weight="bold" className={cx("text-[0.8em]", tag ? "text-fg-muted" : "text-fg-faint")} />
+        </button>
+        {tag && (
+          <button
+            aria-label={`Clear ${label.toLowerCase()}`}
+            onClick={() => {
+              onClear();
+              trigger.current?.focus();
+            }}
+            className="grid h-11 w-10 shrink-0 place-items-center rounded-full pr-0.5 text-fg-muted hover:bg-white/8 hover:text-fg md:h-9 md:w-9"
+          >
+            <XIcon aria-hidden weight="bold" />
+          </button>
+        )}
+      </span>
       <Grow
         ref={panel}
         open={open}

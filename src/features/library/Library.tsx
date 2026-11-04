@@ -124,10 +124,11 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
     description={query.trim() && filtering ? "Try fewer words, or clear the filters too." : query.trim() ? "Check the spelling, or try fewer words." : "Try another filter, or clear them to see everything here."}
     action={<Button onClick={clear}>{query.trim() && filtering ? "Clear search and filters" : query.trim() ? "Clear search" : "Clear filters"}</Button>} />;
   const filterNote = (c: Collection | null) => (c ? activeFilters(filtersFor(c)) : activeFilters(filters)) > 0 && (
-    <p className="flex flex-wrap items-center gap-x-1 text-body text-fg-muted">
+    <p className="flex flex-wrap items-center gap-x-3 text-body text-fg-muted">
       <span>{filtersLabel(c ? filtersFor(c) : filters)}
         {c && c !== "stats" && totals[c] !== undefined && <span className="text-fg-faint tabular-nums"> · {counts[c]?.toLocaleString()} of {totals[c]!.toLocaleString()}</span>}</span>
-      <button onClick={() => setFilters(NO_FILTERS)} className="-my-2 rounded-full px-2 py-2 font-medium text-fg underline-offset-4 hover:underline">Clear filters</button>
+      {/* No side padding, so when it wraps it starts on the same edge as the line above. */}
+      <button onClick={() => setFilters(NO_FILTERS)} className="-my-2 rounded-full py-2 font-medium text-fg underline-offset-4 hover:underline">Clear filters</button>
     </p>
   );
 

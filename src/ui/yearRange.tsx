@@ -21,7 +21,11 @@ export function YearRange({ value, onChange, className }: { value?: Years; onCha
       <select
         value={at}
         onChange={(e) => pick(Number(e.target.value))}
-        className="h-10 w-full cursor-pointer appearance-none rounded-full bg-white/6 pr-8 pl-3.5 text-body font-medium text-fg ring-1 ring-line ring-inset hover:bg-white/10"
+        // The pills' fill and edge, so the range reads as two more choices rather than a form. An open end is quiet.
+        className={cx(
+          "h-10 w-full cursor-pointer appearance-none rounded-full bg-white/6 pr-8 pl-3.5 text-body font-medium hover:bg-white/10 hover:text-fg",
+          at === open.value ? "text-fg-muted" : "text-fg",
+        )}
       >
         <option value={open.value} className="bg-overlay text-fg">{open.label}</option>
         {years.filter((y) => y !== open.value).map((y) => (
