@@ -30,6 +30,8 @@ export function useTvShell() {
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused !== document.body) left.current.set(was, focused);
     here.current = pathname;
+    // The player takes the remote with nothing focused: OK plays and pauses, and up or down brings its controls.
+    if (pathname.startsWith("/watch/")) return;
     const back = left.current.get(pathname);
     if (back?.isConnected) {
       // A kept page shows again at once, with the card you left it from.

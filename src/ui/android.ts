@@ -36,6 +36,8 @@ type Bridge = {
   /** JSON list of the other apps the TV's dock can open, of "youtube" and "settings". */
   tvApps?(): string;
   openTvApp?(app: string): void;
+  /** From app 1.7: the app hands the remote's arrows and OK to `window.kridaRemote` instead of WebView (tv.ts). */
+  takeRemote?(): void;
 };
 
 export const android: Bridge | null = (window as { KridaAndroid?: Bridge }).KridaAndroid ?? null;

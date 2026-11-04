@@ -225,6 +225,8 @@
     outline-offset: 2px;
   }
   /* On a TV, focus is the only pointer: Krida's white glow, wide enough to find from the couch. */
+  /* :focus as well: the remote's keys reach the page through the app (tv.ts), which Chrome doesn't count as typing. */
+  html[data-tv] :focus,
   html[data-tv] :focus-visible {
     outline-width: 3px;
     outline-offset: 3px;

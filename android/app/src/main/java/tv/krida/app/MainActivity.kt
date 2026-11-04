@@ -30,6 +30,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
@@ -83,6 +84,12 @@ class MainActivity : ComponentActivity() {
     /** The status bar, navigation bar and cutout, in CSS pixels, for the page to keep its content clear of. */
     var pageInsets = JSONObject()
         private set
+
+    /**
+     * The page handles the remote's arrows and OK itself (src/ui/tv.ts). Until it says so, and again from each new page
+     * load, they go to WebView as usual, so a page that doesn't know the remote still works.
+     */
+    @Volatile var pageTakesRemote = false
 
     /** Google TV or Android TV: Krida is the home screen there, driven by a remote. */
     val isTv by lazy { getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
@@ -226,6 +233,10 @@ class MainActivity : ComponentActivity() {
                 // Nothing on the phone opens it: stay put.
             }
             return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            pageTakesRemote = false
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
@@ -424,6 +435,20 @@ class MainActivity : ComponentActivity() {
     /** In the player, the volume keys move the phone's volume quietly and the page shows its own meter. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
+        // On a TV, the remote's arrows and OK go to the page's own focus (src/ui/tv.ts), never to WebView: without a
+        // touchscreen WebView moves focus on its own as well, which skipped rows and left cards past the edge.
+        if (isTv && pageTakesRemote && fullscreen == null) {
+            val name = REMOTE_KEYS[key]
+            if (name != null) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    web.evaluateJavascript("window.kridaRemote ? window.kridaRemote('$name') : ''") { answer ->
+                        // OK on a text field: the TV's keyboard, as a press on it would bring up.
+                        if (answer == "\"type\"") getSystemService(InputMethodManager::class.java).showSoftInput(web, 0)
+                    }
+                }
+                return true
+            }
+        }
         // A remote's play/pause key, as the small window's button does.
         if (inPlayer && key in MEDIA_KEYS) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -542,6 +567,16 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val ACTION_MEDIA = "tv.krida.app.MEDIA"
+        /** The remote's arrows and OK, by the names the page knows them by. */
+        val REMOTE_KEYS = mapOf(
+            KeyEvent.KEYCODE_DPAD_UP to "ArrowUp",
+            KeyEvent.KEYCODE_DPAD_DOWN to "ArrowDown",
+            KeyEvent.KEYCODE_DPAD_LEFT to "ArrowLeft",
+            KeyEvent.KEYCODE_DPAD_RIGHT to "ArrowRight",
+            KeyEvent.KEYCODE_DPAD_CENTER to "Enter",
+            KeyEvent.KEYCODE_ENTER to "Enter",
+            KeyEvent.KEYCODE_NUMPAD_ENTER to "Enter",
+        )
         /** A remote's play and pause keys. */
         val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
         /** SmartTube (stable, then beta, by its current names and then its old ones), then YouTube's own TV app. */

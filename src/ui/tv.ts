@@ -50,6 +50,11 @@ export function startTv() {
   // Capture, so a move that lands is the arrow's only effect (the player's arrows seek). A move that finds nothing
   // carries on to whoever listens: the player's arrows still seek with nothing focused.
   window.addEventListener("keydown", onKey, { capture: true });
+  // The app hands the remote's arrows and OK to the page (from 1.7), so WebView's own focus moves stay out of it.
+  if (android?.takeRemote) {
+    (window as { kridaRemote?: (key: string) => string }).kridaRemote = remote;
+    android.takeRemote();
+  }
   // Back on Home, Search or Library goes to the rail, the way out of a long page of rows. The page's own back
   // (android.ts: sheets, full screen) goes first.
   const page = window as { kridaBack?: () => boolean };
@@ -110,7 +115,11 @@ function onKey(e: KeyboardEvent) {
 function target(from: HTMLElement, direction: Direction) {
   const rail = from.closest<HTMLElement>(RAIL);
   if (!rail) {
-    const next = nearest(from, direction, (el) => direction === "left" || !el.closest(RAIL));
+    // Sideways in a row stays in that row: at its end nothing happens, and Left from its first card opens the rail.
+    const row = direction === "left" || direction === "right" ? from.closest("[data-rail]") : null;
+    const next = nearest(from, direction, (el) =>
+      row ? row.contains(el) || (direction === "left" && !!el.closest(RAIL)) : direction === "left" || !el.closest(RAIL),
+    );
     if (next?.closest(RAIL)) lastOnPage = from;
     return next;
   }
@@ -149,6 +158,35 @@ function move(to: HTMLElement, direction: Direction) {
   const section = row?.closest("section");
   if (section) scrollTo({ top: section.getBoundingClientRect().top + scrollY - innerHeight * 0.2, behavior: "smooth" });
   else to.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+/**
+ * One press of the remote, from the app: the same keydown a keyboard sends, to the page's listeners (this file, the
+ * player's keys, menus). Nothing does a key's default for an event a page made, so OK presses the focused control
+ * here, a field's arrows move its caret, and a slider's step it. Answers "type" for OK on a text field, so the app
+ * brings up the TV's keyboard.
+ */
+function remote(key: string) {
+  const at = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+  const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
+  at.dispatchEvent(event);
+  at.dispatchEvent(new KeyboardEvent("keyup", { key, code: key, bubbles: true }));
+  if (event.defaultPrevented || at === document.body) return "";
+  const field = at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement ? at : null;
+  if (key === "Enter") {
+    if (field && !(field instanceof HTMLInputElement && ["range", "checkbox", "radio", "button", "submit"].includes(field.type))) return "type";
+    at.click();
+    return "";
+  }
+  if (field instanceof HTMLInputElement && field.type === "range") {
+    if (key === "ArrowRight" || key === "ArrowUp") field.stepUp();
+    else field.stepDown();
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (field && (key === "ArrowLeft" || key === "ArrowRight")) {
+    const caret = Math.max(0, Math.min(field.value.length, (field.selectionStart ?? 0) + (key === "ArrowLeft" ? -1 : 1)));
+    field.setSelectionRange(caret, caret);
+  }
+  return "";
 }
 
 /** A field keeps the arrows that move its caret, and a slider the ones that move it. */

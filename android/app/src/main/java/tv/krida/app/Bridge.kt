@@ -82,4 +82,10 @@ class Bridge(private val app: MainActivity) {
 
     @JavascriptInterface
     fun openTvApp(name: String) = onUi { app.openTvApp(name) }
+
+    /** The page moves focus with the remote itself (`window.kridaRemote`): the app hands it the arrows and OK. */
+    @JavascriptInterface
+    fun takeRemote() {
+        app.pageTakesRemote = true
+    }
 }
