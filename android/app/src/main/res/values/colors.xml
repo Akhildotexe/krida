@@ -4,4 +4,7 @@
     <color name="page">#0C0A08</color>
     <!-- The icon's tile, as in favicon.svg. -->
     <color name="icon">#1D1916</color>
+    <!-- The screensaver's time and date (Clock.kt): the fg and fg-muted tokens. -->
+    <color name="clock">#F1EEEB</color>
+    <color name="clockMuted">#B5AFA9</color>
 </resources>

@@ -99,3 +99,11 @@ adb shell pm list packages | grep -i -E "launcher|setupwraith"
 adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
 adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
 ```
+
+The app also brings a screensaver, `Clock.kt`: the time and date on Krida's page colour, dimmed, drifting to a new
+spot inside the safe area each minute. Google TV's settings only offer its own Ambient mode, so pick it over adb; the TV's own screensaver stays installed:
+
+```sh
+adb shell settings put secure screensaver_components tv.krida.app/tv.krida.app.Clock
+adb shell settings put secure screensaver_enabled 1
+```

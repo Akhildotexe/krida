@@ -71,6 +71,18 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- The TV's screensaver: the time and date, nothing else (Clock.kt). -->
+        <service
+            android:name=".Clock"
+            android:exported="true"
+            android:label="@string/clock"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <!-- Hands Android's installer the downloaded update. -->
         <provider
             android:name="androidx.core.content.FileProvider"
