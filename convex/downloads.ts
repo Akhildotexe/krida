@@ -288,6 +288,13 @@ async function start(
     try {
       handed = await handToTorbox(items[option.index] as RawSource, before);
     } catch (error) {
+      // AIOStreams not answering says nothing about the copy (November 2026: Oohalu Gusagusalade failed for two weeks
+      // over one missed answer). The title waits, and the slot check tries the same copy again.
+      if (error instanceof SourceError && error.kind === "unreachable") {
+        await ctx.runMutation(internal.downloads.settle, { key, state: "waiting", note: "AIOStreams didn’t answer. Krida tries again in a few minutes." });
+        await ctx.runMutation(internal.downloads.bookTick, {});
+        return;
+      }
       await ctx.runMutation(internal.downloads.tried, { key, sourceKey: option.key });
       throw error;
     }

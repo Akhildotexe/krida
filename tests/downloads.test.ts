@@ -215,6 +215,41 @@ test("a second start that fails leaves a title whose copy is downloading as it w
   expect([row?.state, row?.note, row?.copies[0].status]).toEqual(["getting", undefined, "downloading"]);
 });
 
+test("AIOStreams not answering a copy's link leaves the title waiting to try it again, not failed", async () => {
+  vi.stubEnv("AIOSTREAMS_URL", "https://aio.test");
+  vi.stubEnv("AIOSTREAMS_UUID", "uuid");
+  vi.stubEnv("AIOSTREAMS_PASSWORD", "password");
+  vi.stubEnv("TORBOX_API_KEY", "fake-key");
+  vi.stubGlobal("fetch", async (url: string | URL) => {
+    const u = String(url);
+    if (u.includes("/api/v1/user")) return Response.json({ data: { encryptedPassword: "x" } });
+    if (u.includes("/stream/movie/tt1.json"))
+      return Response.json({ streams: [{
+        name: "[TB⏳] Comet 1080p", description: "🎥 WEB-DL\n📦 3 GB", url: "https://aio.test/playback/1",
+        behaviorHints: { filename: "Old.Film.2001.1080p.WEB-DL.mkv", videoSize: 3e9 },
+      }] });
+    if (u.includes("/torrents/mylist")) return Response.json({ success: true, data: [] });
+    // The copy's link: AIOStreams didn't answer.
+    throw new TypeError("fetch failed");
+  });
+  try {
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("downloads", {
+        key: "movie:tt1", media: { type: "movie", imdbId: "tt1", videoId: "tt1", name: "Old Film", year: "2001" }, why: "plan", state: "waiting",
+        copies: [], tried: [], progress: 0, createdAt: now, updatedAt: now,
+      });
+    });
+    await t.action(internal.downloads.next, { key: "movie:tt1" });
+    const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
+    expect([row?.state, row?.note, row?.tried]).toEqual(["waiting", "AIOStreams didn’t answer. Krida tries again in a few minutes.", []]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
 describe("TorBox's hourly limit", () => {
   test("counts every copy handed over in the last hour, dropped ones too, across titles", async () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
