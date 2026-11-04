@@ -18,7 +18,7 @@ export function DownloadProgress({ download }: { download: Download }) {
       <span aria-hidden className={cx("absolute inset-y-0 left-0 bg-white/15 transition-[width] duration-700", waiting && "hidden")} style={{ width: `${percent}%` }} />
       <DownloadSimpleIcon weight="bold" className="relative shrink-0 text-[1.15em]" />
       <span className="relative truncate tabular-nums">
-        {download.state === "adding" ? "Adding to TorBox…" : waiting ? "Waiting for a slot" : `Getting it · ${percent}%`}
+        {download.state === "adding" ? "Adding to TorBox…" : waiting ? "Waiting for a slot" : percent === 0 ? "Looking for sharers" : `Getting it · ${percent}%`}
       </span>
     </div>
   );

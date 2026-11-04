@@ -99,14 +99,19 @@ export function timeLeft(eta?: number) {
 /** Krida is handing it to TorBox, waiting for a slot, or downloading it. */
 export const isActive = (d: Pick<Download, "state">) => d.state === "adding" || d.state === "waiting" || d.state === "getting";
 
+/** "Copy 2 of 5": which of the copies Krida can try is on TorBox now, once there's more than one. */
+export function copyCount(d: Pick<Download, "tried" | "candidates">) {
+  const total = Math.max(d.candidates ?? 0, d.tried + 1);
+  return total > 1 ? `Copy ${d.tried + 1} of ${total}` : undefined;
+}
+
 /** The line under a download's bar: how long, how many share it, or what it's waiting for. */
-export function downloadLine(d: Pick<Download, "state" | "progress" | "eta" | "note" | "copy" | "racing" | "tried">) {
+export function downloadLine(d: Pick<Download, "state" | "progress" | "eta" | "note" | "copy" | "tried" | "candidates">) {
   if (d.note) return d.note;
   if (d.state === "adding") return "Handing it to TorBox. This can take a minute.";
   if (d.state === "waiting") return "Waiting for a free TorBox slot";
-  // Old films often have nobody online sharing them; saying so shows it isn't frozen.
-  const before = d.tried ? `${d.tried === 1 ? "A copy" : `${d.tried} copies`} had nobody sharing. ` : "";
-  if (d.progress === 0) return `${before}${d.racing ? `Trying ${d.racing} copies, finding people sharing them…` : "Finding people sharing it…"}`;
+  // Old films often have nobody online sharing them; naming the copy and the wait shows it isn't frozen.
+  if (d.progress === 0) return [copyCount(d), "Looking for people sharing it, up to 5 min"].filter(Boolean).join(" · ");
   const parts = [timeLeft(d.eta), d.copy?.seeds ? `${d.copy.seeds} sharing` : undefined].filter(Boolean);
   return parts.join(" · ") || "Downloading";
 }

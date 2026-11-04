@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { CheckCircleIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { formatSize } from "../../ui/format";
 import { Button } from "../../ui/ui";
 import type { Media } from "../play";
@@ -62,7 +62,19 @@ export function useTitleDownload(media: Media | undefined): { main?: ReactNode; 
           ),
           note: <p className="text-body text-pretty text-fg-muted">{failed ?? notOnTorbox(offer)}</p>,
         }
-      : { note: <p className="text-body text-pretty text-fg-muted">{failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now."}</p> };
+      : {
+          note: (
+            <p className="flex flex-wrap items-center gap-x-2 text-body text-fg-muted max-md:justify-center">
+              <span className="text-pretty">{failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now."}</span>
+              {/* Every copy failed: trying them again is worth it later, when someone may be sharing one. */}
+              {failed && (
+                <Button variant="ghost" icon={<ArrowClockwiseIcon weight="bold" />} loading={asking} onClick={() => void get()} className="-my-2">
+                  Try them again
+                </Button>
+              )}
+            </p>
+          ),
+        };
 
   // A weak copy plays now; a better one is a choice, not the main action.
   if (!offer.copy) return {};

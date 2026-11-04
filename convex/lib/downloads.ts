@@ -7,10 +7,15 @@ import { LANGUAGE_GROUPS, languageFor, rankSources, sourceKey, type RankContext,
 
 /** TorBox Pro downloads 10 torrents at once, the most any plan allows; ready files don't count. */
 export const TORBOX_SLOTS = 10;
-/** Getting lists ready overnight never takes more than this many of them, so a press of Get it always has room. */
-export const AUTO_SLOTS = 4;
-/** New torrents the overnight job hands TorBox in a night. TorBox allows 60 an hour. */
-export const AUTO_ADDS_PER_NIGHT = 20;
+/**
+ * Getting lists ready overnight never takes more than this many of them, so a press of Get it always has room.
+ * Watching takes no slot: a ready file streams without one.
+ */
+export const AUTO_SLOTS = 8;
+/** New torrents the overnight job hands TorBox in a night. */
+export const AUTO_ADDS_PER_NIGHT = 40;
+/** New torrents Krida hands TorBox in any hour, overnight and Get it together. TorBox refuses more than 60. */
+export const ADDS_PER_HOUR = 50;
 /** Titles the overnight job looks up in a night: AIOStreams' host rate limits a burst of lookups. */
 export const AUTO_LOOKUPS_PER_NIGHT = 60;
 /** The top of each profile's picks that gets ready overnight, after Plan to watch. */
@@ -22,14 +27,14 @@ export const FINE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 /** A copy with no progress for this long is dropped for the next one. TorBox itself drops one after 2 days. */
 export const STALL_MS = 45 * 60 * 1000;
 /**
- * Finding peers and reading the torrent's file list. A live torrent starts within minutes; one with nobody sharing
- * sits at 0% for good (November 2026: Kotha Bangaru Lokam's 1080p copy, 0 seeds after an hour).
+ * A copy TorBox has found nobody sharing in this long is dropped for the next one. One with nobody sharing sits at
+ * 0% for good (November 2026: 0 seeds after an hour on 9 old Telugu films); shared ones showed seeds in 33–56 s.
  */
+export const NO_SEEDS_MS = 5 * 60 * 1000;
+/** A copy with people sharing it that still hasn't started (reading its file list, a slow swarm) gets this long. */
 export const NO_START_MS = 20 * 60 * 1000;
-/** Copies tried for one title before giving up on it. */
-export const MAX_COPIES = 4;
-/** With fewer known seeders than this (or none listed), a press of Get it races the two best copies. */
-export const RACE_BELOW_SEEDERS = 10;
+/** Copies tried for one title, best first and one at a time, before giving up on it. */
+export const MAX_COPIES = 8;
 /** How often a download in progress is checked on. */
 export const TICK_MS = 30_000;
 /** A film bigger than this takes hours on a slow swarm and more than a browser stream needs. */
@@ -122,14 +127,6 @@ export function offerFor(items: Listing[], ctx: RankContext, tried: string[] = [
   return { readiness, ready: ready && { resolution: ready.resolution, quality: ready.quality }, copies, pickable };
 }
 
-/** The copies a press of Get it starts: the best, and the next one too when the best may have nobody seeding it. */
-export function copiesToStart(copies: SourceOption[], race: boolean) {
-  const [first, second] = copies;
-  if (!first) return [];
-  const unsure = (first.seeders ?? 0) < RACE_BELOW_SEEDERS;
-  return race && unsure && second ? [first, second] : [first];
-}
-
 /** "1080p WEB-DL · 2.4 GB": a copy as Settings and the title page name it. */
 export function copyLabel(o: Pick<SourceOption, "resolution" | "quality" | "size" | "packSize">) {
   const size = o.size ?? o.packSize;
@@ -166,6 +163,8 @@ export type CopyState = {
   seeds?: number;
   speed?: number;
   eta?: number;
+  /** Why a stalled copy was dropped: "nobody" when TorBox never found anyone sharing it. */
+  why?: "nobody";
 };
 
 /** Where a copy stands after TorBox's latest answer: finished, still moving, or stuck long enough to drop. */
@@ -185,10 +184,10 @@ export function follow(copy: CopyState, torrent: TorboxTorrent | undefined, now:
     eta: torrent.eta && torrent.eta > 0 ? torrent.eta : undefined,
   };
   if (done) return next;
-  const stuckFor = now - movedAt;
-  const started = progress > 0;
-  if ((started && stuckFor > STALL_MS) || (!started && now - copy.addedAt > NO_START_MS)) return { ...next, status: "stalled" };
-  return next;
+  const age = now - copy.addedAt;
+  if (progress > 0) return now - movedAt > STALL_MS ? { ...next, status: "stalled" } : next;
+  if ((torrent.seeds ?? 0) === 0 && age > NO_SEEDS_MS) return { ...next, status: "stalled", why: "nobody" };
+  return age > NO_START_MS ? { ...next, status: "stalled" } : next;
 }
 
 /** The title's progress: its furthest copy. */

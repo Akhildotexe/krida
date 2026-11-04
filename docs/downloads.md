@@ -39,15 +39,20 @@ another film with a close name, like "Wildwitch 2018" for Wildwood), programs an
 one is ready, as long as it passes these. A title whose ready copy is good (720p or better, not a cam, the right episode and language) is
 offered nothing. One with only a weak copy is offered a clearly better one, as a choice under Play.
 
-A press of Get it races the two best copies when the best has fewer than 10 known seeders. The first to finish wins and
-the other is removed. A copy at 0% after 20 minutes, or not moving for 45, is removed and the next one starts. After 4
-copies the title is marked as failed.
+Copies go to TorBox one at a time, best first. A copy TorBox has found no seeder for in 5 minutes is dropped and the
+next one starts: a shared torrent shows seeds within a minute (33–56 s for three tested in November 2026), and one
+nobody shares sits at 0% for good. A copy with seeders gets 20 minutes to start, and one that stops moving gets 45.
+After 8 copies the title is marked as failed, with why ("Nobody is sharing any of them right now"). Get it on a failed
+title tries the copies it hasn't tried; once none are left, it tries them all again. AIOStreams hides each copy's info
+hash in an encrypted link, so Krida can't ask trackers for seeders before handing a copy over; TorBox's own count after
+the hand-off is the check.
 
 ## TorBox's limits (Pro, checked November 2026)
 
 - 10 downloads at once, the most any plan has. Finished (cached) files don't count. Krida counts every unfinished
   torrent on the account and waits for a free slot instead of joining TorBox's own queue.
-- Adding uncached torrents: 60 an hour. The overnight job adds at most 20 a night.
+- Adding uncached torrents: 60 an hour. Krida stops at 50 an hour, counting every copy handed over (dropped ones
+  too), and a title past that waits a few minutes. The overnight job starts at most 40 titles a night.
 - A download with no progress for 2 days is removed by TorBox. Files are kept 30 days after they were last used.
 - `/torrents/mylist` for the whole account is about 7 MB. The follow-up asks for each copy by id instead (`?id=`), every
   30 s while something is downloading, and counts slots from the full list only every 5 minutes, for titles waiting.
@@ -61,7 +66,8 @@ ElfHosted rate limits a burst of lookups), and:
 
 - a good copy is ready: the row is marked `fine` and looked at again after 7 days;
 - nothing to download: `failed`, looked at again after 14 days;
-- otherwise it claims the title and starts one copy. It never races and never holds more than 4 slots, so a press of
-  Get it always has room; titles past that wait (`waiting`) and start as slots free.
+- otherwise it claims the title and starts one copy. It never holds more than 8 slots, so 2 stay free for a press of
+  Get it (watching takes no slot); titles past that wait (`waiting`) and start as slots free.
+- a failed title the job looks at again after 14 days starts over with every copy, since someone may share one now.
 
 The rows are shared by both profiles, since TorBox is. Settings → Downloads lists what's downloading, ready and failed.

@@ -6,8 +6,8 @@ import { internalMutation, mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
 import { isProduction } from "./lib/deployment";
 import {
-  AUTO_ADDS_PER_NIGHT, AUTO_LOOKUPS_PER_NIGHT, AUTO_SLOTS, FINE_FOR_MS, MAX_COPIES, PICKS_TO_PREPARE, RECHECK_MS, TICK_MS,
-  TORBOX_SLOTS, copiesToStart, copyLabel, follow, furthest, offerFor, type CopyState, type TorboxTorrent,
+  ADDS_PER_HOUR, AUTO_ADDS_PER_NIGHT, AUTO_LOOKUPS_PER_NIGHT, AUTO_SLOTS, FINE_FOR_MS, MAX_COPIES, PICKS_TO_PREPARE, RECHECK_MS,
+  TICK_MS, TORBOX_SLOTS, copyLabel, follow, furthest, offerFor, type CopyState, type TorboxTorrent,
 } from "./lib/downloads";
 import { handToTorbox, NoList, removeTorrent, SourceError, torboxTorrent, torboxTorrents, type RawSource } from "./lib/providers";
 import { contextFor, type RankContext } from "./lib/rank";
@@ -42,6 +42,16 @@ const ACTIVE = ["adding", "waiting", "getting"] as const;
 /** An add that hasn't finished by now died with its action; the title goes back to waiting for a slot. */
 const ADD_TTL_MS = 5 * 60 * 1000;
 const isActive = (row: Pick<Row, "state"> | null) => !!row && (ACTIVE as readonly string[]).includes(row.state);
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Why every copy tried failed, for Settings and the title page; nothing when none was tried. */
+function failNote(row: Pick<Row, "tried" | "copies">) {
+  const n = row.tried.length;
+  if (n === 0) return undefined;
+  const nobody = row.copies.filter((c) => c.why === "nobody").length;
+  const copies = n === 1 ? "the one copy" : `all ${n} copies`;
+  return nobody === n ? `Krida tried ${copies}. Nobody is sharing any of them right now.` : `Krida tried ${copies}, and none would download.`;
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -77,8 +87,8 @@ function shown(row: Row) {
     key: row.key, media: row.media, why: row.why, state: row.state, progress: row.progress, eta: row.eta, note: row.note,
     found: row.found, updatedAt: row.updatedAt, readyAt: row.readyAt,
     copy: best && { label: best.label, seeds: best.seeds, speed: best.speed },
-    racing: live.length > 1 ? live.length : undefined,
     tried: row.tried.length,
+    candidates: row.candidates,
   };
 }
 export type DownloadView = ReturnType<typeof shown>;
@@ -174,7 +184,7 @@ export const get = action({
     const claimed = await ctx.runMutation(internal.downloads.claim, { key: rowKey, media, why: "asked", by: profileId });
     if (!claimed) return null;
     try {
-      await start(ctx, rowKey, { pick: key, race: key === undefined, screen, profileId });
+      await start(ctx, rowKey, { pick: key, screen, profileId });
     } catch (error) {
       await ctx.runMutation(internal.downloads.settle, { key: rowKey, state: "failed", note: noteFor(error) });
       if (!(error instanceof SourceError)) await trackError(error, { action: "downloads.get", videoId: media.videoId });
@@ -208,13 +218,13 @@ const activeOn = (torrents: Awaited<ReturnType<typeof torboxTorrents>>) =>
   torrents.filter((t) => !t.download_finished && !t.cached && !/expired|failed|error/i.test(t.download_state ?? "")).length;
 
 /**
- * Starts the next copies for a title: the one picked, or the best not tried yet (two when the best may have no
- * seeders and someone is waiting on it). Waits for a free slot instead of joining TorBox's own queue.
+ * Starts a title's next copy: the one picked, or the best not tried yet. Copies go one at a time; the tick drops one
+ * nobody is sharing within minutes and starts the next. Waits for a free slot instead of joining TorBox's own queue.
  */
 async function start(
   ctx: ActionCtx,
   key: string,
-  { pick, race, screen, profileId }: { pick?: string; race: boolean; screen?: RankContext["screen"]; profileId?: Id<"profiles"> },
+  { pick, screen, profileId }: { pick?: string; screen?: RankContext["screen"]; profileId?: Id<"profiles"> },
 ) {
   const row = await ctx.runQuery(internal.downloads.byKey, { key });
   if (!row || !isActive(row)) return;
@@ -240,43 +250,51 @@ async function start(
     return;
   }
   const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
-  const { copies, pickable } = offerFor(items, rankFor(row.media, prefs, screen), row.tried, yearOf(row.media));
+  const rank = rankFor(row.media, prefs, screen);
+  let tried = row.tried;
+  let { copies, pickable } = offerFor(items, rank, tried, yearOf(row.media));
+  // Every copy was tried: a press of Get it means try them again, since someone may be sharing one now.
+  if (!pick && copies.length === 0 && tried.length && row.why === "asked") {
+    tried = [];
+    ({ copies, pickable } = offerFor(items, rank, tried, yearOf(row.media)));
+    await ctx.runMutation(internal.downloads.forget, { key });
+  }
   // A copy picked in the source sheet is someone's choice, even where Krida wouldn't offer one.
-  const chosen = pick ? pickable.filter((o) => o.keys.includes(pick)) : copiesToStart(copies, race).slice(0, free);
-  if (chosen.length === 0) {
-    await ctx.runMutation(internal.downloads.settle, {
-      key, state: "failed",
-      note: row.tried.length ? `Krida tried ${row.tried.length === 1 ? "one copy" : `${row.tried.length} copies`}; none would download, and no other copy is left.` : "No copy of this can be downloaded right now.",
-    });
+  const option = pick ? pickable.find((o) => o.keys.includes(pick)) : copies[0];
+  if (!option) {
+    await ctx.runMutation(internal.downloads.settle, { key, state: "failed", note: failNote(row) ?? "No copy of this can be downloaded right now." });
     return;
   }
-  const now = Date.now();
-  const added: Copy[] = [];
-  let lastError: unknown;
+  const candidates = Math.min(MAX_COPIES, tried.length + Math.max(copies.length, 1));
   // A copy is known by being the torrent that wasn't on the account before, so two titles handing copies over at
   // once took each other's (November 2026: Godavari and Nuvve Nuvve on one torrent). One hand-off at a time.
   const token = await handOffTurn(ctx);
   try {
-    let before = new Set((await torboxTorrents()).map((t) => t.id));
-    for (const option of chosen) {
-      const item = items[option.index] as RawSource;
-      try {
-        const { torrentId, hash, after } = await handToTorbox(item, before);
-        before = after;
-        added.push({
-          sourceKey: option.key, label: copyLabel(option), seeders: option.seeders, torrentId, hash,
-          status: "downloading", progress: 0, movedAt: now, addedAt: now,
-        });
-      } catch (error) {
-        lastError = error;
-        await ctx.runMutation(internal.downloads.tried, { key, sourceKey: option.key });
-      }
+    // Dropping a copy nobody shares within minutes adds copies fast; TorBox turns away more than 60 an hour.
+    if ((await ctx.runQuery(internal.downloads.addsSince, { since: Date.now() - HOUR_MS })) >= ADDS_PER_HOUR) {
+      await ctx.runMutation(internal.downloads.settle, { key, state: "waiting", note: "TorBox takes 60 new downloads an hour. Krida carries on in a few minutes." });
+      await ctx.runMutation(internal.downloads.bookTick, {});
+      return;
     }
+    const before = new Set((await torboxTorrents()).map((t) => t.id));
+    let handed;
+    try {
+      handed = await handToTorbox(items[option.index] as RawSource, before);
+    } catch (error) {
+      await ctx.runMutation(internal.downloads.tried, { key, sourceKey: option.key });
+      throw error;
+    }
+    const now = Date.now();
+    await ctx.runMutation(internal.downloads.started, {
+      key, candidates,
+      copies: [{
+        sourceKey: option.key, label: copyLabel(option), seeders: option.seeders, torrentId: handed.torrentId, hash: handed.hash,
+        status: "downloading", progress: 0, movedAt: now, addedAt: now,
+      } satisfies Copy],
+    });
   } finally {
     await ctx.runMutation(internal.downloads.endHandOff, { token });
   }
-  if (added.length === 0) throw lastError ?? new SourceError("TorBox didn’t take this copy.");
-  await ctx.runMutation(internal.downloads.started, { key, copies: added });
   await ctx.runMutation(internal.downloads.bookTick, {});
 }
 
@@ -353,8 +371,9 @@ export const claim = internalMutation({
       media, why, by, state: "adding" as const, note: undefined, progress: 0, eta: undefined, found: undefined, updatedAt: now,
     };
     if (row) {
-      // A title that failed starts over with the copies it hasn't tried; one that was ready and expired, from scratch.
-      const keep = row.state === "failed" ? row.tried : [];
+      // A title that failed lately starts over with the copies it hasn't tried; one the job looks at again two weeks
+      // on, or that was ready and expired, from scratch.
+      const keep = row.state === "failed" && now - row.updatedAt < RECHECK_MS ? row.tried : [];
       await ctx.db.patch(row._id, { ...fields, tried: keep, copies: row.state === "getting" ? row.copies : [], readyAt: undefined });
     } else await ctx.db.insert("downloads", { key, ...fields, copies: [], tried: [], createdAt: now });
     return true;
@@ -362,14 +381,37 @@ export const claim = internalMutation({
 });
 
 export const started = internalMutation({
-  args: { key: v.string(), copies: v.array(v.any()) },
-  handler: async (ctx, { key, copies }) => {
+  args: { key: v.string(), copies: v.array(v.any()), candidates: v.number() },
+  handler: async (ctx, { key, copies, candidates }) => {
     const row = await ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!row) return;
+    // Dropped copies stay, so Settings can say what was tried and the hour's adds can be counted.
     await ctx.db.patch(row._id, {
-      state: "getting", copies: [...row.copies.filter((c) => c.status !== "removed" && c.status !== "stalled"), ...(copies as Copy[])],
-      note: undefined, updatedAt: Date.now(),
+      state: "getting", copies: [...row.copies.filter((c) => c.status !== "removed"), ...(copies as Copy[])],
+      candidates, note: undefined, updatedAt: Date.now(),
     });
+  },
+});
+
+/** A press of Get it after every copy failed: each is tried again. */
+export const forget = internalMutation({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    const row = await ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique();
+    if (row) await ctx.db.patch(row._id, { tried: [], copies: row.copies.filter((c) => c.status === "downloading") });
+  },
+});
+
+/** Copies handed to TorBox since `since`, every title together, against TorBox's hourly limit. */
+export const addsSince = internalQuery({
+  args: { since: v.number() },
+  handler: async (ctx, { since }) => {
+    let adds = 0;
+    for (const state of ["adding", "waiting", "getting", "ready", "failed", "cancelled"] as const) {
+      const rows = await ctx.db.query("downloads").withIndex("by_state", (q) => q.eq("state", state).gte("updatedAt", since)).collect();
+      for (const row of rows) adds += row.copies.filter((c) => c.addedAt >= since).length;
+    }
+    return adds;
   },
 });
 
@@ -452,17 +494,18 @@ export const tick = internalAction({
       if (remove.length) await ctx.scheduler.runAfter(0, internal.downloads.remove, { torrentIds: remove });
       const live = copies.filter((c) => c.status === "downloading");
       const { progress, eta } = furthest(copies);
+      const after = { tried: [...row.tried, ...dropped.map((c) => c.sourceKey)], copies };
+      const gone = !done && live.length === 0;
       await ctx.runMutation(internal.downloads.followed, {
         key: row.key,
         copies: copies.map((c) => (losers.includes(c) ? { ...c, status: "removed" as const } : c)),
         tried: dropped.map((c) => c.sourceKey),
         progress, eta,
         ready: !!done,
-        stalled: !done && live.length === 0,
+        dropped: gone ? (dropped.every((c) => c.why === "nobody") ? "nobody" : "stopped") : undefined,
       });
-      if (!done && live.length === 0) {
-        if (row.tried.length + dropped.length >= MAX_COPIES)
-          await ctx.runMutation(internal.downloads.settle, { key: row.key, state: "failed", note: `Krida tried ${MAX_COPIES} copies and none would download.` });
+      if (gone) {
+        if (after.tried.length >= MAX_COPIES) await ctx.runMutation(internal.downloads.settle, { key: row.key, state: "failed", note: failNote(after) });
         else await ctx.scheduler.runAfter(0, internal.downloads.next, { key: row.key });
       }
     }
@@ -493,8 +536,7 @@ export const next = internalAction({
     if (!row || !isActive(row)) return;
     if (row.state === "getting" && row.copies.some((c) => c.status === "downloading")) return;
     try {
-      // Someone waiting on it gets the race their press would have; the overnight job never races.
-      await start(ctx, key, { race: row.why === "asked", profileId: row.by });
+      await start(ctx, key, { profileId: row.by });
     } catch (error) {
       await ctx.runMutation(internal.downloads.settle, { key, state: "failed", note: noteFor(error) });
     }
@@ -504,16 +546,16 @@ export const next = internalAction({
 export const followed = internalMutation({
   args: {
     key: v.string(), copies: v.array(v.any()), tried: v.array(v.string()), progress: v.number(), eta: v.optional(v.number()),
-    ready: v.boolean(), stalled: v.boolean(),
+    ready: v.boolean(), dropped: v.optional(v.union(v.literal("nobody"), v.literal("stopped"))),
   },
-  handler: async (ctx, { key, copies, tried, progress, eta, ready, stalled }) => {
+  handler: async (ctx, { key, copies, tried, progress, eta, ready, dropped }) => {
     const row = await ctx.db.query("downloads").withIndex("by_key", (q) => q.eq("key", key)).unique();
     if (!row || row.state !== "getting") return;
     const now = Date.now();
     const percent = Math.floor(progress * 100) / 100;
     const minutes = eta === undefined ? undefined : Math.ceil(eta / 60) * 60;
     const changed =
-      ready || stalled || tried.length > 0 || percent !== row.progress || minutes !== row.eta ||
+      ready || dropped || tried.length > 0 || percent !== row.progress || minutes !== row.eta ||
       (copies as Copy[]).some((c, i) => c.status !== row.copies[i]?.status);
     // A tick that moved nothing writes nothing, so the title page and Settings don't re-run for it.
     if (!changed) return;
@@ -522,7 +564,7 @@ export const followed = internalMutation({
       tried: [...row.tried, ...tried.filter((t) => !row.tried.includes(t))],
       progress: ready ? 1 : percent,
       eta: ready ? undefined : minutes,
-      note: stalled ? "That copy stopped downloading. Trying another…" : undefined,
+      note: dropped === "nobody" ? "Nobody was sharing that copy. Trying the next one…" : dropped ? "That copy stopped downloading. Trying the next one…" : undefined,
       updatedAt: now,
       ...(ready ? { state: "ready" as const, readyAt: now } : {}),
     });
@@ -607,7 +649,7 @@ export const prepare = internalAction({
         }
         if (!(await ctx.runMutation(internal.downloads.claim, { key, media: w.media, why: w.why, by: w.by }))) continue;
         added++;
-        await start(ctx, key, { race: false, profileId: w.by });
+        await start(ctx, key, { profileId: w.by });
       } catch (error) {
         console.warn(`prepare ${key} failed`, error instanceof Error ? error.message : error);
         // AIOStreams busy: the rest of the night's list waits for it rather than counting as failures.

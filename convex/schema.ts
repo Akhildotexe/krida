@@ -540,7 +540,7 @@ export default defineSchema({
     state: v.union(
       v.literal("adding"), v.literal("waiting"), v.literal("getting"), v.literal("ready"), v.literal("failed"), v.literal("cancelled"), v.literal("fine"),
     ),
-    // The copies on TorBox for this title: more than one races when nobody knows how many seed the best.
+    // The copies tried for this title, one at a time: the one on TorBox now and the ones dropped before it.
     copies: v.array(v.object({
       sourceKey: v.string(),
       label: v.string(),
@@ -554,9 +554,12 @@ export default defineSchema({
       seeds: v.optional(v.number()),
       speed: v.optional(v.number()),
       eta: v.optional(v.number()),
+      why: v.optional(v.literal("nobody")),
     })),
     // Listings already tried and dropped, so a retry takes the next one.
     tried: v.array(v.string()),
+    // How many copies Krida could try when it started the latest one, counting the ones tried before.
+    candidates: v.optional(v.number()),
     // The furthest copy, rounded to a percent so a tick that changes nothing writes nothing.
     progress: v.number(),
     eta: v.optional(v.number()),

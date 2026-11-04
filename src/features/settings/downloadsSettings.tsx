@@ -50,7 +50,7 @@ export function Downloads() {
           )}
           <p className="max-w-[60ch] text-body text-fg-faint">
             TorBox downloads up to {list.slots} at once. Overnight, Krida uses at most {list.autoSlots} of them, so Get it always
-            has room. A copy that stops downloading is swapped for the next best one.
+            has room. Krida tries one copy at a time, best first, and moves on to the next after 5 minutes if nobody is sharing it.
           </p>
         </>
       )}

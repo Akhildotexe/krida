@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
-import { copiesToStart, follow, NO_START_MS, offerFor, STALL_MS, type CopyState } from "../convex/lib/downloads";
+import { follow, NO_SEEDS_MS, NO_START_MS, offerFor, STALL_MS, type CopyState } from "../convex/lib/downloads";
 import { sourceKey } from "../convex/lib/rank";
 
 // What AIOStreams lists: ⚡ on TorBox now, ⏳ a torrent TorBox doesn't have yet.
@@ -87,21 +87,6 @@ describe("offerFor", () => {
   });
 });
 
-describe("copiesToStart", () => {
-  const offer = (seeders?: number) =>
-    offerFor([copy("A.1080p.WEB-DL.mkv", { seeders }), copy("B.720p.WEB-DL.mkv", { res: "720p", seeders: 3 })], film).copies;
-
-  test("Get it races the two best copies when nobody knows how many share the best", () => {
-    expect(copiesToStart(offer(), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv", "B.720p.WEB-DL.mkv"]);
-    expect(copiesToStart(offer(4), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv", "B.720p.WEB-DL.mkv"]);
-  });
-
-  test("a well-shared best copy goes alone, and the overnight job never races", () => {
-    expect(copiesToStart(offer(40), true).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv"]);
-    expect(copiesToStart(offer(), false).map((o) => o.filename)).toEqual(["A.1080p.WEB-DL.mkv"]);
-  });
-});
-
 describe("follow", () => {
   const added = 1_000_000;
   const start: CopyState = { status: "downloading", progress: 0, movedAt: added, addedAt: added };
@@ -116,9 +101,16 @@ describe("follow", () => {
     expect(follow(start, { id: 1, download_state: "uploading", progress: 0.99, download_finished: true }, added).progress).toBe(1);
   });
 
-  test("a copy that never starts, or stops moving, is stalled", () => {
-    expect(follow(start, { id: 1, download_state: "metaDL", progress: 0 }, added + NO_START_MS - 1).status).toBe("downloading");
-    expect(follow(start, { id: 1, download_state: "metaDL", progress: 0 }, added + NO_START_MS + 1).status).toBe("stalled");
+  test("a copy nobody is sharing is dropped after 5 minutes, and says so", () => {
+    const nobody = { id: 1, download_state: "checking", progress: 0, seeds: 0, peers: 2 };
+    expect(follow(start, nobody, added + NO_SEEDS_MS - 1)).toMatchObject({ status: "downloading" });
+    expect(follow(start, nobody, added + NO_SEEDS_MS + 1)).toMatchObject({ status: "stalled", why: "nobody" });
+  });
+
+  test("a copy with people sharing it gets 20 minutes to start, then stops moving for 45", () => {
+    const shared = { id: 1, download_state: "metaDL", progress: 0, seeds: 3 };
+    expect(follow(start, shared, added + NO_START_MS - 1).status).toBe("downloading");
+    expect(follow(start, shared, added + NO_START_MS + 1)).toEqual({ status: "stalled", progress: 0, movedAt: added, addedAt: added, seeds: 3 });
     const moving = { ...start, progress: 0.3, movedAt: added };
     expect(follow(moving, { id: 1, download_state: "stalled", progress: 0.3 }, added + STALL_MS + 1).status).toBe("stalled");
   });
@@ -163,6 +155,66 @@ describe("following a download", () => {
     expect(await ticks()).toEqual(["success", "pending"]);
     const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
     expect([row?.progress, row?.eta, row?.copies[0].seeds]).toEqual([0.25, 900, 5]);
+  });
+
+  /** A title on TorBox whose copy nobody shares, after `before` copies already failed the same way. */
+  async function nobodySharing(before: number) {
+    vi.useFakeTimers();
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (url: string | URL) =>
+      String(url).includes("/torrents/mylist?bypass_cache=true&id=7")
+        ? Response.json({ success: true, data: { id: 7, download_state: "checking", progress: 0, seeds: 0, peers: 1 } })
+        : new Response("{}", { status: 500 }),
+    );
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const at = Date.now() - NO_SEEDS_MS - 60_000;
+    const failed = Array.from({ length: before }, (_, i) => ({
+      sourceKey: `old${i}`, label: "720p HDRip · 1.2 GB", status: "stalled" as const, why: "nobody" as const, progress: 0, movedAt: at, addedAt: at,
+    }));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("downloads", {
+        key: "movie:tt1", media: { type: "movie", imdbId: "tt1", videoId: "tt1", name: "Old film" }, why: "plan", state: "getting",
+        copies: [...failed, { sourceKey: "a", label: "1080p WEB-DL · 3.4 GB", torrentId: 7, status: "downloading", progress: 0, movedAt: at, addedAt: at }],
+        tried: failed.map((c) => c.sourceKey), candidates: 8, progress: 0, createdAt: at, updatedAt: at,
+      });
+    });
+    await t.action(internal.downloads.tick, {});
+    const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
+    const next = await t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => j.name.includes("next")).length);
+    return { row, next };
+  }
+
+  test("a copy nobody shares for 5 minutes is dropped, and the next one is started", async () => {
+    const { row, next } = await nobodySharing(1);
+    expect([row?.state, row?.note, row?.tried, row?.copies.map((c) => [c.status, c.why])]).toEqual([
+      "getting", "Nobody was sharing that copy. Trying the next one…", ["old0", "a"], [["stalled", "nobody"], ["stalled", "nobody"]],
+    ]);
+    expect(next).toBe(1);
+  });
+
+  test("after 8 copies nobody shares, the title says so and frees its slot", async () => {
+    const { row, next } = await nobodySharing(7);
+    expect([row?.state, row?.note]).toEqual(["failed", "Krida tried all 8 copies. Nobody is sharing any of them right now."]);
+    expect(next).toBe(0);
+  });
+});
+
+describe("TorBox's hourly limit", () => {
+  test("counts every copy handed over in the last hour, dropped ones too, across titles", async () => {
+    const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+    const now = Date.now();
+    const hourAgo = now - 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      const copy = (addedAt: number, status: "downloading" | "stalled") => ({ sourceKey: `k${addedAt}`, label: "1080p", status, progress: 0, movedAt: addedAt, addedAt });
+      const row = (key: string, state: "getting" | "failed" | "fine", copies: ReturnType<typeof copy>[], updatedAt: number) => ctx.db.insert("downloads", {
+        key, media: { type: "movie", imdbId: key, videoId: key, name: key }, why: "plan", state, copies, tried: [], progress: 0, createdAt: hourAgo, updatedAt,
+      });
+      await row("a", "getting", [copy(now - 50 * 60_000, "stalled"), copy(now - 40 * 60_000, "stalled"), copy(now - 5 * 60_000, "downloading")], now - 5 * 60_000);
+      await row("b", "failed", [copy(now - 70 * 60_000, "stalled"), copy(now - 20 * 60_000, "stalled")], now - 15 * 60_000);
+      await row("c", "fine", [], now);
+    });
+    expect(await t.query(internal.downloads.addsSince, { since: hourAgo })).toBe(4);
   });
 });
 
