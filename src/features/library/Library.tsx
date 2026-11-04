@@ -161,7 +161,7 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
             </div>
           </div>
         </div>}
-    {wrapped && <Wrapped stats={result?.stats} name={me.name} computing={result?.computing} onClose={() => setWrapped(false)} onRefresh={refreshStats} />}
+    {wrapped && <Wrapped stats={result?.stats} story={result?.story} name={me.name} computing={result?.computing} onClose={() => setWrapped(false)} onRefresh={refreshStats} />}
   </main>;
 }
 

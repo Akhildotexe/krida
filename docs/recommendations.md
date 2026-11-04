@@ -57,3 +57,20 @@ included, never have a list.
 Private plays never reach the repo, though they still count as seen. To see a run: `node --import
 ./scripts/picks/resolve.mjs scripts/picks/compare.ts --lists <lists.json>` prints the numbers, and with `--head` and
 `--out` it builds the side-by-side page.
+
+## Claude's Wrapped
+
+Wrapped in Library can be written by Claude instead of built from the stats. `scripts/picks/wrapped.ts` runs only when
+the owner asks (commands in `docs/ops.md`). It reads the profile's history and its computed stats (the `wrapped`
+row), writes them to the taste repo as `people/<name>/history.jsonl` and `wrapped/<name>/facts.json` (the stats with
+every number rounded the way a chapter may quote it), and asks Claude for 7 to 10 chapters and a persona. Claude runs
+with `--restricted` and only reads; its instructions are `scripts/picks/wrapped.md`.
+
+Each chapter has a layout (`cover`, `title`, `titles`, `figure`, `words`), and `scripts/picks/story.ts` checks it
+before anything is shown: every title has to be in the history (its name and poster come from there, not from
+Claude), and every number written anywhere has to appear in the facts or the history. A chapter that fails is
+dropped. If the cover or the persona fails, or fewer than 5 chapters pass, nothing is published. Titles named in the
+text without a ref aren't checked; the instructions forbid them. Without `--prod` the script runs against the QA app.
+
+`aiWrapped.publish` stores the result, `wrapped.get` returns it with the stats, and Wrapped shows Claude's chapters
+("Written by Claude" in its header) with the persona card at the end. `aiWrapped.clear` brings back the computed one.

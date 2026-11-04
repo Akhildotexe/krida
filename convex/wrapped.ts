@@ -11,7 +11,7 @@ import { mapLimit } from "../shared/tmdb";
 import { hiddenBy, unwatchedFor } from "./lib/unwatched";
 import { aliasesOf, canonicalWith } from "./lib/titleIds";
 import { buildStats, watchedEnough, type Facts, type StatTitle, type WatchEvent } from "./lib/stats";
-import { STATS_VERSION, statsValidator } from "./lib/statsShape";
+import { STATS_VERSION, statsValidator, storyValidator } from "./lib/statsShape";
 import { STATS_SETTLE_MS, STATS_VIEWING_MS } from "./lib/statsCache";
 import { CINEMETA, KITSU } from "../shared/addons";
 
@@ -34,17 +34,21 @@ export const get = query({
     computedAt: v.optional(v.number()),
     computing: v.boolean(),
     stale: v.boolean(),
+    // The Wrapped Claude wrote, when there is one (convex/aiWrapped.ts).
+    story: v.optional(storyValidator),
   }),
   handler: async (ctx, { token, now }) => {
     const me = await requireProfile(ctx, token);
     const row = await ctx.db.query("wrapped").withIndex("by_profile", (q) => q.eq("profileId", me._id)).first();
     const job = row?.jobId ? await ctx.db.system.get(row.jobId) : null;
     const current = row?.version === STATS_VERSION ? row : null;
+    const written = await ctx.db.query("aiWrapped").withIndex("by_profile", (q) => q.eq("profileId", me._id)).first();
     return {
       stats: current?.stats,
       computedAt: current?.stats ? current.computedAt : undefined,
       computing: job?.state.kind === "pending" || job?.state.kind === "inProgress",
       stale: !current?.stats || now - current.computedAt > STALE,
+      story: written?.story,
     };
   },
 });

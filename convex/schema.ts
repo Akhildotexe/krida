@@ -1,6 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { statsValidator } from "./lib/statsShape";
+import { statsValidator, storyValidator } from "./lib/statsShape";
 
 export const mediaValidator = v.object({
   type: v.union(v.literal("movie"), v.literal("series")),
@@ -692,6 +692,9 @@ export default defineSchema({
     // When Stats was last opened: until a while after, changes rebuild them right away (lib/statsCache.ts).
     viewedAt: v.optional(v.number()),
   }).index("by_profile", ["profileId"]),
+
+  // The Wrapped Claude wrote for a profile, when asked (convex/aiWrapped.ts). Shown in place of the computed one.
+  aiWrapped: defineTable({ profileId: v.id("profiles"), story: storyValidator }).index("by_profile", ["profileId"]),
 
   // What failed in someone's browser or app, for debugging (convex/logs.ts). Kept 14 days.
   clientLogs: defineTable({

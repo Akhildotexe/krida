@@ -69,6 +69,26 @@ export const statsValidator = v.object({
   planned: v.object({ count: v.number(), oldest: v.optional(v.object({ ...ref, addedAt: v.number() })), monthsToClear: v.optional(v.number()) }),
 });
 
+/**
+ * A Wrapped Claude wrote (scripts/picks/wrapped.ts): its own chapters, in its order. The job checks every title and
+ * number in it against the profile's history and stats before publishing, so it shows nothing the record doesn't hold.
+ */
+export const storyValidator = v.object({
+  writtenAt: v.number(),
+  chapters: v.array(v.object({
+    // cover: the opening, over a wall of posters. title: one title, large. titles: two to five side by side.
+    // figure: one big number. words: a headline and a line.
+    layout: v.union(v.literal("cover"), v.literal("title"), v.literal("titles"), v.literal("figure"), v.literal("words")),
+    eyebrow: v.string(),
+    title: v.string(),
+    detail: v.optional(v.string()),
+    figure: v.optional(v.string()),
+    refs: v.array(v.object({ ...ref, caption: v.optional(v.string()) })),
+  })),
+  persona: v.object({ name: v.string(), line: v.string(), tags: v.array(v.string()) }),
+});
+
 export type Stats = Infer<typeof statsValidator>;
+export type Story = Infer<typeof storyValidator>;
 export type Period = Infer<typeof periodValidator>;
 export type Kind = Infer<typeof kind>;

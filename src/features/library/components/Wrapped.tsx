@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useModalMark } from "../../../ui/modal";
 import { ArrowDownIcon, DownloadSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "../../../ui/toast";
-import type { Stats } from "../../../../convex/lib/statsShape";
+import type { Stats, Story } from "../../../../convex/lib/statsShape";
 import { art } from "../../../data/cinemeta";
 import { hoursLabel } from "../filters";
 import { Art } from "../../../ui/artwork";
@@ -10,9 +10,12 @@ import { Button, cx, EmptyState, IconButton } from "../../../ui/ui";
 import { plural } from "../../../ui/format";
 import { KindBar } from "./Stats";
 
-/** A scrollable retrospective. Nothing advances on a timer, and every chapter has a real record behind it. */
-export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
-  stats?: Stats; name: string; computing?: boolean; onClose: () => void; onRefresh: () => void;
+/**
+ * A scrollable retrospective. Nothing advances on a timer, and every chapter has a real record behind it. When Claude
+ * has written one (convex/aiWrapped.ts), its chapters take the place of the computed ones.
+ */
+export function Wrapped({ stats, story, name, computing, onClose, onRefresh }: {
+  stats?: Stats; story?: Story; name: string; computing?: boolean; onClose: () => void; onRefresh: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
@@ -28,8 +31,9 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
   const all = stats?.periods[0];
   const enough = !!all && (all.minutes > 0 || (stats?.coverage.titles ?? 0) > 0);
   const top = all?.top[0];
+  const persona = story?.persona ?? stats?.persona;
   const save = async () => {
-    if (!stats || !all || saving) return;
+    if (!persona || saving) return;
     setSaving(true);
     try {
       await document.fonts.ready;
@@ -51,13 +55,15 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
       };
       ctx.fillStyle = "#f4f2eb";
       wrap(`${name.slice(0, 40)}'s watch story`, 215, '500 52px "Inter Variable", sans-serif', 62);
-      wrap(stats.persona.name, 415, '650 84px "Inter Variable", sans-serif', 96);
+      wrap(persona.name, 415, '650 84px "Inter Variable", sans-serif', 96);
       ctx.fillStyle = "#bdbbb3";
-      wrap(stats.persona.line, 650, '400 32px "Inter Variable", sans-serif', 48);
+      wrap(persona.line, 650, '400 32px "Inter Variable", sans-serif', 48);
       ctx.fillStyle = "#f4f2eb";
-      ctx.font = '600 92px "Inter Variable", sans-serif'; ctx.fillText(Math.round(all.minutes / 60).toLocaleString(), 80, 925);
-      ctx.font = '400 30px "Inter Variable", sans-serif'; ctx.fillText("estimated hours · all time", 80, 980);
-      ctx.font = '400 28px "Inter Variable", sans-serif'; ctx.fillText(`${all.episodes.toLocaleString()} episodes · ${all.movies.toLocaleString()} movies`, 80, 1080);
+      if (all) {
+        ctx.font = '600 92px "Inter Variable", sans-serif'; ctx.fillText(Math.round(all.minutes / 60).toLocaleString(), 80, 925);
+        ctx.font = '400 30px "Inter Variable", sans-serif'; ctx.fillText("estimated hours · all time", 80, 980);
+        ctx.font = '400 28px "Inter Variable", sans-serif'; ctx.fillText(`${all.episodes.toLocaleString()} episodes · ${all.movies.toLocaleString()} movies`, 80, 1080);
+      }
       ctx.fillStyle = "#bdbbb3"; ctx.font = '400 23px "Inter Variable", sans-serif';
       ctx.fillText("Based on recorded history. Includes runtime estimates.", 80, 1210);
       ctx.fillText("Repeat viewings are not counted separately.", 80, 1250);
@@ -68,18 +74,20 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
     } catch { toast.error("Couldn't save your card. Try again."); }
     finally { setSaving(false); }
   };
-  // The posters behind the cover: what you watched most, then what Krida noticed, repeated to fill the wall.
+  // The posters behind the cover: the ones Claude chose, or what you watched most, then what Krida noticed, repeated
+  // to fill the wall.
   const wall = (() => {
-    if (!stats || !all) return [];
-    const refs = [...all.top, ...stats.insights.flatMap((i) => (i.ref ? [i.ref] : [])), ...(stats.friend?.ask ?? [])];
+    const cover = story?.chapters.find((c) => c.layout === "cover")?.refs;
+    if (!cover?.length && (!stats || !all)) return [];
+    const refs = cover?.length ? cover : [...all!.top, ...stats!.insights.flatMap((i) => (i.ref ? [i.ref] : [])), ...(stats!.friend?.ask ?? [])];
     const urls = [...new Set(refs.flatMap((r) => r.poster ?? art.poster(r.id) ?? []))];
     return urls.length ? Array.from({ length: 24 }, (_, i) => urls[i % urls.length]) : [];
   })();
   const chapter = "relative isolate flex min-h-dvh snap-start flex-col justify-center overflow-hidden px-6 py-24 md:px-16";
   const eyebrow = "text-caption font-semibold tracking-[0.08em] text-fg-faint uppercase";
   return <dialog ref={ref} aria-labelledby="wrapped-title" onCancel={(e) => { e.preventDefault(); onClose(); }} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none snap-y snap-proximity overflow-y-auto overscroll-contain bg-page p-0 text-fg backdrop:bg-page">
-    <div className="fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-page/90 to-transparent px-5 pt-3 pb-8 md:px-12"><span className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">Krida Wrapped · All time</span><IconButton label="Close Wrapped" onClick={onClose}><XIcon /></IconButton></div>
-    {!stats || !enough ? <div className="mx-auto max-w-xl px-6 py-24"><h1 id="wrapped-title" className="sr-only">Your Wrapped</h1><EmptyState title={!stats ? computing ? "Finding your story…" : "Your Wrapped isn’t ready yet" : "A few watches make a story"}
+    <div className="fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-linear-to-b from-page/90 to-transparent px-5 pt-3 pb-8 md:px-12"><span className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">Krida Wrapped · {story ? "Written by Claude" : "All time"}</span><IconButton label="Close Wrapped" onClick={onClose}><XIcon /></IconButton></div>
+    {story ? <StoryChapters story={story} wall={wall} chapter={chapter} eyebrow={eyebrow} /> : !stats || !enough ? <div className="mx-auto max-w-xl px-6 py-24"><h1 id="wrapped-title" className="sr-only">Your Wrapped</h1><EmptyState title={!stats ? computing ? "Finding your story…" : "Your Wrapped isn’t ready yet" : "A few watches make a story"}
       description={!stats ? "Krida is gathering your history and title details. Large libraries can take a few minutes." : "Finish something or connect Simkl to bring your history into Krida."}
       action={!stats && !computing ? <Button onClick={onRefresh}>Try again</Button> : <Button onClick={onClose}>Back to Library</Button>} /></div> : <>
       <section className={cx(chapter, "justify-end")}>
@@ -126,20 +134,62 @@ export function Wrapped({ stats, name, computing, onClose, onRefresh }: {
           <Art src={insight.ref!.poster ?? art.poster(insight.ref!.id)} alt="" fallbackTitle={insight.ref!.name} className="aspect-2/3 w-40 rounded-card img-outline md:w-full" />
         </div>
       </section>)}
-      <section className={cx(chapter, "items-center text-center")}>
+    </>}
+    {persona && (story || enough) && <section className={cx(chapter, "items-center text-center")}>
         <div className="relative isolate aspect-4/5 w-full max-w-sm overflow-hidden rounded-sheet bg-surface text-left shadow-overlay">
           {wall.length > 0 && <div aria-hidden className="absolute -inset-8 -z-10 grid rotate-[-4deg] grid-cols-5 gap-1.5 opacity-45">
             {wall.slice(0, 20).map((src, i) => <Art key={i} src={src} alt="" className="aspect-2/3 rounded-[6px]" />)}</div>}
           <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-surface from-55% to-transparent p-6 pt-20">
             <p className={eyebrow}>Your viewing persona</p>
-            <h2 className="mt-2 font-display text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.03em]">{stats.persona.name}</h2>
-            <p className="mt-2 text-body text-fg-muted">{[...stats.persona.tags, `${Math.round(all!.minutes / 60).toLocaleString()} hours`].join(" · ")}</p>
+            <h2 className="mt-2 font-display text-[2.5rem] leading-[1.1] font-semibold tracking-[-0.03em]">{persona.name}</h2>
+            <p className="mt-2 text-body text-fg-muted">{[...persona.tags, ...(all ? [`${Math.round(all.minutes / 60).toLocaleString()} hours`] : [])].join(" · ")}</p>
           </div>
         </div>
-        <p className="mt-6 max-w-[44ch] text-body text-fg-muted">{stats.persona.line}</p>
+        <p className="mt-6 max-w-[44ch] text-body text-fg-muted">{persona.line}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3"><Button variant="primary" icon={<DownloadSimpleIcon />} onClick={() => void save()} loading={saving}>Save your card</Button><Button variant="ghost" onClick={onClose}>Back to Library</Button></div>
         <p className="mt-4 text-caption text-fg-faint">Downloads a picture with your name and these stats. Nothing is posted.</p>
-      </section>
-    </>}
+      </section>}
   </dialog>;
+}
+
+const display = "font-display font-semibold text-balance";
+const detailClass = "mt-6 max-w-[44ch] text-title font-normal text-fg-muted";
+
+/** Claude's chapters, in its order. The job checked each title and number against the record (scripts/picks/story.ts). */
+function StoryChapters({ story, wall, chapter, eyebrow }: { story: Story; wall: string[]; chapter: string; eyebrow: string }) {
+  return story.chapters.map((c, i) => {
+    const one = c.refs[0];
+    const poster = one && <Art src={one.poster ?? art.poster(one.id)} alt={c.layout === "title" ? one.name : ""} fallbackTitle={one.name}
+      className={c.layout === "title" ? "aspect-2/3 w-48 rounded-sheet img-outline shadow-overlay md:w-full" : "aspect-2/3 w-40 rounded-card img-outline md:w-full"} />;
+    if (c.layout === "cover") return <section key={i} className={cx(chapter, "justify-end")}>
+      {wall.length > 0 && <div aria-hidden className="absolute -inset-16 -z-20 grid rotate-[-4deg] grid-cols-4 gap-2 opacity-50 sm:grid-cols-6 lg:grid-cols-8">
+        {wall.map((src, j) => <Art key={j} src={src} alt="" className="aspect-2/3 rounded-control" />)}
+      </div>}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-page from-15% via-page/60 to-page/20" />
+      <p className="text-caption font-semibold tracking-[0.08em] text-fg-muted uppercase">{c.eyebrow}</p>
+      <h1 id="wrapped-title" className={cx(display, "mt-4 max-w-[16ch] text-[clamp(2.75rem,7vw,5rem)] leading-[1.02] tracking-[-0.035em]")}>{c.title}</h1>
+      {c.detail && <p className={detailClass}>{c.detail}</p>}
+      <ArrowDownIcon aria-hidden className="mt-10 text-2xl text-fg-faint" />
+    </section>;
+    if (c.layout === "titles") return <section key={i} className={chapter}>
+      <div className="mx-auto w-full max-w-6xl"><p className={eyebrow}>{c.eyebrow}</p>
+        <h2 className={cx(display, "mt-4 max-w-[24ch] text-[clamp(2rem,5vw,3.5rem)] leading-[1.1] tracking-[-0.025em]")}>{c.title}</h2>
+        {c.detail && <p className={detailClass}>{c.detail}</p>}
+        <ol className="mt-10 grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-5">{c.refs.map((t) => <li key={t.id} className="min-w-0">
+          <Art src={t.poster ?? art.poster(t.id)} alt="" fallbackTitle={t.name} className="aspect-2/3 w-full rounded-card img-outline" />
+          <p className="mt-3 truncate text-subhead font-semibold">{t.name}</p>
+          {t.caption && <p className="text-body text-fg-faint">{t.caption}</p>}
+        </li>)}</ol></div>
+    </section>;
+    const big = c.layout === "figure" ? <p className={cx(display, "mt-4 text-[clamp(3.5rem,10vw,7rem)] leading-none tracking-[-0.04em] tabular-nums")}>{c.figure}</p> : null;
+    const headline = c.layout === "title"
+      ? <h2 className={cx(display, "mt-4 text-[clamp(2.5rem,6vw,5rem)] leading-[1.05] tracking-[-0.03em]")}>{c.title}</h2>
+      : <h2 className={cx(display, big ? "mt-6 max-w-[24ch] text-[clamp(1.5rem,3.5vw,2.5rem)] leading-[1.15] tracking-[-0.02em]" : "mt-4 max-w-[20ch] text-[clamp(2rem,5vw,3.5rem)] leading-[1.1] tracking-[-0.025em]")}>{c.title}</h2>;
+    return <section key={i} className={chapter}>
+      <div className={cx("mx-auto grid w-full max-w-6xl items-center gap-10", poster && (c.layout === "title" ? "md:grid-cols-[1fr_280px]" : "md:grid-cols-[1fr_220px]"))}>
+        <div><p className={eyebrow}>{c.eyebrow}</p>{big}{headline}{c.detail && <p className={detailClass}>{c.detail}</p>}</div>
+        {poster}
+      </div>
+    </section>;
+  });
 }

@@ -40,6 +40,19 @@ launchctl bootout gui/$(id -u)/box.krida-picks           # stop the schedule
 A failed run changes nothing on Home and tries again at the next slot. The job runs from the main checkout, so a ship
 that changes `scripts/picks/` takes effect once that checkout is updated.
 
+### Claude's Wrapped
+
+Runs only when the owner asks for it; there is no schedule. It reads the same tables plus `wrapped` (the computed
+stats) and writes only that profile's `aiWrapped` row. How it works: `docs/recommendations.md`, "Claude's Wrapped".
+
+```sh
+node --no-warnings --import ./scripts/picks/resolve.mjs scripts/picks/wrapped.ts --prod --person Kausthubh --publish
+npx convex run --prod aiWrapped:clear '{"profileId":"<id>","confirmProd":true}'   # back to the computed Wrapped
+```
+
+Run it from the main checkout once the change is shipped. Leave out `--publish` to read the result first, in
+`~/box/jobs/krida-picks/taste/wrapped/<name>/<date>.json`.
+
 ## PostHog
 
 Production and previews send everything to PostHog's US cloud, project "Krida" in the "Krida" organization, free plan

@@ -10,6 +10,12 @@ with exit code 1. Each script's header says what it checks, what it needs and ho
 `node scripts/e2e-picks.ts` needs the QA app: publishing fills Top picks and "For you and…" in an open tab, the lists
 survive a reload, stay per profile, and the off switch empties them.
 
+`node --import ./scripts/picks/resolve.mjs scripts/e2e-wrapped.ts` needs the QA app: a published Claude Wrapped shows
+its chapters in order under "Written by Claude", ends on its persona card, the card downloads, it fits a phone, the
+other profile keeps the computed Wrapped, and `aiWrapped.clear` brings the computed one back. To see what Claude really
+writes, run `scripts/picks/wrapped.ts --person Regress-QA-one --publish` (without `--prod`) against the QA app; open
+Stats once first so the profile has stats.
+
 ## Where they point
 
 - App: the first argument, else `KRIDA_URL`, else the QA app in `.qa/session.json`, else `http://localhost:$PORT`

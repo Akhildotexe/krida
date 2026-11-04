@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as aiPicks from "../aiPicks.js";
+import type * as aiWrapped from "../aiWrapped.js";
 import type * as catalogs from "../catalogs.js";
 import type * as crons from "../crons.js";
 import type * as desktop from "../desktop.js";
@@ -69,6 +70,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   aiPicks: typeof aiPicks;
+  aiWrapped: typeof aiWrapped;
   catalogs: typeof catalogs;
   crons: typeof crons;
   desktop: typeof desktop;

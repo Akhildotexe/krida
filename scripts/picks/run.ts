@@ -2,7 +2,7 @@
 // saves them next to what the algorithm would show, and with --publish puts them on Home. Scheduled on the Mac mini as
 // box.krida-picks (docs/ops.md, "Claude's picks").
 //   node --import ./scripts/picks/resolve.mjs scripts/picks/run.ts [--repo ~/box/jobs/krida-picks/taste] [--skip-claude] [--publish]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -15,6 +15,7 @@ import { langsFor, ratingsFor, scoresFrom } from "../../server/titles.ts";
 import { genreNames, mapLimit, tmdb, tmdbImage, yearOf, type TmdbItem } from "../../shared/tmdb.ts";
 import { tasteOf } from "../../shared/taste.ts";
 import { findById } from "./find.ts";
+import { askClaude, MAIN_CHECKOUT, readTable, runFunction } from "./job.ts";
 import { historyFor, historyLines, outcomeOf, type Tables } from "./people.ts";
 import { validate, type Facts, type Pick } from "./validate.ts";
 
@@ -23,7 +24,6 @@ const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const repo = resolve(option("--repo") ?? join(homedir(), "box/jobs/krida-picks/taste"));
-const main = join(homedir(), "dev/krida");
 const now = Date.now();
 const date = new Date(now).toISOString().slice(0, 10);
 const PEOPLE = ["Kausthubh", "Sahir"] as const;
@@ -34,18 +34,11 @@ const say = (text: string) => console.log(`[picks ${new Date().toISOString().sli
 // ---------------------------------------------------------------------------------------------
 // Reading Krida
 
-/** A table on prod, as the CLI prints it. The CLI can write rows to either stream, so neither is ever echoed. */
-function readTable<T>(table: string): T[] {
-  const r = spawnSync("npx", ["convex", "data", table, "--prod", "--limit", "16000", "--format", "jsonLines"], { cwd: main, encoding: "utf8", maxBuffer: 2e9 });
-  if (r.status !== 0) throw new Error(`Couldn't read ${table} (exit ${r.status})`);
-  return `${r.stdout}\n${r.stderr}`.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l) as T);
-}
-
 /** The keys title lookups need, from the dev deployment. They stay in this process and the lookup command's env. */
 function loadKeys() {
   for (const name of ["TMDB_API_KEY", "MDBLIST_API_KEY", "AIOSTREAMS_URL", "AIOSTREAMS_UUID", "AIOSTREAMS_PASSWORD"]) {
     if (process.env[name]) continue;
-    const r = spawnSync("npx", ["convex", "env", "get", name], { cwd: main, encoding: "utf8" });
+    const r = spawnSync("npx", ["convex", "env", "get", name], { cwd: MAIN_CHECKOUT, encoding: "utf8" });
     if (r.status !== 0 || !r.stdout.trim()) throw new Error(`Couldn't read ${name} from the dev deployment`);
     process.env[name] = r.stdout.trim();
   }
@@ -137,34 +130,6 @@ const SCHEMA = {
 
 type Answer = { kausthubh: { picks: Pick[]; notes: string }; sahir: { picks: Pick[]; notes: string }; together: { picks: Pick[] } };
 
-async function askClaude(): Promise<{ answer: Answer; usage: unknown }> {
-  // Restricted: no settings, hooks or skills from this Mac, file tools confined to the repo, and only ./lookup to run.
-  // A minimal env, so the login is the Mac's Claude sign-in and only the lookup's keys are around.
-  const env = Object.fromEntries(["HOME", "USER", "PATH", "TMPDIR", "LANG", "TMDB_API_KEY", "MDBLIST_API_KEY"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
-  // Not spawnSync: a run takes minutes, and a frozen event loop would leave every connection in this process stale.
-  const child = spawn("claude", [
-    "-p", "--restricted", "--strict-mcp-config", "--no-session-persistence",
-    "--model", "claude-opus-5-5", "--effort", "high",
-    "--tools", "Read,Grep,Glob,Bash",
-    "--allowedTools", "Read", "Grep", "Glob", "Bash(./lookup:*)",
-    "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA),
-  ], { cwd: repo, env, timeout: 45 * 60_000 });
-  child.stdin.end(readFileSync(join(here, "prompt.md"), "utf8"));
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (d) => (stdout += d));
-  child.stderr.on("data", (d) => (stderr += d));
-  const status = await new Promise<number | string | null>((done, fail) => {
-    child.on("error", fail);
-    child.on("close", (code, signal) => done(code ?? signal));
-  });
-  if (status !== 0) throw new Error(`claude exited ${status}: ${(stderr || stdout).slice(0, 800)}`);
-  const out = JSON.parse(stdout) as { structured_output?: Answer; result?: string; usage?: unknown; total_cost_usd?: number; duration_ms?: number; num_turns?: number; modelUsage?: unknown };
-  const answer = out.structured_output ?? (out.result ? JSON.parse(out.result) as Answer : undefined);
-  if (!answer) throw new Error("Claude's answer had no lists");
-  return { answer, usage: { usage: out.usage, modelUsage: out.modelUsage, costUsd: out.total_cost_usd, ms: out.duration_ms, turns: out.num_turns } };
-}
-
 /** TMDB's name and year and MDBList's IMDb score for every id Claude named; null when TMDB has no such id. */
 async function factsForPicks(picks: Pick[]) {
   const ids = [...new Map(picks.map((p) => [p.id, p])).values()];
@@ -210,11 +175,6 @@ async function homeItems(picks: Pick[], lookup: Awaited<ReturnType<typeof factsF
   });
 }
 
-function publish(args: unknown) {
-  const r = spawnSync("npx", ["convex", "run", "--prod", "aiPicks:publish", JSON.stringify(args)], { cwd: main, encoding: "utf8", maxBuffer: 1e8 });
-  if (r.status !== 0) throw new Error(`Publishing failed (exit ${r.status}): ${r.stderr.slice(0, 500)}`);
-}
-
 // ---------------------------------------------------------------------------------------------
 
 async function run() {
@@ -248,7 +208,9 @@ async function run() {
   if (flag("--skip-claude")) return;
 
   say("asking Claude");
-  const { answer, usage } = await askClaude();
+  const { answer, usage } = await askClaude<Answer>({
+    cwd: repo, prompt: readFileSync(join(here, "prompt.md"), "utf8"), schema: SCHEMA, commands: ["./lookup"], keys: ["TMDB_API_KEY", "MDBLIST_API_KEY"],
+  });
   // Saved first: the lists are the expensive part, and a check can always be run again on them.
   write(`runs/${date}/answer.json`, JSON.stringify(answer, null, 1));
   say("checking the lists");
@@ -296,8 +258,8 @@ async function run() {
     for (const list of out) if (list.claude.length < MIN_TO_PUBLISH) throw new Error(`${list.title} has only ${list.claude.length} titles; nothing published`);
     const sharedItems = await homeItems(both.claude, lookup);
     const [me, friend] = people as [(typeof people)[number], (typeof people)[number]];
-    publish({ profileId: me.id, picks: await homeItems(mine.claude, lookup), together: { friend: friend.id, items: sharedItems }, runAt: now });
-    publish({ profileId: friend.id, picks: await homeItems(theirs.claude, lookup), together: { friend: me.id, items: sharedItems }, runAt: now });
+    runFunction("aiPicks:publish", { profileId: me.id, picks: await homeItems(mine.claude, lookup), together: { friend: friend.id, items: sharedItems }, runAt: now });
+    runFunction("aiPicks:publish", { profileId: friend.id, picks: await homeItems(theirs.claude, lookup), together: { friend: me.id, items: sharedItems }, runAt: now });
     say("published to Home");
   }
   if (spawnSync("git", ["remote"], { cwd: repo, encoding: "utf8" }).stdout.trim()) {

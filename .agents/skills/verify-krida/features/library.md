@@ -31,3 +31,5 @@ Preconditions: QA app up, signed in as `Regress-QA-one`.
 
 - Genres for the filter come from `library.genres` and are looked up on first use; the first open can be slow.
 - Stats runs `wrapped.compute`, an action that fetches title details from Cinemeta on the backend.
+- Wrapped shows Claude's chapters when the profile has an `aiWrapped` row ("Written by Claude" in its header), and
+  the computed ones otherwise. `scripts/e2e-wrapped.ts` drives both.
