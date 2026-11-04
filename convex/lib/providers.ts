@@ -185,15 +185,22 @@ export async function torboxTorrent(id: number): Promise<TorboxTorrent | undefin
 /**
  * Hands a copy TorBox doesn't have to TorBox. AIOStreams' links are sealed, so the copy's own link does it: the addon
  * behind it adds the torrent and answers with a placeholder clip (checked November 2026: MediaFusion took 9 s, then
- * ElfHosted's "slate"). The torrent is the one that wasn't on the account `before` (ids from `torboxTorrents`); until
- * TorBox reads its metadata its name is its hash and its size -1, so a listing's name or size only finds one that was
- * already there.
+ * ElfHosted's "slate"). The torrent is found by the hash Comet's and StremThru's redirects carry, which also finds one
+ * TorBox already had (an earlier try whose answer came too late); MediaFusion's are sealed, so its copy is the one that
+ * wasn't on the account `before` (ids from `torboxTorrents`). Until TorBox reads a torrent's metadata its name is its
+ * hash and its size -1, so a listing's name or size only finds one that was already there.
  */
 export async function handToTorbox(source: RawSource, before: Set<number>) {
   let url = source.url;
+  let hash: string | undefined;
   for (let hop = 0; hop < 5; hop++) {
-    const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(60_000) })
-      .catch(() => { throw new SourceError("AIOStreams couldn’t be reached", "unreachable"); });
+    const res = await fetch(url, { redirect: "manual", headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    // A service slow to answer often adds the torrent anyway (Oohalu Gusagusalade, November 2026): with its hash
+    // known, TorBox's list says whether it did.
+    if (!res) {
+      if (hash) break;
+      throw new SourceError("AIOStreams couldn’t be reached", "unreachable");
+    }
     await res.body?.cancel();
     const location = res.headers.get("location");
     if (!location) {
@@ -201,6 +208,7 @@ export async function handToTorbox(source: RawSource, before: Set<number>) {
       break;
     }
     url = new URL(location, url).toString();
+    hash ??= hashIn(url);
     // The placeholder clip: the torrent is on TorBox by now.
     if (/slate\./.test(new URL(url).host)) break;
   }
@@ -208,12 +216,17 @@ export async function handToTorbox(source: RawSource, before: Set<number>) {
   const added = list.filter((t) => !before.has(t.id)).sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
   const named = (t: { name?: string }) => !!source.filename && !!t.name && simpleName(source.filename) === simpleName(t.name);
   const sized = (t: { size?: number }) => !!source.size && !!t.size && Math.abs(t.size - source.size) / source.size < 0.02;
-  const torrent = added[0] ?? list.find((t) => named(t) && sized(t));
+  const torrent = hash
+    ? list.find((t) => (t.hash ?? t.name)?.toLowerCase() === hash)
+    : (added[0] ?? list.find((t) => named(t) && sized(t)));
   if (!torrent) throw new SourceError("TorBox didn’t take this copy.", "notCached");
-  const hash = torrent.hash ?? (/^[a-f0-9]{40}$/i.test(torrent.name ?? "") ? torrent.name : undefined);
+  const known = hash ?? torrent.hash ?? (/^[a-f0-9]{40}$/i.test(torrent.name ?? "") ? torrent.name : undefined);
   // What's on the account now, so the next copy handed over is told apart the same way.
-  return { torrentId: torrent.id, hash: hash?.toLowerCase(), after: new Set(list.map((t) => t.id)) };
+  return { torrentId: torrent.id, hash: known?.toLowerCase(), after: new Set(list.map((t) => t.id)) };
 }
+
+/** The info hash a service's playback address names, as a path segment of 40 hex digits. */
+const hashIn = (url: string) => new URL(url).pathname.split("/").find((segment) => /^[a-f0-9]{40}$/i.test(segment))?.toLowerCase();
 
 const simpleName = (name: string) => name.toLowerCase().replace(/\.(mkv|mp4|avi|m4v)$/, "").replace(/[^a-z0-9]+/g, "");
 
