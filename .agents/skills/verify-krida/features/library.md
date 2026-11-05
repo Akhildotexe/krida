@@ -32,6 +32,8 @@ Preconditions: QA app up, signed in as `Regress-QA-one`.
 - Genres, languages, ratings and years for the filter come from `library.genres` and are looked up on first use; the
   first open can be slow. Languages come from TMDB, which the QA app's backend has no key for: set `TMDB_API_KEY` on
   it (`npx convex env set`, against the local backend) or the Language group stays hidden.
+- English also keeps anime with an English dub: each anime's MyAnimeList id comes from Kitsu (stored in `titleFacts.mal`)
+  and the browser loads the MAL-Dubs list (`src/features/library/dubs.ts`). Anime Kitsu can't map to MyAnimeList never match.
 - Stats runs `wrapped.compute`, an action that fetches title details from Cinemeta on the backend.
 - Wrapped shows Claude's chapters when the profile has an `aiWrapped` row ("Written by Claude" in its header), and
   the computed ones otherwise. `scripts/e2e-wrapped.ts` drives both.

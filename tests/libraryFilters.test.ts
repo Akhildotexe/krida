@@ -48,6 +48,23 @@ describe("Library filters", () => {
     expect(activeFilters({ ...either, languages: indian.languages })).toBe(2);
   });
 
+  test("English keeps anime dubbed in it, once the list of dubs has arrived", () => {
+    const frieren = { id: "kitsu:46474", type: "series" as const, year: "2023" };
+    const titles = [
+      { id: dune.id, genres: [], language: "en" }, { id: aot.id, genres: [], language: "ja", mal: 16498 }, { id: frieren.id, genres: [], language: "ja", mal: 52991 },
+    ];
+    const englishAnime = { ...NO_FILTERS, formats: ["anime" as const], languages: ["en"] };
+    const english = { ...NO_FILTERS, languages: ["en"] };
+    const dubbed = factsIndex(titles, new Set([16498]));
+    expect([dune, aot, frieren].map(matchesFilters(englishAnime, dubbed))).toEqual([false, true, false]);
+    expect([dune, aot, frieren].map(matchesFilters(english, dubbed))).toEqual([true, true, false]);
+    expect(dubbed.get(aot.id)?.languages).toEqual(["ja", "en"]);
+    // A dubbed anime is still Japanese.
+    expect([dune, aot, frieren].map(matchesFilters({ ...NO_FILTERS, languages: ["ja"] }, dubbed))).toEqual([false, true, true]);
+    // Before the list arrives, English is only what was made in it.
+    expect([dune, aot, frieren].map(matchesFilters(english, factsIndex(titles)))).toEqual([true, false, false]);
+  });
+
   test("a year range keeps the years at both ends, and unknown years drop out", () => {
     const range = { ...NO_FILTERS, years: { from: 2013, to: 2024 } };
     expect([dune, aot, { ...dune, year: "2025" }, { ...dune, year: undefined }].map(matchesFilters(range))).toEqual([true, true, false, false]);

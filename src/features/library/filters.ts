@@ -66,11 +66,18 @@ const GENRE_NAMES: Record<string, string[]> = {
   "Science Fiction": ["Sci-Fi"], "Sports": ["Sport"], "Action & Adventure": ["Action", "Adventure"],
   "Sci-Fi & Fantasy": ["Sci-Fi", "Fantasy"], "War & Politics": ["War", "Politics"],
 };
-/** What filters know about a title beyond its Library entry: genres, original language, public rating, and the year for entries without one. */
-export type Facts = Map<string, { genres: string[]; language?: string; rating?: number; year?: number }>;
-/** Each title's facts, its genres under one set of names. */
-export function factsIndex(titles: { id: string; genres: string[]; language?: string; rating?: number; year?: number }[]): Facts {
-  return new Map(titles.map((t) => [t.id, { ...t, genres: [...new Set(t.genres.flatMap((g) => GENRE_NAMES[g] ?? [g]))] }]));
+/**
+ * What filters know about a title beyond its Library entry: genres, languages (the original one, and English for an
+ * anime dubbed in it), public rating, and the year for entries without one.
+ */
+export type Facts = Map<string, { genres: string[]; languages: string[]; rating?: number; year?: number }>;
+/** Each title's facts, its genres under one set of names. `dubs` are the MyAnimeList ids of anime dubbed in English. */
+export function factsIndex(titles: { id: string; genres: string[]; language?: string; rating?: number; year?: number; mal?: number }[], dubs?: Set<number>): Facts {
+  return new Map(titles.map(({ language, mal, ...t }) => [t.id, {
+    ...t,
+    genres: [...new Set(t.genres.flatMap((g) => GENRE_NAMES[g] ?? [g]))],
+    languages: [...new Set([...(language ? [language] : []), ...(mal && dubs?.has(mal) ? ["en"] : [])])],
+  }]));
 }
 
 /** "Movies or Anime · Drama · Telugu or Hindi · 2010s · Rated 7+ · Scored 8 and up · On TorBox": what the filters keep, for the line under a collection's title. */
@@ -95,7 +102,7 @@ export function matchesFilters(f: Filters, facts?: Facts, ready?: Set<string>) {
     const year = yearOf(i) || (known?.year ?? Number.NaN);
     return (!f.formats.length || f.formats.includes(formatOf(i))) &&
       f.genres.every((g) => !!known?.genres.includes(g)) &&
-      (!f.languages.length || (!!known?.language && f.languages.includes(known.language))) &&
+      (!f.languages.length || !!known?.languages.some((l) => f.languages.includes(l))) &&
       (!f.years || (year >= f.years.from && year <= f.years.to)) &&
       (!f.rating || (known?.rating ?? 0) >= f.rating) &&
       (f.score === "all" || (f.score === "unscored" ? !i.rating : f.score === "scored" ? !!i.rating : (i.rating ?? 0) >= 8)) &&

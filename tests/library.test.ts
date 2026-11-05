@@ -339,6 +339,33 @@ describe("genre filter", () => {
       .toEqual({ titles: [{ id: movie.id, genres: ["Drama"], language: "te", rating: 8.2, year: 2013 }], missing: [] });
   });
 
+  test("anime looked up before dubs are asked again for their MyAnimeList id, from Kitsu; one Kitsu doesn't map isn't asked again", async () => {
+    const { t } = await fixture();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("titleFacts", { id: "kitsu:7442", genres: ["Action"], cast: [], director: [], language: "ja", fetchedAt: now });
+      await ctx.db.insert("titleFacts", { id: "kitsu:99999", genres: ["Drama"], cast: [], director: [], language: "ja", fetchedAt: now });
+    });
+    expect((await t.query(api.library.genres, { token, ids: ["kitsu:7442", "kitsu:99999"] })).missing).toEqual(["kitsu:7442", "kitsu:99999"]);
+
+    const fetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (!url.includes("/mappings")) return Response.json({ meta: { genres: ["Action"], cast: [], director: [] } });
+      return Response.json({ data: url.includes("/7442/") ? [
+        { attributes: { externalSite: "thetvdb/series", externalId: "267440" } }, { attributes: { externalSite: "myanimelist/anime", externalId: "16498" } },
+      ] : [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await t.mutation(api.library.fillGenres, { token, items: [{ id: "kitsu:7442", type: "series" }, { id: "kitsu:99999", type: "series" }] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual([
+      "/api/edge/anime/7442/mappings", "/api/edge/anime/99999/mappings", "/meta/series/kitsu%3A7442.json", "/meta/series/kitsu%3A99999.json",
+    ]);
+    expect(await t.query(api.library.genres, { token, ids: ["kitsu:7442", "kitsu:99999"] })).toEqual({
+      titles: [{ id: "kitsu:7442", genres: ["Action"], language: "ja", mal: 16498 }, { id: "kitsu:99999", genres: ["Action"], language: "ja" }],
+      missing: [],
+    });
+  });
+
   test("a title TMDB doesn't know is marked so it isn't asked again; TMDB not answering leaves it to ask later", async () => {
     const { t } = await fixture();
     vi.stubEnv("TMDB_API_KEY", "test");

@@ -13,6 +13,7 @@ import { useStored } from "../../data/stored";
 import { useBacklog, useOverview, type Backlog, type Overview } from "./libraryData";
 import { art } from "../../data/cinemeta";
 import { activeFilters, allEntries, factsIndex, filtersLabel, libraryFilter, matchesFilters, NO_FILTERS, type Facts, type Filters, type Sort } from "./filters";
+import { useEnglishDubs } from "./dubs";
 import { languageName } from "../../../shared/tags";
 import { plural } from "../../ui/format";
 import { Art } from "../../ui/artwork";
@@ -97,7 +98,7 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const [factsWanted, setFactsWanted] = useState(false);
   const facts = useFacts(data, backlog, factsWanted || filters.genres.length > 0 || filters.languages.length > 0 || !!filters.years || !!filters.rating);
   const genreOptions = useMemo(() => facts && choices(facts, (f) => f.genres, filters.genres, (g) => g), [facts, filters.genres]);
-  const languageOptions = useMemo(() => facts && choices(facts, (f) => (f.language && f.language !== "xx" ? [f.language] : []), filters.languages, languageName),
+  const languageOptions = useMemo(() => facts && choices(facts, (f) => f.languages.filter((l) => l !== "xx"), filters.languages, languageName),
     [facts, filters.languages]);
   // Titles with a copy on TorBox, read from when someone reaches for the filter, like genres.
   const readyIds = useQuery(api.downloads.readyTitles, factsWanted || filters.ready ? { token } : "skip");
@@ -200,7 +201,8 @@ function useFacts(data: Overview | undefined, backlog: Backlog | undefined, want
     const t = setTimeout(ask, 61_000);
     return () => clearTimeout(t);
   }, [missing, fill, token, types]);
-  return useMemo(() => kept && factsIndex(kept.titles), [kept]);
+  const dubs = useEnglishDubs(wanted);
+  return useMemo(() => kept && factsIndex(kept.titles, dubs), [kept, dubs]);
 }
 
 /**

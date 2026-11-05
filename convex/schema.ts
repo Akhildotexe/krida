@@ -749,6 +749,8 @@ export default defineSchema({
     id: v.string(), genres: v.array(v.string()), cast: v.array(v.string()), director: v.array(v.string()),
     country: v.optional(v.string()), runtime: v.optional(v.number()), language: v.optional(v.string()), rating: v.optional(v.number()),
     year: v.optional(v.number()), fetchedAt: v.number(),
+    // An anime's MyAnimeList id, which the list of English dubs goes by; 0 when Kitsu knows none.
+    mal: v.optional(v.number()),
   }).index("by_title", ["id"]),
 
   // Each profile's stats and Wrapped, recomputed nightly and when Stats is opened after a while.

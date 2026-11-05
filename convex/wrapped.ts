@@ -183,7 +183,7 @@ export const factsFor = internalQuery({
 const factsValidator = v.object({
   id: v.string(), genres: v.array(v.string()), cast: v.array(v.string()), director: v.array(v.string()),
   country: v.optional(v.string()), runtime: v.optional(v.number()), language: v.optional(v.string()), rating: v.optional(v.number()),
-  year: v.optional(v.number()),
+  year: v.optional(v.number()), mal: v.optional(v.number()),
 });
 
 export const putFacts = internalMutation({
@@ -256,7 +256,27 @@ async function tmdbFacts(imdb: string, type: "movie" | "series"): Promise<{ lang
   }
 }
 
-/** Genres, people, country, runtime, public rating and first year for one title, from Cinemeta (or the Kitsu addon for anime), and its language from TMDB. */
+/**
+ * An anime's MyAnimeList id, from Kitsu's mappings. 0 when Kitsu has none, so it isn't asked again; undefined when
+ * Kitsu didn't answer, so it is.
+ */
+async function malId(kitsu: string): Promise<number | undefined> {
+  try {
+    const res = await fetch(`https://kitsu.app/api/edge/anime/${encodeURIComponent(kitsu.slice("kitsu:".length))}/mappings?page[limit]=20`,
+      { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { data?: { attributes: { externalSite: string; externalId: string } }[] };
+    const id = Number(body.data?.find((m) => m.attributes.externalSite === "myanimelist/anime")?.attributes.externalId);
+    return id > 0 ? id : 0;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Genres, people, country, runtime, public rating and first year for one title, from Cinemeta (or the Kitsu addon for
+ * anime), its language from TMDB, and an anime's MyAnimeList id.
+ */
 async function fetchFacts(id: string, type: "movie" | "series") {
   const url = id.startsWith("kitsu:")
     ? `${KITSU}/meta/${type}/${encodeURIComponent(id)}.json`
@@ -267,7 +287,7 @@ async function fetchFacts(id: string, type: "movie" | "series") {
     const meta = (await res.json())?.meta;
     if (!meta) return null;
     const anime = id.startsWith("kitsu:");
-    const more = anime ? { language: "ja" } : await tmdbFacts(id, type);
+    const more: { language?: string; rating?: number; mal?: number } = anime ? { language: "ja", mal: await malId(id) } : await tmdbFacts(id, type);
     const rating = Number.parseFloat(meta.imdbRating);
     // "2013–2016" for a show: the year it started.
     const year = Number.parseInt(String(meta.year ?? meta.releaseInfo ?? ""), 10);
@@ -278,6 +298,7 @@ async function fetchFacts(id: string, type: "movie" | "series") {
       language: more.language,
       rating: rating > 0 && rating <= 10 ? rating : more.rating,
       year: year >= 1870 && year <= 2200 ? year : undefined,
+      mal: more.mal,
     };
   } catch {
     return null;
