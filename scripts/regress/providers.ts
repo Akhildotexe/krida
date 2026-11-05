@@ -7,7 +7,7 @@ import { join } from "node:path";
  * Stand-ins for AIOStreams, TorBox and IntroDB, so a walk can press Play on a local backend without the owner's keys.
  * Answers are fixed: three sources for any title, a one-minute test video as HLS (and as the MKV file behind it, for
  * the timeline's preview), an intro from 0:02 to 0:12 and credits from 0:50. The account's web downloads (My files)
- * are two MP4s: a flat film and a 180° side-by-side VR scene. The backend reaches it through
+ * are four MP4s: a flat film, a 180° side-by-side VR scene, a 360° top-and-bottom one, and one whose own link fails. The backend reaches it through
  * AIOSTREAMS_URL, TORBOX_API_URL and INTRODB_API_URL; /api/frame does through the same TORBOX_ variables.
  */
 export type Providers = { url: string; env: Record<string, string>; stop: () => Promise<void> };
@@ -35,13 +35,24 @@ export function testVideo(dir: string) {
   make("playlist.m3u8", [...test, "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, "seg%02d.ts")]);
   make("test.mkv", [...test, "-f", "matroska"]);
   make("test.mp4", [...test, "-movflags", "+faststart"]);
-  // Two square eyes side by side, each a different test picture, so a view showing one eye shows which.
-  make("vr180.mp4", [
+  const mp4 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "48", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"];
+  // 180° side by side: two square eyes, each a different test picture, the left with a white square straight ahead
+  // and the right a black one, so a view shows which eye it is.
+  make("vr180-eyes.mp4", [
     "-f", "lavfi", "-i", "testsrc2=size=640x640:rate=24:duration=60",
     "-f", "lavfi", "-i", "testsrc=size=640x640:rate=24:duration=60",
     "-f", "lavfi", "-i", "sine=frequency=330:duration=60",
-    "-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-map", "2:a",
-    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "48", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
+    "-filter_complex", "[0:v]drawbox=x=220:y=220:w=200:h=200:color=white:t=fill[l];[1:v]drawbox=x=220:y=220:w=200:h=200:color=black:t=fill[r];[l][r]hstack[v]",
+    "-map", "[v]", "-map", "2:a", ...mp4,
+  ]);
+  // 360° top and bottom: in each eye, straight ahead (the middle fifth) is green, to the left red, to the right blue;
+  // the top (left) eye bright, the bottom (right) one dim.
+  const eye360 = ["red", "lime", "blue"].map((c, i) => `color=c=${c}:s=${i === 1 ? 204 : 410}x512:r=24:d=60`);
+  make("vr360-eyes.mp4", [
+    ...[...eye360, ...eye360].flatMap((source) => ["-f", "lavfi", "-i", source]),
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
+    "-filter_complex", "[0:v][1:v][2:v]hstack=3[t];[3:v][4:v][5:v]hstack=3,colorchannelmixer=rr=0.3:gg=0.3:bb=0.3[b];[t][b]vstack,format=yuv420p[v]",
+    "-map", "[v]", "-map", "6:a", ...mp4,
   ]);
   make("letterbox.mkv", [
     "-f", "lavfi", "-i", "testsrc2=size=1920x804:rate=24:duration=90",
@@ -82,7 +93,10 @@ const problem = (title: string, description: string) => ({
 /** The owner's files: what TorBox's web downloads hold (My files), and the stand-in file each one's link serves. */
 const MY_FILES = [
   { id: 101, name: "Regress Home Movie 1080p.mp4", file: "test.mp4" },
-  { id: 102, name: "Regress_Scene_180_LR.mp4", file: "vr180.mp4" },
+  { id: 102, name: "Regress_Scene_180_LR.mp4", file: "vr180-eyes.mp4" },
+  { id: 103, name: "Regress_Pano_360_TB.mp4", file: "vr360-eyes.mp4" },
+  // Its own link fails, so the player falls back to TorBox's stream.
+  { id: 104, name: "Regress Broken Original 720p.mp4", file: "" },
 ];
 
 /** What a backend needs to use the stand-ins at `base`. */
@@ -129,13 +143,22 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
     if (path === "/v1/api/torrents/mylist") return json({ success: true, data: [{ id: 1, files: [{ id: 1, size: 1_200_000_000 }] }] });
     if (path === "/v1/api/torrents/requestdl")
       return json({ success: true, data: `${base}/dld/${url.searchParams.get("torrent_id")}?token=${url.searchParams.get("token")}` });
-    if (path === "/v1/api/webdl/mylist")
-      return json({ success: true, data: MY_FILES.map((f) => ({ id: f.id, name: f.name, created_at: "2026-11-05T12:00:00Z", download_finished: true, files: [{ id: 0, short_name: f.name, size: 40_000_000, mimetype: "video/mp4" }] })) });
+    const webdl = (f: (typeof MY_FILES)[number]) => ({ id: f.id, name: f.name, created_at: "2026-11-05T12:00:00Z", download_finished: true, files: [{ id: 0, short_name: f.name, size: 40_000_000, mimetype: "video/mp4" }] });
+    if (path === "/v1/api/webdl/mylist") {
+      const one = url.searchParams.get("id");
+      return json({ success: true, data: one ? webdl(MY_FILES.find((f) => f.id === Number(one)) ?? MY_FILES[0]) : MY_FILES.map(webdl) });
+    }
+    // Adding a file (My files' uploads): taken, as the next id; the list stays the two above.
+    if (path === "/v1/api/webdl/createwebdownload") return json({ success: true, data: { webdownload_id: 103, hash: "test" } });
     if (path === "/v1/api/webdl/requestdl")
       return json({ success: true, data: `${base}/dlw/${url.searchParams.get("web_id")}?token=${url.searchParams.get("token")}` });
     const dld = /^\/(dld|dlw)\/(\d+)$/.exec(path);
     if (dld && url.searchParams.get("token") === "test") {
       const name = dld[1] === "dlw" ? MY_FILES.find((f) => f.id === Number(dld[2]))?.file ?? "test.mp4" : dld[2] === "3" ? "letterbox.mkv" : "test.mkv";
+      if (!name) {
+        res.writeHead(404, { "access-control-allow-origin": "*" });
+        return res.end();
+      }
       const mkv = readFileSync(join(mediaDir, name));
       const type = name.endsWith(".mp4") ? "video/mp4" : "application/octet-stream";
       const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") ?? [];

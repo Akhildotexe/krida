@@ -39,21 +39,55 @@ every file; `retry <id>` and `forget <id>` fix one.
   through the dashboard's Desktop page, then `krida-files session` saves its cookies (`cookies.txt`, mode 600) and
   user agent for the downloads. The same window's Google sign-in serves Drive.
 
+## Adding files from a computer
+
+My files' Add files (`src/features/files/uploads.ts`) uploads each chosen video to GoFile from the browser, one at a
+time (the home upload is the limit), and hands GoFile's link to TorBox (`myFiles.add`). `myFiles.cleanUp` looks every
+10 minutes and deletes GoFile's copy once TorBox has the file, or after two days. A retry only asks TorBox again; hiding
+an upload TorBox refused deletes its GoFile copy from the page. The queue lives outside the page, so an upload carries
+on while you look around Krida, and closing the tab asks first. TorBox's limit of 60 new web downloads an hour applies
+here too, and the page says so.
+
 ## Playing
 
-- `convex/myFiles.ts`: `list` (an action: TorBox's web downloads, finished videos only, newest first) and `ownerOf`.
-  `profiles.owner` marks the owner; set it with `npx convex run myFiles:setOwner '{"name":"Kausthubh"}'`.
-- `/hls/file.m3u8` in `convex/http.ts` serves TorBox's HLS playlist of one file to the owner's token, with no room or
-  stored stream: a VOD playlist is fetched once per play, so each fetch starts TorBox's stream afresh. TorBox turns any
-  codec (AV1 included) into H.264 there, up to 4K; above 4K its stream times out (tested with a 5.7K file, November
-  2026), so VR files over 4K will need the file's own link (`webdl/requestdl`).
-- `src/features/files/`: the page (`/files`, reached from Library → Yours alone), the player (`/files/:webdlId/:fileId`,
-  the browser's own controls, resuming where this device stopped) and `names.ts`, which reads a download site's name
-  (site, id, quality, VR).
+- `convex/myFiles.ts`: `list` (an action: TorBox's web downloads, the finished videos newest first and what it's still
+  fetching with its progress), `link` (a file's own link, which carries the account key: owner only, as Krida for
+  Windows does), `add`, and `ownerOf`. `profiles.owner` marks the owner; set it with
+  `npx convex run myFiles:setOwner '{"name":"Kausthubh"}'`.
+- Two ways to play a file. Its own link plays at full quality when the browser reads the format (MP4, WebM), and an
+  MP4 starts that way. `/hls/file.m3u8` in `convex/http.ts` serves TorBox's HLS of it to the owner's token with no room
+  or stored stream (a VOD playlist is fetched once per play, so each fetch starts TorBox's stream afresh); TorBox turns
+  any codec (AV1 included) into H.264 there, but only up to 4K: a 5.7K file timed out (November 2026). If one way
+  fails the other takes over, with a note; Original and Stream switch by hand.
+- `src/features/files/`: the page (`/files`, from Library → Yours alone), the player (`/files/:webdlId/:fileId`, the
+  browser's own controls, resuming where this device stopped) and `names.ts`, which reads a download site's name.
+
+## VR
+
+Watch in VR (`VrView.tsx`, `vrScene.ts`, three.js loaded only then) draws the playing `<video>` around you. In a
+headset's browser it enters WebXR's immersive-vr straight away; elsewhere the picture is dragged to look around.
+
+- **Layout** (`vrLayout.ts`): a flat screen, or a 180° or 360° sphere, mono, side by side or top and bottom (the left
+  eye on top). Read the way Skybox, DeoVR and HereSphere read it: the name first (`_180`, `_360`, `_LR`/`_SBS`/`_3dh`,
+  `_TB`/`_OU`, `_MONO`, fisheye names, VR studio codes like KIWVR), then the frame's shape (2:1 is 180° side by side,
+  1:1 is 360° top and bottom). The Picture menu changes it; the choice is kept per file on the device.
+- **One texture for both eyes.** Each eye's mesh takes its half of the frame through its own UVs, on three.js layer 1
+  (left) or 2 (right), which WebXR's eye cameras see; an 8K frame uploads once. three.js takes a frame only as one
+  plays, so the scene draws the current frame itself when it opens and after a seek (a paused video was black).
+- **Controllers** (`vrControls.ts`, plain logic, tested in `tests/vr.test.ts`): right stick ←→ seeks 10 s (held, it
+  repeats, 30 s at a time after 1.5 s), ↑↓ tilts; left stick ←→ turns 30°, ↑↓ resizes a flat screen or brings a
+  sphere closer; A or X shows the control panel (a canvas texture: seek bar, −10/+10, play, layout, size, recentre,
+  leave), which the trigger presses along its ray; the trigger elsewhere (or a pinch) plays and pauses; both grips
+  recentre; B or Y leaves.
+- **Above 4K** the file's own link plays (TorBox's stream stops at 4K). The Quest 3 and 3S decode 8K AV1 and HEVC; a
+  Quest 2 has no AV1.
 
 ## Testing
 
-The QA app's TorBox stand-in has no web downloads, so drive it on a worktree's own backend with the real key:
+`node scripts/e2e-my-files.ts` on the QA app covers the page, both ways of playing, the fallback, the VR view on a
+desktop, a Quest 3 emulated by Meta's IWER (each eye's half, every control) and Add files; its stand-in TorBox
+(`scripts/regress/providers.ts`) holds four files built for it. `npm run regress` walks My files, a file paused at 0:05
+and its VR view. Real files need a worktree's own backend with the real key:
 `node scripts/dev.mjs convex env set TORBOX_API_KEY …`, `node scripts/dev.mjs convex run myFiles:setOwner
 '{"name":"Worktree-QA-one"}'`, then sign in as that profile and open Library → My files. The other QA profile must see
 no My files row and be sent from `/files` back to the Library.

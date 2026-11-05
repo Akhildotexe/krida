@@ -1,0 +1,253 @@
+// My files (docs/my-files.md) on the QA app (`npm run qa -- up`), whose first profile owns the account and whose
+// stand-in TorBox holds three files (scripts/regress/providers.ts): a flat film; a 180° side-by-side scene whose left
+// eye has a white square straight ahead and right eye a black one; and a 360° top-and-bottom one that is green ahead,
+// red to the left and blue to the right, its top (left) eye bright and bottom one dim.
+// - The owner: Library's My files row, the list, a file playing as itself and as TorBox's stream.
+// - The VR view on a desktop: the layout guessed from the name, a paused frame drawn, the layout menu.
+// - The 360° one: straight ahead is ahead, left is left and right is right.
+// - A file whose own link fails: the player falls back to TorBox's stream and says so.
+// - A Quest 3 emulated by Meta's IWER: Watch in VR enters the headset; each eye sees its own half of the frame, the
+//   left eye the left (or top) half; the sticks seek, tilt and turn; A shows the controls; the trigger pauses; both
+//   grips recentre; B leaves.
+// - Adding a file from this computer, with GoFile's upload answered in the page (nothing leaves the machine).
+// - The other profile: no row, /files sends them to the Library, and the backend refuses them the stream and the link.
+// Usage: node scripts/e2e-my-files.ts [outDir]
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import type { Page } from "playwright-core";
+import { launchBrowser } from "./lib/browser.ts";
+import { checks, convexSignIn, qaSession, signIn } from "./lib/qa.ts";
+
+const out = process.argv[2] ?? ".artifacts/my-files-e2e";
+mkdirSync(out, { recursive: true });
+const s = qaSession();
+const [owner, other] = s.profiles;
+const shot = (page: Page, name: string) => page.screenshot({ path: `${out}/${name}.png` });
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// The Quest's own WebXR, emulated, installed before the app loads; window.__quest moves its controllers.
+const IWER = `${readFileSync(new URL("../node_modules/iwer/build/iwer.min.js", import.meta.url), "utf8")}
+  window.__quest = new IWER.XRDevice(IWER.metaQuest3);
+  window.__quest.installRuntime({ forceInstall: true });`;
+
+/** How bright, and how coloured, the screen is in a box, measured on a screenshot (a WebGL canvas reads back blank). */
+async function look(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = 48;
+    c.height = 48;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0, 48, 48);
+    const d = g.getImageData(0, 0, 48, 48).data;
+    const px: number[] = [];
+    for (let i = 0; i < d.length; i += 4) px.push(d[i], d[i + 1], d[i + 2]);
+    return px;
+  }, png);
+}
+const brightness = (px: number[]) => px.reduce((a, b) => a + b, 0) / px.length;
+/** The colour that leads in a box: "red", "green" or "blue". */
+const leading = (px: number[]) => {
+  const sum = [0, 0, 0];
+  px.forEach((v, i) => (sum[i % 3] += v));
+  return ["red", "green", "blue"][sum.indexOf(Math.max(...sum))];
+};
+const box = (x: number, y: number, size = 100) => ({ x: x - size / 2, y: y - size / 2, width: size, height: size });
+
+const browser = await launchBrowser({ args: ["--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader"] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const { check, watch, finish } = checks(page);
+try {
+  // ---------- the owner: the list and the player
+  await signIn(page, s.url, owner);
+  await page.goto(`${s.url}/library`);
+  const row = page.getByRole("link", { name: "My files" }).first();
+  await row.waitFor({ timeout: 30_000 });
+  await row.click();
+  await page.getByRole("heading", { name: /My files/, level: 1 }).waitFor();
+  const scene = page.locator("main:visible ul li a").filter({ hasText: "Regress Scene 180 LR" });
+  await scene.waitFor({ timeout: 30_000 });
+  check("the list shows all four files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 4 && /VR/.test(await scene.innerText()));
+  await shot(page, "1-my-files");
+
+  await scene.click();
+  await page.waitForURL(/\/files\/102\/0$/);
+  const loaded = () => page.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, null, { timeout: 30_000 });
+  await loaded();
+  check("an MP4 plays as its own file", !(await page.evaluate(() => document.querySelector("video")!.currentSrc)).startsWith("blob:"));
+  await page.mouse.move(720, 300);
+  await page.getByRole("tab", { name: "Stream" }).click();
+  await page.waitForFunction(() => document.querySelector("video")!.currentSrc.startsWith("blob:"), null, { timeout: 30_000 });
+  await loaded();
+  check("Stream plays TorBox's stream instead", true);
+  await page.getByRole("tab", { name: "Original" }).click();
+  await page.waitForFunction(() => !document.querySelector("video")!.currentSrc.startsWith("blob:"), null, { timeout: 30_000 });
+  await loaded();
+
+  // ---------- the VR view on a desktop, paused
+  await page.evaluate(async () => {
+    const v = document.querySelector("video")!;
+    v.pause();
+    v.currentTime = 5;
+    await new Promise((r) => v.addEventListener("seeked", r, { once: true }));
+  });
+  await page.mouse.move(720, 300);
+  await page.getByRole("button", { name: "Watch in VR" }).click();
+  const vr = page.locator("[data-vr]");
+  await vr.waitFor({ timeout: 30_000 });
+  await wait(800);
+  const state = async (p = page) => JSON.parse((await p.locator("[data-vr]").getAttribute("data-vr")) ?? "{}");
+  check("the name's _180_LR opens it as 180° side by side", JSON.stringify((await state()).layout) === JSON.stringify({ projection: "180", stereo: "sbs" }));
+  check("a paused video is drawn, and straight ahead is the left eye's white square", brightness(await look(page, box(720, 450))) > 200);
+  check("no Enter VR without a headset", (await page.getByRole("button", { name: "Enter VR" }).count()) === 0);
+  await shot(page, "2-vr-desktop");
+  await page.getByLabel("How the picture is laid out").selectOption({ label: "Flat screen" });
+  await wait(500);
+  check("the Picture menu changes the layout", (await state()).layout.projection === "flat");
+  await page.getByLabel("How the picture is laid out").selectOption({ label: "180°, side by side" });
+  await page.getByRole("button", { name: "Leave the VR view" }).click();
+  check("leaving the VR view goes back to the player", (await vr.count()) === 0);
+
+  // ---------- a file whose own link fails falls back to TorBox's stream, and says so
+  await page.goto(`${s.url}/files/104/0`);
+  await page.getByText("The original wouldn’t play here, so this is TorBox’s stream.").waitFor({ timeout: 30_000 }).catch(() => {});
+  await loaded();
+  check("a file that won't play as itself falls back to TorBox's stream, and says so",
+    (await page.evaluate(() => document.querySelector("video")!.currentSrc)).startsWith("blob:") && (await page.getByText("The original wouldn’t play here").count()) === 1);
+
+  // ---------- 360°: ahead, left and right where they belong
+  await page.goto(`${s.url}/files/103/0`);
+  await loaded();
+  await page.evaluate(() => document.querySelector("video")!.pause());
+  await page.mouse.move(720, 300);
+  await page.getByRole("button", { name: "Watch in VR" }).click();
+  await vr.waitFor({ timeout: 30_000 });
+  await wait(800);
+  check("the name's _360_TB opens it as 360° top and bottom", JSON.stringify((await state()).layout) === JSON.stringify({ projection: "360", stereo: "tb" }));
+  const ways = [leading(await look(page, box(60, 450, 80))), leading(await look(page, box(720, 450))), leading(await look(page, box(1380, 450, 80)))];
+  check("in 360°, straight ahead is ahead, left is left and right is right", ways.join(" ") === "red green blue", ways.join(" "));
+  await shot(page, "2b-vr-360");
+  await page.getByRole("button", { name: "Leave the VR view" }).click();
+
+  // ---------- adding a file from this computer (GoFile answered in the page)
+  await page.route("https://upload.gofile.io/**", (route) =>
+    route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ status: "ok", data: { downloadPage: "https://gofile.io/d/e2e", parentFolder: "e2e-folder", guestToken: "e2e" } }) }));
+  await page.goto(`${s.url}/files`);
+  const file = join(tmpdir(), "krida-e2e-upload.mp4");
+  writeFileSync(file, Buffer.alloc(256 * 1024));
+  await page.getByLabel("Choose videos to add").setInputFiles(file);
+  const ready = page.getByRole("region", { name: "Getting ready" });
+  await ready.getByText("TorBox is fetching it").waitFor({ timeout: 30_000 });
+  check("Add files uploads to GoFile and hands it to TorBox", true);
+  await shot(page, "3-added");
+  await page.close();
+
+  // ---------- a Quest 3, emulated
+  const quest = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  watch(quest, "quest");
+  await quest.addInitScript({ content: IWER });
+  await signIn(quest, s.url, owner);
+  await quest.goto(`${s.url}/files/102/0`);
+  await quest.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.currentTime > 1 && !v.paused; }, null, { timeout: 60_000 });
+  await quest.mouse.move(720, 300);
+  await quest.getByRole("button", { name: "Watch in VR" }).click();
+  const presenting = await quest.waitForFunction(() => JSON.parse(document.querySelector("[data-vr]")?.getAttribute("data-vr") ?? "{}").presenting === true, null, { timeout: 30_000 }).then(() => true, () => false);
+  check("Watch in VR goes straight into the headset", presenting);
+  const quest_ = (code: string) => quest.evaluate(code);
+  const stick = (hand: string, x: number, y: number) => quest_(`window.__quest.controllers.${hand}.updateAxes("thumbstick", ${x}, ${y})`);
+  const button = (hand: string, id: string, v: number) => quest_(`window.__quest.controllers.${hand}.updateButtonValue("${id}", ${v})`);
+  const tap = async (hand: string, id: string) => { await button(hand, id, 1); await wait(250); await button(hand, id, 0); await wait(250); };
+
+  // Both eyes side by side on the page, the left eye on the left: straight ahead, the left one sees the left half's
+  // white square and the right one the right half's black square.
+  await quest_("window.__quest.stereoEnabled = true");
+  await quest.evaluate(() => document.querySelector("video")!.pause());
+  await wait(800);
+  const [leftEye, rightEye] = [brightness(await look(quest, box(360, 450))), brightness(await look(quest, box(1080, 450)))];
+  await shot(quest, "4-quest-both-eyes");
+  check("each eye sees its own half of a side-by-side frame, the left eye the left half", leftEye > 200 && rightEye < 60, `left ${leftEye.toFixed(0)}, right ${rightEye.toFixed(0)}`);
+  await quest_("window.__quest.stereoEnabled = false");
+  await quest.evaluate(() => document.querySelector("video")!.play());
+  await wait(500);
+
+  const time = () => quest.evaluate(() => document.querySelector("video")!.currentTime);
+  const t0 = await time();
+  await stick("right", 1, 0);
+  await wait(200);
+  await stick("right", 0, 0);
+  await wait(500);
+  const seeked = (await time()) - t0;
+  check("a flick of the right stick seeks 10 s forward", seeked > 8 && seeked < 13, `${seeked.toFixed(1)} s`);
+  await stick("right", 0, -1);
+  await wait(1000);
+  await stick("right", 0, 0);
+  await wait(300);
+  check("holding the right stick up tilts the picture up", (await state(quest)).pitch > 20);
+  await stick("left", 1, 0);
+  await wait(200);
+  await stick("left", 0, 0);
+  await wait(300);
+  check("a flick of the left stick turns the picture 30°", Math.round((await state(quest)).yaw) === -30);
+  await tap("right", "a-button");
+  await wait(500);
+  check("A shows the control panel", (await state(quest)).panel === true);
+  await shot(quest, "5-quest-panel");
+  await tap("right", "a-button");
+  check("A again hides it", (await state(quest)).panel === false);
+  const wasPaused = await quest.evaluate(() => document.querySelector("video")!.paused);
+  await tap("right", "trigger");
+  await wait(300);
+  check("the trigger plays and pauses", (await quest.evaluate(() => document.querySelector("video")!.paused)) === !wasPaused);
+  await button("left", "squeeze", 1);
+  await button("right", "squeeze", 1);
+  await wait(400);
+  await button("left", "squeeze", 0);
+  await button("right", "squeeze", 0);
+  await wait(300);
+  const centred = await state(quest);
+  check("both grips recentre the picture", Math.abs(centred.pitch) < 0.01 && Math.abs(centred.yaw) < 1);
+  await tap("right", "b-button");
+  await wait(600);
+  check("B leaves VR", (await state(quest)).presenting === false);
+
+  // Top and bottom, on the 360° file: the left eye sees the top half, the bright one.
+  await quest.goto(`${s.url}/files/103/0`);
+  await quest.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, null, { timeout: 60_000 });
+  await quest.mouse.move(720, 300);
+  await quest.getByRole("button", { name: "Watch in VR" }).click();
+  await quest.waitForFunction(() => JSON.parse(document.querySelector("[data-vr]")?.getAttribute("data-vr") ?? "{}").presenting === true, null, { timeout: 30_000 });
+  await quest_("window.__quest.stereoEnabled = true");
+  await quest.evaluate(() => document.querySelector("video")!.pause());
+  await wait(800);
+  const [topEye, bottomEye] = [brightness(await look(quest, box(360, 450))), brightness(await look(quest, box(1080, 450)))];
+  await shot(quest, "6-quest-360-both-eyes");
+  check("in top and bottom, the left eye sees the top half", topEye > bottomEye * 1.5, `left ${topEye.toFixed(0)}, right ${bottomEye.toFixed(0)}`);
+  await quest.close();
+
+  // ---------- the other profile
+  const theirs = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  watch(theirs, "other");
+  await signIn(theirs, s.url, other);
+  await theirs.goto(`${s.url}/library`);
+  await theirs.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 30_000 });
+  await wait(1000);
+  check("the other profile has no My files row", (await theirs.getByRole("link", { name: "My files" }).count()) === 0);
+  await theirs.goto(`${s.url}/files/102/0`);
+  await theirs.waitForURL(/\/library$/, { timeout: 15_000 });
+  check("the other profile is sent from a file back to the Library", true);
+  const client = new ConvexHttpClient(s.convexUrl);
+  const { token } = await convexSignIn(client, other);
+  const refused = await client.action(makeFunctionReference<"action">("myFiles:link"), { token, webdlId: 102, fileId: 0 }).then(() => false, () => true);
+  check("the backend refuses the other profile the file's link", refused);
+  const stream = await fetch(`${s.siteUrl}/hls/file.m3u8?w=102&f=0&t=${token}`);
+  check("the backend refuses the other profile the stream", stream.status === 401, `HTTP ${stream.status}`);
+} finally {
+  await browser.close();
+}
+finish();
