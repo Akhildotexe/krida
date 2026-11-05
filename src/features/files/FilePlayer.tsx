@@ -51,7 +51,8 @@ function FilePlayer() {
   const [chosen, setChosen] = useState<Source | null>(() => localStorage.getItem(`${key}.source`) as Source | null);
   // Until the name is known, which way to start isn't either.
   const source: Source | null = chosen ?? (name ? (PLAYABLE.test(name) ? "original" : "stream") : null);
-  const tried = useRef(new Set<Source>());
+  // The ways that failed for this file: one that played before is still worth going back to.
+  const failed = useRef(new Set<Source>());
 
   const choose = (next: Source, why?: string) => {
     setChosen(next);
@@ -71,7 +72,6 @@ function FilePlayer() {
     if (!el || !source) return;
     setFatal(null);
     setStarting(true);
-    tried.current.add(source);
     let gone = false;
     const from = Number(localStorage.getItem(key) ?? 0);
     const begin = () => void el.play().catch(() => {});
@@ -82,8 +82,9 @@ function FilePlayer() {
     /** This way failed: the other one, if it hasn't failed too. */
     const fallBack = (problem: string) => {
       if (gone) return;
+      failed.current.add(source);
       const other: Source = source === "original" ? "stream" : "original";
-      if (!tried.current.has(other)) choose(other, source === "original" ? "The original wouldn’t play here, so this is TorBox’s stream." : "TorBox’s stream wouldn’t load, so this is the original file.");
+      if (!failed.current.has(other)) choose(other, source === "original" ? "The original wouldn’t play here, so this is TorBox’s stream." : "TorBox’s stream wouldn’t load, so this is the original file.");
       else setFatal(problem);
     };
     const cleanups: (() => void)[] = [];
@@ -130,6 +131,13 @@ function FilePlayer() {
       if (el.duration && el.duration - el.currentTime < 30) localStorage.removeItem(key);
     };
     const playing = () => setStarting(false);
+    // A way that never fails outright still has to start: TorBox's stream of a file over 4K answers each segment with
+    // a timeout and hls.js keeps asking. Nothing to show by then, and the other way takes over.
+    const ready = () => clearTimeout(deadline);
+    const deadline = setTimeout(() => fallBack(source === "stream" ? "TorBox’s stream didn’t start." : "The file didn’t start."), source === "stream" ? 45_000 : 60_000);
+    cleanups.push(() => clearTimeout(deadline));
+    el.addEventListener("canplay", ready);
+    cleanups.push(() => el.removeEventListener("canplay", ready));
     const tick = setInterval(save, 5000);
     el.addEventListener("playing", playing);
     el.addEventListener("pause", save);
@@ -173,7 +181,7 @@ function FilePlayer() {
             <WarningCircleIcon aria-hidden className="text-[32px] text-fg-faint" />
             <p className="text-subhead font-medium">{fatal}</p>
             <div className="mt-2 flex gap-2">
-              <Button onClick={() => { tried.current.clear(); setAttempt((n) => n + 1); }}>Try again</Button>
+              <Button onClick={() => { failed.current.clear(); setAttempt((n) => n + 1); }}>Try again</Button>
               <Button variant="ghost" onClick={back}>Back to My files</Button>
             </div>
           </div>

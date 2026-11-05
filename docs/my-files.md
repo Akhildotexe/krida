@@ -12,11 +12,10 @@ every file; `retry <id>` and `forget <id>` fix one.
 
 - **TorBox first.** Each link goes to TorBox's `webdl/createwebdownload`. It fetches ~150 hosts itself (Google Drive,
   Mega, GoFile, PixelDrain, Dropbox; the list is `webdl/hosters`) and answers `UNSUPPORTED_SITE` for the rest.
-- **Relay otherwise.** The Mac downloads the file and uploads it once, to the owner's Drive (folder `vr-2`, shared by
-  link), which is also his backup; TorBox fetches it from there. If TorBox can't, the same file on disk goes to GoFile
-  instead, whose copy is deleted once TorBox has it. Without rclone's Drive (`rclone listremotes` lists `gdrive:`),
-  GoFile is the only relay. A file that fits the disk (keeping 15 GB free) is downloaded first, two at a time,
-  resumable; a bigger one streams from the site into GoFile without touching the disk.
+- **Relay otherwise.** The Mac downloads the file, uploads it to GoFile (a host TorBox fetches), hands GoFile's link to
+  TorBox, and deletes both copies once TorBox has it. A file that fits the disk is downloaded first, two at a time,
+  resumable; a bigger one streams from the site into GoFile without touching the disk. (A Drive relay was tried and
+  dropped, November 2026: the owner chose GoFile only, and the Drive account to hand had 6.9 GB free.)
 - **Uploads are the bottleneck.** The line uploads ~68 Mbps, but GoFile takes one upload at ~29 Mbps (two reach ~36),
   so two run at once: a 3 GB file takes 10–15 minutes.
 - **TorBox's copy is checked.** It can "finish" with a host's error page as the file (archive.org gave 170 bytes of
@@ -24,16 +23,18 @@ every file; `retry <id>` and `forget <id>` fix one.
   and relayed instead.
 - **Drive folders** aren't taken by TorBox, so the job opens a public folder (Drive's `embeddedfolderview`, no
   sign-in) and queues each video in it and its subfolders.
-- **Drive's download limit.** A shared file downloaded often answers "Quota exceeded" for up to a day; TorBox's tries
-  use it up. Then the job copies the file inside the owner's Drive (`rclone backend copyid`, done by Google in
-  seconds, no home bandwidth), and TorBox fetches the copy, whose limit is fresh. Failing that, the relay downloads it
-  signed in (the limit doesn't apply to a signed-in owner) and clicks through the "can't scan this for viruses" page
-  big files get (its form carries a short-lived token).
+- **Drive's download limit.** A shared file downloaded often answers "Quota exceeded" for up to a day, and TorBox
+  then refuses its link. The job relays it at once (another try would spend one of TorBox's 60 adds an hour): it
+  downloads signed in as the owner, whom the limit doesn't stop, and clicks through the "can't scan this for viruses"
+  page big files get (its form carries a short-lived token).
+- **TorBox's limits.** 60 new web downloads an hour: the job counts its own adds (kept in the ledger), stays under 55,
+  and an answer of the limit pauses every add for 10 minutes without counting as a failed try. A site TorBox refused
+  once (`UNSUPPORTED_SITE`) is relayed straight away from then on.
+- **Disk.** It keeps 15 GB free, and stops downloading ahead once 12 GB waits to be uploaded: uploads are the
+  bottleneck, so more on disk gains nothing.
 - **Unattended.** A transfer under 20 kB/s for 5 minutes is cut off and retried; a step running 12 hours is stopped.
   Failures retry 5, 10 and 15 minutes apart, then hourly, for about a day. A site that answers its sign-in page
   waits (every 30 minutes) and `krida-files status` says NEEDS YOU until the window signs in again.
-- **Drive access** is rclone's remote `gdrive:` (`~/.config/rclone/rclone.conf`), authorized once as
-  kausthubh2007@gmail.com through the sign-in window.
 - **Sites that need an account** (EPorner's legal age check): the job downloads as the sign-in window, a Chrome on the
   Mac mini with its own profile in `~/box/jobs/krida-files/browser` and its debugging port on 9333. Sign in there
   through the dashboard's Desktop page, then `krida-files session` saves its cookies (`cookies.txt`, mode 600) and
@@ -58,7 +59,9 @@ here too, and the page says so.
   MP4 starts that way. `/hls/file.m3u8` in `convex/http.ts` serves TorBox's HLS of it to the owner's token with no room
   or stored stream (a VOD playlist is fetched once per play, so each fetch starts TorBox's stream afresh); TorBox turns
   any codec (AV1 included) into H.264 there, but only up to 4K: a 5.7K file timed out (November 2026). If one way
-  fails the other takes over, with a note; Original and Stream switch by hand.
+  fails, or has nothing to show after 45 s (the stream) or 60 s (the file), the other takes over, with a note: over
+  4K, TorBox's stream never fails outright, it answers each segment with a timeout and hls.js keeps asking. A way that
+  played before is still tried again; Original and Stream switch by hand.
 - `src/features/files/`: the page (`/files`, from Library → Yours alone), the player (`/files/:webdlId/:fileId`, the
   browser's own controls, resuming where this device stopped) and `names.ts`, which reads a download site's name.
 
@@ -86,7 +89,7 @@ headset's browser it enters WebXR's immersive-vr straight away; elsewhere the pi
 
 `node scripts/e2e-my-files.ts` on the QA app covers the page, both ways of playing, the fallback, the VR view on a
 desktop, a Quest 3 emulated by Meta's IWER (each eye's half, every control) and Add files; its stand-in TorBox
-(`scripts/regress/providers.ts`) holds four files built for it. `npm run regress` walks My files, a file paused at 0:05
+(`scripts/regress/providers.ts`) holds five files built for it. `npm run regress` walks My files, a file paused at 0:05
 and its VR view. Real files need a worktree's own backend with the real key:
 `node scripts/dev.mjs convex env set TORBOX_API_KEY …`, `node scripts/dev.mjs convex run myFiles:setOwner
 '{"name":"Worktree-QA-one"}'`, then sign in as that profile and open Library → My files. The other QA profile must see

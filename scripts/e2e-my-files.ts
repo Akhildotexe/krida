@@ -5,7 +5,8 @@
 // - The owner: Library's My files row, the list, a file playing as itself and as TorBox's stream.
 // - The VR view on a desktop: the layout guessed from the name, a paused frame drawn, the layout menu.
 // - The 360° one: straight ahead is ahead, left is left and right is right.
-// - A file whose own link fails: the player falls back to TorBox's stream and says so.
+// - A file whose own link fails: the player falls back to TorBox's stream and says so; one whose stream never starts
+//   (TorBox's over 4K) gives way to the file itself.
 // - A Quest 3 emulated by Meta's IWER: Watch in VR enters the headset; each eye sees its own half of the frame, the
 //   left eye the left (or top) half; the sticks seek, tilt and turn; A shows the controls; the trigger pauses; both
 //   grips recentre; B leaves.
@@ -73,7 +74,7 @@ try {
   await page.getByRole("heading", { name: /My files/, level: 1 }).waitFor();
   const scene = page.locator("main:visible ul li a").filter({ hasText: "Regress Scene 180 LR" });
   await scene.waitFor({ timeout: 30_000 });
-  check("the list shows all four files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 4 && /VR/.test(await scene.innerText()));
+  check("the list shows all five files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 5 && /VR/.test(await scene.innerText()));
   await shot(page, "1-my-files");
 
   await scene.click();
@@ -120,6 +121,15 @@ try {
   await loaded();
   check("a file that won't play as itself falls back to TorBox's stream, and says so",
     (await page.evaluate(() => document.querySelector("video")!.currentSrc)).startsWith("blob:") && (await page.getByText("The original wouldn’t play here").count()) === 1);
+
+  // ---------- a stream that never starts (TorBox's over 4K) gives way to the file itself, and says so
+  await page.goto(`${s.url}/files/105/0`);
+  await loaded();
+  await page.mouse.move(720, 300);
+  await page.getByRole("tab", { name: "Stream" }).click();
+  const gaveWay = await page.getByText("TorBox’s stream wouldn’t load, so this is the original file.").waitFor({ timeout: 70_000 }).then(() => true, () => false);
+  await loaded();
+  check("a stream that never starts gives way to the file itself, with a note", gaveWay && !(await page.evaluate(() => document.querySelector("video")!.currentSrc)).startsWith("blob:"));
 
   // ---------- 360°: ahead, left and right where they belong
   await page.goto(`${s.url}/files/103/0`);

@@ -322,10 +322,16 @@ async function start(item, ledger) {
       set(item, { route: "torbox", state: "fetching", torbox: { id: res.data.webdownload_id, since: now() }, error: undefined, note: undefined });
       return log(item, `TorBox is fetching it itself (web download ${res.data.webdownload_id})`);
     }
-    if (res.error !== "UNSUPPORTED_SITE") return trouble(item, `TorBox wouldn't take the link: ${res.detail ?? res.status}`);
-    set(item, { route: "relay" });
-    ledger.unsupported = [...new Set([...(ledger.unsupported ?? []), host])];
-    log(item, `TorBox can't fetch ${host}, so this Mac will relay it (and every link from there)`);
+    // Drive's download limit ("quota exceeded") holds TorBox for up to a day, but not this Mac signed in as the owner.
+    if (/quota/i.test(`${res.detail}`)) {
+      set(item, { route: "relay" });
+      log(item, "Drive's download limit stops TorBox, so this Mac will relay it");
+    } else if (res.error !== "UNSUPPORTED_SITE") return trouble(item, `TorBox wouldn't take the link: ${res.detail ?? res.status}`);
+    else {
+      set(item, { route: "relay" });
+      ledger.unsupported = [...new Set([...(ledger.unsupported ?? []), host])];
+      log(item, `TorBox can't fetch ${host}, so this Mac will relay it (and every link from there)`);
+    }
   }
   if (free.downloads <= 0 && free.uploads <= 0) return;
 

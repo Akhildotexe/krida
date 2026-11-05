@@ -7,7 +7,8 @@ import { join } from "node:path";
  * Stand-ins for AIOStreams, TorBox and IntroDB, so a walk can press Play on a local backend without the owner's keys.
  * Answers are fixed: three sources for any title, a one-minute test video as HLS (and as the MKV file behind it, for
  * the timeline's preview), an intro from 0:02 to 0:12 and credits from 0:50. The account's web downloads (My files)
- * are four MP4s: a flat film, a 180° side-by-side VR scene, a 360° top-and-bottom one, and one whose own link fails. The backend reaches it through
+ * are five MP4s: a flat film, a 180° side-by-side VR scene, a 360° top-and-bottom one, one whose own link fails and one
+ * whose stream never starts. The backend reaches it through
  * AIOSTREAMS_URL, TORBOX_API_URL and INTRODB_API_URL; /api/frame does through the same TORBOX_ variables.
  */
 export type Providers = { url: string; env: Record<string, string>; stop: () => Promise<void> };
@@ -91,12 +92,14 @@ const problem = (title: string, description: string) => ({
 });
 
 /** The owner's files: what TorBox's web downloads hold (My files), and the stand-in file each one's link serves. */
-const MY_FILES = [
+const MY_FILES: { id: number; name: string; file: string; stalls?: boolean }[] = [
   { id: 101, name: "Regress Home Movie 1080p.mp4", file: "test.mp4" },
   { id: 102, name: "Regress_Scene_180_LR.mp4", file: "vr180-eyes.mp4" },
   { id: 103, name: "Regress_Pano_360_TB.mp4", file: "vr360-eyes.mp4" },
   // Its own link fails, so the player falls back to TorBox's stream.
   { id: 104, name: "Regress Broken Original 720p.mp4", file: "" },
+  // Its stream never starts, as TorBox's doesn't for a file over 4K: each segment answers a timeout after a wait.
+  { id: 105, name: "Regress Too Big 8K.mp4", file: "test.mp4", stalls: true },
 ];
 
 /** What a backend needs to use the stand-ins at `base`. */
@@ -177,6 +180,13 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
     }
     if (path.startsWith("/v1/api/")) return json({ success: true, data: [] });
     if (path === "/segments") return json({ intro: { start_sec: 2, end_sec: 12 }, recap: null, outro: { start_sec: 50, end_sec: 58 } });
+    if (/^\/stream\/test-105\/.*\.ts$/.test(path)) {
+      setTimeout(() => {
+        res.writeHead(408, { "access-control-allow-origin": "*" });
+        res.end();
+      }, 20_000);
+      return;
+    }
     const file = /^\/stream\/[^/]+\/null\/null\/\d+\/(playlist\.m3u8|seg\d+\.ts)$/.exec(path)?.[1];
     if (file && existsSync(join(mediaDir, file))) {
       res.writeHead(200, { "content-type": file.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t", "access-control-allow-origin": "*" });
