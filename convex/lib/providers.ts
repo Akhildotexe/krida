@@ -171,6 +171,11 @@ export async function torboxWebDownloads(): Promise<TorboxWebDownload[]> {
   return ((await torbox("/webdl/mylist?bypass_cache=true")) as TorboxWebDownload[]) ?? [];
 }
 
+/** One of the owner's files' own link (Range reads of the original). It carries the account key: owner only. */
+export async function webFileLink(webdlId: number, fileId: number) {
+  return String(await torbox(`/webdl/requestdl?token=${torboxKey()}&web_id=${webdlId}&file_id=${fileId}&redirect=false`));
+}
+
 export type TorboxWebDownload = {
   id: number;
   name?: string;

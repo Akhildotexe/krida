@@ -3,7 +3,7 @@ import { action, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./functions";
 import { profileFromToken } from "./lib/auth";
-import { torboxWebDownloads } from "./lib/providers";
+import { torboxWebDownloads, webFileLink } from "./lib/providers";
 
 // My files: the owner's own videos, kept on TorBox as web downloads by the Mac mini's krida-files job
 // (~/box/jobs/krida-files). They're his alone: no other profile can list or play them, and they never join a party.
@@ -49,6 +49,21 @@ export const list = action({
         })),
       )
       .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+  },
+});
+
+/**
+ * A file's original, for what TorBox's stream can't carry: above 4K its stream times out (a 5.7K VR file did,
+ * November 2026). The link carries the account's TorBox key, which the owner accepts for his own files, as Krida for
+ * Windows does for its player (convex/desktop.ts); no other profile gets it.
+ */
+export const link = action({
+  args: { token: v.string(), webdlId: v.number(), fileId: v.number() },
+  returns: v.string(),
+  handler: async (ctx, { token, webdlId, fileId }): Promise<string> => {
+    const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
+    if (!owner) throw new ConvexError({ code: "FORBIDDEN", message: "My files are only for the account's owner" });
+    return await webFileLink(webdlId, fileId);
   },
 });
 
