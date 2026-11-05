@@ -15,8 +15,10 @@ TorBox, is downloading, or failed to download:
 - nothing on TorBox and nothing to download: **Watch on YouTube** takes Play's place, and the line under it names the
   channel;
 - a copy to download, or one downloading: Watch on YouTube sits beside Get it, or beside Stop;
-- in a party picking with someone there: Suggest leads, and Watch on YouTube takes Play now's place. A suggestion
-  everyone agrees to still starts a TorBox job, so a film only on YouTube is started with the button, not suggested.
+- in a party picking with someone there: Suggest leads, and Watch on YouTube takes Play now's place. Suggest sends
+  the upload along (`rooms.suggest`'s `youtube`), so once everyone's in, the upload plays rather than a TorBox job;
+- the screen that says a stream couldn't start (`Preparing.tsx`), for a film with an upload: a suggestion from a poster
+  or search card carries no upload, and nor does one made before the title page found it.
 
 Films only: shows are rarely up whole.
 
@@ -61,3 +63,24 @@ all a paused one) it still says where it was. `YouTubeVideo` holds the place a s
 near it, or for 3 seconds. Before that, pressing Play right after a seek in a party sent the old time, and everyone
 went back to it (`tests/youtubeVideo.test.ts`). The e2e catches that only when Play lands in the window, so the unit
 test is the guard.
+
+## Checked as models
+
+Two parts of this are checked with TLA+ in `docs/models/`, each with the rules a person would hold it to. Check one
+with the `statechart` skill: `<skill dir>/scripts/statechart docs/models/YouTubeMirror.tla --config
+docs/models/YouTubeMirror-design3.cfg --view docs/models/YouTubeMirror.view.mjs --out <new folder>`.
+
+- `PartyAutoStart.tla`: who presses play when a party starts a film that's ready at once. Rule: nobody is left
+  waiting (no deadlock). `-before.cfg` is the code that decided once, as the player opened: the picker's page had
+  said "not watching" from the title page, so each page left it to the other (11 of 12 party starts sat paused in a
+  browser loop). `-now.cfg` decides again as who's watching changes (`useAutoStart`): holds in all 1,556 states.
+- `YouTubeMirror.tla`: `YouTubeVideo` mirroring YouTube through the iframe. From the e2e logs: YouTube's reports
+  can come a second late while it loads, and after a skip it can ignore a pause and play on without saying so. Rules:
+  once nothing is on its way, Krida's paused matches YouTube's (Agree), and YouTube does what you pressed last
+  (LastPressWins). Design 0, the code before November 2026: a press of Play YouTube took over 4 seconds to load was
+  counted as refused and paused when the picture came. Design 1, only stopping that clock while loading: a late
+  "playing" from a skip answered a press of Play, and the play after it was paused. Design 2, reading every report
+  against what Krida last asked for: Space during a stalled skip didn't pause (YouTube played on silently). Design 3,
+  today's, also asks for the pause again while YouTube's time moves against it: both rules hold in 38,916 states (six
+  presses, YouTube stopping by itself once). What the model leaves out: ads, the end of the film, where a seek lands
+  (`landing` in the code), and YouTube refusing a play outright beyond the 4-second check.

@@ -239,6 +239,54 @@ try {
   );
   await a.screenshot({ path: `${out}/party-a.png` });
 
+  const backToPicking = async () => {
+    await press(a, /^Party/);
+    await a.getByRole("button", { name: "More party options" }).click();
+    await a.getByRole("menuitem", { name: "Back to picking" }).click();
+    const ask = a.getByRole("dialog", { name: "Stop for everyone?" });
+    if (await ask.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ask.getByRole("button", { name: "Back to picking" }).click();
+    await b.waitForURL((url) => url.pathname === "/");
+  };
+  // Twice more from the title page. It's ready before the picker's player says it's watching, and each page once left
+  // pressing play to the other: most starts sat paused for everyone.
+  for (const round of [2, 3]) {
+    await backToPicking();
+    await a.goto(`${s.url}/title/movie/${GODAVARI}`);
+    await a.getByRole("button", { name: "Watch on YouTube" }).click({ timeout: 30_000 });
+    await b.waitForURL(/\/watch\//, { timeout: 30_000 });
+    const sa = await ytUntil(a, (v) => !v.paused, 20_000);
+    const sb = await ytUntil(b, (v) => !v.paused, 20_000);
+    check(`start ${round}: YouTube plays for both without anyone pressing Play`, sa.ok && sb.ok, `A ${sa.v} B ${sb.v}`);
+  }
+
+  // Suggested instead: once both are in, the upload plays, not a TorBox job that finds nothing.
+  await backToPicking();
+  await a.goto(`${s.url}/title/movie/${GODAVARI}`);
+  // The page has found the upload once it offers it.
+  await a.getByRole("button", { name: "Watch on YouTube" }).waitFor({ timeout: 30_000 });
+  await a.getByRole("button", { name: "Suggest", exact: true }).click();
+  const panelB = b.locator("#party-panel");
+  if (!(await panelB.isVisible())) await b.getByRole("button", { name: /^Party/ }).first().click();
+  await panelB.getByRole("button", { name: "I’m in" }).first().click();
+  await Promise.all([a.waitForURL(/\/watch\//, { timeout: 20_000 }), b.waitForURL(/\/watch\//, { timeout: 20_000 })]);
+  const ga = await ytUntil(a, (v) => !v.paused, 30_000);
+  const gb = await ytUntil(b, (v) => !v.paused, 30_000);
+  check("a suggestion both are in for plays the YouTube upload for both", ga.ok && gb.ok, `A ${ga.v} B ${gb.v}`);
+  await b.screenshot({ path: `${out}/party-suggested-b.png` });
+
+  // Resumed from Home's Continue watching, which plays from TorBox and doesn't look for an upload: the job finds
+  // nothing, and the screen that says so offers the upload instead, for both.
+  await backToPicking();
+  await b.goto(`${s.url}/`);
+  await b.getByRole("button", { name: "Resume Godavari" }).first().click({ timeout: 30_000 });
+  await a.waitForURL(/\/watch\//, { timeout: 20_000 });
+  await a.getByText("This stream couldn’t start").waitFor({ timeout: 60_000 });
+  await a.screenshot({ path: `${out}/party-no-sources-a.png` });
+  await a.getByRole("button", { name: "Watch on YouTube" }).click({ timeout: 30_000 });
+  const fa = await ytUntil(a, (v) => !v.paused, 30_000);
+  const fb = await ytUntil(b, (v) => !v.paused, 30_000);
+  check("when nothing plays from TorBox, the screen that says so plays the YouTube upload for both", fa.ok && fb.ok, `A ${fa.v} B ${fb.v}`);
+
   // Leave the party so the next run starts clean.
   await press(a, /^Party/);
   await a.getByRole("button", { name: "More party options" }).click();

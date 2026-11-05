@@ -218,7 +218,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
       size="lg"
       icon={<SuggestIcon done={suggested} />}
       aria-disabled={suggested || undefined}
-      onClick={suggested ? undefined : () => void suggest(targetMedia)}
+      onClick={suggested ? undefined : () => void suggest(targetMedia, download.youtube)}
       className="min-w-0"
     >
       <span className="truncate">{suggested ? `Suggested${which}` : `Suggest${which}`}</span>

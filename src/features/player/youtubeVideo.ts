@@ -24,7 +24,10 @@ const PAUSED = 2;
 const BUFFERING = 3;
 /** How often the time is read from YouTube's player while it plays. */
 const TICK_MS = 250;
-/** A press of play YouTube hasn't acted on by now was refused (autoplay), as the element's play() rejects. */
+/**
+ * A press of play YouTube hasn't acted on by now was refused (autoplay), as the element's play() rejects. And YouTube
+ * still stopped this long after saying so, while Krida wants it playing, has stopped for good.
+ */
 const PLAY_TIMEOUT_MS = 4000;
 /** After a seek, YouTube's time counts again once it's this close to where the seek went, or this long after it. */
 const LANDED_S = 1;
@@ -55,6 +58,18 @@ export class YouTubeVideo extends EventTarget {
   private mute = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private waitingForPlay: ((played: boolean) => void)[] = [];
+  /**
+   * What Krida last asked YouTube for. YouTube's reports can come a second late while it loads (a pause during a seek
+   * is reported once the seek has loaded), so each is read against this rather than taken as news: a late "playing"
+   * from a skip once answered a press of Play, and the "paused" after it made the play look unasked for, so Krida
+   * paused it. Checked as a model: docs/models/YouTubeMirror.tla.
+   */
+  private want: "play" | "pause" = "pause";
+  /** YouTube's last report. */
+  private heard: "playing" | "paused" | "loading" | null = null;
+  private stopCheck: ReturnType<typeof setTimeout> | undefined;
+  /** YouTube's time at the last reading. */
+  private lastRead: number | null = null;
 
   /** Puts YouTube's player for `videoId` in `host`; it's ready once "canplay" fires. */
   constructor(host: HTMLElement, videoId: string) {
@@ -91,6 +106,7 @@ export class YouTubeVideo extends EventTarget {
 
   destroy() {
     clearInterval(this.timer);
+    clearTimeout(this.stopCheck);
     this.player?.destroy();
     this.settlePlay(false);
   }
@@ -149,14 +165,17 @@ export class YouTubeVideo extends EventTarget {
     return { length: 1, start: () => 0, end: () => Math.max(end, this.position) };
   }
 
-  /** Resolves once YouTube plays; rejects when it doesn't within a few seconds, as autoplay refused. */
+  /**
+   * Resolves once YouTube plays; rejects when it hasn't within a few seconds, as autoplay refused. While YouTube says
+   * it's loading (a slow connection, a skip to a part it hasn't loaded), it waits for as long as that takes.
+   */
   play() {
     if (!this.paused && !this.ended) return Promise.resolve();
+    this.want = "play";
     this.player?.playVideo();
+    this.checkPlaying();
     return new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => this.settlePlay(false), PLAY_TIMEOUT_MS);
       this.waitingForPlay.push((played) => {
-        clearTimeout(timeout);
         if (played) resolve();
         else reject(new DOMException("YouTube didn’t start playing", "NotAllowedError"));
       });
@@ -165,6 +184,8 @@ export class YouTubeVideo extends EventTarget {
 
   pause() {
     if (this.paused) return;
+    this.want = "pause";
+    clearTimeout(this.stopCheck);
     this.paused = true;
     this.emit("pause");
     this.player?.pauseVideo();
@@ -186,9 +207,11 @@ export class YouTubeVideo extends EventTarget {
   }
 
   private changed(state: number) {
+    this.heard = state === PLAYING ? "playing" : state === BUFFERING ? "loading" : "paused";
     if (state === PLAYING) {
-      // A seek before the first play starts YouTube playing by itself; only a play Krida asked for counts.
-      if (this.paused && this.waitingForPlay.length === 0) {
+      clearTimeout(this.stopCheck);
+      // Krida asked for a pause since (or never asked to play: a seek before the first play starts YouTube by itself).
+      if (this.want === "pause") {
         this.player?.pauseVideo();
         this.seeked();
         return;
@@ -202,17 +225,36 @@ export class YouTubeVideo extends EventTarget {
       this.settlePlay(true);
     } else if (state === PAUSED) {
       this.seeked();
-      if (!this.paused) {
+      if (this.want === "play") this.checkPlaying();
+      else if (!this.paused) {
         this.paused = true;
         this.emit("pause");
       }
     } else if (state === BUFFERING) this.emit("waiting");
     else if (state === ENDED) {
+      this.want = "pause";
       this.paused = true;
       this.ended = true;
       this.emit("pause");
       this.emit("ended");
     }
+  }
+
+  /**
+   * Stopped while Krida wants it playing: a late report, or YouTube refused or gave up. Unless it plays or is loading
+   * a few seconds on, it has stopped: a press of play waiting is refused, and Krida says paused.
+   */
+  private checkPlaying() {
+    clearTimeout(this.stopCheck);
+    this.stopCheck = setTimeout(() => {
+      if (this.want !== "play" || this.heard === "playing" || this.heard === "loading") return;
+      this.want = "pause";
+      this.settlePlay(false);
+      if (!this.paused) {
+        this.paused = true;
+        this.emit("pause");
+      }
+    }, PLAY_TIMEOUT_MS);
   }
 
   private tick() {
@@ -223,9 +265,17 @@ export class YouTubeVideo extends EventTarget {
       this.duration = duration;
       this.emit("durationchange");
     }
-    // While a seek is on its way, YouTube still reports where it was.
-    if (this.seeking) return;
     const t = player.getCurrentTime();
+    // A pause YouTube got while loading a skip, it can ignore and play on once loaded, without saying so: its time
+    // moving while Krida wants it paused, Krida asks again (a pause it already has changes nothing).
+    if (this.want === "pause" && this.lastRead !== null && t - this.lastRead > 0.2) player.pauseVideo();
+    this.lastRead = t;
+    // While a seek is on its way, YouTube still reports where it was. One it never reports (it played on without
+    // saying so) is over once the landing check gives way.
+    if (this.seeking) {
+      if (!this.landing || Date.now() < this.landing.until) return;
+      this.seeked();
+    }
     if (this.landing) {
       if (Math.abs(t - this.landing.t) > LANDED_S && Date.now() < this.landing.until) return;
       this.landing = null;

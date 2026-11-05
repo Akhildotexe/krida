@@ -62,6 +62,23 @@ describe("picking from the app with the Party panel", () => {
     expect(started?.suggestions).toEqual([]);
   });
 
+  test("a film only on YouTube, suggested with its upload, starts from YouTube once everyone's in", async () => {
+    const { t, roomId, room } = await party();
+    const godavari = { type: "movie" as const, imdbId: "tt0813548", videoId: "tt0813548", name: "Godavari" };
+    const upload = { videoId: "k_-PvLgr1c0", title: "Godavari Full Length Movie", channel: "TeluguOne", minutes: 153.5 };
+    await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });
+    await t.mutation(api.rooms.heartbeat, { token: "friend", roomId, watching: true });
+    await t.mutation(api.rooms.suggest, { token: "host", roomId, media: godavari, youtube: upload });
+    const [suggestion] = (await room())!.suggestions;
+    await t.mutation(api.rooms.vote, { token: "friend", roomId, suggestionId: suggestion.id, in: true });
+    const starting = (await room())!.starting!;
+    await t.mutation(internal.rooms.startSuggestion, { roomId, suggestionId: suggestion.id, at: starting.at });
+    const started = await room();
+    expect([started?.status, started?.youtube, started?.media?.videoId, started?.playback.action]).toEqual(["ready", upload, godavari.videoId, "ready"]);
+    const jobs = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((j) => j.name));
+    expect(jobs.filter((name) => name.includes("engine"))).toEqual([]);
+  });
+
   test("someone only browsing (not picking) isn't waited for", async () => {
     const { t, roomId, room } = await party();
     await t.mutation(api.rooms.heartbeat, { token: "host", roomId, watching: true });

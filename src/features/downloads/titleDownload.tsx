@@ -11,7 +11,7 @@ import { downloadLine, downloadKey, isActive, useDownload, useGetIt, useOffer, u
  * download's progress. `note` sits under the buttons: why, and what Get it fetches. Both are empty for a title that's
  * ready, which is most of them.
  */
-export function useTitleDownload(media: Media | undefined): { main?: ReactNode; note?: ReactNode } {
+export function useTitleDownload(media: Media | undefined): { main?: ReactNode; note?: ReactNode; youtube?: YouTubeUpload } {
   const download = useDownload(media);
   const offer = useOffer(media, download?.state === "ready");
   const getIt = useGetIt();
@@ -86,6 +86,8 @@ export function useTitleDownload(media: Media | undefined): { main?: ReactNode; 
         }
       : {
           main: onYouTube(true) || undefined,
+          // The only way to watch it: a party's suggestion of it plays this upload.
+          youtube: youtube ?? undefined,
           note: (
             <p className="flex flex-wrap items-center gap-x-2 text-body text-fg-muted max-md:justify-center">
               <span className="text-pretty">{youtube ? onYouTubeLine(youtube, failed) : (failed ?? "Nothing for this is on TorBox, and no copy can be downloaded right now.")}</span>

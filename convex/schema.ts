@@ -151,6 +151,8 @@ export const suggestionValidator = v.object({
   by: v.id("profiles"),
   inIds: v.array(v.id("profiles")),
   createdAt: v.number(),
+  // Only on YouTube (convex/youtube.ts): once everyone's in, its upload plays instead of a TorBox job.
+  youtube: v.optional(youtubeUploadValidator),
 });
 
 /** Asking the people watching to switch titles, instead of yanking the picture away from them. */

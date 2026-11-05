@@ -8,6 +8,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { logProblem } from "../../data/log";
 import { useParty } from "../party";
+import type { YouTubeUpload } from "./youtube";
 import type { Meta, Video } from "../../data/cinemeta";
 import { episodeTitle, nextEpisode } from "../../data/cinemeta";
 import { playAdd } from "../../ui/sound";
@@ -164,17 +165,20 @@ export function useStartParty() {
   );
 }
 
-/** Put something on the party's table: it starts once everyone here is in. */
+/**
+ * Put something on the party's table: it starts once everyone here is in. With `youtube` (a film only on YouTube),
+ * its upload plays then.
+ */
 export function useSuggest() {
   const { token } = useAuthed();
   const party = useParty();
   const suggest = useMutation(api.rooms.suggest);
   return useCallback(
-    async (media: Media) => {
+    async (media: Media, youtube?: YouTubeUpload) => {
       if (!party) return;
       playAdd();
       try {
-        await suggest({ token, roomId: party._id, media });
+        await suggest({ token, roomId: party._id, media, youtube });
       } catch (error) {
         toast.error(errorMessage(error, "Couldn't suggest that"));
       }

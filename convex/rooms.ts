@@ -28,6 +28,9 @@ export const create = mutation({
   },
 });
 
+/** A YouTube video id: what goes into the embed's address, so nothing else may. */
+const YOUTUBE_ID = /^[\w-]{11}$/;
+
 /** Watch on YouTube: a film's upload, in the party you're in or a room of your own. */
 export const playYouTube = mutation({
   args: {
@@ -41,7 +44,7 @@ export const playYouTube = mutation({
   handler: async (ctx, { token, roomId, media, upload, startAt = 0, screen }) => {
     const profile = await requireProfile(ctx, token);
     if (isGuest(profile)) throw guestOnly();
-    if (!/^[\w-]{11}$/.test(upload.videoId)) throw new ConvexError({ code: "INVALID", message: "That isn’t a YouTube video" });
+    if (!YOUTUBE_ID.test(upload.videoId)) throw new ConvexError({ code: "INVALID", message: "That isn’t a YouTube video" });
     if (roomId) {
       const room = await getRoomOrThrow(ctx, roomId);
       await requireMember(ctx, roomId, profile._id);
@@ -571,9 +574,11 @@ export const setStopAfter = mutation({
 
 /** Put something on the table. Suggesting what's already there counts as being in for it. */
 export const suggest = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), media: mediaValidator },
-  handler: async (ctx, { token, roomId, media }) => {
+  // `youtube`: the film's upload, when the title page offers only that (optional for tabs on the previous version).
+  args: { token: v.string(), roomId: v.id("rooms"), media: mediaValidator, youtube: v.optional(youtubeUploadValidator) },
+  handler: async (ctx, { token, roomId, media, youtube }) => {
     const profile = await requireProfile(ctx, token);
+    if (youtube && !YOUTUBE_ID.test(youtube.videoId)) throw new ConvexError({ code: "INVALID", message: "That isn’t a YouTube video" });
     const room = await getRoomOrThrow(ctx, roomId);
     await requireMember(ctx, roomId, profile._id);
     const list = room.suggestions ?? [];
@@ -581,19 +586,23 @@ export const suggest = mutation({
     if (existing) {
       if (!existing.inIds.includes(profile._id)) {
         await ctx.db.patch(roomId, {
-          suggestions: list.map((s) => (s.id === existing.id ? { ...s, inIds: [...s.inIds, profile._id] } : s)),
+          suggestions: list.map((s) =>
+            s.id === existing.id ? { ...s, inIds: [...s.inIds, profile._id], ...(youtube && !s.youtube ? { youtube } : {}) } : s,
+          ),
         });
         await event(ctx, roomId, profile._id, `is in for ${mediaTitle(media)}`);
       }
     } else {
       if (list.length >= SUGGESTION_LIMIT) throw new ConvexError({ code: "INVALID", message: "The table is full" });
-      const item = { id: randomHex(6), media, by: profile._id, inIds: [profile._id], createdAt: Date.now() };
+      const item = { id: randomHex(6), media, by: profile._id, inIds: [profile._id], createdAt: Date.now(), ...(youtube ? { youtube } : {}) };
       await ctx.db.patch(roomId, { suggestions: [...list, item], lastActiveAt: Date.now() });
-      await ctx.scheduler.runAfter(0, internal.engine.warm, {
-        media,
-        profileId: profile._id,
-        screen: await screenFor(ctx, roomId, profile._id),
-      });
+      // A YouTube upload has no sources to warm.
+      if (!youtube)
+        await ctx.scheduler.runAfter(0, internal.engine.warm, {
+          media,
+          profileId: profile._id,
+          screen: await screenFor(ctx, roomId, profile._id),
+        });
       await event(ctx, roomId, profile._id, `suggested ${mediaTitle(media)}`);
     }
     await maybeStart(ctx, roomId);
@@ -692,6 +701,11 @@ export const startSuggestion = internalMutation({
     if (!room || room.closedAt || room.starting?.suggestionId !== suggestionId || room.starting.at !== at) return;
     const target = (room.suggestions ?? []).find((s) => s.id === suggestionId);
     if (!target) return;
+    if (target.youtube) {
+      await startYouTube(ctx, room, { media: target.media, upload: target.youtube, startAt: 0, by: target.by });
+      await event(ctx, roomId, target.by, `put on ${mediaTitle(target.media)} from YouTube`);
+      return;
+    }
     await startJob(ctx, room, { media: target.media, startAt: 0, by: target.by });
     await event(ctx, roomId, target.by, `put on ${mediaTitle(target.media)}`);
   },

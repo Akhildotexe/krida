@@ -157,14 +157,17 @@ export function useVideoState(
 /** Once the stream is ready, whoever started it presses play for everyone. */
 export function useAutoStart(video: HTMLVideoElement | null, room: RoomData, online: Member[], me: Me, sync: Sync, setBlocked: (blocked: boolean) => void) {
   const autoStarted = useRef(false);
+  const p = room.playback;
+  // Whoever picked this presses play for everyone. If they aren't in the player, the first person
+  // who is does it instead, so nobody sits waiting.
+  const watchers = online.filter((x) => x.watching).sort((a, b) => a._id.localeCompare(b._id));
+  const pickerWatching = !!p.by && watchers.some((x) => x._id === p.by);
+  const iAmStarter = pickerWatching ? p.by === me._id : (watchers[0]?._id ?? me._id) === me._id;
+  // Decided again as who's watching changes. A YouTube film is ready before the picker's player says it's watching:
+  // decided once, as the player opened, each page could leave it to the other and nobody pressed play
+  // (docs/models/PartyAutoStart.tla).
   useEffect(() => {
     if (!video || autoStarted.current) return;
-    const p = room.playback;
-    // Whoever picked this presses play for everyone. If they aren't in the player, the first person
-    // who is does it instead, so nobody sits waiting.
-    const watchers = online.filter((x) => x.watching).sort((a, b) => a._id.localeCompare(b._id));
-    const pickerWatching = !!p.by && watchers.some((x) => x._id === p.by);
-    const iAmStarter = pickerWatching ? p.by === me._id : (watchers[0]?._id ?? me._id) === me._id;
     if (p.action !== "ready" || p.playing || !iAmStarter) return;
     const start = () => {
       if (autoStarted.current) return;
@@ -180,7 +183,7 @@ export function useAutoStart(video: HTMLVideoElement | null, room: RoomData, onl
       return () => video.removeEventListener("canplay", start);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video, room.playback.seq]);
+  }, [video, room.playback.seq, iAmStarter]);
 }
 
 /**

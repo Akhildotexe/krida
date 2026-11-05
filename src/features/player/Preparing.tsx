@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowClockwiseIcon, CheckIcon, DownloadSimpleIcon, FilmStripIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckIcon, DownloadSimpleIcon, FilmStripIcon, WarningCircleIcon, YoutubeLogoIcon } from "@phosphor-icons/react";
 import { downloadLine, isActive, useDownload, useGetIt } from "../downloads";
+import { usePlayYouTube, useYouTubeUpload } from "../play";
 import { art } from "../../data/cinemeta";
 import { episodeLabel } from "../../ui/format";
 import { Art, TitleArt } from "../../ui/artwork";
@@ -86,6 +87,10 @@ export function Preparing({
   // The server's note says why ("That copy was slow. Trying another."); without one, only that it's slow.
   const note = room.stepNote ?? (slowStep === room.step ? "Taking longer than usual." : undefined);
   const m = room.media!;
+  // Nothing to play from TorBox (or a suggestion made before the title page found the upload): the film's YouTube
+  // upload, for everyone in the party.
+  const youtube = useYouTubeUpload(m, room.status === "error" && !room.fetchable);
+  const playYouTube = usePlayYouTube();
   return (
     <div className="relative isolate flex h-full flex-col">
       <Art
@@ -120,7 +125,11 @@ export function Preparing({
               {room.error && <p className="text-body text-pretty text-fg-muted">{room.error}</p>}
             </div>
             <div className="flex flex-wrap justify-center gap-3">
-              {room.sourceFallback ? (
+              {youtube ? (
+                <Button variant="primary" icon={<YoutubeLogoIcon weight="fill" />} onClick={() => void playYouTube(m, youtube)}>
+                  Watch on YouTube
+                </Button>
+              ) : room.sourceFallback ? (
                 <Button variant="primary" onClick={onFallback}>Play in {room.sourceFallback.resolution}</Button>
               ) : (
                 <Button variant="primary" icon={<ArrowClockwiseIcon weight="bold" />} loading={refreshing} onClick={onRetry}>
