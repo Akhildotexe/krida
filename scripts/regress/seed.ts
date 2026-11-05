@@ -30,6 +30,8 @@ export async function seed(url: string, adminKey: string): Promise<Profile[]> {
     tokens.push(session.token);
   }
   const [one, two] = tokens;
+  // The first profile owns the account, so the walk sees My files. A commit from before My files has no setOwner.
+  await admin.mutation(ref("myFiles:setOwner"), { name: profiles[0].name }).catch(() => {});
 
   const save = (token: string, t: Title) =>
     client.mutation(ref("library:toggle"), { token, item: { type: t.type, imdbId: t.id, name: t.name, poster: t.poster, year: t.year }, saved: true });

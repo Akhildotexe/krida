@@ -39,6 +39,9 @@ const GIB = 1024 ** 3;
 const RESERVE = Number(process.env.KRIDA_FILES_RESERVE_GB ?? 15) * GIB;
 /** Downloads to disk at once: two fill the home line; more only split it. */
 const MAX_DOWNLOADS = 2;
+/** Downloads stop running ahead once this much waits to be uploaded: uploads are the bottleneck, so more waiting on
+ * disk gains nothing and takes space the Mac's other work needs. */
+const BACKLOG = 12 * GIB;
 /** Uploads (and streams, which are uploads) at once. GoFile takes one upload at ~29 Mbps of the line's ~68 (measured
  * November 2026), so two fill it. */
 const MAX_UPLOADS = 2;
@@ -161,7 +164,7 @@ function probe(url) {
     size: length > 0 ? length : undefined,
     type: header("content-type") ?? "",
     // Sites encode spaces in the name as "+" as often as "%20".
-    name: named ? decodeURIComponent(named.replace(/\+/g, " ")) : undefined,
+    name: named ? decoded(named.replace(/\+/g, " ")) : undefined,
   };
 }
 
@@ -195,8 +198,17 @@ async function saveSession() {
   console.log(`Saved ${lines.length} cookies (${sites.join(", ")}). Downloads now go as the sign-in window.`);
 }
 
+/** A name as sites encode it, or as it is when it only looks encoded ("D%@m" has a % that encodes nothing). */
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 function nameFrom(url) {
-  const last = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
+  const last = decoded(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
   return /\.\w{2,4}$/.test(last) ? last : undefined;
 }
 
@@ -344,6 +356,8 @@ async function start(item, ledger) {
   const fitsNow = info.size !== undefined && info.size <= room - coming;
   const fitsEver = info.size !== undefined && info.size <= room + held;
 
+  const backlog = relays.filter((i) => i.state === "downloaded" || i.state === "uploading").reduce((s, i) => s + sizeOnDisk(i.local), 0);
+  if (fitsNow && backlog >= BACKLOG) return later(item, `waiting for uploads to catch up (${fmt(backlog)} to go)`);
   if (fitsNow) return free.downloads > 0 ? download(item) : later(item, "waiting for a download slot", 30_000);
   if (fitsEver) return later(item, `waiting for ${fmt(info.size)} of disk`);
   return free.uploads > 0 ? stream(item) : later(item, "too big for the disk; waiting to stream it", 30_000);

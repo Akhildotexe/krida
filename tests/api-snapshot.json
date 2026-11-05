@@ -1475,6 +1475,72 @@
       }
     }
   },
+  "myFiles:add": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "link": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "name": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "gofile": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "folder": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "token": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            }
+          }
+        },
+        "optional": true
+      }
+    }
+  },
+  "myFiles:link": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "webdlId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      },
+      "fileId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      }
+    }
+  },
   "myFiles:list": {
     "kind": "action",
     "args": {

@@ -6,7 +6,8 @@ import { join } from "node:path";
 /**
  * Stand-ins for AIOStreams, TorBox and IntroDB, so a walk can press Play on a local backend without the owner's keys.
  * Answers are fixed: three sources for any title, a one-minute test video as HLS (and as the MKV file behind it, for
- * the timeline's preview), an intro from 0:02 to 0:12 and credits from 0:50. The backend reaches it through
+ * the timeline's preview), an intro from 0:02 to 0:12 and credits from 0:50. The account's web downloads (My files)
+ * are two MP4s: a flat film and a 180° side-by-side VR scene. The backend reaches it through
  * AIOSTREAMS_URL, TORBOX_API_URL and INTRODB_API_URL; /api/frame does through the same TORBOX_ variables.
  */
 export type Providers = { url: string; env: Record<string, string>; stop: () => Promise<void> };
@@ -33,6 +34,15 @@ export function testVideo(dir: string) {
   ];
   make("playlist.m3u8", [...test, "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, "seg%02d.ts")]);
   make("test.mkv", [...test, "-f", "matroska"]);
+  make("test.mp4", [...test, "-movflags", "+faststart"]);
+  // Two square eyes side by side, each a different test picture, so a view showing one eye shows which.
+  make("vr180.mp4", [
+    "-f", "lavfi", "-i", "testsrc2=size=640x640:rate=24:duration=60",
+    "-f", "lavfi", "-i", "testsrc=size=640x640:rate=24:duration=60",
+    "-f", "lavfi", "-i", "sine=frequency=330:duration=60",
+    "-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-map", "2:a",
+    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "48", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
+  ]);
   make("letterbox.mkv", [
     "-f", "lavfi", "-i", "testsrc2=size=1920x804:rate=24:duration=90",
     "-f", "lavfi", "-i", "testsrc2=size=1920x696:rate=24:duration=90",
@@ -68,6 +78,12 @@ const problem = (title: string, description: string) => ({
   name: title, description, externalUrl: "https://github.com/Viren070/AIOStreams",
   streamData: { type: "error", error: { title, description } },
 });
+
+/** The owner's files: what TorBox's web downloads hold (My files), and the stand-in file each one's link serves. */
+const MY_FILES = [
+  { id: 101, name: "Regress Home Movie 1080p.mp4", file: "test.mp4" },
+  { id: 102, name: "Regress_Scene_180_LR.mp4", file: "vr180.mp4" },
+];
 
 /** What a backend needs to use the stand-ins at `base`. */
 export const providerEnv = (base: string) => ({
@@ -113,12 +129,18 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
     if (path === "/v1/api/torrents/mylist") return json({ success: true, data: [{ id: 1, files: [{ id: 1, size: 1_200_000_000 }] }] });
     if (path === "/v1/api/torrents/requestdl")
       return json({ success: true, data: `${base}/dld/${url.searchParams.get("torrent_id")}?token=${url.searchParams.get("token")}` });
-    const dld = /^\/dld\/(\d+)$/.exec(path);
+    if (path === "/v1/api/webdl/mylist")
+      return json({ success: true, data: MY_FILES.map((f) => ({ id: f.id, name: f.name, created_at: "2026-11-05T12:00:00Z", download_finished: true, files: [{ id: 0, short_name: f.name, size: 40_000_000, mimetype: "video/mp4" }] })) });
+    if (path === "/v1/api/webdl/requestdl")
+      return json({ success: true, data: `${base}/dlw/${url.searchParams.get("web_id")}?token=${url.searchParams.get("token")}` });
+    const dld = /^\/(dld|dlw)\/(\d+)$/.exec(path);
     if (dld && url.searchParams.get("token") === "test") {
-      const mkv = readFileSync(join(mediaDir, dld[1] === "3" ? "letterbox.mkv" : "test.mkv"));
+      const name = dld[1] === "dlw" ? MY_FILES.find((f) => f.id === Number(dld[2]))?.file ?? "test.mp4" : dld[2] === "3" ? "letterbox.mkv" : "test.mkv";
+      const mkv = readFileSync(join(mediaDir, name));
+      const type = name.endsWith(".mp4") ? "video/mp4" : "application/octet-stream";
       const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "") ?? [];
       if (from === undefined) {
-        res.writeHead(200, { "content-type": "application/octet-stream", "access-control-allow-origin": "*" });
+        res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "access-control-allow-origin": "*" });
         return res.end(mkv);
       }
       const start = Number(from);
@@ -127,7 +149,7 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
         res.writeHead(416, { "content-range": `bytes */${mkv.length}` });
         return res.end();
       }
-      res.writeHead(206, { "content-type": "application/octet-stream", "content-range": `bytes ${start}-${end}/${mkv.length}`, "access-control-allow-origin": "*" });
+      res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${mkv.length}`, "access-control-allow-origin": "*" });
       return res.end(mkv.subarray(start, end + 1));
     }
     if (path.startsWith("/v1/api/")) return json({ success: true, data: [] });

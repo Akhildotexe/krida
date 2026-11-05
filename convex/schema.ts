@@ -787,4 +787,12 @@ export default defineSchema({
     body: v.string(),
     createdAt: v.number(),
   }).index("by_room", ["roomId", "createdAt"]),
+  // A file the owner uploaded from his browser to GoFile for TorBox to fetch (My files, convex/myFiles.ts): GoFile's
+  // copy is deleted once TorBox has it.
+  myFileUploads: defineTable({
+    webdlId: v.number(),
+    gofileFolder: v.string(),
+    gofileToken: v.string(),
+    addedAt: v.number(),
+  }),
 });

@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
-import { CaretLeftIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CloudArrowDownIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useAuthed } from "../../data/session";
 import { formatSize } from "../../ui/format";
-import { Button, EmptyState, Spinner } from "../../ui/ui";
+import { Button, EmptyState, IconButton, Spinner } from "../../ui/ui";
 import { fileFacts } from "./names";
-import { positionKey, useMyFiles, type MyFile } from "./useMyFiles";
+import { useUploads, type Upload } from "./uploads";
+import { positionKey, useMyFiles, type Coming, type MyFile } from "./useMyFiles";
 
 /** My files: the owner's own videos on TorBox, his alone. A row plays its file; no party, no Library. */
 export function MyFilesPage() {
@@ -15,8 +16,17 @@ export function MyFilesPage() {
 }
 
 function MyFiles() {
-  const { files, error, retry } = useMyFiles();
+  const { files, coming, error, retry, reload } = useMyFiles();
+  const { uploads, start, retry: retryUpload, dismiss } = useUploads(reload);
+  const picker = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  // What TorBox is still fetching shows how far along it is: asked again every half minute until it's done.
+  useEffect(() => {
+    if (!coming.length) return;
+    const t = setInterval(reload, 30_000);
+    return () => clearInterval(t);
+  }, [coming.length, reload]);
+  const busy = uploads.length > 0 || coming.length > 0;
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return files?.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
@@ -35,14 +45,32 @@ function MyFiles() {
           </h1>
           <p className="mt-2 text-body text-fg-muted">Your own videos on TorBox. Only you see them.</p>
         </div>
-        {!!files?.length && (
-          <label className="flex h-11 w-full items-center gap-2 rounded-full bg-surface px-4 text-body lg:w-72">
-            <MagnifyingGlassIcon aria-hidden className="shrink-0 text-fg-faint" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your files" aria-label="Search your files"
-              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
-          </label>
-        )}
+        <div className="flex w-full items-center gap-2 lg:w-auto">
+          {!!files?.length && (
+            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface px-4 text-body lg:w-72 lg:flex-none">
+              <MagnifyingGlassIcon aria-hidden className="shrink-0 text-fg-faint" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your files" aria-label="Search your files"
+                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
+            </label>
+          )}
+          <Button variant="primary" icon={<UploadSimpleIcon weight="bold" />} onClick={() => picker.current?.click()}>Add files</Button>
+          <input ref={picker} type="file" multiple accept="video/*,.mkv,.m4v" hidden aria-label="Choose videos to add"
+            onChange={(e) => { if (e.target.files?.length) start(e.target.files); e.target.value = ""; }} />
+        </div>
       </header>
+
+      {busy && (
+        <section aria-label="Getting ready" className="mt-8 flex flex-col">
+          <h2 className="text-caption font-medium text-fg-faint">Getting ready</h2>
+          <ul className="mt-2 flex flex-col">
+            {uploads.map((u) => <UploadRow key={u.key} upload={u} onRetry={() => retryUpload(u.key)} onDismiss={() => dismiss(u.key)} />)}
+            {coming.filter((c) => !uploads.some((u) => u.state === "added" && u.name === c.name)).map((c) => <ComingRow key={c.webdlId} item={c} />)}
+          </ul>
+          {uploads.some((u) => u.state === "uploading" || u.state === "waiting") && (
+            <p className="mt-2 text-caption text-fg-muted">Keep this page open until the uploads finish. Each goes to GoFile, then TorBox fetches it from there.</p>
+          )}
+        </section>
+      )}
 
       <div className="mt-8">
         {error && !files ? (
@@ -50,8 +78,8 @@ function MyFiles() {
         ) : !shown ? (
           <p className="flex items-center gap-3 py-16 text-body text-fg-muted"><Spinner /> Reading your files on TorBox…</p>
         ) : files!.length === 0 ? (
-          <EmptyState icon={<FilmStripIcon />} title="No files yet"
-            description="Add links on the Mac mini with krida-files add. Each video shows up here once TorBox has it." />
+          busy ? null : <EmptyState icon={<FilmStripIcon />} title="No files yet"
+            description="Add videos from this computer, or links on the Mac mini with krida-files add. Each shows up here once TorBox has it." />
         ) : shown.length === 0 ? (
           <EmptyState icon={<MagnifyingGlassIcon />} title={`Nothing here matches “${query.trim()}”`} description="Check the spelling, or try fewer words."
             action={<Button onClick={() => setQuery("")}>Clear search</Button>} />
@@ -62,6 +90,52 @@ function MyFiles() {
         )}
       </div>
     </main>
+  );
+}
+
+function Progress({ value }: { value: number }) {
+  return (
+    <span aria-hidden className="mt-1.5 block h-1 w-full max-w-md overflow-hidden rounded-full bg-white/10">
+      <span className="block h-full rounded-full bg-fg transition-[width] duration-500" style={{ width: `${Math.round(value * 100)}%` }} />
+    </span>
+  );
+}
+
+const UPLOAD_STATE: Record<Upload["state"], (u: Upload) => string> = {
+  waiting: () => "Waiting to upload",
+  uploading: (u) => `Uploading to GoFile · ${Math.floor((u.sent / (u.size || 1)) * 100)}% of ${formatSize(u.size) ?? "0 MB"}`,
+  handing: () => "Handing it to TorBox…",
+  added: () => "TorBox is fetching it",
+  failed: (u) => `Couldn’t add it: ${u.error ?? "something went wrong"}`,
+};
+
+function UploadRow({ upload: u, onRetry, onDismiss }: { upload: Upload; onRetry: () => void; onDismiss: () => void }) {
+  return (
+    <li className="flex min-h-16 items-center gap-4 border-t border-line py-2 first:border-t-0">
+      <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg-muted">
+        {u.state === "failed" ? <WarningCircleIcon /> : u.state === "uploading" || u.state === "handing" ? <Spinner /> : <UploadSimpleIcon />}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-subhead font-medium">{fileFacts(u.name).title}</span>
+        <span className={u.state === "failed" ? "text-caption text-danger" : "text-caption text-fg-muted tabular-nums"}>{UPLOAD_STATE[u.state](u)}</span>
+        {u.state === "uploading" && <Progress value={u.sent / (u.size || 1)} />}
+      </span>
+      {u.state === "failed" && <Button onClick={onRetry}>Try again</Button>}
+      {(u.state === "failed" || u.state === "added") && <IconButton label={`Hide ${u.name}`} onClick={onDismiss}><XIcon /></IconButton>}
+    </li>
+  );
+}
+
+function ComingRow({ item }: { item: Coming }) {
+  return (
+    <li className="flex min-h-16 items-center gap-4 border-t border-line py-2 first:border-t-0">
+      <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg-muted"><CloudArrowDownIcon /></span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-subhead font-medium">{fileFacts(item.name).title}</span>
+        <span className="text-caption text-fg-muted tabular-nums">TorBox is getting it · {Math.round(item.progress * 100)}%</span>
+        <Progress value={item.progress} />
+      </span>
+    </li>
   );
 }
 

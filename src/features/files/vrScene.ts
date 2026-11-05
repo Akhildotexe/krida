@@ -56,6 +56,11 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearFilter;
   texture.generateMipmaps = false;
+  // three.js takes a new frame only as one plays, so a paused video (or one seeked while paused) would stay black.
+  const showFrame = () => {
+    if (video.readyState >= video.HAVE_CURRENT_DATA) texture.needsUpdate = true;
+  };
+  showFrame();
 
   /** What turns, tilts and grows: the sphere or the screen. */
   const picture = new Group();
@@ -342,6 +347,8 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
   // A flat screen's shape comes from the frame, which isn't known until the video has loaded.
   const loaded = () => layout.projection === "flat" && build();
   video.addEventListener("loadedmetadata", loaded);
+  video.addEventListener("loadeddata", showFrame);
+  video.addEventListener("seeked", showFrame);
 
   function report() {
     onState?.({ presenting: renderer.xr.isPresenting, yaw, pitch, size, panel: panel.visible, layout });
@@ -377,6 +384,8 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
       void renderer.xr.getSession()?.end();
       observer.disconnect();
       video.removeEventListener("loadedmetadata", loaded);
+      video.removeEventListener("loadeddata", showFrame);
+      video.removeEventListener("seeked", showFrame);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);

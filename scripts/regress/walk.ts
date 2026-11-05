@@ -195,6 +195,31 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await player.getByRole("heading", { name: shows[16].name }).first().waitFor({ timeout: 60_000 });
     await player.getByRole("button", { name: "Play now", exact: true }).waitFor({ timeout: 60_000 });
     await capture(watching, "player-up-next");
+
+    // My files (the owner's own videos: the stand-in's two web downloads), one paused at 0:05, and its VR view. A
+    // commit from before My files answers these paths with Not found.
+    const notFound = player.getByText("There’s nothing at this address");
+    await player.goto(`${base}/files`, { waitUntil: "domcontentloaded" });
+    await player.getByRole("link", { name: /Regress Home Movie/ }).or(notFound).first().waitFor({ timeout: 30_000 });
+    await capture(watching, "my-files");
+    await player.goto(`${base}/files/102/0`, { waitUntil: "domcontentloaded" });
+    const fileLoaded = await player.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, null, { timeout: 30_000 }).then(() => true, () => false);
+    if (fileLoaded) {
+      await player.evaluate(async () => {
+        const v = document.querySelector("video")!;
+        v.pause();
+        v.currentTime = 5;
+        await new Promise((resolve) => v.addEventListener("seeked", resolve, { once: true }));
+      });
+      await player.mouse.move(720, 300);
+    }
+    await capture(watching, "my-files-player");
+    if (fileLoaded) {
+      await player.getByRole("button", { name: "Watch in VR" }).click();
+      await player.locator("[data-vr]").waitFor({ timeout: 30_000 });
+      await player.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    await capture(watching, "my-files-vr");
     await watching.context.close();
     await desktop.context.close();
 

@@ -171,6 +171,26 @@ export async function torboxWebDownloads(): Promise<TorboxWebDownload[]> {
   return ((await torbox("/webdl/mylist?bypass_cache=true")) as TorboxWebDownload[]) ?? [];
 }
 
+/** Asks TorBox to fetch a link (a host it supports) into the account's web downloads; its id. */
+export async function addWebDownload(link: string, name?: string): Promise<number> {
+  const form = new FormData();
+  form.set("link", link);
+  if (name) form.set("name", name);
+  const res = await fetch(`${torboxApi()}/webdl/createwebdownload`, { method: "POST", headers: { authorization: `Bearer ${torboxKey()}` }, body: form });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.success) throw new SourceError(`TorBox: ${body?.detail || body?.error || `HTTP ${res.status}`}`, "torbox");
+  return Number(body.data.webdownload_id);
+}
+
+/** One web download, or undefined once TorBox no longer has it. */
+export async function torboxWebDownload(id: number): Promise<TorboxWebDownload | undefined> {
+  const res = await fetch(`${torboxApi()}/webdl/mylist?bypass_cache=true&id=${id}`, { headers: { authorization: `Bearer ${torboxKey()}` } });
+  const body = await res.json().catch(() => null);
+  if (res.status === 404 || body?.error === "ITEM_NOT_FOUND") return undefined;
+  if (!res.ok || !body?.success) throw new SourceError(`TorBox: ${body?.detail || `HTTP ${res.status}`}`, "torbox");
+  return body.data;
+}
+
 /** One of the owner's files' own link (Range reads of the original). It carries the account key: owner only. */
 export async function webFileLink(webdlId: number, fileId: number) {
   return String(await torbox(`/webdl/requestdl?token=${torboxKey()}&web_id=${webdlId}&file_id=${fileId}&redirect=false`));
@@ -181,6 +201,8 @@ export type TorboxWebDownload = {
   name?: string;
   created_at?: string;
   download_finished?: boolean;
+  download_state?: string;
+  progress?: number;
   files?: { id: number; short_name?: string; size: number; mimetype?: string }[];
 };
 
