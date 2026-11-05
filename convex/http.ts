@@ -51,31 +51,60 @@ http.route({
     }
     if (!res.ok) return new Response(`Upstream ${res.status}`, { status: 502, headers: cors });
 
-    const body = (await res.text())
-      .split("\n")
-      .map((line) => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) return line;
-        if (/^https?:\/\//.test(trimmed)) return trimmed.replace(/([?&])token=[^&]*/g, "$1");
-        return base + trimmed;
-      })
-      .join("\n");
-
-    return new Response(body, {
-      status: 200,
-      headers: {
-        ...cors,
-        "content-type": "application/vnd.apple.mpegurl",
-        "cache-control": "private, max-age=30",
-      },
-    });
+    return playlist(await res.text(), base);
   }),
 });
 
+/** TorBox's playlist for the browser: segment links made absolute, and the account key taken out of them. */
+function playlist(text: string, base: string) {
+  const body = text
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) return line;
+      if (/^https?:\/\//.test(trimmed)) return trimmed.replace(/([?&])token=[^&]*/g, "$1");
+      return base + trimmed;
+    })
+    .join("\n");
+  return new Response(body, {
+    status: 200,
+    headers: {
+      ...cors,
+      "content-type": "application/vnd.apple.mpegurl",
+      "cache-control": "private, max-age=30",
+    },
+  });
+}
+
+/**
+ * One of the owner's own files (convex/myFiles.ts), streamed like a title but with no room or stored stream: a VOD
+ * playlist is fetched once per play, so each fetch starts TorBox's stream afresh. Only the owner's token gets it.
+ */
 http.route({
-  path: "/hls/playlist.m3u8",
-  method: "OPTIONS",
-  handler: httpAction(async () => new Response(null, { status: 204, headers: cors })),
+  path: "/hls/file.m3u8",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const webdlId = Number(url.searchParams.get("w"));
+    const fileId = Number(url.searchParams.get("f"));
+    const audio = Math.max(0, Number(url.searchParams.get("a") ?? 0) | 0);
+    const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token: url.searchParams.get("t") ?? undefined });
+    if (!owner || !Number.isInteger(webdlId) || !Number.isInteger(fileId)) return new Response("Unauthorized", { status: 401, headers: cors });
+    const stream = await createStream(webdlId, fileId, "webdownload").catch(() => null);
+    if (!stream) return new Response("Not found", { status: 404, headers: cors });
+    const base = playlistUrl(stream.domain, stream.presignedToken, audio);
+    const res = await fetch(`${base}playlist.m3u8?token=${torboxKey()}&scrobbling_enabled=False`);
+    if (!res.ok) return new Response(`Upstream ${res.status}`, { status: 502, headers: cors });
+    return playlist(await res.text(), base);
+  }),
 });
+
+for (const path of ["/hls/playlist.m3u8", "/hls/file.m3u8"]) {
+  http.route({
+    path,
+    method: "OPTIONS",
+    handler: httpAction(async () => new Response(null, { status: 204, headers: cors })),
+  });
+}
 
 export default http;

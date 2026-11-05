@@ -50,6 +50,7 @@ import type * as lib_youtube from "../lib/youtube.js";
 import type * as library from "../library.js";
 import type * as logs from "../logs.js";
 import type * as messages from "../messages.js";
+import type * as myFiles from "../myFiles.js";
 import type * as preview from "../preview.js";
 import type * as profiles from "../profiles.js";
 import type * as progress from "../progress.js";
@@ -114,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   library: typeof library;
   logs: typeof logs;
   messages: typeof messages;
+  myFiles: typeof myFiles;
   preview: typeof preview;
   profiles: typeof profiles;
   progress: typeof progress;

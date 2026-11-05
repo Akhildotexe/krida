@@ -196,6 +196,8 @@ export const sourceFallbackValidator = v.object({ index: v.number(), key: v.stri
 export default defineSchema({
   profiles: defineTable({
     name: v.string(),
+    // The account's owner (Kausthubh): only this profile sees My files, the files that are his alone.
+    owner: v.optional(v.boolean()),
     hue: v.number(),
     passwordHash: v.string(),
     salt: v.string(),

@@ -166,6 +166,19 @@ export async function torboxTorrents(): Promise<(TorboxTorrent & { name?: string
   return ((await torbox("/torrents/mylist?bypass_cache=true")) as any[]) ?? [];
 }
 
+/** The account's web downloads: the owner's own files, which the Mac mini's krida-files job puts there. */
+export async function torboxWebDownloads(): Promise<TorboxWebDownload[]> {
+  return ((await torbox("/webdl/mylist?bypass_cache=true")) as TorboxWebDownload[]) ?? [];
+}
+
+export type TorboxWebDownload = {
+  id: number;
+  name?: string;
+  created_at?: string;
+  download_finished?: boolean;
+  files?: { id: number; short_name?: string; size: number; mimetype?: string }[];
+};
+
 /** Frees the slot of a copy that stalled or lost its race. A torrent already gone counts as removed. */
 export async function removeTorrent(torrentId: number) {
   await torboxPost("/torrents/controltorrent", { torrent_id: torrentId, operation: "delete" }).catch((error) => {
@@ -381,10 +394,9 @@ function videoFile(files: any[], episode: RankContext) {
   return named.sort((a, b) => b.size - a.size)[0];
 }
 
-export async function createStream(torrentId: number, fileId: number) {
-  const data = await torbox(
-    `/stream/createstream?id=${torrentId}&file_id=${fileId}&type=torrent&scrobbling_enabled=false`,
-  );
+/** TorBox's HLS stream of one file: a torrent's, or (`webdownload`) one of the owner's own files (convex/myFiles.ts). */
+export async function createStream(id: number, fileId: number, type: "torrent" | "webdownload" = "torrent") {
+  const data = await torbox(`/stream/createstream?id=${id}&file_id=${fileId}&type=${type}&scrobbling_enabled=false`);
   const meta = data.metadata ?? {};
   const video = meta.video ?? {};
   const intro = data.intro_information;

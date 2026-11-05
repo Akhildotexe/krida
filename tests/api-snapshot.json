@@ -72,6 +72,367 @@
       }
     }
   },
+  "downloads:cancel": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "key": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "downloads:forTitle": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "key": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "downloads:get": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "media": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "type": {
+              "fieldType": {
+                "type": "union",
+                "value": [
+                  {
+                    "type": "literal",
+                    "value": "movie"
+                  },
+                  {
+                    "type": "literal",
+                    "value": "series"
+                  }
+                ]
+              },
+              "optional": false
+            },
+            "imdbId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "videoId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "season": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "episode": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "name": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "episodeTitle": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "poster": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "background": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "logo": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "year": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "ref": {
+              "fieldType": {
+                "type": "object",
+                "value": {
+                  "imdbId": {
+                    "fieldType": {
+                      "type": "string"
+                    },
+                    "optional": false
+                  },
+                  "season": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  },
+                  "episode": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  }
+                }
+              },
+              "optional": true
+            }
+          }
+        },
+        "optional": false
+      },
+      "key": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "screen": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "literal",
+              "value": "sdr"
+            },
+            {
+              "type": "literal",
+              "value": "hdr"
+            },
+            {
+              "type": "literal",
+              "value": "app"
+            }
+          ]
+        },
+        "optional": true
+      }
+    }
+  },
+  "downloads:list": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "downloads:offer": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "media": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "type": {
+              "fieldType": {
+                "type": "union",
+                "value": [
+                  {
+                    "type": "literal",
+                    "value": "movie"
+                  },
+                  {
+                    "type": "literal",
+                    "value": "series"
+                  }
+                ]
+              },
+              "optional": false
+            },
+            "imdbId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "videoId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "season": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "episode": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "name": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "episodeTitle": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "poster": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "background": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "logo": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "year": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "ref": {
+              "fieldType": {
+                "type": "object",
+                "value": {
+                  "imdbId": {
+                    "fieldType": {
+                      "type": "string"
+                    },
+                    "optional": false
+                  },
+                  "season": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  },
+                  "episode": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  }
+                }
+              },
+              "optional": true
+            }
+          }
+        },
+        "optional": false
+      },
+      "screen": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "literal",
+              "value": "sdr"
+            },
+            {
+              "type": "literal",
+              "value": "hdr"
+            },
+            {
+              "type": "literal",
+              "value": "app"
+            }
+          ]
+        },
+        "optional": true
+      }
+    }
+  },
+  "downloads:readyTitles": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "downloads:setPrepare": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "on": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": false
+      }
+    }
+  },
   "feedback:forTitle": {
     "kind": "query",
     "args": {
@@ -1107,6 +1468,17 @@
         "optional": false
       },
       "body": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "myFiles:list": {
+    "kind": "action",
+    "args": {
+      "token": {
         "fieldType": {
           "type": "string"
         },
@@ -3539,6 +3911,192 @@
       }
     }
   },
+  "rooms:playYouTube": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "roomId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "rooms"
+        },
+        "optional": true
+      },
+      "media": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "type": {
+              "fieldType": {
+                "type": "union",
+                "value": [
+                  {
+                    "type": "literal",
+                    "value": "movie"
+                  },
+                  {
+                    "type": "literal",
+                    "value": "series"
+                  }
+                ]
+              },
+              "optional": false
+            },
+            "imdbId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "videoId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "season": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "episode": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": true
+            },
+            "name": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "episodeTitle": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "poster": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "background": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "logo": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "year": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": true
+            },
+            "ref": {
+              "fieldType": {
+                "type": "object",
+                "value": {
+                  "imdbId": {
+                    "fieldType": {
+                      "type": "string"
+                    },
+                    "optional": false
+                  },
+                  "season": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  },
+                  "episode": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": true
+                  }
+                }
+              },
+              "optional": true
+            }
+          }
+        },
+        "optional": false
+      },
+      "upload": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "videoId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "title": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "channel": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "minutes": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": false
+            }
+          }
+        },
+        "optional": false
+      },
+      "startAt": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": true
+      },
+      "screen": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "literal",
+              "value": "sdr"
+            },
+            {
+              "type": "literal",
+              "value": "hdr"
+            },
+            {
+              "type": "literal",
+              "value": "app"
+            }
+          ]
+        },
+        "optional": true
+      }
+    }
+  },
   "rooms:queueAdd": {
     "kind": "mutation",
     "args": {
@@ -4586,6 +5144,38 @@
           }
         },
         "optional": false
+      },
+      "youtube": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "videoId": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "title": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "channel": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "minutes": {
+              "fieldType": {
+                "type": "number"
+              },
+              "optional": false
+            }
+          }
+        },
+        "optional": true
       }
     }
   },
@@ -5642,6 +6232,23 @@
           "type": "string"
         },
         "optional": true
+      }
+    }
+  },
+  "youtube:find": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "imdbId": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
       }
     }
   }

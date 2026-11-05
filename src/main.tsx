@@ -24,6 +24,7 @@ import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline, use
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
 import { Search, SearchDraftProvider, useSearchShortcut } from "./features/search";
+import { FilePlayer, MyFiles } from "./features/files";
 import { Title } from "./features/title";
 import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
@@ -187,6 +188,14 @@ createRoot(document.getElementById("root")!).render(
                       </Suspense>
                     }
                   />
+                  <Route
+                    path="/files/:webdlId/:fileId"
+                    element={
+                      <Suspense fallback={<div className="h-dvh bg-black" />}>
+                        <FilePlayer />
+                      </Suspense>
+                    }
+                  />
                   <Route element={<Shell />}>
                     {/* Home and Library are drawn by Pages, which keeps them; these only claim their paths. */}
                     <Route index element={null} />
@@ -194,6 +203,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="title/:type/:id" element={<Title />} />
                     <Route path="person/:id" element={<Person />} />
                     <Route path="library" element={null} />
+                    <Route path="files" element={<MyFiles />} />
                     <Route path="settings/:section?" element={<Settings />} />
                     <Route path="remote" element={<Remote />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />

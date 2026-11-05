@@ -110,7 +110,7 @@ test("list and me say whether a profile has a PIN, never the hash", async () => 
     { _id: friend, name: "Friend-QA", hue: 255, temporary: false, hasPin: false },
   ]);
   const me = await t.query(api.profiles.me, { token: session });
-  expect(Object.keys(me ?? {}).sort()).toEqual(["_id", "hasPin", "hue", "name", "prefs", "temporary"]);
+  expect(Object.keys(me ?? {}).sort()).toEqual(["_id", "hasPin", "hue", "name", "owner", "prefs", "temporary"]);
   expect(me?.hasPin).toBe(true);
 });
 

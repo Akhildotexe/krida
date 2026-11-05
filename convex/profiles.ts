@@ -117,7 +117,7 @@ export const me = query({
   handler: async (ctx, { token }) => {
     const profile = await profileFromToken(ctx, token);
     if (!profile) return null;
-    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs };
+    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs, owner: profile.owner === true };
   },
 });
 

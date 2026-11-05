@@ -4,7 +4,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import {
-  BookmarkSimpleIcon, BooksIcon, CaretLeftIcon, CaretRightIcon, ChartBarIcon, CheckCircleIcon, MagnifyingGlassIcon, PauseCircleIcon,
+  BookmarkSimpleIcon, BooksIcon, CaretLeftIcon, CaretRightIcon, ChartBarIcon, CheckCircleIcon, FilmStripIcon, MagnifyingGlassIcon, PauseCircleIcon,
   PlayCircleIcon, PlugsConnectedIcon, SparkleIcon, StarIcon, XCircleIcon, type Icon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
@@ -140,7 +140,8 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
   const offered = current && current !== "stats" ? SORTS[current] : undefined;
   const sortChoice: SortChoice | undefined = current && offered ? { ...offered, value: sort, onChange: (s) => setSorts((v) => ({ ...v, [current]: s })) } : undefined;
   return <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24 short:pt-16">
-    {firstRun ? <><h1 className="font-display text-display font-semibold md:text-hero">Library</h1><FirstRun simkl={simkl} /></>
+    {firstRun ? <><h1 className="font-display text-display font-semibold md:text-hero">Library</h1><FirstRun simkl={simkl} />
+      <div className="mt-10 max-w-xl"><MyFilesGroup page /></div></>
       : !current ? <><h1 className="font-display text-display font-semibold">Library</h1>
         {filtering && <div className="mt-3">{filterNote(null)}</div>}{nav}</>
         : <div className="flex gap-10 short:gap-6">
@@ -272,6 +273,7 @@ function CollectionNav({ current, counts, data, backlog, onWrapped }: {
     {current ? <Group>{item("plan")}{item("watching")}{item("watched")}{(!!backlog?.items.length || current === "rate") && item("rate")}</Group>
       : <div className="grid grid-cols-2 gap-3">{tile("plan")}{tile("watching")}{tile("watched")}{!!backlog?.items.length && tile("rate")}</div>}
     {(showHold || showDropped) && <Group label="Set aside">{showHold && item("hold")}{showDropped && item("dropped")}</Group>}
+    <MyFilesGroup page={!current} />
     <Group label="Look back">
       {item("stats")}
       <button onClick={onWrapped} className={cx(rowClass(false, !current), "text-left")}>
@@ -280,6 +282,17 @@ function CollectionNav({ current, counts, data, backlog, onWrapped }: {
       </button>
     </Group>
   </nav>;
+}
+
+/** The owner's own files (features/files): a place of his alone, so it shows only on his profile. */
+function MyFilesGroup({ page }: { page: boolean }) {
+  if (!useAuthed().me.owner) return null;
+  return <Group label="Yours alone">
+    <Link to="/files" className={rowClass(false, page)}>
+      <Lead page={page} icon={FilmStripIcon} active={false} /><span className="flex-1">My files</span>
+      {page && <CaretRightIcon aria-hidden className="text-fg-faint" />}
+    </Link>
+  </Group>;
 }
 
 function Group({ label, children }: { label?: string; children: ReactNode }) {
