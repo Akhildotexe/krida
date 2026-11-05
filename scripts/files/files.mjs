@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Gets Kausthubh's own video files onto TorBox, so Krida can stream them.
 //
-// A link TorBox can fetch itself (Google Drive, Mega, GoFile and ~150 other hosts) goes straight to TorBox. A Drive file
-// TorBox can't get (Drive's download limit) is copied inside Drive first, which costs no home bandwidth. Any other link
-// is relayed: this Mac downloads it, uploads it to the owner's Drive (vr-2, also his backup) and TorBox fetches it from
-// there; if TorBox can't, the same file goes to GoFile instead, whose copy is deleted once TorBox has it. A file that
-// fits on disk is downloaded first (resumable, and the next download runs while it uploads); one that doesn't is
-// streamed from the site into GoFile without touching the disk.
+// A link TorBox can fetch itself (Google Drive, Mega, GoFile and ~150 other hosts) goes straight to TorBox. Any other
+// link, or one TorBox got no video from (Drive's download limit), is relayed: this Mac downloads it, uploads it to
+// GoFile (which TorBox can fetch), and deletes both copies once TorBox has the file. A file that fits on disk is
+// downloaded first (resumable, and the next download runs while it uploads); one that doesn't is streamed from the
+// site into GoFile without touching the disk.
 //
 // It runs unattended: stalled transfers are cut off, failures are retried for about a day, and a site that signed the
 // window out waits for `krida-files session` instead of failing.
@@ -52,9 +51,6 @@ const ATTEMPTS_LIMIT = 28;
 const STEP_LIMIT_MS = 12 * 60 * 60_000;
 /** curl gives up on a transfer slower than 20 kB/s for 5 minutes, so a stalled one is retried rather than waited on. */
 const STALL = ["--speed-limit", "20000", "--speed-time", "300"];
-/** The owner's Google Drive through rclone (`rclone config`), and the folder relayed files go to. */
-const DRIVE = "gdrive:";
-const DRIVE_FOLDER = "vr-2";
 /** TorBox stuck at the same progress this long counts as a failed fetch. */
 const STALL_MS = 3 * 60 * 60_000;
 
@@ -91,12 +87,32 @@ async function torbox(pathname, init = {}) {
   return { ok: res.ok && body?.success === true, status: res.status, error: body?.error, detail: body?.detail, data: body?.data };
 }
 
-function addToTorbox(link, name) {
+/**
+ * TorBox takes 60 new web downloads an hour ("60 per 1 hour", found November 2026). The job keeps under that by its own
+ * count, which outlives restarts (ledger.adds), and an answer of the limit pauses every add for 10 minutes. Either
+ * way the answer is `limited`, which waits without counting as a failed try.
+ */
+const ADDS_PER_HOUR = 55;
+let adds = [];
+let addsPausedUntil = 0;
+
+async function addToTorbox(link, name) {
+  adds = adds.filter((at) => now() - at < 3_600_000);
+  if (adds.length >= ADDS_PER_HOUR || now() < addsPausedUntil) return { ok: false, limited: true };
+  adds.push(now());
   const form = new FormData();
   form.set("link", link);
   if (name) form.set("name", name);
-  return torbox("/webdl/createwebdownload", { method: "POST", body: form });
+  const res = await torbox("/webdl/createwebdownload", { method: "POST", body: form });
+  if (!res.ok && (res.status === 429 || /per \d+ hour|rate limit|too many/i.test(`${res.error} ${res.detail}`))) {
+    addsPausedUntil = now() + 10 * 60_000;
+    log(null, `TorBox's limit on new downloads: ${res.detail ?? res.status}; adding again in 10 min`);
+    return { ...res, limited: true };
+  }
+  return res;
 }
+
+const LIMITED = "waiting for TorBox's limit of 60 new downloads an hour";
 
 function dropFromTorbox(id) {
   return torbox("/webdl/controlwebdownload", {
@@ -282,18 +298,22 @@ async function openFolder(item, ledger, folderId) {
 async function start(item, ledger) {
   const folder = item.url.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/)?.[1];
   if (folder) return openFolder(item, ledger, folder);
-  if (item.route === "copy") return copyInDrive(item);
   const free = slots(ledger);
+  // A site TorBox refused once is relayed straight away: asking again would spend one of its 60 adds an hour.
+  const host = new URL(item.url).hostname.replace(/^www\./, "");
+  if (!item.route && ledger.unsupported?.includes(host)) set(item, { route: "relay" });
   if (item.route !== "relay") {
     if (free.fetching <= 0) return;
     const res = await addToTorbox(item.url, item.name);
+    if (res.limited) return set(item, { state: "queued", note: LIMITED, waitUntil: now() + 2 * 60_000 });
     if (res.ok) {
       set(item, { route: "torbox", state: "fetching", torbox: { id: res.data.webdownload_id, since: now() }, error: undefined, note: undefined });
       return log(item, `TorBox is fetching it itself (web download ${res.data.webdownload_id})`);
     }
     if (res.error !== "UNSUPPORTED_SITE") return trouble(item, `TorBox wouldn't take the link: ${res.detail ?? res.status}`);
     set(item, { route: "relay" });
-    log(item, "TorBox can't fetch this site, so this Mac will relay it");
+    ledger.unsupported = [...new Set([...(ledger.unsupported ?? []), host])];
+    log(item, `TorBox can't fetch ${host}, so this Mac will relay it (and every link from there)`);
   }
   if (free.downloads <= 0 && free.uploads <= 0) return;
 
@@ -376,7 +396,6 @@ function whenUploaded(item, child, failState) {
     }
     set(item, {
       state: "uploaded",
-      via: "gofile",
       gofile: { page: body.data.downloadPage, folderId: body.data.parentFolder, guestToken: body.data.guestToken },
       size: item.size ?? body.data.size,
       done: body.data.size,
@@ -386,130 +405,29 @@ function whenUploaded(item, child, failState) {
   });
 }
 
-/** Uploads a downloaded file: to the owner's Drive when rclone can reach it (unless TorBox already failed on that), else GoFile. */
 function sendFromDisk(item) {
-  const drive = item.via !== "gofile" && driveReady();
-  set(item, { state: "uploading", startedAt: now(), via: drive ? "drive" : "gofile" });
-  if (drive) return toDrive(item);
+  set(item, { state: "uploading", startedAt: now() });
   log(item, `uploading ${item.name} to GoFile`);
   const child = gofileUpload(item, item.local);
   running.set(item.id, child);
   whenUploaded(item, child, "downloaded");
 }
 
-// ---------- the owner's Drive (rclone) ----------
-
-let driveChecked = { at: 0, ok: false };
-/** Whether rclone has the owner's Drive, asked again every 10 minutes. */
-function driveReady() {
-  if (now() - driveChecked.at > 10 * 60_000) {
-    let ok = false;
-    try {
-      ok = execFileSync("rclone", ["listremotes"], { encoding: "utf8" }).split("\n").includes(DRIVE);
-    } catch {}
-    driveChecked = { at: now(), ok };
-  }
-  return driveChecked.ok;
-}
-
-const rclone = (args) =>
-  new Promise((resolve, reject) => {
-    const child = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split("\n").pop() || `rclone ${code}`))));
-    child.on("error", reject);
-  });
-
-/** A file in vr-2 shared by link, so TorBox can fetch it: the link Drive gives for it. */
-async function shareInDrive(item, name) {
-  const [file] = JSON.parse(await rclone(["lsjson", `${DRIVE}${DRIVE_FOLDER}/${name}`]));
-  if (!file?.ID) throw new Error(`Drive has no ${name} in ${DRIVE_FOLDER}`);
-  await rclone(["link", `${DRIVE}${DRIVE_FOLDER}/${name}`]);
-  set(item, { state: "uploaded", via: "drive", drive: { id: file.ID, name }, waitUntil: undefined, error: undefined });
-}
-
-const driveName = (item) => item.name.replace(/[\/]/g, "_");
-
-function toDrive(item) {
-  const name = driveName(item);
-  log(item, `uploading ${item.name} to Drive (${DRIVE_FOLDER})`);
-  const child = spawn("rclone", ["copyto", item.local, `${DRIVE}${DRIVE_FOLDER}/${name}`, "--drive-chunk-size", "128M", "--retries", "3"], { stdio: ["ignore", "ignore", "pipe"] });
-  let err = "";
-  child.stderr.on("data", (d) => (err += d));
-  running.set(item.id, child);
-  child.on("exit", async (code) => {
-    running.delete(item.id);
-    if (item.state !== "uploading") return; // forgotten
-    if (code !== 0) {
-      // Drive full or refusing: GoFile takes it instead.
-      set(item, { via: "gofile" });
-      return trouble(item, `Drive upload failed (${err.trim().split("\n").pop() || `rclone ${code}`}); GoFile next`, "downloaded");
-    }
-    await shareInDrive(item, name).catch((error) => trouble(item, `couldn't share it in Drive: ${error.message}`, "downloaded"));
-    if (item.state === "uploaded") log(item, `in Drive as ${DRIVE_FOLDER}/${name}`);
-  });
-}
-
-/** A Drive file TorBox couldn't get: a copy in the owner's Drive has a fresh download limit, and costs no home bandwidth. */
-async function copyInDrive(item) {
-  const id = item.url.match(/\/file\/d\/([\w-]+)/)?.[1];
-  if (!id || !driveReady()) return set(item, { route: "relay", state: "queued" });
-  set(item, { state: "copying", startedAt: now() });
-  log(item, `copying it inside Drive to ${DRIVE_FOLDER}`);
-  try {
-    await rclone(["backend", "copyid", DRIVE, id, `${DRIVE}${DRIVE_FOLDER}/`]);
-    await shareInDrive(item, item.name);
-    log(item, `copied in Drive as ${DRIVE_FOLDER}/${item.name}`);
-  } catch (error) {
-    set(item, { route: "relay", state: "queued", error: `couldn't copy it in Drive (${error.message}), so this Mac will relay it` });
-    log(item, item.error);
-  }
-}
-
-function stream(item) {
-  set(item, { state: "streaming", mode: "stream", done: 0, note: undefined, startedAt: now() });
-  log(item, `streaming ${item.name} (${fmt(item.size)}) from the site into GoFile: too big for this Mac's disk`);
-  const down = spawn("curl", ["-sSL", ...asBrowser(), ...STALL, "--fail", item.source], { stdio: ["ignore", "pipe", "pipe"] });
-  const up = gofileUpload(item);
-  down.stdout.on("data", (chunk) => (item.done += chunk.length));
-  down.stdout.pipe(up.stdin);
-  up.stdin.on("error", () => down.kill());
-  down.on("exit", (code) => {
-    if (code !== 0) {
-      log(item, `the download broke off (curl ${code}); stopping the upload`);
-      up.kill();
-    }
-  });
-  running.set(item.id, { kill: () => (down.kill(), up.kill()) });
-  whenUploaded(item, up, "queued");
-}
-
-/** Hands an uploaded item's Drive or GoFile link to TorBox. */
+/** Hands an uploaded item's GoFile link to TorBox. */
 async function handOver(item, ledger) {
   if (slots(ledger).fetching <= 0) return;
-  const [link, where] = item.via === "drive" ? [`https://drive.google.com/file/d/${item.drive.id}/view`, "Drive"] : [item.gofile.page, "GoFile"];
-  const res = await addToTorbox(link, item.name);
-  if (!res.ok) return trouble(item, `TorBox wouldn't take the ${where} link: ${res.detail ?? res.status}`, "uploaded");
+  const res = await addToTorbox(item.gofile.page, item.name);
+  if (res.limited) return set(item, { note: LIMITED, waitUntil: now() + 2 * 60_000 });
+  if (!res.ok) return trouble(item, `TorBox wouldn't take the GoFile link: ${res.detail ?? res.status}`, "uploaded");
   set(item, { state: "fetching", torbox: { id: res.data.webdownload_id, since: now() }, error: undefined });
-  log(item, `TorBox is fetching it from ${where} (web download ${res.data.webdownload_id})`);
+  log(item, `TorBox is fetching it from GoFile (web download ${res.data.webdownload_id})`);
 }
 
 /** TorBox's copy is no good: delete it, and relay a host link through this Mac, or hand GoFile's link over again. */
 async function fetchFailed(item, web, reason) {
   await dropFromTorbox(web.id);
-  const next =
-    item.route === "torbox" && /drive\.google\.com\/file\/d\//.test(item.url) && driveReady()
-      ? { route: "copy", state: "queued", error: `${reason}, so it'll be copied inside Drive` }
-      : item.route === "torbox" || item.route === "copy"
-        ? { route: "relay", state: "queued", error: `${reason}, so this Mac will relay it` }
-        : item.via === "drive" && item.local && fs.existsSync(item.local)
-          ? { via: "gofile", state: "downloaded", error: `${reason} from Drive, so GoFile next` }
-          : null;
-  if (!next) return trouble(item, reason, "uploaded");
-  set(item, next);
+  if (item.route !== "torbox") return trouble(item, reason, "uploaded");
+  set(item, { route: "relay", state: "queued", error: `${reason}, so this Mac will relay it` });
   log(item, item.error);
 }
 
@@ -520,7 +438,7 @@ async function followTorbox(ledger) {
   const res = await torbox("/webdl/mylist?bypass_cache=true");
   if (!res.ok) return log(null, `couldn't read TorBox's list: ${res.detail ?? res.status}`);
   for (const item of fetching) {
-    const back = item.route === "torbox" || item.route === "copy" ? "queued" : "uploaded";
+    const back = item.route === "torbox" ? "queued" : "uploaded";
     const web = (res.data ?? []).find((w) => w.id === item.torbox.id);
     if (!web) {
       // A new download takes a little while to show up in TorBox's list.
@@ -559,9 +477,10 @@ async function run() {
   const ledger = readLedger();
   // Steps that were running when the job stopped start over; a download to disk resumes where it was.
   for (const item of ledger.items) {
-    if (["downloading", "streaming", "starting", "copying"].includes(item.state)) set(item, { state: "queued" });
+    if (["downloading", "streaming", "starting", "copying"].includes(item.state)) set(item, { state: "queued", route: item.route === "copy" ? "relay" : item.route });
     if (item.state === "uploading") set(item, { state: "downloaded" });
   }
+  adds = ledger.adds ?? [];
   log(null, `started with ${ledger.items.length} items and ${fmt(freeBytes())} free`);
   let lastTorbox = 0;
   for (;;) {
@@ -585,6 +504,7 @@ async function run() {
         running.get(item.id).kill();
         log(item, `stopped after ${STEP_LIMIT_MS / 3_600_000} hours ${item.state}`);
       }
+      ledger.adds = adds;
       writeLedger(ledger);
     } catch (error) {
       log(null, `pass failed: ${error.stack ?? error}`);
@@ -619,9 +539,8 @@ function status() {
       i.state === "fetching" && `TorBox ${Math.round((i.torbox?.progress ?? 0) * 100)}%`,
       moving && `${Math.round((i.done / i.size) * 100)}%`,
       rate > 0 && `${((rate * 8) / 1e6).toFixed(0)} Mbps, ${minutes(((i.size - i.done) / rate) * 1000)} left`,
-      i.state === "uploading" && `to ${i.via === "gofile" ? "GoFile" : "Drive"}, ${minutes(now() - i.startedAt)} so far`,
-      i.state === "ready" && i.drive && `backed up in Drive ${DRIVE_FOLDER}`,
-      i.state === "queued" && i.note,
+      i.state === "uploading" && `${minutes(now() - i.startedAt)} so far`,
+      (i.state === "queued" || i.state === "uploaded") && i.note,
       i.error,
     ].filter(Boolean);
     return `${i.id.padEnd(5)} ${i.state.padEnd(11)} ${fmt(i.size).padStart(8)}  ${(i.name ?? i.url).slice(0, 56).padEnd(56)}  ${detail.join(" · ")}`;
