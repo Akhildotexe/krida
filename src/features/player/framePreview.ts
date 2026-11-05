@@ -193,7 +193,8 @@ export class FramePreview {
       this.boardQueue = storyboardOrder(starts.length, boardSize(starts.at(-1) ?? 0, this.source.density)).map((index, rank) => ({ index, rank }));
       this.fillLanes();
     }
-    if (this.target !== null) this.show(this.target);
+    // With no source (a YouTube film has no file), showing again would start again at once, forever, and freeze the page.
+    if (this.target !== null && this.source) this.show(this.target);
   }
 
   /** The file's own keyframes when a server can read them, else TorBox's HLS; with what this device kept. */

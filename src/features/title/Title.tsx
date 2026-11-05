@@ -280,7 +280,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               {picking && pickingWith.length ? (
                 <>
                   {suggestButton(true)}
-                  {playButton(false, target.row ? "Resume now" : "Play now")}
+                  {download.main ?? playButton(false, target.row ? "Resume now" : "Play now")}
                 </>
               ) : picking ? (
                 <>

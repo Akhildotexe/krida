@@ -14,7 +14,9 @@ TorBox, is downloading, or failed to download:
 
 - nothing on TorBox and nothing to download: **Watch on YouTube** takes Play's place, and the line under it names the
   channel;
-- a copy to download, or one downloading: Watch on YouTube sits beside Get it, or beside Stop.
+- a copy to download, or one downloading: Watch on YouTube sits beside Get it, or beside Stop;
+- in a party picking with someone there: Suggest leads, and Watch on YouTube takes Play now's place. A suggestion
+  everyone agrees to still starts a TorBox job, so a film only on YouTube is started with the button, not suggested.
 
 Films only: shows are rarely up whole.
 
@@ -47,5 +49,15 @@ YouTube's own player may show ads, and a few uploads refuse to play outside YouT
 ## Checking it
 
 `node scripts/e2e-youtube.ts` with the QA app up and `TMDB_API_KEY` set: the stand-in AIOStreams answers with no
-copies (`.qa/aio-fault` = `no-sources`), the title page offers Godavari's upload, and the film plays and pauses under
-Krida's controls. It reaches TMDB and YouTube.
+copies (`.qa/aio-fault` = `no-sources`), the title page offers Godavari's upload, and every control is checked against
+YouTube's own `<video>` inside its iframe, not Krida's clock, alone and in a party of two. It reaches TMDB and YouTube.
+
+A YouTube film has no file, so the timeline's preview has nothing to show. In November 2026 it asked again for a
+picture on every turn of the page's microtask queue the moment the pointer touched the timeline, which froze the whole
+page: no control answered (`FramePreview.start`, `tests/framePreview.test.ts`).
+
+YouTube's time, read through its iframe API, comes from the iframe's messages, so for a moment after a seek (most of
+all a paused one) it still says where it was. `YouTubeVideo` holds the place a seek went until YouTube reports a time
+near it, or for 3 seconds. Before that, pressing Play right after a seek in a party sent the old time, and everyone
+went back to it (`tests/youtubeVideo.test.ts`). The e2e catches that only when Play lands in the window, so the unit
+test is the guard.

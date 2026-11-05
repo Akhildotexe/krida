@@ -26,6 +26,9 @@ const BUFFERING = 3;
 const TICK_MS = 250;
 /** A press of play YouTube hasn't acted on by now was refused (autoplay), as the element's play() rejects. */
 const PLAY_TIMEOUT_MS = 4000;
+/** After a seek, YouTube's time counts again once it's this close to where the seek went, or this long after it. */
+const LANDED_S = 1;
+const LANDING_MS = 3000;
 
 export class YouTubeVideo extends EventTarget {
   paused = true;
@@ -41,6 +44,12 @@ export class YouTubeVideo extends EventTarget {
   readonly disablePictureInPicture = true;
   private player: YouTubePlayer | null = null;
   private position = 0;
+  /**
+   * Where the last seek went, until YouTube reports a time near it. YouTube's time comes from its iframe's messages,
+   * so for a moment after a seek (most of all a paused one) it still says where it was. Taken as the time, that sent
+   * the party back there when someone pressed Play.
+   */
+  private landing: { t: number; until: number } | null = null;
   private rate = 1;
   private level = 1;
   private mute = false;
@@ -92,6 +101,7 @@ export class YouTubeVideo extends EventTarget {
 
   set currentTime(t: number) {
     this.position = Math.max(0, Number.isFinite(this.duration) ? Math.min(t, this.duration) : t);
+    this.landing = { t: this.position, until: Date.now() + LANDING_MS };
     this.ended = false;
     this.seeking = true;
     this.emit("seeking");
@@ -216,6 +226,10 @@ export class YouTubeVideo extends EventTarget {
     // While a seek is on its way, YouTube still reports where it was.
     if (this.seeking) return;
     const t = player.getCurrentTime();
+    if (this.landing) {
+      if (Math.abs(t - this.landing.t) > LANDED_S && Date.now() < this.landing.until) return;
+      this.landing = null;
+    }
     if (t !== this.position) {
       this.position = t;
       this.emit("timeupdate");

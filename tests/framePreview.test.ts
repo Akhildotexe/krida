@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { parsePlaylist, storyboardOrder } from "../src/features/player/framePreview";
+import { describe, expect, test, vi } from "vitest";
+import { FramePreview, parsePlaylist, storyboardOrder } from "../src/features/player/framePreview";
 import { codecString, FirstFrameReader } from "../src/features/player/keyframes";
 
 const H264 = 0x1b;
@@ -133,5 +133,17 @@ describe("storyboardOrder", () => {
 
   test("covers a short title whole", () => {
     expect([...storyboardOrder(5, 100)].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+  });
+});
+
+describe("FramePreview", () => {
+  test("pointing at the timeline of a film with no file (a YouTube film) leaves the page free", async () => {
+    const preview = new FramePreview("", undefined);
+    const show = vi.spyOn(preview, "show");
+    preview.show(600);
+    // A preview that asks again for a picture it can never have keeps the page from handling anything else.
+    for (let turn = 0; turn < 100; turn++) await Promise.resolve();
+    preview.hide();
+    expect(show).toHaveBeenCalledTimes(1);
   });
 });
