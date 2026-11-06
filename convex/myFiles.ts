@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { action, internalAction, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { internalMutation } from "./functions";
+import { internalMutation, mutation } from "./functions";
 import { profileFromToken } from "./lib/auth";
 import { addWebDownload, torboxWebDownload, torboxWebDownloads, webFileLink } from "./lib/providers";
 
@@ -23,6 +23,8 @@ const fileValidator = v.object({
   name: v.string(),
   size: v.number(),
   addedAt: v.optional(v.number()),
+  /** A frame of it, once the owner's browser has grabbed one. */
+  thumb: v.optional(v.string()),
 });
 
 /**
@@ -34,6 +36,11 @@ export const isVideo = (f: { size: number; mimetype?: string; short_name?: strin
   /^video\//.test(f.mimetype ?? "")
     ? f.size >= 10_000
     : f.size >= 1024 ** 2 && !/^text\//.test(f.mimetype ?? "") && /\.(mkv|mp4|webm|mov|avi|m4v|ts)$/i.test(f.short_name ?? "");
+
+type Listing = {
+  files: { webdlId: number; fileId: number; name: string; size: number; addedAt?: number; thumb?: string }[];
+  coming: { webdlId: number; name: string; progress: number }[];
+};
 
 const notOwner = () => new ConvexError({ code: "FORBIDDEN", message: "My files are only for the account's owner" });
 
@@ -47,10 +54,12 @@ export const list = action({
     files: v.array(fileValidator),
     coming: v.array(v.object({ webdlId: v.number(), name: v.string(), progress: v.number() })),
   }),
-  handler: async (ctx, { token }) => {
+  // Typed by hand: it calls myFiles.thumbs, in this file, which TypeScript can't infer through.
+  handler: async (ctx, { token }): Promise<Listing> => {
     const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
     if (!owner) throw notOwner();
-    const downloads = await torboxWebDownloads();
+    const [downloads, thumbs] = await Promise.all([torboxWebDownloads(), ctx.runQuery(internal.myFiles.thumbs, {})]);
+    const thumbOf = new Map(thumbs.map((t) => [`${t.webdlId}.${t.fileId}`, t.url]));
     const coming = downloads
       .filter((d) => !d.download_finished && !/fail|error/i.test(d.download_state ?? ""))
       .map((d) => ({ webdlId: d.id, name: d.name ?? "Untitled", progress: Math.max(0, Math.min(1, Number(d.progress) || 0)) }));
@@ -63,6 +72,7 @@ export const list = action({
           name: f.short_name ?? d.name ?? "Untitled",
           size: f.size,
           addedAt: d.created_at ? Date.parse(d.created_at) : undefined,
+          thumb: thumbOf.get(`${d.id}.${f.id}`),
         })),
       )
       .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
@@ -154,6 +164,42 @@ export const link = action({
     const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
     if (!owner) throw notOwner();
     return await webFileLink(webdlId, fileId);
+  },
+});
+
+/** Every file's picture: a few hundred rows at most, read only by the owner's list. */
+export const thumbs = internalQuery({
+  args: {},
+  returns: v.array(v.object({ webdlId: v.number(), fileId: v.number(), url: v.string() })),
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("myFileThumbs").collect();
+    const urls = await Promise.all(rows.map((r) => ctx.storage.getUrl(r.storageId)));
+    return rows.flatMap((r, i) => (urls[i] ? [{ webdlId: r.webdlId, fileId: r.fileId, url: urls[i] }] : []));
+  },
+});
+
+/** Where the owner's browser uploads a file's picture before saveThumb. */
+export const thumbUploadUrl = mutation({
+  args: { token: v.string() },
+  returns: v.string(),
+  handler: async (ctx, { token }) => {
+    if (!(await profileFromToken(ctx, token))?.owner) throw notOwner();
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Keeps a file's picture, replacing one it had. */
+export const saveThumb = mutation({
+  args: { token: v.string(), webdlId: v.number(), fileId: v.number(), storageId: v.id("_storage") },
+  returns: v.null(),
+  handler: async (ctx, { token, webdlId, fileId, storageId }) => {
+    if (!(await profileFromToken(ctx, token))?.owner) throw notOwner();
+    const old = await ctx.db.query("myFileThumbs").withIndex("by_file", (q) => q.eq("webdlId", webdlId).eq("fileId", fileId)).unique();
+    if (old) {
+      await ctx.storage.delete(old.storageId);
+      await ctx.db.patch(old._id, { storageId });
+    } else await ctx.db.insert("myFileThumbs", { webdlId, fileId, storageId });
+    return null;
   },
 });
 

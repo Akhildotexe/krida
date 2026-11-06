@@ -2,7 +2,8 @@
 // stand-in TorBox holds three files (scripts/regress/providers.ts): a flat film; a 180° side-by-side scene whose left
 // eye has a white square straight ahead and right eye a black one; and a 360° top-and-bottom one that is green ahead,
 // red to the left and blue to the right, its top (left) eye bright and bottom one dim.
-// - The owner: Library's My files row, the list, a file playing as itself and as TorBox's stream.
+// - The owner: Library's My files row, the list with a picture of each file, a file playing as itself and as TorBox's
+//   stream.
 // - The VR view on a desktop: the layout guessed from the name, a paused frame drawn, the layout menu.
 // - The 360° one: straight ahead is ahead, left is left and right is right.
 // - A file whose own link fails: the player falls back to TorBox's stream and says so; one whose stream never starts
@@ -75,6 +76,19 @@ try {
   const scene = page.locator("main:visible ul li a").filter({ hasText: "Regress Scene 180 LR" });
   await scene.waitFor({ timeout: 30_000 });
   check("the list shows all five files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 5 && /VR/.test(await scene.innerText()));
+  // Each playable file gets a picture, grabbed once (thumbs.ts): the 180° one shows its left eye's white square ahead,
+  // the 360° one its green front; the one whose own link fails has none.
+  const thumbOf = (name: string) => page.locator("main:visible ul li a").filter({ hasText: name }).locator("img");
+  await thumbOf("Regress Scene 180 LR").waitFor({ timeout: 60_000 });
+  await thumbOf("Regress Pano 360 TB").waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const tone = async (name: string) => {
+    const box = (await thumbOf(name).boundingBox())!;
+    return look(page, { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3, width: box.width * 0.4, height: box.height * 0.4 });
+  };
+  check("a VR file's picture is the middle of its left eye", brightness(await tone("Regress Scene 180 LR")) > 200);
+  check("a 360° file's picture is what's ahead", leading(await tone("Regress Pano 360 TB")) === "green");
+  check("a file that won't open has no picture", (await thumbOf("Regress Broken Original").count()) === 0);
   await shot(page, "1-my-files");
 
   await scene.click();

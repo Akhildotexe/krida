@@ -789,6 +789,12 @@ export default defineSchema({
   }).index("by_room", ["roomId", "createdAt"]),
   // A file the owner uploaded from his browser to GoFile for TorBox to fetch (My files, convex/myFiles.ts): GoFile's
   // copy is deleted once TorBox has it.
+  // My files' pictures: one frame of each file, grabbed once by the owner's browser (src/features/files/thumbs.ts).
+  myFileThumbs: defineTable({
+    webdlId: v.number(),
+    fileId: v.number(),
+    storageId: v.id("_storage"),
+  }).index("by_file", ["webdlId", "fileId"]),
   myFileUploads: defineTable({
     webdlId: v.number(),
     gofileFolder: v.string(),

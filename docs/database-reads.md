@@ -26,6 +26,8 @@ written rows, so:
   when its percent, minutes left or state changed. `downloads.forTitle` reads one row; `downloads.list` (Settings →
   Downloads) reads at most about 100. `downloads.readyTitles` (the Library's On TorBox filter) reads the ready and
   fine rows, at most 1,000 of each, only once someone reaches for the Library's filter.
+- My files (`myFiles.list`, an action run when the page opens) reads `myFileThumbs`, one row per picture of the
+  owner's files, a few hundred at most; nothing subscribes to it.
 - Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
   the exact spot).
 - Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.

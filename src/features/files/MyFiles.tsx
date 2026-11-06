@@ -3,8 +3,9 @@ import { Link, Navigate } from "react-router";
 import { CaretLeftIcon, CloudArrowDownIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useAuthed } from "../../data/session";
 import { formatSize } from "../../ui/format";
-import { Button, EmptyState, IconButton, Spinner } from "../../ui/ui";
+import { Button, cx, EmptyState, IconButton, Spinner } from "../../ui/ui";
 import { fileFacts } from "./names";
+import { useThumbnails } from "./thumbs";
 import { useUploads, type Upload } from "./uploads";
 import { positionKey, useMyFiles, type Coming, type MyFile } from "./useMyFiles";
 
@@ -18,6 +19,7 @@ export function MyFilesPage() {
 function MyFiles() {
   const { files, coming, error, retry, reload } = useMyFiles();
   const { uploads, start, retry: retryUpload, dismiss } = useUploads(reload);
+  useThumbnails(files, reload);
   const picker = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   // What TorBox is still fetching shows how far along it is: asked again every half minute until it's done.
@@ -147,8 +149,12 @@ function FileRow({ file }: { file: MyFile }) {
     <li className="border-t border-line first:border-t-0">
       <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name}
         className="group/row -mx-3 flex min-h-16 items-center gap-4 rounded-control px-3 py-2 hover:bg-white/4">
-        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg-muted group-hover/row:bg-white group-hover/row:text-black">
-          <PlayIcon weight="fill" />
+        {/* The file's picture once one is grabbed (thumbs.ts); a play mark over it under the pointer. */}
+        <span aria-hidden className="relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-surface text-fg-muted img-outline md:w-32">
+          {file.thumb && <img src={file.thumb} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
+          <span className={cx("relative grid size-9 place-items-center rounded-full", file.thumb ? "bg-black/50 text-white opacity-0 group-hover/row:opacity-100" : "group-hover/row:bg-white group-hover/row:text-black")}>
+            <PlayIcon weight="fill" />
+          </span>
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-subhead font-medium">{title}</span>

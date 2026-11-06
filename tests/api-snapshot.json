@@ -1552,6 +1552,47 @@
       }
     }
   },
+  "myFiles:saveThumb": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "webdlId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      },
+      "fileId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      },
+      "storageId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "_storage"
+        },
+        "optional": false
+      }
+    }
+  },
+  "myFiles:thumbUploadUrl": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
   "profiles:changePassword": {
     "kind": "mutation",
     "args": {
