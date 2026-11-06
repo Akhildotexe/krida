@@ -201,8 +201,8 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     const notFound = player.getByText("There’s nothing at this address");
     await player.goto(`${base}/files`, { waitUntil: "domcontentloaded" });
     await player.getByRole("link", { name: /Regress Home Movie/ }).or(notFound).first().waitFor({ timeout: 30_000 });
-    // The page grabs each file's picture itself (thumbs.ts): four of the five open. A commit from before pictures has none.
-    await player.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('a[href^="/files/"] img')].filter((i) => i.complete && i.naturalWidth > 0).length >= 4, null, { timeout: 60_000 }).catch(() => {});
+    // The page grabs each file's picture itself (thumbs.ts): five of the six open. A commit from before pictures has fewer.
+    await player.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('a[href^="/files/"] img')].filter((i) => i.complete && i.naturalWidth > 0).length >= 5, null, { timeout: 60_000 }).catch(() => {});
     await capture(watching, "my-files");
     await player.goto(`${base}/files/102/0`, { waitUntil: "domcontentloaded" });
     const fileLoaded = await player.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2, null, { timeout: 30_000 }).then(() => true, () => false);

@@ -7,8 +7,8 @@ import { join } from "node:path";
  * Stand-ins for AIOStreams, TorBox and IntroDB, so a walk can press Play on a local backend without the owner's keys.
  * Answers are fixed: three sources for any title, a one-minute test video as HLS (and as the MKV file behind it, for
  * the timeline's preview), an intro from 0:02 to 0:12 and credits from 0:50. The account's web downloads (My files)
- * are five MP4s: a flat film, a 180° side-by-side VR scene, a 360° top-and-bottom one, one whose own link fails and one
- * whose stream never starts. The backend reaches it through
+ * are six MP4s: a flat film, a 180° side-by-side VR scene, a 360° top-and-bottom one, one whose own link fails, one
+ * whose stream never starts, and a stereo pair in a 16:9 frame under a plain name. The backend reaches it through
  * AIOSTREAMS_URL, TORBOX_API_URL and INTRODB_API_URL; /api/frame does through the same TORBOX_ variables.
  */
 export type Providers = { url: string; env: Record<string, string>; stop: () => Promise<void> };
@@ -45,6 +45,13 @@ export function testVideo(dir: string) {
     "-f", "lavfi", "-i", "sine=frequency=330:duration=60",
     "-filter_complex", "[0:v]drawbox=x=220:y=220:w=200:h=200:color=white:t=fill[l];[1:v]drawbox=x=220:y=220:w=200:h=200:color=black:t=fill[r];[l][r]hstack[v]",
     "-map", "[v]", "-map", "2:a", ...mp4,
+  ]);
+  // A stereo pair squeezed into an ordinary 16:9 frame under a plain name, as SLR's fisheye releases are: only the
+  // picture says it's VR (frameLayout.ts).
+  make("pair-16x9.mp4", [
+    "-f", "lavfi", "-i", "testsrc2=size=640x720:rate=24:duration=60",
+    "-f", "lavfi", "-i", "sine=frequency=330:duration=60",
+    "-filter_complex", "[0:v]split[l][r];[l][r]hstack[v]", "-map", "[v]", "-map", "1:a", ...mp4,
   ]);
   // 360° top and bottom: in each eye, straight ahead (the middle fifth) is green, to the left red, to the right blue;
   // the top (left) eye bright, the bottom (right) one dim.
@@ -100,6 +107,7 @@ const MY_FILES: { id: number; name: string; file: string; stalls?: boolean }[] =
   { id: 104, name: "Regress Broken Original 720p.mp4", file: "" },
   // Its stream never starts, as TorBox's doesn't for a file over 4K: each segment answers a timeout after a wait.
   { id: 105, name: "Regress Too Big 8K.mp4", file: "test.mp4", stalls: true },
+  { id: 106, name: "Regress Pair 1080p.mp4", file: "pair-16x9.mp4" },
 ];
 
 /** What a backend needs to use the stand-ins at `base`. */

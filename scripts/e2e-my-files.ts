@@ -75,7 +75,7 @@ try {
   await page.getByRole("heading", { name: /My files/, level: 1 }).waitFor();
   const scene = page.locator("main:visible ul li a").filter({ hasText: "Regress Scene 180 LR" });
   await scene.waitFor({ timeout: 30_000 });
-  check("the list shows all five files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 5 && /VR/.test(await scene.innerText()));
+  check("the list shows all six files, the VR ones marked VR", (await page.locator("main:visible ul li a").count()) === 6 && /VR/.test(await scene.innerText()));
   // Each playable file gets a picture, grabbed once (thumbs.ts): the 180° one shows its left eye's white square ahead,
   // the 360° one its green front; the one whose own link fails has none.
   const thumbOf = (name: string) => page.locator("main:visible ul li a").filter({ hasText: name }).locator("img");
@@ -89,11 +89,13 @@ try {
   check("a VR file's picture is the middle of its left eye", brightness(await tone("Regress Scene 180 LR")) > 200);
   check("a 360° file's picture is what's ahead", leading(await tone("Regress Pano 360 TB")) === "green");
   check("a file that won't open has no picture", (await thumbOf("Regress Broken Original").count()) === 0);
+  const wide = await thumbOf("Regress Scene 180 LR").evaluate((img: HTMLImageElement) => img.naturalWidth);
+  check("pictures are sharp enough for a grid card", wide === 640, `${wide} px wide`);
   await shot(page, "1-my-files");
   // Grid: the same files as cards, kept for next time on this device.
   await page.getByRole("tab", { name: "Grid" }).click();
   const list = page.locator("main:visible ul").last();
-  check("Grid shows the files as cards", (await list.getAttribute("class"))?.includes("grid-cols") === true && (await list.locator("li img").count()) === 4);
+  check("Grid shows the files as cards", (await list.getAttribute("class"))?.includes("grid-cols") === true && (await list.locator("li img").count()) === 5);
   await shot(page, "1b-my-files-grid");
   await page.reload();
   await page.locator("main:visible ul li a").first().waitFor({ timeout: 30_000 });
@@ -157,6 +159,16 @@ try {
   const gaveWay = await page.getByText("TorBox’s stream wouldn’t load, so this is the original file.").waitFor({ timeout: 70_000 }).then(() => true, () => false);
   await loaded();
   check("a stream that never starts gives way to the file itself, with a note", gaveWay && !(await page.evaluate(() => document.querySelector("video")!.currentSrc)).startsWith("blob:"));
+
+  // ---------- a stereo pair in a 16:9 frame under a plain name: the picture says VR, so VR opens it as one
+  await page.goto(`${s.url}/files/106/0`);
+  await loaded();
+  await page.evaluate(() => document.querySelector("video")!.pause());
+  await page.mouse.move(720, 300);
+  await page.getByRole("button", { name: "Watch in VR" }).click();
+  await vr.waitFor({ timeout: 30_000 });
+  check("a stereo pair with a plain name opens as 180° side by side", JSON.stringify((await state()).layout) === JSON.stringify({ projection: "180", stereo: "sbs" }));
+  await page.getByRole("button", { name: "Leave the VR view" }).click();
 
   // ---------- 360°: ahead, left and right where they belong
   await page.goto(`${s.url}/files/103/0`);

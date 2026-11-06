@@ -794,6 +794,8 @@ export default defineSchema({
     webdlId: v.number(),
     fileId: v.number(),
     storageId: v.id("_storage"),
+    // Which way it was made (thumbs.ts THUMB_VERSION); older pictures are made again. Unset is the first, 320 wide.
+    version: v.optional(v.number()),
   }).index("by_file", ["webdlId", "fileId"]),
   myFileUploads: defineTable({
     webdlId: v.number(),

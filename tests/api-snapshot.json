@@ -1579,6 +1579,12 @@
           "tableName": "_storage"
         },
         "optional": false
+      },
+      "version": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": true
       }
     }
   },

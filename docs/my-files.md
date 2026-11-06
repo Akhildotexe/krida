@@ -72,7 +72,12 @@ here too, and the page says so.
   fails, or has nothing to show after 45 s (the stream) or 60 s (the file), the other takes over, with a note: over
   4K, TorBox's stream never fails outright, it answers each segment with a timeout and hls.js keeps asking. A way that
   played before is still tried again; Original and Stream switch by hand.
-- `src/features/files/`: the page (`/files`, from Library → Yours alone), the player (`/files/:webdlId/:fileId`, the
+- **Pictures** (`thumbs.ts`): the owner's browser grabs each file's picture from its own link, three files at a time,
+  looks at 12%, 30% and 50% in and keeps the busiest frame (a fade or a dark scene made blank cards), 640×360, and keeps
+  it in Convex storage (`myFiles.thumbUploadUrl`, `saveThumb`, `myFileThumbs` with a `version`; older versions are
+  made again, the old picture showing meanwhile). Each shows as soon as it's grabbed. A VR file's picture is the middle
+  of its left eye.
+- `src/features/files/`: the page (`/files`, from Library → Yours alone, a list or a grid kept per device), the player (`/files/:webdlId/:fileId`, the
   browser's own controls, resuming where this device stopped) and `names.ts`, which reads a download site's name.
 
 ## VR
@@ -83,7 +88,9 @@ headset's browser it enters WebXR's immersive-vr straight away; elsewhere the pi
 - **Layout** (`vrLayout.ts`): a flat screen, or a 180° or 360° sphere, mono, side by side or top and bottom (the left
   eye on top). Read the way Skybox, DeoVR and HereSphere read it: the name first (`_180`, `_360`, `_LR`/`_SBS`/`_3dh`,
   `_TB`/`_OU`, `_MONO`, fisheye names, VR studio codes like KIWVR), then the frame's shape (2:1 is 180° side by side,
-  1:1 is 360° top and bottom). The Picture menu changes it; the choice is kept per file on the device.
+  1:1 is 360° top and bottom). When those say flat, the frame itself is checked (`frameLayout.ts`): a stereo pair
+  squeezed into 16:9 (SLR's fisheye releases) is two near copies of one view. The Picture menu changes it; the choice
+  is kept per file on the device.
 - **One texture for both eyes.** Each eye's mesh takes its half of the frame through its own UVs, on three.js layer 1
   (left) or 2 (right), which WebXR's eye cameras see; an 8K frame uploads once. three.js takes a frame only as one
   plays, so the scene draws the current frame itself when it opens and after a seek (a paused video was black).

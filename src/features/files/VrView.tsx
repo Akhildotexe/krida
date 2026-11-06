@@ -5,6 +5,7 @@ import { Button, IconButton } from "../../ui/ui";
 import { guessLayout, LAYOUTS, sameLayout, type VrLayout } from "./vrLayout";
 import type { VrScene, VrState } from "./vrScene";
 import { loadVrScene } from "./vrLoad";
+import { stereoOf } from "./frameLayout";
 
 const layoutKey = (fileKey: string) => `${fileKey}.layout`;
 
@@ -28,7 +29,10 @@ export function VrView({ video, name, title, fileKey, enter, onClose }: {
       const kept = JSON.parse(localStorage.getItem(layoutKey(fileKey)) ?? "null") as VrLayout | null;
       if (kept && LAYOUTS.some((l) => sameLayout(l.layout, kept))) return kept;
     } catch {}
-    return guessLayout(name, video.videoWidth, video.videoHeight);
+    const guess = guessLayout(name, video.videoWidth, video.videoHeight);
+    // A name and shape that say flat: the picture itself may still be a stereo pair (frameLayout.ts).
+    const stereo = guess.projection === "flat" && guess.stereo === "mono" && video.readyState >= video.HAVE_CURRENT_DATA ? stereoOf(video) : null;
+    return stereo ? { projection: "180", stereo } : guess;
   });
   const [headset, setHeadset] = useState<boolean | null>(null);
   const [presenting, setPresenting] = useState(false);

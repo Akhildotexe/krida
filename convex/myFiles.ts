@@ -23,8 +23,9 @@ const fileValidator = v.object({
   name: v.string(),
   size: v.number(),
   addedAt: v.optional(v.number()),
-  /** A frame of it, once the owner's browser has grabbed one. */
+  /** A frame of it, once the owner's browser has grabbed one, and which way it was made. */
   thumb: v.optional(v.string()),
+  thumbVersion: v.optional(v.number()),
 });
 
 /**
@@ -38,7 +39,7 @@ export const isVideo = (f: { size: number; mimetype?: string; short_name?: strin
     : f.size >= 1024 ** 2 && !/^text\//.test(f.mimetype ?? "") && /\.(mkv|mp4|webm|mov|avi|m4v|ts)$/i.test(f.short_name ?? "");
 
 type Listing = {
-  files: { webdlId: number; fileId: number; name: string; size: number; addedAt?: number; thumb?: string }[];
+  files: { webdlId: number; fileId: number; name: string; size: number; addedAt?: number; thumb?: string; thumbVersion?: number }[];
   coming: { webdlId: number; name: string; progress: number }[];
 };
 
@@ -59,7 +60,7 @@ export const list = action({
     const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
     if (!owner) throw notOwner();
     const [downloads, thumbs] = await Promise.all([torboxWebDownloads(), ctx.runQuery(internal.myFiles.thumbs, {})]);
-    const thumbOf = new Map(thumbs.map((t) => [`${t.webdlId}.${t.fileId}`, t.url]));
+    const thumbOf = new Map(thumbs.map((t) => [`${t.webdlId}.${t.fileId}`, t]));
     const coming = downloads
       .filter((d) => !d.download_finished && !/fail|error/i.test(d.download_state ?? ""))
       .map((d) => ({ webdlId: d.id, name: d.name ?? "Untitled", progress: Math.max(0, Math.min(1, Number(d.progress) || 0)) }));
@@ -72,7 +73,8 @@ export const list = action({
           name: f.short_name ?? d.name ?? "Untitled",
           size: f.size,
           addedAt: d.created_at ? Date.parse(d.created_at) : undefined,
-          thumb: thumbOf.get(`${d.id}.${f.id}`),
+          thumb: thumbOf.get(`${d.id}.${f.id}`)?.url,
+          thumbVersion: thumbOf.get(`${d.id}.${f.id}`)?.version,
         })),
       )
       .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
@@ -170,11 +172,11 @@ export const link = action({
 /** Every file's picture: a few hundred rows at most, read only by the owner's list. */
 export const thumbs = internalQuery({
   args: {},
-  returns: v.array(v.object({ webdlId: v.number(), fileId: v.number(), url: v.string() })),
+  returns: v.array(v.object({ webdlId: v.number(), fileId: v.number(), url: v.string(), version: v.optional(v.number()) })),
   handler: async (ctx) => {
     const rows = await ctx.db.query("myFileThumbs").collect();
     const urls = await Promise.all(rows.map((r) => ctx.storage.getUrl(r.storageId)));
-    return rows.flatMap((r, i) => (urls[i] ? [{ webdlId: r.webdlId, fileId: r.fileId, url: urls[i] }] : []));
+    return rows.flatMap((r, i) => (urls[i] ? [{ webdlId: r.webdlId, fileId: r.fileId, url: urls[i], version: r.version }] : []));
   },
 });
 
@@ -190,15 +192,15 @@ export const thumbUploadUrl = mutation({
 
 /** Keeps a file's picture, replacing one it had. */
 export const saveThumb = mutation({
-  args: { token: v.string(), webdlId: v.number(), fileId: v.number(), storageId: v.id("_storage") },
+  args: { token: v.string(), webdlId: v.number(), fileId: v.number(), storageId: v.id("_storage"), version: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { token, webdlId, fileId, storageId }) => {
+  handler: async (ctx, { token, webdlId, fileId, storageId, version }) => {
     if (!(await profileFromToken(ctx, token))?.owner) throw notOwner();
     const old = await ctx.db.query("myFileThumbs").withIndex("by_file", (q) => q.eq("webdlId", webdlId).eq("fileId", fileId)).unique();
     if (old) {
       await ctx.storage.delete(old.storageId);
-      await ctx.db.patch(old._id, { storageId });
-    } else await ctx.db.insert("myFileThumbs", { webdlId, fileId, storageId });
+      await ctx.db.patch(old._id, { storageId, version });
+    } else await ctx.db.insert("myFileThumbs", { webdlId, fileId, storageId, version });
     return null;
   },
 });

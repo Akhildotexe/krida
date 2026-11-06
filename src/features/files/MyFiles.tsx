@@ -5,7 +5,7 @@ import { useAuthed } from "../../data/session";
 import { formatSize } from "../../ui/format";
 import { Button, cx, EmptyState, IconButton, Segmented, Spinner } from "../../ui/ui";
 import { fileFacts } from "./names";
-import { useThumbnails } from "./thumbs";
+import { thumbKey, useThumbnails } from "./thumbs";
 import { useUploads, type Upload } from "./uploads";
 import { positionKey, useMyFiles, type Coming, type MyFile } from "./useMyFiles";
 
@@ -19,7 +19,7 @@ export function MyFilesPage() {
 function MyFiles() {
   const { files, coming, error, retry, reload } = useMyFiles();
   const { uploads, start, retry: retryUpload, dismiss } = useUploads(reload);
-  useThumbnails(files, reload);
+  const fresh = useThumbnails(files);
   const picker = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>(readView);
@@ -98,7 +98,7 @@ function MyFiles() {
             action={<Button onClick={() => setQuery("")}>Clear search</Button>} />
         ) : (
           <ul className={view === "grid" ? "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" : "flex flex-col"}>
-            {shown.map((f) => (view === "grid" ? <FileCard key={`${f.webdlId}.${f.fileId}`} file={f} /> : <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} />))}
+            {shown.map((f) => (view === "grid" ? <FileCard key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} /> : <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} />))}
           </ul>
         )}
       </div>
@@ -172,24 +172,24 @@ function useFacts(file: MyFile) {
 }
 
 /** The file's picture once one is grabbed (thumbs.ts), with a play mark over it under the pointer. */
-function Picture({ file, className }: { file: MyFile; className: string }) {
+function Picture({ picture, className }: { picture?: string; className: string }) {
   return (
     <span aria-hidden className={cx("relative grid aspect-video shrink-0 place-items-center overflow-hidden bg-surface text-fg-muted img-outline", className)}>
-      {file.thumb && <img src={file.thumb} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
-      <span className={cx("relative grid size-9 place-items-center rounded-full", file.thumb ? "bg-black/50 text-white opacity-0 group-hover/file:opacity-100" : "group-hover/file:bg-white group-hover/file:text-black")}>
+      {picture && <img src={picture} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
+      <span className={cx("relative grid size-9 place-items-center rounded-full", picture ? "bg-black/50 text-white opacity-0 group-hover/file:opacity-100" : "group-hover/file:bg-white group-hover/file:text-black")}>
         <PlayIcon weight="fill" />
       </span>
     </span>
   );
 }
 
-function FileRow({ file }: { file: MyFile }) {
+function FileRow({ file, picture }: { file: MyFile; picture?: string }) {
   const { title, facts, left } = useFacts(file);
   return (
     <li className="border-t border-line first:border-t-0">
       <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name}
         className="group/file -mx-3 flex min-h-16 items-center gap-4 rounded-control px-3 py-2 hover:bg-white/4">
-        <Picture file={file} className="w-24 rounded-[8px] md:w-32" />
+        <Picture picture={picture} className="w-24 rounded-[8px] md:w-32" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-subhead font-medium">{title}</span>
           <span className="truncate text-caption text-fg-muted tabular-nums">
@@ -202,12 +202,12 @@ function FileRow({ file }: { file: MyFile }) {
   );
 }
 
-function FileCard({ file }: { file: MyFile }) {
+function FileCard({ file, picture }: { file: MyFile; picture?: string }) {
   const { title, facts, left } = useFacts(file);
   return (
     <li className="min-w-0">
       <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name} className="group/file press-soft flex flex-col gap-2">
-        <Picture file={file} className="w-full rounded-[12px]" />
+        <Picture picture={picture} className="w-full rounded-[12px]" />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="line-clamp-2 text-body font-medium">{title}</span>
           <span className="truncate text-caption text-fg-muted tabular-nums">{left ?? facts}</span>
