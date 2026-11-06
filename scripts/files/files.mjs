@@ -513,8 +513,16 @@ async function shareInDrive(item, folder, name) {
 }
 
 /** Keeps a relayed file in the owner's Drive once TorBox has it, then frees the disk. */
-function keepInDrive(item) {
+async function keepInDrive(item) {
   const [folder, name] = [driveFolder(item), driveName(item)];
+  // Gone from the disk: a restart between the copy finishing and the job writing it down leaves it in Drive already.
+  if (!fs.existsSync(item.local)) {
+    set(item, { keep: "checking" });
+    const there = await rclone(["lsf", `${DRIVE}${folder}/${name}`]).then((out) => out.trim().length > 0, () => false);
+    set(item, { keep: there ? "done" : "lost", drive: there ? { ...item.drive, kept: `${folder}/${name}` } : item.drive });
+    delete item.local;
+    return log(item, there ? `already kept in Drive as ${folder}/${name}` : "its copy left the disk before it was kept in Drive");
+  }
   set(item, { keep: "uploading", keepStartedAt: now() });
   log(item, `keeping it in Drive (${folder})`);
   const child = spawn("rclone", ["--log-level", "ERROR", "copyto", item.local, `${DRIVE}${folder}/${name}`, "--drive-chunk-size", "128M"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -628,7 +636,7 @@ async function run() {
   for (const item of ledger.items) {
     if (["downloading", "streaming", "starting", "copying"].includes(item.state)) set(item, { state: "queued" });
     if (item.state === "uploading") set(item, { state: "downloaded" });
-    if (item.keep === "uploading") set(item, { keep: "waiting" });
+    if (item.keep === "uploading" || item.keep === "checking") set(item, { keep: "waiting" });
   }
   adds = ledger.adds ?? [];
   log(null, `started with ${ledger.items.length} items and ${fmt(freeBytes())} free`);
@@ -641,7 +649,7 @@ async function run() {
       for (const item of due("downloaded")) if (slots(ledger).uploads > 0) sendFromDisk(item);
       // Keeping in Drive takes an upload slot only when TorBox's uploads leave one.
       for (const item of ledger.items.filter((i) => i.keep === "waiting" && (!i.keepWait || i.keepWait <= now()) && i.local))
-        if (slots(ledger).uploads > 0 && !ledger.items.some((i) => i.state === "downloaded")) keepInDrive(item);
+        if (slots(ledger).uploads > 0 && !ledger.items.some((i) => i.state === "downloaded")) void keepInDrive(item);
       for (const item of due("queued")) {
         set(item, { state: "starting" });
         await start(item, ledger).catch((error) => trouble(item, String(error.message ?? error)));
