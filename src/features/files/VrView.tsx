@@ -136,7 +136,7 @@ export function VrView({ video, name, title, fileKey, enter, onClose }: {
           {error ?? (headset === false
             ? "Drag to look around, scroll to resize. Open this page in the Quest’s browser to watch it in the headset."
             : presenting
-              ? "In the headset: right stick seeks and tilts, left stick turns and resizes, A shows the controls, B leaves."
+              ? "In the headset: the stick seeks and zooms, grip and stick move the picture, the trigger shows the controls, A plays, B leaves."
               : "Drag to look around, scroll to resize.")}
         </p>
       </div>

@@ -87,11 +87,12 @@ headset's browser it enters WebXR's immersive-vr straight away; elsewhere the pi
 - **One texture for both eyes.** Each eye's mesh takes its half of the frame through its own UVs, on three.js layer 1
   (left) or 2 (right), which WebXR's eye cameras see; an 8K frame uploads once. three.js takes a frame only as one
   plays, so the scene draws the current frame itself when it opens and after a seek (a paused video was black).
-- **Controllers** (`vrControls.ts`, plain logic, tested in `tests/vr.test.ts`): right stick ←→ seeks 10 s (held, it
-  repeats, 30 s at a time after 1.5 s), ↑↓ tilts; left stick ←→ turns 30°, ↑↓ resizes a flat screen or brings a
-  sphere closer; A or X shows the control panel (a canvas texture: seek bar, −10/+10, play, layout, size, recentre,
-  leave), which the trigger presses along its ray; the trigger elsewhere (or a pinch) plays and pauses; both grips
-  recentre; B or Y leaves.
+- **Controllers** (`vrControls.ts`, plain logic, tested in `tests/vr.test.ts`), one hand enough and either hand
+  alike, the owner's pick (November 2026): the stick's ←→ seeks 10 s (held, it repeats, 30 s at a time after 1.5 s)
+  and ↑↓ zooms (a flat screen grows, a sphere's middle comes closer); with the grip held the stick moves the picture
+  (←→ turns, ↑↓ tilts); the trigger (or a pinch) shows and hides the control panel, a canvas texture (seek bar,
+  −10/+10, play, layout, zoom, recentre, leave) whose buttons it presses along its ray; A or X plays and pauses;
+  clicking the stick recentres; B or Y leaves.
 - **Above 4K** the file's own link plays (TorBox's stream stops at 4K). The Quest 3 and 3S decode 8K AV1 and HEVC; a
   Quest 2 has no AV1.
 

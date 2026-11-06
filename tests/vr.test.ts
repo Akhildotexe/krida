@@ -41,56 +41,56 @@ describe("VR layout from a file's name and frame", () => {
   });
 });
 
-const still: Hand = { x: 0, y: 0, grip: false, a: false, b: false };
+const still: Hand = { x: 0, y: 0, grip: false, a: false, b: false, stick: false };
 
 describe("Quest controllers in the VR view", () => {
-  test("a flick of the right stick seeks 10 s once", () => {
+  test("a flick of the stick seeks 10 s once, with either hand", () => {
     const c = new VrControls();
     expect(c.update({ right: { ...still, x: 0.9 } }, 0, 16).seek).toBe(10);
     expect(c.update({ right: { ...still, x: 0.9 } }, 100, 16).seek).toBe(0);
     expect(c.update({ right: still }, 200, 16).seek).toBe(0);
-    expect(c.update({ right: { ...still, x: -0.9 } }, 300, 16).seek).toBe(-10);
+    expect(c.update({ left: { ...still, x: -0.9 } }, 300, 16).seek).toBe(-10);
   });
 
-  test("holding the right stick keeps seeking, 30 s at a time after a second and a half", () => {
+  test("holding the stick keeps seeking, 30 s at a time after a second and a half", () => {
     const c = new VrControls();
     const held = { right: { ...still, x: 1 } };
     const seeks = [0, 450, 900, 1350, 1800].map((t) => c.update(held, t, 16).seek);
     expect(seeks).toEqual([10, 10, 10, 10, 30]);
   });
 
-  test("the right stick's up and down tilts the picture, smoothly with time", () => {
+  test("the stick's up and down zooms, smoothly with time", () => {
     const c = new VrControls();
-    expect(c.update({ right: { ...still, y: -1 } }, 0, 1000).tilt).toBe(45);
-    expect(c.update({ right: { ...still, y: 0.5 } }, 0, 100).tilt).toBeCloseTo(-2.25, 6);
-    expect(c.update({ right: { ...still, y: 0.1 } }, 0, 100).tilt).toBe(0);
+    expect(c.update({ right: { ...still, y: -1 } }, 0, 1000).zoom).toBeCloseTo(0.6, 6);
+    expect(c.update({ left: { ...still, y: 0.5 } }, 0, 100).zoom).toBeCloseTo(-0.03, 6);
+    expect(c.update({ right: { ...still, y: 0.1 } }, 0, 100).zoom).toBe(0);
   });
 
-  test("the left stick turns in 30° snaps and grows or shrinks the screen", () => {
+  test("with the grip held, the stick moves the picture instead of seeking or zooming", () => {
     const c = new VrControls();
-    expect(c.update({ left: { ...still, x: 1 } }, 0, 16).turn).toBe(-30);
-    expect(c.update({ left: { ...still, x: 1 } }, 100, 16).turn).toBe(0);
-    expect(c.update({ left: { ...still, x: 1 } }, 700, 16).turn).toBe(-30);
-    expect(c.update({ left: { ...still, y: -1 } }, 800, 500).grow).toBeCloseTo(0.3, 6);
+    const turned = c.update({ right: { ...still, grip: true, x: 1 } }, 0, 1000);
+    expect([turned.turn, turned.seek, turned.zoom]).toEqual([-70, 0, 0]);
+    const tilted = c.update({ right: { ...still, grip: true, y: -1 } }, 0, 1000);
+    expect([tilted.tilt, tilted.zoom]).toEqual([45, 0]);
   });
 
-  test("A shows the controls and B leaves, once per press", () => {
+  test("the hand whose stick moves leads, so the other can rest", () => {
     const c = new VrControls();
-    expect(c.update({ right: { ...still, a: true } }, 0, 16).togglePanel).toBe(true);
-    expect(c.update({ right: { ...still, a: true } }, 16, 16).togglePanel).toBe(false);
-    expect(c.update({ left: { ...still, b: true } }, 32, 16).exit).toBe(true);
+    expect(c.update({ left: { ...still, grip: true }, right: { ...still, x: 1 } }, 0, 16).seek).toBe(10);
   });
 
-  test("squeezing both grips recentres; one grip doesn't", () => {
+  test("A plays or pauses, the stick's click recentres and B leaves, once per press", () => {
     const c = new VrControls();
-    expect(c.update({ left: { ...still, grip: true }, right: still }, 0, 16).recenter).toBe(false);
-    expect(c.update({ left: { ...still, grip: true }, right: { ...still, grip: true } }, 16, 16).recenter).toBe(true);
-    expect(c.update({ left: { ...still, grip: true }, right: { ...still, grip: true } }, 32, 16).recenter).toBe(false);
+    expect(c.update({ right: { ...still, a: true } }, 0, 16).playPause).toBe(true);
+    expect(c.update({ right: { ...still, a: true } }, 16, 16).playPause).toBe(false);
+    expect(c.update({ left: { ...still, stick: true } }, 32, 16).recenter).toBe(true);
+    expect(c.update({ left: { ...still, stick: true } }, 48, 16).recenter).toBe(false);
+    expect(c.update({ left: { ...still, b: true } }, 64, 16).exit).toBe(true);
   });
 
   test("a WebXR gamepad reads as a hand", () => {
     const pressed = (on: boolean) => ({ pressed: on });
-    expect(handOf({ axes: [0, 0, 0.5, -0.25], buttons: [pressed(true), pressed(true), pressed(false), pressed(false), pressed(true), pressed(false)] }))
-      .toEqual({ x: 0.5, y: -0.25, grip: true, a: true, b: false });
+    expect(handOf({ axes: [0, 0, 0.5, -0.25], buttons: [pressed(true), pressed(true), pressed(false), pressed(true), pressed(true), pressed(false)] }))
+      .toEqual({ x: 0.5, y: -0.25, grip: true, stick: true, a: true, b: false });
   });
 });

@@ -5,8 +5,8 @@
 //   each eye's mesh takes its half of the frame through its own UVs (vrLayout.eyeRegion), so an 8K frame uploads once.
 // - In the headset each eye's mesh is on its own three.js layer (1 left, 2 right), which WebXR's eye cameras see; off
 //   it the page's camera sees the left eye.
-// - The controllers drive vrControls; the trigger (or a pinch) plays and pauses, or presses what its ray points at on
-//   the control panel, a canvas drawn as a texture.
+// - The controllers drive vrControls; the trigger (or a pinch) shows and hides the control panel, a canvas drawn as a
+//   texture, or presses what its ray points at on it.
 import {
   BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, Line, LineBasicMaterial, LinearFilter, MathUtils, Mesh,
   MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, SphereGeometry, SRGBColorSpace, Vector3,
@@ -186,12 +186,12 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
     let x = 48;
     for (const [id, label] of [["back", "−10 s"], ["play", video.paused ? "Play" : "Pause"], ["forward", "+10 s"]]) x = button(id, label, x, 160, 64);
     x += 40;
-    for (const [id, label] of [["smaller", "Smaller"], ["bigger", "Bigger"], ["recenter", "Recentre"], ["exit", "Leave VR"]]) x = button(id, label, x, 160, 64);
+    for (const [id, label] of [["smaller", "Zoom out"], ["bigger", "Zoom in"], ["recenter", "Recentre"], ["exit", "Leave VR"]]) x = button(id, label, x, 160, 64);
     g.font = "500 24px system-ui, sans-serif";
     button("layout", `Picture: ${layoutLabel(layout)}`, 48, 250, 56);
     g.font = "400 21px system-ui, sans-serif";
     g.fillStyle = ink.faint;
-    g.fillText("Right stick: seek, tilt · Left stick: turn, size · Grips: recentre · A: hide · B: leave", 48, 334);
+    g.fillText("Stick: seek and zoom · Grip + stick: move · A: play · Stick click: recentre · B: leave", 48, 334);
     panelTexture.needsUpdate = true;
   }
 
@@ -253,7 +253,7 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
         return;
       }
     }
-    togglePlay();
+    showPanel(!panel.visible);
   }
 
   // ----- what the controls do
@@ -264,8 +264,9 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
     video.currentTime = MathUtils.clamp(video.currentTime + s, 0, Math.max(0, video.duration - 1));
   };
   const togglePlay = () => void (video.paused ? video.play().catch(() => {}) : video.pause());
+  // Zoom: a flat screen grows or shrinks; a sphere's middle comes closer or goes further.
   const grow = (by: number) => {
-    size = MathUtils.clamp(size * (1 + by), layout.projection === "flat" ? 0.35 : 1, layout.projection === "flat" ? 4 : 1.8);
+    size = MathUtils.clamp(size * (1 + by), layout.projection === "flat" ? 0.35 : 0.6, layout.projection === "flat" ? 4 : 2);
     place();
   };
   function recenter() {
@@ -294,10 +295,10 @@ export function createVrScene({ container, video, title, layout: initial, onLayo
       if (act.seek) seekBy(act.seek);
       if (act.turn) yaw += act.turn;
       if (act.tilt) pitch = MathUtils.clamp(pitch + act.tilt, -80, 80);
-      if (act.grow) grow(act.grow);
+      if (act.zoom) grow(act.zoom);
       if (act.turn || act.tilt) place();
       if (act.recenter) recenter();
-      if (act.togglePanel) showPanel(!panel.visible);
+      if (act.playPause) togglePlay();
       if (act.exit) void renderer.xr.getSession()?.end();
     } else {
       camera.rotation.set(MathUtils.degToRad(lookPitch), MathUtils.degToRad(lookYaw), 0, "YXZ");

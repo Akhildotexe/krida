@@ -8,8 +8,8 @@
 // - A file whose own link fails: the player falls back to TorBox's stream and says so; one whose stream never starts
 //   (TorBox's over 4K) gives way to the file itself.
 // - A Quest 3 emulated by Meta's IWER: Watch in VR enters the headset; each eye sees its own half of the frame, the
-//   left eye the left (or top) half; the sticks seek, tilt and turn; A shows the controls; the trigger pauses; both
-//   grips recentre; B leaves.
+//   left eye the left (or top) half; either stick seeks and zooms, grip and stick move the picture, the trigger shows
+//   and hides the controls, A plays and pauses, clicking the stick recentres, B leaves.
 // - Adding a file from this computer, with GoFile's upload answered in the page (nothing leaves the machine).
 // - The other profile: no row, /files sends them to the Library, and the backend refuses them the stream and the link.
 // Usage: node scripts/e2e-my-files.ts [outDir]
@@ -193,35 +193,44 @@ try {
   await stick("right", 0, 0);
   await wait(500);
   const seeked = (await time()) - t0;
-  check("a flick of the right stick seeks 10 s forward", seeked > 8 && seeked < 13, `${seeked.toFixed(1)} s`);
+  check("a flick of the stick seeks 10 s forward", seeked > 8 && seeked < 13, `${seeked.toFixed(1)} s`);
+  const t1 = await time();
+  await stick("left", -1, 0);
+  await wait(200);
+  await stick("left", 0, 0);
+  await wait(500);
+  check("the other hand's stick seeks too", (await time()) - t1 < -7, `${((await time()) - t1).toFixed(1)} s`);
+  await stick("right", 0, -1);
+  await wait(800);
+  await stick("right", 0, 0);
+  await wait(300);
+  check("holding the stick up zooms in", (await state(quest)).size > 1.3, `zoom ${(await state(quest)).size.toFixed(2)}`);
+  await button("right", "squeeze", 1);
+  await wait(100);
+  await stick("right", 1, 0);
+  await wait(1000);
   await stick("right", 0, -1);
   await wait(1000);
   await stick("right", 0, 0);
-  await wait(300);
-  check("holding the right stick up tilts the picture up", (await state(quest)).pitch > 20);
-  await stick("left", 1, 0);
-  await wait(200);
-  await stick("left", 0, 0);
-  await wait(300);
-  check("a flick of the left stick turns the picture 30°", Math.round((await state(quest)).yaw) === -30);
-  await tap("right", "a-button");
-  await wait(500);
-  check("A shows the control panel", (await state(quest)).panel === true);
-  await shot(quest, "5-quest-panel");
-  await tap("right", "a-button");
-  check("A again hides it", (await state(quest)).panel === false);
-  const wasPaused = await quest.evaluate(() => document.querySelector("video")!.paused);
-  await tap("right", "trigger");
-  await wait(300);
-  check("the trigger plays and pauses", (await quest.evaluate(() => document.querySelector("video")!.paused)) === !wasPaused);
-  await button("left", "squeeze", 1);
-  await button("right", "squeeze", 1);
-  await wait(400);
-  await button("left", "squeeze", 0);
   await button("right", "squeeze", 0);
   await wait(300);
+  const moved = await state(quest);
+  check("with the grip held the stick moves the picture: turns it, then tilts it", moved.yaw < -40 && moved.pitch > 25, `yaw ${moved.yaw.toFixed(0)}°, tilt ${moved.pitch.toFixed(0)}°`);
+  await tap("right", "trigger");
+  await wait(500);
+  check("the trigger shows the controls", (await state(quest)).panel === true);
+  await shot(quest, "5-quest-panel");
+  const panelPaused = await quest.evaluate(() => document.querySelector("video")!.paused);
+  await tap("right", "trigger");
+  check("the trigger again hides them, and neither press plays or pauses", (await state(quest)).panel === false && (await quest.evaluate(() => document.querySelector("video")!.paused)) === panelPaused);
+  const wasPaused = await quest.evaluate(() => document.querySelector("video")!.paused);
+  await tap("right", "a-button");
+  await wait(300);
+  check("A plays and pauses", (await quest.evaluate(() => document.querySelector("video")!.paused)) === !wasPaused);
+  await tap("left", "thumbstick");
+  await wait(300);
   const centred = await state(quest);
-  check("both grips recentre the picture", Math.abs(centred.pitch) < 0.01 && Math.abs(centred.yaw) < 1);
+  check("clicking the stick recentres the picture", Math.abs(centred.pitch) < 0.01 && Math.abs(centred.yaw) < 1);
   await tap("right", "b-button");
   await wait(600);
   check("B leaves VR", (await state(quest)).presenting === false);
