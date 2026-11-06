@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate } from "react-router";
-import { CaretLeftIcon, CloudArrowDownIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CloudArrowDownIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, TrashIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { useAction } from "convex/react";
+import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { formatSize } from "../../ui/format";
 import { Button, cx, EmptyState, IconButton, Segmented, Spinner } from "../../ui/ui";
@@ -20,6 +22,15 @@ function MyFiles() {
   const { files, coming, error, retry, reload } = useMyFiles();
   const { uploads, start, retry: retryUpload, dismiss } = useUploads(reload);
   const fresh = useThumbnails(files);
+  const { token } = useAuthed();
+  const removeFile = useAction(api.myFiles.remove);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const remove = (file: MyFile) => {
+    setRemoved((all) => new Set(all).add(thumbKey(file)));
+    void removeFile({ token, webdlId: file.webdlId, fileId: file.fileId })
+      .then(reload)
+      .catch(() => setRemoved((all) => new Set([...all].filter((k) => k !== thumbKey(file)))));
+  };
   const picker = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>(readView);
@@ -38,8 +49,8 @@ function MyFiles() {
   const busy = uploads.length > 0 || coming.length > 0;
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return files?.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
-  }, [files, query]);
+    return files?.filter((f) => !removed.has(thumbKey(f)) && words.every((w) => f.name.toLowerCase().includes(w)));
+  }, [files, query, removed]);
 
   return (
     <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24 short:pt-16">
@@ -98,7 +109,7 @@ function MyFiles() {
             action={<Button onClick={() => setQuery("")}>Clear search</Button>} />
         ) : (
           <ul className={view === "grid" ? "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" : "flex flex-col"}>
-            {shown.map((f) => (view === "grid" ? <FileCard key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} /> : <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} />))}
+            {shown.map((f) => (view === "grid" ? <FileCard key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} onRemove={() => remove(f)} /> : <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} picture={fresh[thumbKey(f)] ?? f.thumb} onRemove={() => remove(f)} />))}
           </ul>
         )}
       </div>
@@ -183,12 +194,31 @@ function Picture({ picture, className }: { picture?: string; className: string }
   );
 }
 
-function FileRow({ file, picture }: { file: MyFile; picture?: string }) {
+/** Removing a file asks once: the first press turns into Remove and Keep it. */
+function RemoveButton({ title, onRemove, className }: { title: string; onRemove: () => void; className: string }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <IconButton label={`Remove ${title} from My files`} tone="glass" onClick={() => setAsking(true)}
+        className={cx("[@media(hover:hover)]:opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100", className)}>
+        <TrashIcon />
+      </IconButton>
+    );
+  return (
+    <span className={cx("flex items-center gap-1", className)}>
+      <Button variant="danger" onClick={onRemove}>Remove</Button>
+      <IconButton label="Keep it" tone="glass" onClick={() => setAsking(false)}><XIcon /></IconButton>
+    </span>
+  );
+}
+
+function FileRow({ file, picture, onRemove }: { file: MyFile; picture?: string; onRemove: () => void }) {
   const { title, facts, left } = useFacts(file);
   return (
-    <li className="border-t border-line first:border-t-0">
+    <li className="group/file relative border-t border-line first:border-t-0">
+      <RemoveButton title={title} onRemove={onRemove} className="absolute top-1/2 right-0 z-1 -translate-y-1/2" />
       <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name}
-        className="group/file -mx-3 flex min-h-16 items-center gap-4 rounded-control px-3 py-2 hover:bg-white/4">
+        className="-mx-3 flex min-h-16 items-center gap-4 rounded-control py-2 pr-16 pl-3 hover:bg-white/4">
         <Picture picture={picture} className="w-24 rounded-[8px] md:w-32" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-subhead font-medium">{title}</span>
@@ -202,11 +232,12 @@ function FileRow({ file, picture }: { file: MyFile; picture?: string }) {
   );
 }
 
-function FileCard({ file, picture }: { file: MyFile; picture?: string }) {
+function FileCard({ file, picture, onRemove }: { file: MyFile; picture?: string; onRemove: () => void }) {
   const { title, facts, left } = useFacts(file);
   return (
-    <li className="min-w-0">
-      <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name} className="group/file press-soft flex flex-col gap-2">
+    <li className="group/file relative min-w-0">
+      <RemoveButton title={title} onRemove={onRemove} className="absolute top-2 right-2 z-1" />
+      <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name} className="press-soft flex flex-col gap-2">
         <Picture picture={picture} className="w-full rounded-[12px]" />
         <span className="flex min-w-0 flex-col px-0.5">
           <span className="line-clamp-2 text-body font-medium">{title}</span>

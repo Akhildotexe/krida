@@ -109,6 +109,9 @@ const MY_FILES: { id: number; name: string; file: string; stalls?: boolean }[] =
   { id: 105, name: "Regress Too Big 8K.mp4", file: "test.mp4", stalls: true },
   { id: 106, name: "Regress Pair 1080p.mp4", file: "pair-16x9.mp4" },
 ];
+// A folder added later holding copies of two files above, as an upload of everything at once does: My files shows
+// each once, and removing one of the folder's files hides it, since TorBox deletes only whole downloads.
+const FOLDER = { id: 107, name: "Regress Everything", files: [MY_FILES[0], MY_FILES[5]] };
 
 /** What a backend needs to use the stand-ins at `base`. */
 export const providerEnv = (base: string) => ({
@@ -119,6 +122,7 @@ export const providerEnv = (base: string) => ({
 export async function startProviders(mediaDir: string): Promise<Providers> {
   testVideo(mediaDir);
   let base = "";
+  const deleted = new Set<number>();
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const json = (body: unknown) => {
@@ -154,10 +158,22 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
     if (path === "/v1/api/torrents/mylist") return json({ success: true, data: [{ id: 1, files: [{ id: 1, size: 1_200_000_000 }] }] });
     if (path === "/v1/api/torrents/requestdl")
       return json({ success: true, data: `${base}/dld/${url.searchParams.get("torrent_id")}?token=${url.searchParams.get("token")}` });
-    const webdl = (f: (typeof MY_FILES)[number]) => ({ id: f.id, name: f.name, created_at: "2026-11-05T12:00:00Z", download_finished: true, files: [{ id: 0, short_name: f.name, size: 40_000_000, mimetype: "video/mp4" }] });
+    const item = (f: (typeof MY_FILES)[number], id = 0) => ({ id, short_name: f.name, size: 40_000_000, mimetype: "video/mp4" });
+    const webdl = (f: (typeof MY_FILES)[number]) => ({ id: f.id, name: f.name, created_at: "2026-11-05T12:00:00Z", download_finished: true, files: [item(f)] });
+    const folder = { id: FOLDER.id, name: FOLDER.name, created_at: "2026-11-06T12:00:00Z", download_finished: true, files: FOLDER.files.map(item) };
     if (path === "/v1/api/webdl/mylist") {
       const one = url.searchParams.get("id");
-      return json({ success: true, data: one ? webdl(MY_FILES.find((f) => f.id === Number(one)) ?? MY_FILES[0]) : MY_FILES.map(webdl) });
+      const all = [...MY_FILES.map(webdl), folder].filter((d) => !deleted.has(d.id));
+      return json({ success: true, data: one ? all.find((d) => d.id === Number(one)) ?? all[0] : all });
+    }
+    if (path === "/v1/api/webdl/controlwebdownload" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        deleted.add(JSON.parse(body).webdl_id);
+        json({ success: true, data: null });
+      });
+      return;
     }
     // Adding a file (My files' uploads): taken, as the next id; the list stays the two above.
     if (path === "/v1/api/webdl/createwebdownload") return json({ success: true, data: { webdownload_id: 103, hash: "test" } });
@@ -165,7 +181,7 @@ export async function startProviders(mediaDir: string): Promise<Providers> {
       return json({ success: true, data: `${base}/dlw/${url.searchParams.get("web_id")}?token=${url.searchParams.get("token")}` });
     const dld = /^\/(dld|dlw)\/(\d+)$/.exec(path);
     if (dld && url.searchParams.get("token") === "test") {
-      const name = dld[1] === "dlw" ? MY_FILES.find((f) => f.id === Number(dld[2]))?.file ?? "test.mp4" : dld[2] === "3" ? "letterbox.mkv" : "test.mkv";
+      const name = dld[1] === "dlw" ? MY_FILES.find((f) => f.id === Number(dld[2]))?.file ?? (Number(dld[2]) === FOLDER.id ? FOLDER.files[Number(url.searchParams.get("file_id"))]?.file : undefined) ?? "test.mp4" : dld[2] === "3" ? "letterbox.mkv" : "test.mkv";
       if (!name) {
         res.writeHead(404, { "access-control-allow-origin": "*" });
         return res.end();

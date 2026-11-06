@@ -3,7 +3,7 @@ import { action, internalAction, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation } from "./functions";
 import { profileFromToken } from "./lib/auth";
-import { addWebDownload, torboxWebDownload, torboxWebDownloads, webFileLink } from "./lib/providers";
+import { addWebDownload, removeWebDownload, torboxWebDownload, torboxWebDownloads, webFileLink } from "./lib/providers";
 
 // My files: the owner's own videos, kept on TorBox as web downloads by the Mac mini's krida-files job
 // (~/box/jobs/krida-files). They're his alone: no other profile can list or play them, and they never join a party.
@@ -59,12 +59,17 @@ export const list = action({
   handler: async (ctx, { token }): Promise<Listing> => {
     const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
     if (!owner) throw notOwner();
-    const [downloads, thumbs] = await Promise.all([torboxWebDownloads(), ctx.runQuery(internal.myFiles.thumbs, {})]);
+    const [downloads, thumbs, hidden] = await Promise.all([
+      torboxWebDownloads(),
+      ctx.runQuery(internal.myFiles.thumbs, {}),
+      ctx.runQuery(internal.myFiles.hidden, {}),
+    ]);
+    const isHidden = new Set(hidden.map((h) => `${h.webdlId}.${h.fileId}`));
     const thumbOf = new Map(thumbs.map((t) => [`${t.webdlId}.${t.fileId}`, t]));
     const coming = downloads
       .filter((d) => !d.download_finished && !/fail|error/i.test(d.download_state ?? ""))
       .map((d) => ({ webdlId: d.id, name: d.name ?? "Untitled", progress: Math.max(0, Math.min(1, Number(d.progress) || 0)) }));
-    const files = downloads
+    const all = downloads
       .filter((d) => d.download_finished)
       .flatMap((d) =>
         (d.files ?? []).filter(isVideo).map((f) => ({
@@ -77,6 +82,12 @@ export const list = action({
           thumbVersion: thumbOf.get(`${d.id}.${f.id}`)?.version,
         })),
       )
+      .filter((f) => !isHidden.has(`${f.webdlId}.${f.fileId}`));
+    // The same file twice (a folder uploaded again holds files already here): the one that came first is kept.
+    const seen = new Set<string>();
+    const files = all
+      .sort((a, b) => (a.addedAt ?? 0) - (b.addedAt ?? 0) || a.webdlId - b.webdlId)
+      .filter((f) => !seen.has(`${f.name}|${f.size}`) && seen.add(`${f.name}|${f.size}`))
       .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
     return { files, coming };
   },
@@ -166,6 +177,39 @@ export const link = action({
     const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
     if (!owner) throw notOwner();
     return await webFileLink(webdlId, fileId);
+  },
+});
+
+export const hidden = internalQuery({
+  args: {},
+  returns: v.array(v.object({ webdlId: v.number(), fileId: v.number() })),
+  handler: async (ctx) => (await ctx.db.query("myFileHidden").collect()).map(({ webdlId, fileId }) => ({ webdlId, fileId })),
+});
+
+export const hide = internalMutation({
+  args: { webdlId: v.number(), fileId: v.number() },
+  handler: (ctx, args) => ctx.db.insert("myFileHidden", args),
+});
+
+/**
+ * Removes a file from My files: a download that's only this file is deleted from TorBox; one of several in a folder's
+ * download (which TorBox can't delete alone) is hidden instead, until the last one goes and takes the download with it.
+ */
+export const remove = action({
+  args: { token: v.string(), webdlId: v.number(), fileId: v.number() },
+  returns: v.union(v.literal("deleted"), v.literal("hidden")),
+  handler: async (ctx, { token, webdlId, fileId }): Promise<"deleted" | "hidden"> => {
+    const owner = await ctx.runQuery(internal.myFiles.ownerOf, { token });
+    if (!owner) throw notOwner();
+    const [web, hidden] = await Promise.all([torboxWebDownload(webdlId), ctx.runQuery(internal.myFiles.hidden, {})]);
+    const gone = new Set(hidden.filter((h) => h.webdlId === webdlId).map((h) => h.fileId));
+    const others = (web?.files ?? []).filter((f) => f.id !== fileId && !gone.has(f.id) && isVideo(f));
+    if (others.length) {
+      await ctx.runMutation(internal.myFiles.hide, { webdlId, fileId });
+      return "hidden";
+    }
+    await removeWebDownload(webdlId);
+    return "deleted";
   },
 });
 

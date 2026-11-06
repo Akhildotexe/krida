@@ -182,6 +182,13 @@ export async function addWebDownload(link: string, name?: string): Promise<numbe
   return Number(body.data.webdownload_id);
 }
 
+/** Deletes one of the owner's web downloads from TorBox; one already gone counts as deleted. */
+export async function removeWebDownload(id: number) {
+  await torboxPost("/webdl/controlwebdownload", { webdl_id: id, operation: "delete" }).catch((error) => {
+    if (!/not found|does not exist/i.test(error instanceof Error ? error.message : "")) throw error;
+  });
+}
+
 /** One web download, or undefined once TorBox no longer has it. */
 export async function torboxWebDownload(id: number): Promise<TorboxWebDownload | undefined> {
   const res = await fetch(`${torboxApi()}/webdl/mylist?bypass_cache=true&id=${id}`, { headers: { authorization: `Bearer ${torboxKey()}` } });

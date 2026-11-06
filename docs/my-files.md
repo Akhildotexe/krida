@@ -62,7 +62,7 @@ here too, and the page says so.
 ## Playing
 
 - `convex/myFiles.ts`: `list` (an action: TorBox's web downloads, the finished videos newest first and what it's still
-  fetching with its progress), `link` (a file's own link, which carries the account key: owner only, as Krida for
+  fetching with its progress), `remove`, `link` (a file's own link, which carries the account key: owner only, as Krida for
   Windows does), `add`, and `ownerOf`. `profiles.owner` marks the owner; set it with
   `npx convex run myFiles:setOwner '{"name":"Kausthubh"}'`.
 - Two ways to play a file. Its own link plays at full quality when the browser reads the format (MP4, WebM), and an
@@ -77,6 +77,10 @@ here too, and the page says so.
   it in Convex storage (`myFiles.thumbUploadUrl`, `saveThumb`, `myFileThumbs` with a `version`; older versions are
   made again, the old picture showing meanwhile). Each shows as soon as it's grabbed. A VR file's picture is the middle
   of its left eye.
+- **One copy each, and Remove.** A file uploaded twice (same name and size, as when a whole folder goes up again)
+  shows once, the first copy. Remove on a row or card (it asks once) deletes the file's download from TorBox. A
+  folder's download can't lose one file on TorBox, so one of its files is hidden instead (`myFileHidden`) until the
+  last one goes and takes the download with it. Deleting a copy that was shown brings the other copy up in its place.
 - `src/features/files/`: the page (`/files`, from Library → Yours alone, a list or a grid kept per device), the player (`/files/:webdlId/:fileId`, the
   browser's own controls, resuming where this device stopped) and `names.ts`, which reads a download site's name.
 
@@ -107,7 +111,8 @@ headset's browser it enters WebXR's immersive-vr straight away; elsewhere the pi
 
 `node scripts/e2e-my-files.ts` on the QA app covers the page, both ways of playing, the fallback, the VR view on a
 desktop, a Quest 3 emulated by Meta's IWER (each eye's half, every control) and Add files; its stand-in TorBox
-(`scripts/regress/providers.ts`) holds five files built for it. `npm run regress` walks My files, a file paused at 0:05
+(`scripts/regress/providers.ts`) holds six files built for it, and a folder with copies of two of them that the e2e
+removes (so run it on a fresh `npm run qa -- up`). `npm run regress` walks My files, a file paused at 0:05
 and its VR view. Real files need a worktree's own backend with the real key:
 `node scripts/dev.mjs convex env set TORBOX_API_KEY …`, `node scripts/dev.mjs convex run myFiles:setOwner
 '{"name":"Worktree-QA-one"}'`, then sign in as that profile and open Library → My files. The other QA profile must see

@@ -195,7 +195,34 @@ try {
   await ready.getByText("TorBox is fetching it").waitFor({ timeout: 30_000 });
   check("Add files uploads to GoFile and hands it to TorBox", true);
   await shot(page, "3-added");
+
+  // ---------- removing: 107 is a later folder holding copies of 101 and 106, shown once each
+  const links = (id: number) => page.locator(`main:visible a[href^="/files/${id}/"]`);
+  check("a file uploaded twice shows once, the first copy", (await links(106).count()) === 1 && (await links(107).count()) === 0);
+  const removeOne = async (id: number) => {
+    const item = page.locator("main:visible li", { has: page.locator(`a[href^="/files/${id}/"]`) });
+    await item.hover();
+    await item.getByRole("button", { name: /^Remove .* from My files$/ }).click();
+    await shot(page, `4-remove-${id}`);
+    await item.getByRole("button", { name: "Remove", exact: true }).click();
+    await links(id).waitFor({ state: "detached", timeout: 15_000 });
+  };
+  await removeOne(106);
+  await links(107).first().waitFor({ timeout: 15_000 });
+  check("removing a file deletes its download, and the folder's copy shows in its place", (await links(107).count()) === 1);
+  await removeOne(107);
+  await page.reload();
+  await links(101).first().waitFor({ timeout: 30_000 });
+  check("removing a folder's file hides it and keeps the folder's other file's download", (await links(107).count()) === 0 && (await links(101).count()) === 1);
   await page.close();
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await signIn(phone, s.url, owner);
+  await phone.goto(`${s.url}/files`);
+  const trash = phone.getByRole("button", { name: /^Remove .* from My files$/ }).first();
+  await trash.waitFor({ timeout: 30_000 });
+  check("on a phone, with nothing to hover, Remove shows", (await trash.evaluate((b) => getComputedStyle(b).opacity)) === "1");
+  await phone.screenshot({ path: `${out}/4-remove-phone.png` });
+  await phone.close();
 
   // ---------- a Quest 3, emulated
   const quest = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -305,6 +332,8 @@ try {
   check("the backend refuses the other profile the file's link", refused);
   const stream = await fetch(`${s.siteUrl}/hls/file.m3u8?w=102&f=0&t=${token}`);
   check("the backend refuses the other profile the stream", stream.status === 401, `HTTP ${stream.status}`);
+  const kept = await client.action(makeFunctionReference<"action">("myFiles:remove"), { token, webdlId: 102, fileId: 0 }).then(() => false, () => true);
+  check("the backend refuses the other profile a removal", kept);
 } finally {
   await browser.close();
 }

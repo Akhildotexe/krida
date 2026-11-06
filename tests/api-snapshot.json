@@ -1552,6 +1552,29 @@
       }
     }
   },
+  "myFiles:remove": {
+    "kind": "action",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "webdlId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      },
+      "fileId": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      }
+    }
+  },
   "myFiles:saveThumb": {
     "kind": "mutation",
     "args": {
