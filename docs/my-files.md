@@ -18,15 +18,19 @@ every file; `retry <id>` and `forget <id>` fix one.
   dropped, November 2026: the owner chose GoFile only, and the Drive account to hand had 6.9 GB free.)
 - **Uploads are the bottleneck.** The line uploads ~68 Mbps, but GoFile takes one upload at ~29 Mbps (two reach ~36),
   so two run at once: a 3 GB file takes 10–15 minutes.
-- **TorBox's copy is checked.** It can "finish" with a host's error page as the file (archive.org gave 170 bytes of
-  HTML; Drive gives its "Quota exceeded" page). Only a video over 1 MB counts; anything else is deleted from TorBox
-  and relayed instead.
+- **TorBox's copy is checked.** It can "finish" with a host's error page as the file; one that isn't a video (below)
+  is deleted from TorBox and relayed instead.
 - **Drive folders** aren't taken by TorBox, so the job opens a public folder (Drive's `embeddedfolderview`, no
   sign-in) and queues each video in it and its subfolders.
 - **Drive's download limit.** A shared file downloaded often answers "Quota exceeded" for up to a day, and TorBox
-  then refuses its link. The job relays it at once (another try would spend one of TorBox's 60 adds an hour): it
-  downloads signed in as the owner, whom the limit doesn't stop, and clicks through the "can't scan this for viruses"
-  page big files get (its form carries a short-lived token).
+  then refuses its link. The job relays it at once (another try would spend one of TorBox's 60 adds an hour),
+  downloading signed in and clicking through the "can't scan this for viruses" page big files get (its form carries a
+  short-lived token). The limit can hold signed in too: then the job waits, trying every 2 hours without spending
+  tries, until it lifts. Fetching in 64 MB pieces got 192 MB before the limit closed those as well (November 2026).
+  Drive answers a HEAD with an empty page, so the job's probe asks for the first byte instead.
+- **What counts as a video.** TorBox can save a host's error page as the file (archive.org's was 170 bytes of HTML),
+  so a file counts if TorBox calls it a video and it's over 10 kB, or it's named like one and over 1 MB
+  (`myFiles.isVideo`, and the same rule in the job).
 - **TorBox's limits.** 60 new web downloads an hour: the job counts its own adds (kept in the ledger), stays under 55,
   and an answer of the limit pauses every add for 10 minutes without counting as a failed try. A site TorBox refused
   once (`UNSUPPORTED_SITE`) is relayed straight away from then on.

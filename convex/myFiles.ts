@@ -25,9 +25,15 @@ const fileValidator = v.object({
   addedAt: v.optional(v.number()),
 });
 
-// TorBox can save a host's error page as the "file" (archive.org did, as 170 bytes of HTML).
-const isVideo = (f: { size: number; mimetype?: string; short_name?: string }) =>
-  f.size >= 1024 ** 2 && (/^video\//.test(f.mimetype ?? "") || (!/^text\//.test(f.mimetype ?? "") && /\.(mkv|mp4|webm|mov|avi|m4v|ts)$/i.test(f.short_name ?? "")));
+/**
+ * Whether a file TorBox holds is a video. TorBox can save a host's error page as the "file" (archive.org's was 170
+ * bytes of HTML); a short clip can be under a megabyte, so one TorBox calls a video counts from 10 kB, and one named
+ * like a video only from a megabyte.
+ */
+export const isVideo = (f: { size: number; mimetype?: string; short_name?: string }) =>
+  /^video\//.test(f.mimetype ?? "")
+    ? f.size >= 10_000
+    : f.size >= 1024 ** 2 && !/^text\//.test(f.mimetype ?? "") && /\.(mkv|mp4|webm|mov|avi|m4v|ts)$/i.test(f.short_name ?? "");
 
 const notOwner = () => new ConvexError({ code: "FORBIDDEN", message: "My files are only for the account's owner" });
 

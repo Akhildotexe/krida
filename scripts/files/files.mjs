@@ -21,7 +21,7 @@
 // staging/ (downloads), cookies.txt and user-agent (the sign-in window's session), browser/ (that window's profile).
 // Docs: docs/my-files.md.
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -153,10 +153,13 @@ function downloadUrl(url) {
 
 /** Status, size, type and name of what a link serves, following redirects, without downloading it. */
 function probe(url) {
-  const out = execFileSync("curl", ["-sIL", "-m", "60", ...asBrowser(), url], { encoding: "utf8" });
-  const last = out.split(/\r?\n\r?\n/).filter((block) => /^HTTP\//.test(block.trim())).pop() ?? "";
+  // The first byte, not a HEAD: Drive answers HEAD with an empty web page (November 2026). A site that ignores the
+  // range would send the whole file, so curl gives up on anything over a megabyte; the headers are read either way.
+  const run = spawnSync("curl", ["-sL", "-m", "60", ...asBrowser(), "-r", "0-0", "--max-filesize", "1048576", "-D", "-", "-o", "/dev/null", url], { encoding: "utf8" });
+  if (run.error || (run.status !== 0 && run.status !== 63)) throw new Error(run.stderr?.trim() || `curl ${run.status}`);
+  const last = run.stdout.split(/\r?\n\r?\n/).filter((block) => /^HTTP\//.test(block.trim())).pop() ?? "";
   const header = (name) => last.match(new RegExp(`^${name}:\\s*(.+)$`, "im"))?.[1].trim();
-  const length = Number(header("content-length"));
+  const length = Number(header("content-range")?.match(/\/(\d+)$/)?.[1] ?? header("content-length"));
   const disposition = header("content-disposition") ?? "";
   const named = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] ?? disposition.match(/filename="?([^";]+)"?/i)?.[1];
   return {
@@ -344,10 +347,14 @@ async function start(item, ledger) {
   }
   if (info.status < 200 || info.status >= 300) return trouble(item, `the link answered ${info.status || "nothing"}`);
   if (/text\/html/i.test(info.type)) {
-    // A site the window is signed in to (or Drive) answering a page means the sign-in ran out: wait for a new one.
+    // Drive answering a page is its download limit, which holds even signed in and lifts within a day: wait it out
+    // without spending tries. (Fetching it in pieces got 192 MB before the limit closed those too, November 2026.)
+    if (source.includes("drive.usercontent.google.com"))
+      return set(item, { state: "queued", note: "Google's download limit on this Drive file; trying again every 2 hours (it lifts within a day)", signIn: undefined, waitUntil: now() + 2 * 60 * 60_000 });
+    // A site the window is signed in to answering a page means the sign-in ran out: wait for a new one.
     const host = new URL(source).hostname.replace(/^www\./, "");
     const signedIn = fs.existsSync(COOKIES) && fs.readFileSync(COOKIES, "utf8").includes(host.split(".").slice(-2).join("."));
-    if (!signedIn && !source.includes("drive.usercontent.google.com")) return set(item, { state: "failed", error: "the link opens a web page, not a file" });
+    if (!signedIn) return set(item, { state: "failed", error: "the link opens a web page, not a file" });
     return set(item, { state: "queued", note: `${host} wants you signed in again: sign in in the sign-in window, then run krida-files session`, signIn: host, waitUntil: now() + 30 * 60_000 });
   }
   if (item.signIn) set(item, { signIn: undefined, note: undefined });
@@ -469,7 +476,9 @@ async function followTorbox(ledger) {
     if (progress !== item.torbox.progress || !item.torbox.movedAt) item.torbox = { ...item.torbox, progress, movedAt: now() };
     if (web.download_finished) {
       // TorBox can "finish" with a host's error page saved as the file (archive.org did, as 170 bytes of HTML).
-      const isVideo = (f) => f.size >= 1024 ** 2 && (/^video\//.test(f.mimetype ?? "") || (!/^text\//.test(f.mimetype ?? "") && VIDEO_NAME.test(f.short_name ?? "")));
+      // A short clip can be under a megabyte, so a file TorBox calls a video counts from 10 kB.
+      const isVideo = (f) =>
+        /^video\//.test(f.mimetype ?? "") ? f.size >= 10_000 : f.size >= 1024 ** 2 && !/^text\//.test(f.mimetype ?? "") && VIDEO_NAME.test(f.short_name ?? "");
       const file = [...(web.files ?? [])].filter(isVideo).sort((a, b) => b.size - a.size)[0];
       if (!file) {
         const got = (web.files ?? []).map((f) => `${f.short_name}, ${fmt(f.size)} ${f.mimetype}`).join("; ");

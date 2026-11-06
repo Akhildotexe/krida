@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fileFacts } from "../src/features/files/names";
+import { isVideo } from "../convex/myFiles";
 
 describe("My files names", () => {
   test("a download site's name loses the site and its id, and keeps the quality", () => {
@@ -22,5 +23,21 @@ describe("My files names", () => {
 
   test("a plain name stays as it is", () => {
     expect(fileFacts("day-with-your-agent_2026-10-14_23-40-54.mp4")).toEqual({ title: "day-with-your-agent 2026-10-14 23-40-54", quality: undefined, vr: false });
+  });
+});
+
+describe("what counts as a video in My files", () => {
+  test("a short clip TorBox calls a video counts, though it's under a megabyte", () => {
+    expect(isVideo({ size: 1_048_000, mimetype: "video/mp4", short_name: "ssstik.io_@apexagain_1788932768174.mp4" })).toBe(true);
+  });
+
+  test("a host's error page saved as the file doesn't, whatever it's named", () => {
+    expect(isVideo({ size: 170, mimetype: "text/html", short_name: "big_buck_bunny_720p_surround.mp4" })).toBe(false);
+    expect(isVideo({ size: 2_040, mimetype: "text/html", short_name: "SpankBang.com_hotbdsmvr_4k.mp4" })).toBe(false);
+  });
+
+  test("a file named like a video with no video type counts only from a megabyte", () => {
+    expect(isVideo({ size: 3_000_000_000, mimetype: "application/octet-stream", short_name: "film.mkv" })).toBe(true);
+    expect(isVideo({ size: 500_000, mimetype: "application/octet-stream", short_name: "film.mkv" })).toBe(false);
   });
 });
