@@ -227,7 +227,7 @@ const sizeOnDisk = (file) => (file && fs.existsSync(file) ? fs.statSync(file).si
 const running = new Map(); // item id -> what's doing its current step, with kill()
 const slots = (ledger) => ({
   downloads: MAX_DOWNLOADS - ledger.items.filter((i) => i.state === "downloading").length,
-  uploads: MAX_UPLOADS - ledger.items.filter((i) => i.state === "uploading" || i.state === "streaming").length,
+  uploads: MAX_UPLOADS - ledger.items.filter((i) => i.state === "uploading" || i.state === "streaming" || i.keep === "uploading").length,
   fetching: MAX_FETCHING - ledger.items.filter((i) => i.state === "fetching").length,
 });
 
@@ -315,6 +315,7 @@ const DRIVE_LIMIT = "Google's download limit on this Drive file; trying again ev
 async function start(item, ledger) {
   const folder = item.url.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/)?.[1];
   if (folder) return openFolder(item, ledger, folder);
+  if (item.route === "copy") return copyInDrive(item);
   const free = slots(ledger);
   // A site TorBox refused once is relayed straight away: asking again would spend one of its 60 adds an hour.
   const host = new URL(item.url).hostname.replace(/^www\./, "");
@@ -329,6 +330,10 @@ async function start(item, ledger) {
     }
     // Drive's download limit ("quota exceeded") holds TorBox for up to a day, but not this Mac signed in as the owner.
     if (/quota/i.test(`${res.detail}`)) {
+      if (driveReady() && /\/file\/d\//.test(item.url)) {
+        set(item, { route: "copy" });
+        return copyInDrive(item);
+      }
       set(item, { route: "relay" });
       log(item, "Drive's download limit stops TorBox, so this Mac will relay it");
     } else if (res.error !== "UNSUPPORTED_SITE") return trouble(item, `TorBox wouldn't take the link: ${res.detail ?? res.status}`);
@@ -342,7 +347,8 @@ async function start(item, ledger) {
 
   let source, info;
   try {
-    source = downloadUrl(item.url);
+    // A locked Drive file's copy (copyInDrive) is downloaded in its place.
+    source = downloadUrl(item.drive?.id ? `https://drive.google.com/file/d/${item.drive.id}/view` : item.url);
     info = probe(source);
   } catch (error) {
     return trouble(item, `couldn't reach the link: ${String(error.message).split("\n")[0]}`);
@@ -371,7 +377,7 @@ async function start(item, ledger) {
   const fitsNow = info.size !== undefined && info.size <= room - coming;
   const fitsEver = info.size !== undefined && info.size <= room + held;
 
-  const backlog = relays.filter((i) => i.state === "downloaded" || i.state === "uploading").reduce((s, i) => s + sizeOnDisk(i.local), 0);
+  const backlog = relays.filter((i) => i.state === "downloaded" || i.state === "uploading" || i.keep).reduce((s, i) => s + sizeOnDisk(i.local), 0);
   if (fitsNow && backlog >= BACKLOG) return later(item, `waiting for uploads to catch up (${fmt(backlog)} to go)`);
   if (fitsNow) return free.downloads > 0 ? download(item) : later(item, "waiting for a download slot", 30_000);
   if (fitsEver) return later(item, `waiting for ${fmt(info.size)} of disk`);
@@ -443,11 +449,107 @@ function whenUploaded(item, child, failState) {
 }
 
 function sendFromDisk(item) {
-  set(item, { state: "uploading", startedAt: now() });
+  set(item, { state: "uploading", startedAt: now(), via: "gofile" });
   log(item, `uploading ${item.name} to GoFile`);
   const child = gofileUpload(item, item.local);
   running.set(item.id, child);
   whenUploaded(item, child, "downloaded");
+}
+
+// ---------- the owner's Drive (rclone remote `gdrive:`, the 5 TB account) ----------
+//
+// What the Mac relays is kept there once TorBox has it, in vr/<where it came from> (vr/eporner…), using upload time
+// TorBox no longer needs. TorBox itself goes through GoFile: in November 2026 it failed on every Drive link, a fresh
+// copy included ("Expecting value"). A file from the owner's Drive folder that Google's download limit locks is copied
+// inside Google (seconds, none of the home connection) to vr/drive-folder; the copy has a limit of its own, so the Mac
+// downloads that and relays it. Those originals are already in vr/, so nothing more is kept for them.
+
+const DRIVE = "gdrive:";
+
+let driveChecked = { at: 0, ok: false };
+/** Whether rclone has the owner's Drive, asked again every 10 minutes. */
+function driveReady() {
+  if (now() - driveChecked.at > 10 * 60_000) {
+    let ok = false;
+    try {
+      ok = execFileSync("rclone", ["listremotes"], { encoding: "utf8" }).split("\n").includes(DRIVE);
+    } catch {}
+    driveChecked = { at: now(), ok };
+  }
+  return driveChecked.ok;
+}
+
+const rclone = (args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn("rclone", ["--log-level", "ERROR", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split("\n").pop() || `rclone ${code}`))));
+    child.on("error", reject);
+  });
+
+/** The Drive folder for an item: vr/ and where it came from (a Drive file's copy goes in vr/drive-folder). */
+function driveFolder(item) {
+  const host = new URL(item.url).hostname.replace(/^www\./, "");
+  if (/(^|\.)google\.com$/.test(host)) return "vr/drive-folder";
+  // The site's own name: eporner.com is "eporner", test-videos.co.uk "test-videos".
+  const parts = host.split(".");
+  const site = parts.length > 2 && parts.at(-1).length === 2 && parts.at(-2).length <= 3 ? parts.at(-3) : parts.at(-2);
+  return `vr/${site || "other"}`;
+}
+
+const driveName = (item) => item.name.replace(/[\/]/g, "_");
+
+/** Shares a file in the owner's Drive by link, so TorBox can fetch it, and hands that over next. */
+async function shareInDrive(item, folder, name) {
+  const link = (await rclone(["link", `${DRIVE}${folder}/${name}`])).trim();
+  const id = link.match(/id=([\w-]+)/)?.[1];
+  if (!id) throw new Error(`Drive gave no link for ${folder}/${name}`);
+  set(item, { drive: { id, path: `${folder}/${name}` }, waitUntil: undefined, error: undefined });
+}
+
+/** Keeps a relayed file in the owner's Drive once TorBox has it, then frees the disk. */
+function keepInDrive(item) {
+  const [folder, name] = [driveFolder(item), driveName(item)];
+  set(item, { keep: "uploading", keepStartedAt: now() });
+  log(item, `keeping it in Drive (${folder})`);
+  const child = spawn("rclone", ["--log-level", "ERROR", "copyto", item.local, `${DRIVE}${folder}/${name}`, "--drive-chunk-size", "128M"], { stdio: ["ignore", "ignore", "pipe"] });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  running.set(item.id, child);
+  child.on("exit", (code) => {
+    running.delete(item.id);
+    if (item.keep !== "uploading") return; // forgotten
+    if (code !== 0) {
+      set(item, { keep: "waiting", keepTries: (item.keepTries ?? 0) + 1, keepWait: now() + 30 * 60_000 });
+      return log(item, `couldn't keep it in Drive (${err.trim().split("\n").pop() || `rclone ${code}`}); trying again in 30 min`);
+    }
+    set(item, { keep: "done", drive: { ...item.drive, kept: `${folder}/${name}` } });
+    log(item, `kept in Drive as ${folder}/${name}`);
+    fs.rmSync(item.local, { force: true });
+    delete item.local;
+  });
+}
+
+/** A Drive file TorBox can't get for Google's download limit: a copy in the owner's Drive has its own limit. */
+async function copyInDrive(item) {
+  const id = item.url.match(/\/file\/d\/([\w-]+)/)?.[1];
+  if (!id || !driveReady()) return set(item, { route: "relay", state: "queued" });
+  const folder = driveFolder(item);
+  set(item, { state: "copying", startedAt: now() });
+  log(item, `copying it inside Drive to ${folder}`);
+  try {
+    await rclone(["backend", "copyid", DRIVE, id, `${DRIVE}${folder}/`]);
+    await shareInDrive(item, folder, driveName(item));
+    // TorBox can't fetch from Drive for now, so this Mac relays the copy.
+    set(item, { route: "relay", state: "queued", note: undefined });
+    log(item, `copied in Drive as ${folder}/${driveName(item)}; this Mac will relay the copy`);
+  } catch (error) {
+    set(item, { route: "relay", state: "queued", error: `couldn't copy it in Drive (${error.message}), so this Mac will relay it` });
+    log(item, item.error);
+  }
 }
 
 /** Hands an uploaded item's GoFile link to TorBox. */
@@ -498,8 +600,12 @@ async function followTorbox(ledger) {
       set(item, { state: "ready", name: file.short_name, size: file.size, torbox: { ...item.torbox, fileId: file.id, hash: web.hash }, readyAt: now(), error: undefined });
       log(item, `ready on TorBox: ${item.name} (${fmt(item.size)})`);
       if (item.gofile && !item.gofile.deleted && (await deleteGofile(item.gofile))) item.gofile = { page: item.gofile.page, deleted: true };
-      if (item.local) fs.rmSync(item.local, { force: true });
-      delete item.local;
+      // A relayed file is kept in Drive before the disk lets it go; one copied from the owner's Drive is there already.
+      if (item.local && fs.existsSync(item.local) && !item.drive && !/drive\.google\.com/.test(item.url) && driveReady()) set(item, { keep: "waiting" });
+      else {
+        if (item.local) fs.rmSync(item.local, { force: true });
+        delete item.local;
+      }
     } else if (/fail|error/i.test(web.download_state ?? "")) {
       await fetchFailed(item, web, `TorBox couldn't fetch it (${web.download_state})`);
     } else if (now() - item.torbox.movedAt > STALL_MS) {
@@ -516,8 +622,9 @@ async function run() {
   const ledger = readLedger();
   // Steps that were running when the job stopped start over; a download to disk resumes where it was.
   for (const item of ledger.items) {
-    if (["downloading", "streaming", "starting", "copying"].includes(item.state)) set(item, { state: "queued", route: item.route === "copy" ? "relay" : item.route });
+    if (["downloading", "streaming", "starting", "copying"].includes(item.state)) set(item, { state: "queued" });
     if (item.state === "uploading") set(item, { state: "downloaded" });
+    if (item.keep === "uploading") set(item, { keep: "waiting" });
   }
   adds = ledger.adds ?? [];
   log(null, `started with ${ledger.items.length} items and ${fmt(freeBytes())} free`);
@@ -528,6 +635,9 @@ async function run() {
       const due = (state) => ledger.items.filter((i) => i.state === state && (!i.waitUntil || i.waitUntil <= now()));
       for (const item of due("uploaded")) await handOver(item, ledger);
       for (const item of due("downloaded")) if (slots(ledger).uploads > 0) sendFromDisk(item);
+      // Keeping in Drive takes an upload slot only when TorBox's uploads leave one.
+      for (const item of ledger.items.filter((i) => i.keep === "waiting" && (!i.keepWait || i.keepWait <= now()) && i.local))
+        if (slots(ledger).uploads > 0 && !ledger.items.some((i) => i.state === "downloaded")) keepInDrive(item);
       for (const item of due("queued")) {
         set(item, { state: "starting" });
         await start(item, ledger).catch((error) => trouble(item, String(error.message ?? error)));
@@ -579,6 +689,9 @@ function status() {
       moving && `${Math.round((i.done / i.size) * 100)}%`,
       rate > 0 && `${((rate * 8) / 1e6).toFixed(0)} Mbps, ${minutes(((i.size - i.done) / rate) * 1000)} left`,
       i.state === "uploading" && `${minutes(now() - i.startedAt)} so far`,
+      i.keep === "waiting" && "waiting to be kept in Drive",
+      i.keep === "uploading" && `keeping it in Drive, ${minutes(now() - i.keepStartedAt)} so far`,
+      i.keep === "done" && `kept in Drive: ${i.drive.kept}`,
       (i.state === "queued" || i.state === "uploaded") && i.note,
       i.error,
     ].filter(Boolean);

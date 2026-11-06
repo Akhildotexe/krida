@@ -13,9 +13,12 @@ every file; `retry <id>` and `forget <id>` fix one.
 - **TorBox first.** Each link goes to TorBox's `webdl/createwebdownload`. It fetches ~150 hosts itself (Google Drive,
   Mega, GoFile, PixelDrain, Dropbox; the list is `webdl/hosters`) and answers `UNSUPPORTED_SITE` for the rest.
 - **Relay otherwise.** The Mac downloads the file, uploads it to GoFile (a host TorBox fetches), hands GoFile's link to
-  TorBox, and deletes both copies once TorBox has it. A file that fits the disk is downloaded first, two at a time,
-  resumable; a bigger one streams from the site into GoFile without touching the disk. (A Drive relay was tried and
-  dropped, November 2026: the owner chose GoFile only, and the Drive account to hand had 6.9 GB free.)
+  TorBox, and deletes GoFile's copy once TorBox has it. A file that fits the disk is downloaded first, two at a time,
+  resumable; a bigger one streams from the site into GoFile without touching the disk.
+- **Kept in the owner's Drive.** Once TorBox has a relayed file, the Mac uploads it to the owner's 5 TB Drive (rclone
+  remote `gdrive:`) in `vr/<site>` (`vr/eporner`…) before deleting it, in an upload slot TorBox's uploads leave free.
+  TorBox doesn't fetch from Drive itself: in November 2026 it failed on every Drive link, a fresh copy included
+  ("Expecting value"). The owner's shared folder is `vr/` in that Drive, so files from it aren't kept again.
 - **Uploads are the bottleneck.** The line uploads ~68 Mbps, but GoFile takes one upload at ~29 Mbps (two reach ~36),
   so two run at once: a 3 GB file takes 10–15 minutes.
 - **TorBox's copy is checked.** It can "finish" with a host's error page as the file; one that isn't a video (below)
@@ -23,7 +26,9 @@ every file; `retry <id>` and `forget <id>` fix one.
 - **Drive folders** aren't taken by TorBox, so the job opens a public folder (Drive's `embeddedfolderview`, no
   sign-in) and queues each video in it and its subfolders.
 - **Drive's download limit.** A shared file downloaded often answers "Quota exceeded" for up to a day, and TorBox
-  then refuses its link. The job relays it at once (another try would spend one of TorBox's 60 adds an hour),
+  then refuses its link. With the owner's Drive connected the job copies the file inside Google to `vr/drive-folder`
+  (seconds, none of the home connection); the copy has a limit of its own, and the Mac relays that. Without it, the
+  job relays the original at once (another try would spend one of TorBox's 60 adds an hour),
   downloading signed in and clicking through the "can't scan this for viruses" page big files get (its form carries a
   short-lived token). The limit can hold signed in too: then the job waits, trying every 2 hours without spending
   tries, until it lifts. A page that arrives in place of a download is deleted, never kept as the start of the file
