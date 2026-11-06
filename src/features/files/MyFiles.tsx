@@ -3,7 +3,7 @@ import { Link, Navigate } from "react-router";
 import { CaretLeftIcon, CloudArrowDownIcon, FilmStripIcon, MagnifyingGlassIcon, PlayIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useAuthed } from "../../data/session";
 import { formatSize } from "../../ui/format";
-import { Button, cx, EmptyState, IconButton, Spinner } from "../../ui/ui";
+import { Button, cx, EmptyState, IconButton, Segmented, Spinner } from "../../ui/ui";
 import { fileFacts } from "./names";
 import { useThumbnails } from "./thumbs";
 import { useUploads, type Upload } from "./uploads";
@@ -22,6 +22,13 @@ function MyFiles() {
   useThumbnails(files, reload);
   const picker = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [view, setView] = useState<View>(readView);
+  const chooseView = (next: View) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {}
+  };
   // What TorBox is still fetching shows how far along it is: asked again every half minute until it's done.
   useEffect(() => {
     if (!coming.length) return;
@@ -47,13 +54,17 @@ function MyFiles() {
           </h1>
           <p className="mt-2 text-body text-fg-muted">Your own videos on TorBox. Only you see them.</p>
         </div>
-        <div className="flex w-full items-center gap-2 lg:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
           {!!files?.length && (
-            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface px-4 text-body lg:w-72 lg:flex-none">
+            <label className="flex h-11 min-w-0 basis-full items-center gap-2 rounded-full bg-surface px-4 text-body sm:flex-1 sm:basis-auto lg:w-72 lg:flex-none">
               <MagnifyingGlassIcon aria-hidden className="shrink-0 text-fg-faint" />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your files" aria-label="Search your files"
                 className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-faint" />
             </label>
+          )}
+          {!!files?.length && (
+            <Segmented<View> label="Show as" value={view} onChange={chooseView}
+              options={[{ value: "list", label: "List" }, { value: "grid", label: "Grid" }]} />
           )}
           <Button variant="primary" icon={<UploadSimpleIcon weight="bold" />} onClick={() => picker.current?.click()}>Add files</Button>
           <input ref={picker} type="file" multiple accept="video/*,.mkv,.m4v" hidden aria-label="Choose videos to add"
@@ -86,8 +97,8 @@ function MyFiles() {
           <EmptyState icon={<MagnifyingGlassIcon />} title={`Nothing here matches “${query.trim()}”`} description="Check the spelling, or try fewer words."
             action={<Button onClick={() => setQuery("")}>Clear search</Button>} />
         ) : (
-          <ul className="flex flex-col">
-            {shown.map((f) => <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} />)}
+          <ul className={view === "grid" ? "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" : "flex flex-col"}>
+            {shown.map((f) => (view === "grid" ? <FileCard key={`${f.webdlId}.${f.fileId}`} file={f} /> : <FileRow key={`${f.webdlId}.${f.fileId}`} file={f} />))}
           </ul>
         )}
       </div>
@@ -141,27 +152,65 @@ function ComingRow({ item }: { item: Coming }) {
   );
 }
 
-function FileRow({ file }: { file: MyFile }) {
+type View = "list" | "grid";
+const VIEW_KEY = "krida.myFiles.view";
+/** List or grid, kept per device. */
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+/** What a row or card says under its title: quality, VR, size, when it was added, and where it was left. */
+function useFacts(file: MyFile) {
   const { title, quality, vr } = fileFacts(file.name);
   const left = Number(localStorage.getItem(positionKey(file)) ?? 0);
   const facts = [quality, vr && "VR", formatSize(file.size), file.addedAt && `Added ${new Date(file.addedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`].filter(Boolean);
+  return { title, facts: facts.join(" · "), left: left > 30 ? `Stopped at ${Math.floor(left / 60)} min` : null };
+}
+
+/** The file's picture once one is grabbed (thumbs.ts), with a play mark over it under the pointer. */
+function Picture({ file, className }: { file: MyFile; className: string }) {
+  return (
+    <span aria-hidden className={cx("relative grid aspect-video shrink-0 place-items-center overflow-hidden bg-surface text-fg-muted img-outline", className)}>
+      {file.thumb && <img src={file.thumb} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
+      <span className={cx("relative grid size-9 place-items-center rounded-full", file.thumb ? "bg-black/50 text-white opacity-0 group-hover/file:opacity-100" : "group-hover/file:bg-white group-hover/file:text-black")}>
+        <PlayIcon weight="fill" />
+      </span>
+    </span>
+  );
+}
+
+function FileRow({ file }: { file: MyFile }) {
+  const { title, facts, left } = useFacts(file);
   return (
     <li className="border-t border-line first:border-t-0">
       <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name}
-        className="group/row -mx-3 flex min-h-16 items-center gap-4 rounded-control px-3 py-2 hover:bg-white/4">
-        {/* The file's picture once one is grabbed (thumbs.ts); a play mark over it under the pointer. */}
-        <span aria-hidden className="relative grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-[8px] bg-surface text-fg-muted img-outline md:w-32">
-          {file.thumb && <img src={file.thumb} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
-          <span className={cx("relative grid size-9 place-items-center rounded-full", file.thumb ? "bg-black/50 text-white opacity-0 group-hover/row:opacity-100" : "group-hover/row:bg-white group-hover/row:text-black")}>
-            <PlayIcon weight="fill" />
-          </span>
-        </span>
+        className="group/file -mx-3 flex min-h-16 items-center gap-4 rounded-control px-3 py-2 hover:bg-white/4">
+        <Picture file={file} className="w-24 rounded-[8px] md:w-32" />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-subhead font-medium">{title}</span>
           <span className="truncate text-caption text-fg-muted tabular-nums">
-            {facts.join(" · ")}
-            {left > 30 && <span className="text-fg-faint"> · Stopped at {Math.floor(left / 60)} min</span>}
+            {facts}
+            {left && <span className="text-fg-faint"> · {left}</span>}
           </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function FileCard({ file }: { file: MyFile }) {
+  const { title, facts, left } = useFacts(file);
+  return (
+    <li className="min-w-0">
+      <Link to={`/files/${file.webdlId}/${file.fileId}`} title={file.name} className="group/file press-soft flex flex-col gap-2">
+        <Picture file={file} className="w-full rounded-[12px]" />
+        <span className="flex min-w-0 flex-col px-0.5">
+          <span className="line-clamp-2 text-body font-medium">{title}</span>
+          <span className="truncate text-caption text-fg-muted tabular-nums">{left ?? facts}</span>
         </span>
       </Link>
     </li>

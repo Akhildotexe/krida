@@ -2,8 +2,8 @@
 // stand-in TorBox holds three files (scripts/regress/providers.ts): a flat film; a 180° side-by-side scene whose left
 // eye has a white square straight ahead and right eye a black one; and a 360° top-and-bottom one that is green ahead,
 // red to the left and blue to the right, its top (left) eye bright and bottom one dim.
-// - The owner: Library's My files row, the list with a picture of each file, a file playing as itself and as TorBox's
-//   stream.
+// - The owner: Library's My files row, the list with a picture of each file, the grid (remembered), a file playing as
+//   itself and as TorBox's stream.
 // - The VR view on a desktop: the layout guessed from the name, a paused frame drawn, the layout menu.
 // - The 360° one: straight ahead is ahead, left is left and right is right.
 // - A file whose own link fails: the player falls back to TorBox's stream and says so; one whose stream never starts
@@ -90,6 +90,19 @@ try {
   check("a 360° file's picture is what's ahead", leading(await tone("Regress Pano 360 TB")) === "green");
   check("a file that won't open has no picture", (await thumbOf("Regress Broken Original").count()) === 0);
   await shot(page, "1-my-files");
+  // Grid: the same files as cards, kept for next time on this device.
+  await page.getByRole("tab", { name: "Grid" }).click();
+  const list = page.locator("main:visible ul").last();
+  check("Grid shows the files as cards", (await list.getAttribute("class"))?.includes("grid-cols") === true && (await list.locator("li img").count()) === 4);
+  await shot(page, "1b-my-files-grid");
+  await page.reload();
+  await page.locator("main:visible ul li a").first().waitFor({ timeout: 30_000 });
+  check("the grid is remembered", (await page.locator("main:visible ul").last().getAttribute("class"))?.includes("grid-cols") === true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await shot(page, "1c-my-files-grid-phone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("tab", { name: "List" }).click();
 
   await scene.click();
   await page.waitForURL(/\/files\/102\/0$/);
