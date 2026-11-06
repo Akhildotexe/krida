@@ -309,6 +309,8 @@ async function openFolder(item, ledger, folderId) {
   log(item, `opened: ${videos.length} videos, ${fresh.length} new`);
 }
 
+const DRIVE_LIMIT = "Google's download limit on this Drive file; trying again every 2 hours (it lifts within a day)";
+
 /** Takes a queued item one step: to TorBox on the first try, else to a download or a stream when there's room. */
 async function start(item, ledger) {
   const folder = item.url.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/)?.[1];
@@ -350,7 +352,7 @@ async function start(item, ledger) {
     // Drive answering a page is its download limit, which holds even signed in and lifts within a day: wait it out
     // without spending tries. (Fetching it in pieces got 192 MB before the limit closed those too, November 2026.)
     if (source.includes("drive.usercontent.google.com"))
-      return set(item, { state: "queued", note: "Google's download limit on this Drive file; trying again every 2 hours (it lifts within a day)", signIn: undefined, waitUntil: now() + 2 * 60 * 60_000 });
+      return set(item, { state: "queued", note: DRIVE_LIMIT, signIn: undefined, waitUntil: now() + 2 * 60 * 60_000 });
     // A site the window is signed in to answering a page means the sign-in ran out: wait for a new one.
     const host = new URL(source).hostname.replace(/^www\./, "");
     const signedIn = fs.existsSync(COOKIES) && fs.readFileSync(COOKIES, "utf8").includes(host.split(".").slice(-2).join("."));
@@ -388,6 +390,14 @@ function download(item) {
     running.delete(item.id);
     if (item.state !== "downloading") return; // forgotten
     const got = sizeOnDisk(local);
+    // A web page in place of the file must not stay: the next try would resume after it, and a file starting with a
+    // page comes out the right size but broken. Drive's download limit sends one even after the probe's first byte got
+    // through (November 2026).
+    if (got > 0 && got < 1024 ** 2 && /^\s*</.test(fs.readFileSync(local, "utf8").slice(0, 64))) {
+      fs.rmSync(local, { force: true });
+      if (item.source.includes("drive.usercontent.google.com")) return set(item, { state: "queued", note: DRIVE_LIMIT, waitUntil: now() + 2 * 60 * 60_000 });
+      return trouble(item, "the site sent a web page instead of the file");
+    }
     if (code === 0 && (!item.size || got === item.size)) {
       set(item, { state: "downloaded", size: item.size ?? got, done: got });
       return log(item, `downloaded ${fmt(got)}`);

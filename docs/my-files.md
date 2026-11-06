@@ -26,7 +26,8 @@ every file; `retry <id>` and `forget <id>` fix one.
   then refuses its link. The job relays it at once (another try would spend one of TorBox's 60 adds an hour),
   downloading signed in and clicking through the "can't scan this for viruses" page big files get (its form carries a
   short-lived token). The limit can hold signed in too: then the job waits, trying every 2 hours without spending
-  tries, until it lifts. Fetching in 64 MB pieces got 192 MB before the limit closed those as well (November 2026).
+  tries, until it lifts. A page that arrives in place of a download is deleted, never kept as the start of the file
+  (a resumed download would come out the right size but broken). Fetching in 64 MB pieces got 192 MB before the limit closed those as well (November 2026).
   Drive answers a HEAD with an empty page, so the job's probe asks for the first byte instead.
 - **What counts as a video.** TorBox can save a host's error page as the file (archive.org's was 170 bytes of HTML),
   so a file counts if TorBox calls it a video and it's over 10 kB, or it's named like one and over 1 MB
