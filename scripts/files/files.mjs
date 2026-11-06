@@ -377,7 +377,9 @@ async function start(item, ledger) {
   const fitsNow = info.size !== undefined && info.size <= room - coming;
   const fitsEver = info.size !== undefined && info.size <= room + held;
 
-  const backlog = relays.filter((i) => i.state === "downloaded" || i.state === "uploading" || i.keep).reduce((s, i) => s + sizeOnDisk(i.local), 0);
+  // Only what still has to reach TorBox holds new downloads back; a file waiting to be kept in Drive (the owner's lowest
+  // priority) is held back by the disk reserve alone.
+  const backlog = relays.filter((i) => i.state === "downloaded" || i.state === "uploading").reduce((s, i) => s + sizeOnDisk(i.local), 0);
   if (fitsNow && backlog >= BACKLOG) return later(item, `waiting for uploads to catch up (${fmt(backlog)} to go)`);
   if (fitsNow) return free.downloads > 0 ? download(item) : later(item, "waiting for a download slot", 30_000);
   if (fitsEver) return later(item, `waiting for ${fmt(info.size)} of disk`);
