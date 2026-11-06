@@ -9,6 +9,7 @@ import { tick } from "../../ui/haptics";
 import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
+import { isFinger } from "../../ui/pointer";
 
 // ---------------------------------------------------------------------------------------------
 // Controls
@@ -211,10 +212,10 @@ export function Seekbar({
           onSeek(to);
           landing.current = performance.now() + 500;
           setHeld(to);
-          if (e.pointerType !== "mouse") tick();
+          if (isFinger(e)) tick();
         }
         setDrag(null);
-        if (e.pointerType !== "mouse") away();
+        if (isFinger(e)) away();
       }}
       onPointerCancel={() => {
         setDrag(null);

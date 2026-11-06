@@ -8,6 +8,7 @@ import { detent, tick } from "../../ui/haptics";
 import { pointIn } from "../../ui/sideways";
 import type { Media } from "../play";
 import type { FramePreview } from "./framePreview";
+import { isFinger } from "../../ui/pointer";
 
 /** How far one tap on a side of the picture seeks, the same as the buttons and the arrow keys. */
 const STEP = 10;
@@ -267,7 +268,7 @@ export function useTouchGestures({
       if (e.cancelable) e.preventDefault();
     },
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      touch.current = e.pointerType !== "mouse";
+      touch.current = isFinger(e);
       if (!touch.current) return;
       // In the picture's own frame, which on an upright phone is turned a quarter (sideways.ts).
       const p = pointIn(e.currentTarget, e.clientX, e.clientY);
@@ -295,7 +296,7 @@ export function useTouchGestures({
         }, HOLD_MS);
     },
     onPointerMove: (e: React.PointerEvent<HTMLVideoElement>) => {
-      if (e.pointerType === "mouse") return;
+      if (!isFinger(e)) return;
       const p = pointIn(e.currentTarget, e.clientX, e.clientY);
       if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: p.x, y: p.y });
       const two = pinch.current;
@@ -353,7 +354,7 @@ export function useTouchGestures({
       window.clearTimeout(tapTimer.current);
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType === "mouse") return;
+      if (!isFinger(e)) return;
       fingers.current.delete(e.pointerId);
       if (pinch.current) {
         // The pinch ends with the last finger; the one left behind isn't a tap.

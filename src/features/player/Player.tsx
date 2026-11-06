@@ -33,6 +33,7 @@ import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVide
 import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { usePlaybackHealth } from "./playTiming";
 import { episodeLabel } from "../../ui/format";
+import { isFinger } from "../../ui/pointer";
 
 /** How far subtitles rise while the controls show: the page's own (`-translate-y-36`) and mpv's alike. */
 const SUBTITLE_LIFT_PX = 144;
@@ -306,7 +307,7 @@ export function Player({
   useAutoRotate(!paused);
   // A finger on the picture leaves the controls to its tap: a double tap or a drag adjusts without bringing them up.
   const wakeFor = (e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" || e.target !== video) wake();
+    if (!isFinger(e) || e.target !== video) wake();
   };
 
   usePlayerKeys({
