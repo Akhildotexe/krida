@@ -588,6 +588,8 @@ async function followTorbox(ledger) {
     }
     const progress = Number(web.progress) || 0;
     if (progress !== item.torbox.progress || !item.torbox.movedAt) item.torbox = { ...item.torbox, progress, movedAt: now() };
+    // Finished but still processing (a 50 GB GoFile folder sat a while with no files listed): not done, and not failed.
+    if (web.download_finished && !(web.files ?? []).length && !/fail|error/i.test(web.download_state ?? "")) continue;
     if (web.download_finished) {
       // TorBox can "finish" with a host's error page saved as the file (archive.org did, as 170 bytes of HTML).
       // A short clip can be under a megabyte, so a file TorBox calls a video counts from 10 kB.
