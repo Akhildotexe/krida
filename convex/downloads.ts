@@ -7,7 +7,7 @@ import { requireProfile } from "./lib/auth";
 import { isProduction } from "./lib/deployment";
 import {
   ADDS_PER_HOUR, AUTO_ADDS_PER_NIGHT, AUTO_LOOKUPS_PER_NIGHT, AUTO_SLOTS, FINE_FOR_MS, MAX_COPIES, PICKS_TO_PREPARE, RECHECK_MS,
-  TICK_MS, TORBOX_SLOTS, copyLabel, follow, furthest, offerFor, type CopyState, type TorboxTorrent,
+  TICK_MS, TORBOX_SLOTS, copyLabel, follow, furthest, offerFor, takesSlot, type CopyState, type TorboxTorrent,
 } from "./lib/downloads";
 import { handToTorbox, hashOfLink, NoList, removeTorrent, sharersOf, SourceError, torboxTorrent, torboxTorrents, type RawSource } from "./lib/providers";
 import { contextFor, type RankContext, type SourceOption } from "./lib/rank";
@@ -232,8 +232,10 @@ const noteFor = (error: unknown) => (error instanceof SourceError ? error.messag
 // ---------- Starting copies ----------
 
 /** How many of TorBox's slots are taken: everything on the account that hasn't finished. */
-const activeOn = (torrents: Awaited<ReturnType<typeof torboxTorrents>>) =>
-  torrents.filter((t) => !t.download_finished && !t.cached && !/expired|failed|error/i.test(t.download_state ?? "")).length;
+const activeOn = (torrents: Awaited<ReturnType<typeof torboxTorrents>>) => {
+  const now = Date.now();
+  return torrents.filter((t) => takesSlot(t, now)).length;
+};
 
 /**
  * Starts a title's next copy: the one picked, or the best not tried yet. Copies go one at a time; the tick drops one

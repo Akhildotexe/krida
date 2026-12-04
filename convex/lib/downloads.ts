@@ -152,7 +152,24 @@ export type TorboxTorrent = {
   download_finished?: boolean;
   download_present?: boolean;
   cached?: boolean;
+  /** TorBox counts this torrent against its slots. */
+  active?: boolean;
+  updated_at?: string;
 };
+
+/** TorBox says it drops a download that hasn't moved in 2 days. */
+const DEAD_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a torrent on the account takes one of TorBox's slots: an unfinished one TorBox calls active, or one that
+ * changed in the last 2 days, since TorBox may still be starting it. One stuck longer that TorBox doesn't call active
+ * holds nothing (December 2026: 11 torrents at 0% "checking" for 2–4 weeks, none active, kept every Get it waiting).
+ */
+export function takesSlot(torrent: TorboxTorrent, now: number) {
+  if (torrent.download_finished || torrent.cached || /expired|failed|error/i.test(torrent.download_state ?? "")) return false;
+  if (torrent.active) return true;
+  return !(now - Date.parse(torrent.updated_at ?? "") > DEAD_MS);
+}
 
 export type CopyState = {
   status: "adding" | "queued" | "downloading" | "done" | "stalled" | "removed";

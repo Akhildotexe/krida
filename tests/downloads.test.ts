@@ -250,6 +250,62 @@ test("AIOStreams not answering a copy's link leaves the title waiting to try it 
   }
 });
 
+describe("TorBox's slots", () => {
+  /** Get it pressed on a title while `torrents` are on the account; its state and note after the start. */
+  async function getIt(torrents: object[]) {
+    vi.stubEnv("AIOSTREAMS_URL", "https://aio.test");
+    vi.stubEnv("AIOSTREAMS_UUID", "uuid");
+    vi.stubEnv("AIOSTREAMS_PASSWORD", "password");
+    vi.stubEnv("TORBOX_API_KEY", "fake-key");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("/api/v1/user")) return Response.json({ data: { encryptedPassword: "x" } });
+      if (u.includes("/stream/movie/tt1.json"))
+        return Response.json({ streams: [{
+          name: "[TB⏳] Comet 1080p", description: "🎥 WEB-DL\n📦 3 GB", url: "https://aio.test/playback/1",
+          behaviorHints: { filename: "Old.Film.2001.1080p.WEB-DL.mkv", videoSize: 3e9 },
+        }] });
+      if (u.includes("/torrents/mylist")) return Response.json({ success: true, data: torrents });
+      // Past the slot check: the copy's link is where this stops.
+      throw new TypeError("fetch failed");
+    });
+    try {
+      const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));
+      const now = Date.now();
+      await t.run(async (ctx) => {
+        await ctx.db.insert("downloads", {
+          key: "movie:tt1", media: { type: "movie", imdbId: "tt1", videoId: "tt1", name: "Old Film", year: "2001" }, why: "asked", state: "waiting",
+          copies: [], tried: [], progress: 0, createdAt: now, updatedAt: now,
+        });
+      });
+      await t.action(internal.downloads.next, { key: "movie:tt1" });
+      const row = await t.run(async (ctx) => await ctx.db.query("downloads").unique());
+      return [row?.state, row?.note];
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }
+  const torrent = (id: number, fields: object) => ({ id, download_finished: false, cached: false, progress: 0, seeds: 0, ...fields });
+  const weeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+
+  test("torrents stuck for weeks that TorBox doesn't call active take no slot", async () => {
+    // December 2026: 11 like these held all 10 slots, and every Get it said "Waiting for a slot".
+    const stuck = Array.from({ length: 11 }, (_, i) => torrent(i, { active: false, download_state: "checking", updated_at: weeksAgo }));
+    expect(await getIt(stuck)).toEqual(["waiting", "AIOStreams didn’t answer. Krida tries again in a few minutes."]);
+  });
+
+  test("ten torrents TorBox calls active fill it, however old", async () => {
+    const busy = Array.from({ length: 10 }, (_, i) => torrent(i, { active: true, download_state: "downloading", updated_at: weeksAgo }));
+    expect(await getIt(busy)).toEqual(["waiting", "Waiting for a free TorBox slot"]);
+  });
+
+  test("a torrent TorBox hasn't called active yet takes a slot while it's new", async () => {
+    const starting = Array.from({ length: 10 }, (_, i) => torrent(i, { active: false, download_state: "metaDL", updated_at: new Date().toISOString() }));
+    expect(await getIt(starting)).toEqual(["waiting", "Waiting for a free TorBox slot"]);
+  });
+});
+
 describe("TorBox's hourly limit", () => {
   test("counts every copy handed over in the last hour, dropped ones too, across titles, but not ones skipped unseen", async () => {
     const t = convexTest(schema, import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]));

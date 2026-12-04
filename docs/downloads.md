@@ -49,8 +49,10 @@ the hand-off is the check.
 
 ## TorBox's limits (Pro, checked November 2026)
 
-- 10 downloads at once, the most any plan has. Finished (cached) files don't count. Krida counts every unfinished
-  torrent on the account and waits for a free slot instead of joining TorBox's own queue.
+- 10 downloads at once, the most any plan has. Finished (cached) files don't count. Krida counts the unfinished
+  torrents TorBox marks `active`, plus any that changed in the last 2 days, and waits for a free slot instead of
+  joining TorBox's own queue. TorBox doesn't always drop a dead one: in December 2026, 11 torrents sat at 0%
+  "checking" for 2–4 weeks, none active, and counting them kept every Get it waiting.
 - Adding uncached torrents: 60 an hour. Krida stops at 50 an hour, counting every copy handed over (dropped ones
   too), and a title past that waits a few minutes. The overnight job starts at most 40 titles a night.
 - A download with no progress for 2 days is removed by TorBox. Files are kept 30 days after they were last used.
