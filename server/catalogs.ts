@@ -90,6 +90,17 @@ async function netflixWeekly(type: Kind): Promise<CatalogItem[]> {
   return await fromTmdb(hits.filter((r): r is TmdbItem => !!r).map((r) => ({ r, t })));
 }
 
+/**
+ * Ten different titles. Netflix ranks each season apart, so the addon can list one show three times (From's seasons
+ * 2, 3 and 4); a show keeps its best place, and the weekly list fills the places that frees.
+ */
+export async function topTen(items: CatalogItem[], more: () => Promise<CatalogItem[]>): Promise<CatalogItem[]> {
+  const once = (list: CatalogItem[]) => list.filter((item, i) => list.findIndex((o) => o.id === item.id) === i);
+  const ranked = once(items);
+  if (ranked.length >= 10) return ranked;
+  return once([...ranked, ...(await more())]).slice(0, 10);
+}
+
 /** TMDB's trending titles this week. */
 async function tmdbTrending(type: Kind): Promise<CatalogItem[]> {
   const t: TmdbType = type === "movie" ? "movie" : "tv";
@@ -133,14 +144,7 @@ async function entries(): Promise<Entry[]> {
       type,
       source: c.type === "anime" ? "anime" : "aio",
       // Ten places, always: the addon drops titles it can't match, so Netflix's weekly list fills in.
-      load: /netflix-top10/.test(key)
-        ? async () => {
-          const items = await load();
-          if (items.length >= 10) return items;
-          const weekly = await netflixWeekly(type).catch(() => []);
-          return [...items, ...weekly.filter((w) => !items.some((i) => i.id === w.id))].slice(0, 10);
-        }
-        : load,
+      load: /netflix-top10/.test(key) ? async () => topTen(await load(), () => netflixWeekly(type).catch(() => [])) : load,
     });
   }
   for (const type of ["movie", "series"] as const) {

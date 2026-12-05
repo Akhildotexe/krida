@@ -7,7 +7,7 @@ import { sha256 } from "../convex/lib/auth";
 import { togetherReason, type Seed } from "../server/recs";
 import { cultureOf } from "../server/score";
 import type { CatalogItem } from "../server/meta";
-import type { ShownRow } from "../server/catalogs";
+import { topTen, type ShownRow } from "../server/catalogs";
 import { updatedLabel } from "../src/features/home/homeRows";
 import { homeRows } from "../src/features/home/useHome";
 
@@ -119,6 +119,16 @@ describe("home rows", () => {
     expect(out.find((r) => r.key === "aio:netflix-top10:series")).toMatchObject({ style: "top10", updatedAt: now - 3_600_000 });
     expect(empty).toBe(false);
     expect(homeRows({ ...personal, taste: null }, [], []).empty).toBe(true);
+  });
+
+  test("a Top 10 lists each show once, at its best place, and Netflix's weekly list fills the gaps", async () => {
+    // The addon's answer on Dec 5, 2026: From's seasons and Danny Go!'s ranked apart.
+    const addon = ["The Body", "Taken: Natalee Holloway", "From", "Danny Go!", "From", "From", "Ms. Rachel", "Danny Go!",
+      "Black Doves", "The Trials of Karen Read"].map((name) => item(name.toLowerCase().replace(/\W/g, ""), name));
+    const weekly = [item("from", "From"), item("wednesday", "Wednesday"), item("squidgame", "Squid Game"), item("you", "You")];
+    const top = await topTen(addon, async () => weekly);
+    expect(top.map((i) => i.name)).toEqual(["The Body", "Taken: Natalee Holloway", "From", "Danny Go!", "Ms. Rachel",
+      "Black Doves", "The Trials of Karen Read", "Wednesday", "Squid Game", "You"]);
   });
 });
 
