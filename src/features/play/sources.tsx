@@ -311,7 +311,7 @@ function SourceList({
                   className="-mx-2 mt-2 flex h-10 items-center gap-2 rounded-control px-2 text-left text-caption text-fg-faint hover:bg-white/6 hover:text-fg"
                 >
                   <CaretDownIcon className={cx("transition-transform duration-150 ease-out", showOdd && "rotate-180")} />
-                  {showOdd ? "Hide" : "Show"} {plural(odd.length, "file", "files")} that look like another episode
+                  {showOdd ? "Hide" : "Show"} {plural(odd.length, "file", "files")} that look like another episode or show
                 </button>
                 {showOdd && <ul className="source-list -mx-2 flex flex-col">{odd.map(row)}</ul>}
               </>

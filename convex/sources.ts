@@ -7,6 +7,7 @@ import { requireProfile, sha256 } from "./lib/auth";
 import { fetchSources, NoList, SourceError, type RawSource } from "./lib/providers";
 import { parseSource } from "./lib/parse";
 import { contextFor, rankSources } from "./lib/rank";
+import { showNamesOf } from "./lib/titleNames";
 import { trackError } from "./lib/telemetry";
 import { screenValidator } from "./schema";
 
@@ -245,13 +246,15 @@ export const listRanked = action({
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
-      const [{ items, olderFrom }, prefs] = await Promise.all([
+      const [{ items, olderFrom }, prefs, show] = await Promise.all([
         loadSources(ctx, type, videoId, { force: refresh }),
         ctx.runQuery(internal.profiles.prefsOf, { profileId }),
+        showNamesOf(type, videoId, name),
       ]);
       const base = contextFor(type, videoId);
       const { options, pick } = rankSources(items, {
         ...base,
+        ...show,
         name,
         season: season ?? base.season,
         episode: episode ?? base.episode,

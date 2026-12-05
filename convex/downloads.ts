@@ -11,6 +11,7 @@ import {
 } from "./lib/downloads";
 import { handToTorbox, hashOfLink, NoList, removeTorrent, sharersOf, SourceError, torboxTorrent, torboxTorrents, type RawSource } from "./lib/providers";
 import { contextFor, type RankContext, type SourceOption } from "./lib/rank";
+import { showNamesOf, type ShowNames } from "./lib/titleNames";
 import { trackError } from "./lib/telemetry";
 import { listKey, loadSources } from "./sources";
 import { mediaValidator, screenValidator } from "./schema";
@@ -68,10 +69,10 @@ function mediaOf(item: { id: string; type: "movie" | "series"; name: string; pos
   };
 }
 
-const rankFor = (media: Media, prefs: { audioLang?: string; subLang?: string } | null, screen?: RankContext["screen"]): RankContext => {
+const rankFor = (media: Media, prefs: { audioLang?: string; subLang?: string } | null, screen?: RankContext["screen"], show?: ShowNames): RankContext => {
   const base = contextFor(media.type, media.videoId);
   return {
-    ...base, name: media.name, season: media.season ?? base.season, episode: media.episode ?? base.episode,
+    ...base, ...show, name: media.name, season: media.season ?? base.season, episode: media.episode ?? base.episode,
     audioLang: prefs?.audioLang, subLang: prefs?.subLang, screen,
   };
 };
@@ -171,12 +172,13 @@ export const offer = action({
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
-      const [{ items }, prefs, row] = await Promise.all([
+      const [{ items }, prefs, row, show] = await Promise.all([
         loadSources(ctx, media.type, media.videoId),
         ctx.runQuery(internal.profiles.prefsOf, { profileId }),
         ctx.runQuery(internal.downloads.byKey, { key: listKey(media.type, media.videoId) }),
+        showNamesOf(media.type, media.videoId, media.name),
       ]);
-      const { readiness, ready, copies } = offerFor(items, rankFor(media, prefs, screen), row?.tried, yearOf(media));
+      const { readiness, ready, copies } = offerFor(items, rankFor(media, prefs, screen, show), row?.tried, yearOf(media));
       const top = copies[0];
       return {
         readiness,
@@ -269,8 +271,11 @@ async function start(
     await ctx.runMutation(internal.downloads.bookTick, {});
     return;
   }
-  const prefs = profileId ? await ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null;
-  const rank = rankFor(row.media, prefs, screen);
+  const [prefs, show] = await Promise.all([
+    profileId ? ctx.runQuery(internal.profiles.prefsOf, { profileId }) : null,
+    showNamesOf(row.media.type, row.media.videoId, row.media.name),
+  ]);
+  const rank = rankFor(row.media, prefs, screen, show);
   let tried = row.tried;
   let { copies, pickable } = offerFor(items, rank, tried, yearOf(row.media));
   // Every copy was tried: a press of Get it means try them again, since someone may be sharing one now.
@@ -710,11 +715,12 @@ export const prepare = internalAction({
       looked++;
       const key = listKey(w.media.type, w.media.videoId);
       try {
-        const [{ items }, prefs] = await Promise.all([
+        const [{ items }, prefs, show] = await Promise.all([
           loadSources(ctx, w.media.type, w.media.videoId),
           ctx.runQuery(internal.profiles.prefsOf, { profileId: w.by }),
+          showNamesOf(w.media.type, w.media.videoId, w.media.name),
         ]);
-        const { readiness, ready, copies } = offerFor(items, rankFor(w.media, prefs, "sdr"), [], yearOf(w.media));
+        const { readiness, ready, copies } = offerFor(items, rankFor(w.media, prefs, "sdr", show), [], yearOf(w.media));
         if (readiness === "good" || copies.length === 0) {
           const found = readiness === "good" ? `Ready in ${ready?.resolution ?? "a good copy"}` : readiness === "weak" ? "Only a weak copy, nothing better to get" : "No copy to download";
           await ctx.runMutation(internal.downloads.checked, { key, media: w.media, why: w.why, by: w.by, found, failed: readiness === "none" });

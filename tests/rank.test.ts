@@ -152,3 +152,81 @@ describe("Krida for Windows, which plays the original file", () => {
     expect(rankSources([italian, english], { ...movie, screen: "app", audioLang: "eng" }).pick?.filename).toBe(english.filename);
   });
 });
+
+describe("a file naming another show", () => {
+  // Monster (2004), episode 1, as TMDB names it. Comet searches by name, so its list was mostly other shows
+  // (December 2026), and Play picked Monster: The Ed Gein Story.
+  const monster = {
+    ...contextFor("series", "tt0434706:1:1"),
+    name: "Monster",
+    names: ["Monster", "MONSTER", "モンスター", "Naoki Urasawa's Monster"],
+    year: "2004",
+  };
+
+  test("other shows with the name in theirs are marked", () => {
+    for (const file of [
+      "Monster.The.Ed.Gein.Story.S01E01.2160p.NF.WEB-DL.HDR.MULTi[Ben The Men].mp4",
+      "Re.Monster.S01E01.1080p.BluRay.Dual-Audio.Opus.2.0.x265-ZeroBuild.mkv",
+      "Monarch.Legacy.of.Monsters.S01E01.2160p.HDR.mkv",
+      "Dahmer - S01E01 - Bad Meat.mkv",
+      "[Gecko] Monster Eater - S01E01 [CTHP.WEB-DL 1080P AVC, AAC, M-SUB][B706C303].mkv",
+      "Monster High_S01E01_The Monstering.mkv",
+      "[Judas] Watashi wo Tabetai - S01E01v2.mkv",
+      "The Gilgo Beach Killer House of Secrets S01E01 Monster Among Us 2160p AMZN WEB-DL DDP5 1 H 265-RAWR.mkv",
+    ])
+      expect(mismatchOf(file, monster)).toBe("Another show");
+  });
+
+  test("the same name from another year is another show", () => {
+    expect(mismatchOf("Monster (2022) - S01E01 - Bad Meat (1080p NF WEB-DL x265 Ghost).mkv", monster)).toBe("Another show");
+    expect(mismatchOf("Monster.2017.S01E01.1080p.AMZN.WEB-DL.DDP2.0.H.264-NTb.mkv", monster)).toBe("Another show");
+    expect(mismatchOf("Monster 2022 S01 DUAL 1080p WEBRip Spa Eng", monster)).toBe("Another show");
+  });
+
+  test("the show's own files pass, however they're named", () => {
+    for (const file of [
+      "Monster - S01E01 - Herr Dr. Tenma - 1080p BluRay REMUX AVC [German DTS-HDMA 5.1 + Japanese DTS-HDMA 2.0 + English DD 2.0] - B00BA.mkv",
+      "Monster (2004) - S01E01 - Herr Dr. Tenma [Bluray-720p][Opus 2.0][AV1]-BlackRabbit.mkv",
+      "[TACHiKEN] Monster - 01 - Herr Dr. Tenma (BDRip 1920x1080p x264 FLAC) [8B9A64C1].mkv",
+      "Monster.2004.S01E01.Herr.Dr.Tenma.1080p.BluRay.DUAL.FLAC.2.0.x264-Kitsune.mkv",
+      "[hugoCC] MONSTER(2004) - Ep - 01 [1080P][Ai].mkv",
+      "Monster -Part01.E01- Herr Dr. Tenma.mp4",
+      "[CBM]_Monster_-_01_-_Herr_Dr._Tenma_[5CBB3C92].mkv",
+      "Naoki.Urasawas.Monster.S01E01.1080p.mkv",
+    ])
+      expect(mismatchOf(file, monster)).toBeUndefined();
+  });
+
+  test("a file that names no show could be this one", () => {
+    expect(mismatchOf("S01E01-The Centaur of the Arena.mkv", monster)).toBeUndefined();
+    expect(mismatchOf("Monster - Chapter 74 - The Real Monster.mkv", monster)).toBeUndefined();
+  });
+
+  test("other names, a country, a cut, a site, a second name in brackets", () => {
+    const titan = { ...contextFor("series", "tt2560140:2:3"), names: ["Attack on Titan", "Shingeki no Kyojin", "Attack on Titan: The Final Season"], year: "2013" };
+    expect(mismatchOf("[Moozzi2] Shingeki no Kyojin S2 - 03 [ 28 ] (BD 3840x2160 x265-10Bit Flac).mkv", titan)).toBeUndefined();
+    expect(mismatchOf("www.Torrenting.com - Attack.on.Titan.S02E03.DUBBED.1080p.HEVC.x265-MeGusta.mkv", titan)).toBeUndefined();
+    expect(mismatchOf("Ataque a los Titanes (Attack on Titan) S02E03 Hacia el sudoeste.mkv", titan)).toBeUndefined();
+    expect(mismatchOf("Shingeki No Kyojin (L'Attaque des Titans) (2013) S02E03 MULTi VFF 1080p.mkv", titan)).toBeUndefined();
+    const office = { ...contextFor("series", "tt0386676:2:4"), names: ["The Office", "The Office (US)"], year: "2005" };
+    expect(mismatchOf("The.Office.US.S02E04.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-NOGRP.mkv", office)).toBeUndefined();
+    expect(mismatchOf("The.Office.Extended.Cut.S02E04.Fire.720p.10bit.WEBRip.x265-budgetbits.mkv", office)).toBeUndefined();
+    expect(mismatchOf("The.Office.Movers.S02E04.1080p.HEVC.x265-MeGusta.mkv", office)).toBe("Another show");
+    const frieren = { ...contextFor("series", "tt22248376:1:5"), names: ["Frieren: Beyond Journey's End"], year: "2023" };
+    expect(mismatchOf("Frieren.Beyond.Journey`s.End.S01E05.Phantoms.of.the.Dead.1080p.BluRay.REMUX.mkv", frieren)).toBeUndefined();
+    expect(mismatchOf("Frieren.S01E05.1080p.WEB.mkv", frieren)).toBeUndefined();
+  });
+
+  test("without the show's names, nothing is ruled out by name", () => {
+    const { names: _names, year: _year, ...nameOnly } = monster;
+    expect(mismatchOf("Monster.The.Ed.Gein.Story.S01E01.2160p.NF.WEB-DL.HDR.MULTi[Ben The Men].mp4", nameOnly)).toBeUndefined();
+  });
+
+  test("Play picks the show's own file over another show's sharper one", () => {
+    const items = [
+      { name: "⚡Comet 2160p", description: "", filename: "Monster.The.Ed.Gein.Story.S01E01.2160p.NF.WEB-DL.HDR.MULTi[Ben The Men].mp4", size: 9e9 },
+      { name: "⚡Comet 1080p", description: "", filename: "Monster - S01E01 - Herr Dr. Tenma - 1080p BluRay REMUX AVC - B00BA.mkv", size: 6e9 },
+    ];
+    expect(rankSources(items, { ...monster, screen: "hdr" }).pick?.filename).toBe(items[1].filename);
+  });
+});

@@ -7,6 +7,7 @@ import { createStream, fetchSegments, NotOnTorbox, resolveToTorbox, SlowSource, 
 import { parseSource, pending } from "./lib/parse";
 import { contextFor, languageFor, rankSources, sourceKey, type RankContext, type Screen } from "./lib/rank";
 import { sha256 } from "./lib/auth";
+import { showNamesOf } from "./lib/titleNames";
 import { listKey, loadSources } from "./sources";
 import { bingeFor } from "./lib/rooms";
 import { track, trackError } from "./lib/telemetry";
@@ -147,12 +148,13 @@ async function buildStream(
   attempts: Attempt[] = [],
 ): Promise<Doc<"streams">> {
   await step("Finding sources…");
-  const { items, olderFrom } = await loadSources(ctx, media.type, media.videoId, {
-    onNote: (note) => step("Finding sources…", note),
-  });
+  const [{ items, olderFrom }, show] = await Promise.all([
+    loadSources(ctx, media.type, media.videoId, { onNote: (note) => step("Finding sources…", note) }),
+    showNamesOf(media.type, media.videoId, media.name),
+  ]);
   const segmentsLookup = segmentsFor(media);
   if (items.length === 0) throw new SourceError("No sources found for this title yet.");
-  const ranking = rankContext(media, viewer);
+  const ranking = { ...rankContext(media, viewer), ...show };
   const { indices: candidates, fallback } = chosenCandidates(items, ranking, choice, viewer.binge);
   if (candidates.length === 0 && items.some(pending)) throw new NotOnTorbox("This isn’t on TorBox yet. Get it, and it plays once it’s downloaded.");
 

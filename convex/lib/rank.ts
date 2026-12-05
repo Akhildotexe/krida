@@ -10,6 +10,10 @@ export type Speed = "smooth" | "slow" | "buffer" | "unknown";
 export type RankContext = {
   type: "movie" | "series";
   name?: string;
+  /** Every name the show goes by and the year it began (`showNamesOf`), when looked up: a file naming another show is
+   * marked as one. */
+  names?: string[];
+  year?: string;
   season?: number;
   episode?: number;
   /** Profile preferences as ISO 639-2 codes ("eng", "jpn"). */
@@ -108,6 +112,7 @@ const SPIN_OFFS: [RegExp, string][] = [
 export function mismatchOf(filename: string | undefined, ctx: RankContext): string | undefined {
   if (ctx.type !== "series" || !filename) return undefined;
   const base = filename.replace(/\.[a-z0-9]{2,4}$/i, "");
+  if (ctx.names?.length && !namesShow(base, ctx.names, ctx.year)) return "Another show";
   const title = (ctx.name ?? "").toLowerCase();
   // Season 0 is where OADs, OVAs and specials live, so there those words describe the right file.
   const specials = ctx.season === 0;
@@ -133,6 +138,54 @@ export function mismatchOf(filename: string | undefined, ctx: RankContext): stri
     if (n !== episode && (season === undefined || season === 1 || n < episode)) return `Episode ${n}`;
   }
   return undefined;
+}
+
+const plain = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/&/g, " and ").replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Words a file may put after the show's name: a year, a country ("The Office US"), a season or part, "Ep", a cut. */
+const EXTRA =
+  /^((19|20)\d\d|us|uk|au|nz|ca|\d+|s\d+|season|part\d*|cour\d*|\d+(st|nd|rd|th)|complete|ep|episode|extended|cut|uncut|remastered|dubbed)$/;
+
+/** The forms of a name a file may use: as it is, before a colon ("Frieren"), without a possessive ("Marvel's
+ * Daredevil"), and without a season ("Shingeki no Kyojin Season 2", one Kitsu entry each). */
+function forms(name: string) {
+  const out = [name, name.split(":")[0], name.replace(/^\S+['’]s\s+/, "")];
+  return out.map((n) => plain(n).replace(/\s+(season\s*\d+|\d+(st|nd|rd|th)\s+season|s\d+|part\s*\d+|the final season)$/, ""));
+}
+
+/**
+ * Whether a file's name could be this show's: what comes before its episode number ("Monster (2004) - S01E01") is one
+ * of the show's names, give or take a year or a season. A file that names no show ("S01E01 - Herr Dr. Tenma.mkv")
+ * could be anything, so it counts. A year more than one off from when the show began is another show
+ * ("Monster (2022)" is Dahmer).
+ */
+function namesShow(base: string, names: string[], year?: string) {
+  // Release groups and sites go first: "[Group] Show", "www.Torrenting.com - Show".
+  const text = base.replace(/_/g, " ").replace(/^\s*((\[[^\]]*\]|\([^)]*\)|【[^】]*】|www\.\S+\s+-\s)\s*)+/i, "");
+  // The episode, or the season of a whole-season pack ("Monster 2022 S01").
+  const at = /\bS\d{1,2}(\s?E\d{1,4}(v\d)?)?\b|\bSeasons?\s?\d|\b\d{1,2}x\d{2,3}\b|(?:\s-\s|\bE)\d{1,4}(?:v\d)?(?=[\s\].([]|$)/i.exec(text);
+  if (!at) return true;
+  const named = text.slice(0, at.index);
+  // A second name in brackets: "Shingeki No Kyojin (L'Attaque des Titans) (2013)". A year in them stays.
+  const asides = [...named.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).filter((t) => !/^\s*(19|20)\d\d\s*$/.test(t));
+  const shows = [named.replace(/\(([^)]*)\)/g, (_, t: string) => (/^\s*(19|20)\d\d\s*$/.test(t) ? ` ${t} ` : " ")), ...asides]
+    .map(plain).filter(Boolean);
+  if (!shows.length) return true;
+  return shows.some((show) => fits(show.split(" "), names, year));
+}
+
+/** Whether a file's show, as words, is one of the names with only a year, season or the like after it. */
+function fits(words: string[], names: string[], year?: string) {
+  return names.flatMap(forms).some((name) => {
+    if (!name) return false;
+    const want = name.split(" ");
+    const extra = words.slice(want.length);
+    if (!want.every((w, i) => words[i] === w) || !extra.every((w) => EXTRA.test(w))) return false;
+    const fileYear = extra.find((w) => /^(19|20)\d\d$/.test(w));
+    return !year || !fileYear || Math.abs(Number(fileYear) - Number(year)) <= 1;
+  });
 }
 
 /** The season and episode a file's name gives ("S01E07", "1x07"), or just the episode ("Title - 07"). */

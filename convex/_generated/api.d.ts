@@ -44,6 +44,7 @@ import type * as lib_statsShape from "../lib/statsShape.js";
 import type * as lib_synced from "../lib/synced.js";
 import type * as lib_telemetry from "../lib/telemetry.js";
 import type * as lib_titleIds from "../lib/titleIds.js";
+import type * as lib_titleNames from "../lib/titleNames.js";
 import type * as lib_unwatched from "../lib/unwatched.js";
 import type * as lib_watchStatus from "../lib/watchStatus.js";
 import type * as lib_youtube from "../lib/youtube.js";
@@ -109,6 +110,7 @@ declare const fullApi: ApiFromModules<{
   "lib/synced": typeof lib_synced;
   "lib/telemetry": typeof lib_telemetry;
   "lib/titleIds": typeof lib_titleIds;
+  "lib/titleNames": typeof lib_titleNames;
   "lib/unwatched": typeof lib_unwatched;
   "lib/watchStatus": typeof lib_watchStatus;
   "lib/youtube": typeof lib_youtube;

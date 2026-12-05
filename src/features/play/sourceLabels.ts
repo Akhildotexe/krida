@@ -53,6 +53,7 @@ export function mismatchLabel(m: string) {
   if (m === "Special") return "Looks like a special";
   if (m === "Spin-off") return "Looks like a spin-off";
   if (m === "Opening or ending") return "Looks like an opening or ending";
+  if (m === "Another show") return "Looks like another show";
   return `Looks like ${m.startsWith("Final") ? "the " : ""}${m}`;
 }
 
