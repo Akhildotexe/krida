@@ -90,12 +90,14 @@ async function netflixWeekly(type: Kind): Promise<CatalogItem[]> {
   return await fromTmdb(hits.filter((r): r is TmdbItem => !!r).map((r) => ({ r, t })));
 }
 
+/** Each title once, at its first place. */
+const once = (list: CatalogItem[]) => list.filter((item, i) => list.findIndex((o) => o.id === item.id) === i);
+
 /**
  * Ten different titles. Netflix ranks each season apart, so the addon can list one show three times (From's seasons
  * 2, 3 and 4); a show keeps its best place, and the weekly list fills the places that frees.
  */
 export async function topTen(items: CatalogItem[], more: () => Promise<CatalogItem[]>): Promise<CatalogItem[]> {
-  const once = (list: CatalogItem[]) => list.filter((item, i) => list.findIndex((o) => o.id === item.id) === i);
   const ranked = once(items);
   if (ranked.length >= 10) return ranked;
   return once([...ranked, ...(await more())]).slice(0, 10);
@@ -163,9 +165,11 @@ async function entries(): Promise<Entry[]> {
 /** A row, fetched again once it's 6 hours old. A fetch that fails or finds nothing keeps the last answer. */
 async function rowFor(e: Entry): Promise<Row | null> {
   const old = await peek<Row>(`row:${e.key}`);
-  if (old && Date.now() - old.fetchedAt < FRESH_MS) return { ...old, title: e.title };
+  // A row listing a title twice was kept before rows were made unique: it's fetched again rather than shown.
+  const unique = old && once(old.items).length === old.items.length;
+  if (old && unique && Date.now() - old.fetchedAt < FRESH_MS) return { ...old, title: e.title };
   try {
-    const items = await e.load();
+    const items = once(await e.load());
     if (!items.length) return old ?? null;
     const row: Row = { key: e.key, title: e.title, type: e.type, source: e.source, items, fetchedAt: Date.now() };
     await keep(`row:${e.key}`, row, 7 * DAY);
