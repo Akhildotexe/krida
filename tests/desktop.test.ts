@@ -229,6 +229,25 @@ describe("mpv as a <video>", () => {
     expect(p.calls).toEqual([["mpv_set", { name: "aid", value: 3 }]]);
   });
 
+  // mpv drops the track a load asks for when an earlier file had a track switched and a different set of tracks, and
+  // plays the file's default (a Japanese track on a dual-audio anime) instead.
+  test("a loaded file is set to the chosen audio track again, as mpv may have dropped it", async () => {
+    const p = player();
+    await p.attach();
+    await p.video.load("https://cdn.test/episode.mkv", { start: 900, aid: 3, title: "Episode" });
+    p.calls.length = 0;
+    p.say({ event: "file-loaded", time: null });
+    expect(p.calls).toEqual([["mpv_set", { name: "aid", value: 3 }]]);
+  });
+
+  test("a file loaded again after an audio switch keeps the switched track", async () => {
+    const p = await loaded(0);
+    p.video.setAudio(1);
+    p.calls.length = 0;
+    p.say({ event: "file-loaded", time: null });
+    expect(p.calls).toEqual([["mpv_set", { name: "aid", value: 1 }]]);
+  });
+
   test("the file's own subtitles show by track and timing, and turn off with no track", async () => {
     const p = await loaded(0);
     p.video.setSubtitles(2, -1.5);

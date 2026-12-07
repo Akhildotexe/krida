@@ -59,6 +59,8 @@ export class MpvVideo extends EventTarget {
   private deband = true;
   /** How far, in CSS pixels, the file's own subtitles sit above where mpv puts them: clear of the controls. */
   private subLift = 0;
+  /** The audio track asked for (mpv counts from 1), set again once each file loads. */
+  private aid = 1;
   /**
    * Black bars built into the film (bars.ts): whether to trim them, which film (stream) the finding is about, the
    * film's size in pixels, where in it the picture was last looked at, the looks that failed in a row, and the crop
@@ -103,7 +105,7 @@ export class MpvVideo extends EventTarget {
     this.position = Math.max(0, start);
     this.positionAt = this.now();
     // mpv drops the file's crop when the file ends.
-    Object.assign(this, { loads: this.loads + 1, cropped: "", lookedAt: -Infinity, failures: 0 });
+    Object.assign(this, { loads: this.loads + 1, cropped: "", lookedAt: -Infinity, failures: 0, aid });
     if (film === undefined || film !== this.film) {
       this.film = film;
       this.finding = NOTHING_SEEN;
@@ -128,6 +130,7 @@ export class MpvVideo extends EventTarget {
 
   /** Switches the audio track in place (mpv counts from 1), keeping the position and what's buffered. */
   setAudio(aid: number) {
+    this.aid = aid;
     this.set("aid", aid);
   }
 
@@ -336,6 +339,9 @@ export class MpvVideo extends EventTarget {
         this.cachedTo = typeof m.value === "number" ? m.value : 0;
         break;
       case "file-loaded":
+        // mpv drops the track the load asked for and plays the file's default instead, when an earlier file had its
+        // subtitles or audio switched and a different set of tracks. Set again here, before playing starts.
+        this.set("aid", this.aid);
         this.readyState = HAVE_METADATA;
         this.emit("loadedmetadata");
         this.emit("durationchange");
