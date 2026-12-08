@@ -51,6 +51,14 @@ pub fn sink(_app: &AppHandle, parent: isize) -> bool {
 /// mpv's window is a child of ours, so it resizes with it.
 pub fn follow(_app: &AppHandle) {}
 
+/// Whether mpv's window is inside ours, for the site's report when a picture doesn't show (mpv_report).
+pub fn report(app: &AppHandle) -> serde_json::Value {
+    let Ok(parent) = window(app) else { return serde_json::json!({ "error": "no window" }) };
+    let class: Vec<u16> = "mpv\0".encode_utf16().collect();
+    let child = unsafe { FindWindowExW(parent as HWND, std::ptr::null_mut(), class.as_ptr(), std::ptr::null()) };
+    serde_json::json!({ "attached": !child.is_null() })
+}
+
 /// A running mpv.exe.
 pub struct Player {
     child: Child,

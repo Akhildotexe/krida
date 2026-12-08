@@ -6,7 +6,7 @@ import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
 import { desktopAtLeast, desktopName, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
-import { MpvVideo, mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
+import { MpvVideo, mpvDebands, mpvFits, mpvLiftsSubtitles, mpvReports, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -65,13 +65,14 @@ describe("mpv as a <video>", () => {
    * An MpvVideo on a fake app and a fake clock: `calls` is what it asked mpv, `say` is mpv talking back, and `light`
    * is how lit mpv says each frame it's asked about is.
    */
-  function player(light: () => FrameLight | Promise<FrameLight> = () => Promise.reject(new Error("no picture"))) {
+  function player(light: () => FrameLight | Promise<FrameLight> = () => Promise.reject(new Error("no picture")), report: () => unknown = () => ({})) {
     const calls: [string, Record<string, unknown> | undefined][] = [];
     let handler: (event: { payload: MpvMessage }) => void = () => {};
     const app: DesktopApp = {
       core: {
         invoke: async <T>(command: string, args?: Record<string, unknown>) => {
           calls.push([command, args]);
+          if (command === "mpv_report") return report() as T;
           return (command === "mpv_frame_light" ? await light() : undefined) as T;
         },
       },
@@ -319,6 +320,55 @@ describe("mpv as a <video>", () => {
     ]);
   });
 
+  describe("its report, for PostHog", () => {
+    /** Loaded and showing its first picture, after mpv said what it decodes with and that it has a picture to draw. */
+    async function reported(version: string, appReport: () => unknown) {
+      vi.stubGlobal("window", { kridaDesktop: { version } });
+      const p = player(undefined, appReport);
+      await p.attach();
+      await p.video.load("https://cdn.test/film.mkv", { start: 0, aid: 1, title: "Film" });
+      p.say({ event: "file-loaded", time: null });
+      p.say({ event: "playback-restart", time: 0 });
+      p.say({ name: "hwdec-current", value: "videotoolbox", time: 0 });
+      p.wait(500);
+      p.say({ name: "vo-configured", value: true, time: 0 });
+      p.say({ name: "time-pos", value: 1, time: 1 });
+      p.calls.length = 0;
+      return p;
+    }
+    const here = {
+      facts: { "hwdec-current": "videotoolbox", "vo-configured": true },
+      history: [
+        { at: 0, what: "file-loaded" },
+        { at: 0, what: "playback-restart" },
+        { at: 0, what: "hwdec-current", value: "videotoolbox" },
+        { at: 500, what: "vo-configured", value: true },
+      ],
+      paused: true,
+      readyState: 4,
+      position: 1,
+      duration: Number.NaN,
+    };
+
+    test("is what mpv said about the picture, without asking an app older than 0.1.10", async () => {
+      const p = await reported("0.1.9", () => ({ window: { attached: true } }));
+      expect(await p.video.report()).toEqual(here);
+      expect(p.calls).toEqual([]);
+    });
+
+    test("adds the app's own report from 0.1.10: mpv's answers, its window and its log", async () => {
+      const app = { running: true, properties: { "current-vo": "gpu-next" }, window: { attached: false }, log: ["[e][vo] failed"] };
+      const p = await reported("0.1.10", () => app);
+      expect(await p.video.report()).toEqual({ ...here, ...app });
+      expect(p.calls).toEqual([["mpv_report", undefined]]);
+    });
+
+    test("says why the app's report is missing when the app fails to give it", async () => {
+      const p = await reported("0.1.10", () => Promise.reject(new Error("mpv isn't running")));
+      expect(await p.video.report()).toEqual({ ...here, reportError: "Error: mpv isn't running" });
+    });
+  });
+
   describe("black bars built into the film", () => {
     /** How mpv reads a frame of a 2.39:1 film in a 1080p frame, 69 of its 540 rows black above and below. */
     const widescreen = (lit: number): FrameLight => ({
@@ -514,6 +564,14 @@ describe("the app's version", () => {
       return mpvLiftsSubtitles();
     };
     expect([lifts("0.1.5"), lifts("0.1.6"), lifts("0.2.0"), lifts(null)]).toEqual([false, true, true, false]);
+  });
+
+  test("reports mpv, its window and its log from 0.1.10, the first app with the call for it", () => {
+    const reports = (version: string | null) => {
+      at(version);
+      return mpvReports();
+    };
+    expect([reports("0.1.9"), reports("0.1.10"), reports("0.2.0"), reports(null)]).toEqual([false, true, true, false]);
   });
 
   test("compares part by part, so 0.10 is after 0.9", () => {

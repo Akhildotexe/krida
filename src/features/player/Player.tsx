@@ -31,6 +31,7 @@ import { streamOf, useYouTubeVideo } from "./youtubeVideo";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
+import { useMpvReports } from "./mpvReport";
 import { usePlaybackHealth } from "./playTiming";
 import { episodeLabel } from "../../ui/format";
 import { isFinger } from "../../ui/pointer";
@@ -88,6 +89,7 @@ export function Player({
   const mpv = room.youtube ? null : desktopMpv;
   const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null) : mpv ? (mpv as unknown as HTMLVideoElement) : element;
   usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
+  useMpvReports(mpv, stream);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
   const advance = useMutation(api.rooms.advance);

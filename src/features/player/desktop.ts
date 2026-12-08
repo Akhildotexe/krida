@@ -29,6 +29,12 @@ const MAX_FAILURES = 5;
 /** mpv's own margin under subtitles, in its 720-line units (its default). */
 const SUB_MARGIN = 22;
 
+/** What mpv last said about the picture, kept for mpvReport.ts: its decoder, the film's colours, its output, drops. */
+const FACTS = new Set(["hwdec-current", "video-params", "vo-configured", "current-vo", "frame-drop-count", "decoder-frame-drop-count", "width", "height"]);
+/** Reports mpv sent, newest last, for mpvReport.ts. Time and the cache's reach change too often to be worth keeping. */
+const HISTORY = 40;
+const NOT_HISTORY = new Set(["time-pos", "demuxer-cache-time"]);
+
 /** Trimming black bars built into the film: switched off, still looking, none found, couldn't tell, or trimmed. */
 export type BarsState = "off" | "looking" | "none" | "unsure" | "trimmed";
 
@@ -77,6 +83,8 @@ export class MpvVideo extends EventTarget {
   private cropped = "";
   private app: DesktopApp;
   private now: () => number;
+  private facts: Record<string, unknown> = {};
+  private history: { at: number; what: string; value?: unknown }[] = [];
 
   constructor(app: DesktopApp, now: () => number = () => performance.now()) {
     super();
@@ -260,7 +268,33 @@ export class MpvVideo extends EventTarget {
     this.set("pause", true);
   }
 
+  /**
+   * Everything known about mpv and its picture, for PostHog (mpvReport.ts): what mpv reported here, and from 0.1.10
+   * the app's own report (mpv_report: mpv's answers, its window against the app's, the screen, mpv's log).
+   */
+  report(): Promise<Record<string, unknown>> {
+    const here = {
+      facts: this.facts,
+      history: this.history,
+      paused: this.paused,
+      readyState: this.readyState,
+      position: Math.round(this.currentTime),
+      duration: this.duration,
+    };
+    if (!mpvReports()) return Promise.resolve(here);
+    return this.app.core.invoke<Record<string, unknown>>("mpv_report").then(
+      (app) => ({ ...here, ...app }),
+      (error: unknown) => ({ ...here, reportError: String(error) }),
+    );
+  }
+
   receive(m: MpvMessage) {
+    const what = m.event ?? m.name;
+    if (m.name && FACTS.has(m.name)) this.facts[m.name] = m.value;
+    if (what && !NOT_HISTORY.has(what)) {
+      this.history.push({ at: Math.round(this.now()), what, value: m.event ? (m.reason ?? undefined) : m.value });
+      if (this.history.length > HISTORY) this.history.shift();
+    }
     // Until a seek lands, mpv's reports still carry where it was.
     if (typeof m.time === "number" && !this.seeking) {
       this.position = m.time;
@@ -448,6 +482,8 @@ export const mpvLiftsSubtitles = () => desktopAtLeast("0.1.6");
 export const mpvDebands = () => desktopAtLeast("0.1.3");
 /** The app can start mpv before the file's link is known from 0.1.5. */
 export const mpvWarms = () => desktopAtLeast("0.1.5");
+/** The app reports mpv, its window and its log (mpv_report). */
+export const mpvReports = () => desktopAtLeast("0.1.10");
 
 /** A switch for the picture, on unless switched off, remembered on this computer. */
 function useDeviceSwitch(key: string) {

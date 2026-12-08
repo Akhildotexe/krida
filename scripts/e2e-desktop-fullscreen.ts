@@ -16,7 +16,7 @@ const raw = main.match(/const BRIDGE: &str = r#"([\s\S]*?)"#;/)?.[1];
 if (!raw) throw new Error("No BRIDGE in main.rs");
 const bridge = raw
   .replace("__VERSION__", "0.1.8")
-  .replace("__PLATFORM__", "windows")
+  .replaceAll("__PLATFORM__", "windows")
   .replace("__NOTES__", '""')
   .replace("__HOME__", '"/"');
 

@@ -21,7 +21,7 @@ measures both.
   builds its window full screen, so it opens that way before any page loads. A page can only go full screen from a
   press, so the window can be full screen while the page isn't; the bridge's `isFullscreen` and `setFullscreen` let
   the site show it and leave it (`src/ui/fullscreen.ts`), and its `kridafullscreenchange` event says when it changes,
-  including from the system (a Mac's green button). The page leaving its own full screen (a trailer's) leaves the
+  including from the system. The page leaving its own full screen (a trailer's) leaves the
   window's only when the page's put it there. `scripts/e2e-desktop-fullscreen.ts` checks the bridge in Chrome.
 - **mpv** (`desktop/src-tauri/src/mpv.rs`): `mpv.exe` (fetched by `desktop/scripts/fetch-mpv.mjs`, pinned) runs as
   its own process, draws into the app's window under the page, and talks JSON IPC over a named pipe. The page calls
@@ -120,7 +120,21 @@ Updates don't ask. The site calls it Krida for Mac (`platform` in the bridge, `d
   ad hoc); a build without them uses Homebrew's (`brew install mpv`) or `KRIDA_LIBMPV`. It opens a window of its own, which the app makes a borderless child window under its own, the size
   of its content area, ignoring clicks; it moves with the app's window and is resized with it (`mpv::window_changed`).
   It takes the same options as on Windows and talks the same JSON IPC, over a Unix socket in `$TMPDIR`
-  (`krida-mpv-<pid>-<n>.sock`). `mpv_windows.rs` is the Windows side.
+  (`krida-mpv-<pid>-<n>.sock`). `mpv_windows.rs` is the Windows side. mpv shows its window again as each picture
+  starts, in front and kept clear of the menu bar, so the app attaches and fits it again on mpv's `video-reconfig` and
+  `file-loaded` (from 0.1.10), and keeps trying for 10 seconds after mpv starts, not 2.
+- **Full screen** (from 0.1.10): a window with a Space of its own has nothing under it, so mpv's picture landed in
+  front of the page (controls hidden) or behind it (black, controls working). The Mac's full screen is Tauri's simple
+  full screen instead, in the window's own Space (`set_window_fullscreen` and `window_fullscreen` in `main.rs`, which
+  the bridge uses on a Mac), and the green button zooms rather than opening a Space. Windows is unchanged.
+- **SDR on a Mac** (from 0.1.10): mpv maps HDR to SDR itself (`--target-colorspace-hint=no`) rather than asking macOS
+  for HDR output, which a MacBook's screen offers and the Mac mini's monitor doesn't. Asking for it was the other
+  likely reason a MacBook Air showed black (December 2026), and couldn't be tested without such a screen.
+- **Reports** (from 0.1.10): mpv logs to `mpv.log` in the app's cache folder, emptied each start, and `mpv_report`
+  returns mpv's answers about its output, both windows (attached, frames, order, Space, visibility), the screen
+  (scale, EDR headroom), the Mac's model and macOS, and the log's errors, warnings and output lines. The site sends it
+  to PostHog as `mpv_report` (`src/features/player/mpvReport.ts`): 8 seconds after the first picture, on an error,
+  and when the player closes. Older apps send what mpv told the page (decoder, film's colours, its last 40 reports).
 - **See-through page**: WKWebView draws no background only with Tauri's `macos-private-api` (`Cargo.toml`,
   `app.macOSPrivateApi` in `tauri.conf.json`), and even then it paints white under a see-through page until the
   window's background colour is cleared as well (`main.rs`). Neither changes anything on Windows.

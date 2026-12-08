@@ -10,11 +10,14 @@ fn main() {
             "mpv_set",
             "mpv_stop",
             "mpv_frame_light",
+            "mpv_report",
             "update_status",
             "update_check",
             "update_restart",
             "open_fullscreen",
             "set_open_fullscreen",
+            "window_fullscreen",
+            "set_window_fullscreen",
         ]),
     ))
     .expect("failed to run tauri-build");

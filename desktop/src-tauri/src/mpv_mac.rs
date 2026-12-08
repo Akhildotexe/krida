@@ -11,7 +11,11 @@ use std::{
     },
 };
 use objc2::{rc::Retained, MainThreadMarker};
-use objc2_app_kit::{NSApplication, NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode};
+use objc2_app_kit::{
+    NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
+};
+use objc2_core_foundation::CGRect;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tokio::net::UnixStream;
 
@@ -47,39 +51,103 @@ const WINDOW: &[&str] = &[
 
 /// libmpv on a Mac takes no --wid: mpv opens a window of its own. It becomes a child of the app's window, ordered under
 /// it and the size of its page, so it moves with it and shows wherever the page is see-through. False until mpv's
-/// window is there.
+/// window is there. Safe to call again: it only attaches a window that isn't attached yet.
 pub fn sink(app: &AppHandle, parent: isize) -> bool {
     on_main(app, move || {
         let mtm = MainThreadMarker::new().expect("on the main thread");
         let parent = unsafe { &*(parent as *const NSWindow) };
         let Some(mpv) = mpv_window(mtm) else { return false };
-        if mpv.parentWindow().is_none() {
-            mpv.setIgnoresMouseEvents(true);
-            mpv.setExcludedFromWindowsMenu(true);
-            mpv.setCollectionBehavior(mpv.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary);
-            unsafe { parent.addChildWindow_ordered(&mpv, NSWindowOrderingMode::Below) };
-            // A see-through window lets clicks fall through to what's behind; the page keeps them.
-            parent.setIgnoresMouseEvents(false);
-        }
-        fit(parent, &mpv);
+        attach(parent, &mpv);
         true
     })
     .unwrap_or(false)
 }
 
-/// Keeps mpv's window over the page as the app's window resizes or goes full screen (a child window only moves along).
+/// Keeps mpv's window over the page as the app's window resizes or goes full screen (a child window only moves along),
+/// and attaches it again if it came loose.
 pub fn follow(app: &AppHandle) {
     let Ok(parent) = window(app) else { return };
-    on_main(app, move || {
-        let mtm = MainThreadMarker::new().expect("on the main thread");
-        if let Some(mpv) = mpv_window(mtm) {
-            fit(unsafe { &*(parent as *const NSWindow) }, &mpv);
-        }
-    });
+    sink(app, parent);
 }
 
+fn attach(parent: &NSWindow, mpv: &NSWindow) {
+    if !attached(parent, mpv) {
+        if let Some(old) = mpv.parentWindow() {
+            old.removeChildWindow(mpv);
+        }
+        mpv.setIgnoresMouseEvents(true);
+        mpv.setExcludedFromWindowsMenu(true);
+        mpv.setCollectionBehavior(mpv.collectionBehavior() | NSWindowCollectionBehavior::FullScreenAuxiliary);
+        unsafe { parent.addChildWindow_ordered(mpv, NSWindowOrderingMode::Below) };
+        // A see-through window lets clicks fall through to what's behind; the page keeps them.
+        parent.setIgnoresMouseEvents(false);
+    }
+    fit(parent, mpv);
+}
+
+fn attached(parent: &NSWindow, mpv: &NSWindow) -> bool {
+    mpv.parentWindow().is_some_and(|p| p.windowNumber() == parent.windowNumber())
+}
+
+/// Sizes mpv's window to the page and puts it back under the app's, should mpv have brought it to the front.
 fn fit(parent: &NSWindow, mpv: &NSWindow) {
     mpv.setFrame_display(parent.contentRectForFrameRect(parent.frame()), true);
+    mpv.orderWindow_relativeTo(NSWindowOrderingMode::Below, parent.windowNumber());
+}
+
+/// Where the app's window and mpv's are, for the site's report when a picture doesn't show (mpv_report): whether
+/// mpv's is attached under the app's, both frames, their order on screen (0 is in front), whether each is visible, and
+/// the screen's scale and how much HDR headroom it has (EDR, 1 is none).
+pub fn report(app: &AppHandle) -> Value {
+    let Ok(parent) = window(app) else { return json!({ "error": "no window" }) };
+    let system = json!({ "macos": command("sw_vers", &["-productVersion"]), "model": command("sysctl", &["-n", "hw.model"]) });
+    on_main(app, move || {
+        let mtm = MainThreadMarker::new().expect("on the main thread");
+        let parent = unsafe { &*(parent as *const NSWindow) };
+        let order: Vec<isize> = NSApplication::sharedApplication(mtm).orderedWindows().iter().map(|w| w.windowNumber()).collect();
+        let describe = |w: &NSWindow| {
+            json!({
+                "frame": rect(w.frame()),
+                "order": order.iter().position(|n| *n == w.windowNumber()),
+                "visible": w.isVisible(),
+                "occluded": !w.occlusionState().contains(NSWindowOcclusionState::Visible),
+                "onActiveSpace": w.isOnActiveSpace(),
+                "level": w.level(),
+                "alpha": w.alphaValue(),
+                "opaque": w.isOpaque(),
+                "fullScreen": w.styleMask().contains(NSWindowStyleMask::FullScreen),
+                "screen": w.screen().map(|s| screen(&s)),
+            })
+        };
+        let mpv = mpv_window(mtm);
+        json!({
+            "app": describe(parent),
+            "mpv": mpv.as_deref().map(describe),
+            "attached": mpv.as_deref().is_some_and(|m| attached(parent, m)),
+            "children": parent.childWindows().map_or(0, |c| c.count()),
+            "system": system,
+        })
+    })
+    .unwrap_or(Value::Null)
+}
+
+fn screen(s: &NSScreen) -> Value {
+    json!({
+        "name": s.localizedName().to_string(),
+        "frame": rect(s.frame()),
+        "scale": s.backingScaleFactor(),
+        "edr": s.maximumExtendedDynamicRangeColorComponentValue(),
+        "edrPotential": s.maximumPotentialExtendedDynamicRangeColorComponentValue(),
+    })
+}
+
+fn rect(r: CGRect) -> [f64; 4] {
+    [r.origin.x, r.origin.y, r.size.width, r.size.height]
+}
+
+fn command(program: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(program).args(args).output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// mpv's window, by the title it was given (the title bar that would show it is off).

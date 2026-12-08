@@ -85,6 +85,7 @@ Real numbers from both people's devices, every platform (`docs/ops.md`, "PostHog
 | `play_timing` | `features/player/playTiming.ts` | from Play pressed: when each step began (`steps`), `readyMs`, `firstFrameMs`, outcome (played, error, left) |
 | `play_build` | `convex/engine.ts` | the same Play on the server: steps, every copy tried (`attempts`: ms, slowest host, why it failed), outcome |
 | `playback_health` | `features/player/playTiming.ts` | per 5 min of watching and at close: stalls and their ms, waits after seeking, dropped frames, size, mpv or not |
+| `mpv_report` | `features/player/mpvReport.ts` | in Krida's apps, 8 s after the first picture, on an error and at close: mpv's output, decoder, colours, both windows, the screen, mpv's log (`docs/desktop.md`, "Reports") |
 | `api_call` | `src/data/api.ts` | every `/api` call from the browser: path, status, ms, CDN `cache` |
 | `api_request` | `server/telemetry.ts` | every `/api` function run: status, ms, each upstream host's ms (`upstream`) |
 | `meta_call` | `src/data/cinemeta.ts` | Cinemeta's ms and tries |

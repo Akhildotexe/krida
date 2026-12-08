@@ -5,7 +5,10 @@
 mod mpv;
 mod update;
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -23,6 +26,9 @@ const BRIDGE: &str = r#"
 (() => {
   if (window.kridaDesktop) return;
   const win = () => window.__TAURI__?.window.getCurrentWindow();
+  // A Mac's full screen stays in the window's Space (set_window_fullscreen), so it goes through the app's commands.
+  const mac = "__PLATFORM__" === "macos";
+  const invoke = (command, args) => window.__TAURI__?.core.invoke(command, args);
   // The window's full screen, as last set or read, and whether the page's took it there: only then does the page
   // leaving its own (a trailer's, or an exit arriving late) leave the window's too.
   let full = false;
@@ -45,13 +51,13 @@ const BRIDGE: &str = r#"
     notes: __NOTES__,
     home: __HOME__,
     // The window's full screen. Tests replace this, so checking full screen never takes over the screen.
-    fullscreen: (on) => win()?.setFullscreen(on).catch(() => {}),
+    fullscreen: (on) => (mac ? invoke("set_window_fullscreen", { on }) : win()?.setFullscreen(on))?.catch(() => {}),
     isFullscreen: () => full || !!document.fullscreenElement,
     setFullscreen: set,
   });
-  // What the window is in now, and again whenever the system changes it (a Mac's green button).
+  // What the window is in now, and again whenever the system changes it.
   const read = () =>
-    win()?.isFullscreen().then((on) => {
+    (mac ? invoke("window_fullscreen") : win()?.isFullscreen())?.then((on) => {
       if (on === full) return;
       full = on;
       changed();
@@ -107,6 +113,31 @@ fn set_open_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
     done.map_err(|e| e.to_string())
 }
 
+/// Whether a Mac's window is in its full screen (set_window_fullscreen), which Tauri's own isFullscreen doesn't see.
+static MAC_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+/// A Mac's window still to go full screen as it first shows (Settings' Open in full screen).
+static OPEN_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+/// The window's full screen, as the bridge reads it on a Mac.
+#[tauri::command]
+fn window_fullscreen(window: tauri::WebviewWindow) -> bool {
+    MAC_FULLSCREEN.load(Ordering::SeqCst) || window.is_fullscreen().unwrap_or(false)
+}
+
+/// Full screen on a Mac without a Space of its own (Tauri's simple full screen): mpv's picture is a window under the
+/// app's, and macOS puts nothing under a window that has a Space to itself. mpv's window landed in front of the page
+/// there, hiding the controls, or behind it, leaving the film black. Windows takes its usual full screen.
+#[tauri::command]
+fn set_window_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_simple_fullscreen(on).map_err(|e| e.to_string())?;
+    MAC_FULLSCREEN.store(on, Ordering::SeqCst);
+    // The last resize comes before the window has its title bar back: fit mpv's picture again once it has, which is
+    // after the change, on the main thread.
+    let app = window.app_handle().clone();
+    let handle = app.clone();
+    app.run_on_main_thread(move || mpv::window_changed(&handle)).map_err(|e| e.to_string())
+}
+
 /// Pages that open inside the app: the start page, Krida itself, and Simkl's sign-in, which comes back to Krida.
 fn stays_inside(url: &Url, home: &Url) -> bool {
     if url.origin() == home.origin() || url.scheme() == "tauri" || url.scheme() == "about" {
@@ -153,11 +184,14 @@ fn main() {
             mpv::mpv_set,
             mpv::mpv_stop,
             mpv::mpv_frame_light,
+            mpv::mpv_report,
             update::update_status,
             update::update_check,
             update::update_restart,
             open_fullscreen,
-            set_open_fullscreen
+            set_open_fullscreen,
+            window_fullscreen,
+            set_window_fullscreen
         ])
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Resized(_)) {
@@ -196,20 +230,34 @@ fn main() {
                 })
                 .on_page_load(|webview, _payload| {
                     let _ = webview.show();
+                    // Simple full screen places a hidden window off the screen: a Mac opens full screen once shown.
+                    if OPEN_FULLSCREEN.swap(false, Ordering::SeqCst) {
+                        let _ = set_window_fullscreen(webview, true);
+                    }
                 });
             if let Some(dir) = &data_dir {
                 window = window.data_directory(dir.into());
             }
+            let full = position.is_none() && open_fullscreen(app.handle().clone());
             if let Some((x, y)) = position {
                 window = window.position(x, y).focused(false);
             } else {
-                window = window.center().fullscreen(open_fullscreen(app.handle().clone()));
+                window = window.center().fullscreen(full && cfg!(windows));
             }
             #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             let window = window.build()?;
-            // WKWebView paints white under a see-through page unless its own background is cleared too.
             #[cfg(target_os = "macos")]
-            window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)))?;
+            {
+                // WKWebView paints white under a see-through page unless its own background is cleared too.
+                window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)))?;
+                // No full screen in a Space of its own (set_window_fullscreen says why): the green button zooms.
+                let ns = window.ns_window()? as *const objc2_app_kit::NSWindow;
+                let ns = unsafe { &*ns };
+                ns.setCollectionBehavior(ns.collectionBehavior() | objc2_app_kit::NSWindowCollectionBehavior::FullScreenNone);
+                // The page sees full screen from the start; the window takes it as it shows (on_page_load).
+                MAC_FULLSCREEN.store(full, Ordering::SeqCst);
+                OPEN_FULLSCREEN.store(full, Ordering::SeqCst);
+            }
             update::start(app.handle());
             Ok(())
         })

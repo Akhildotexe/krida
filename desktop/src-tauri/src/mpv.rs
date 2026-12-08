@@ -45,7 +45,41 @@ const OBSERVED: &[&str] = &[
     "video-params",
     "frame-drop-count",
     "decoder-frame-drop-count",
+    // Whether mpv has a picture to draw into, for the site's reports. Not video-target-params: it changes every frame.
+    "vo-configured",
+    "current-vo",
 ];
+/// What mpv_report asks mpv when a picture doesn't show: its video output and GPU context, the decoder, the file's
+/// picture and what's sent to the screen, the screen it found, and frames dropped or late. Not the path: it holds the
+/// stream's link.
+const REPORTED: &[&str] = &[
+    "vo-configured",
+    "current-vo",
+    "current-gpu-context",
+    "hwdec-current",
+    "hwdec-interop",
+    "video-codec",
+    "video-params",
+    "video-out-params",
+    "video-target-params",
+    "osd-dimensions",
+    "display-names",
+    "display-hidpi-scale",
+    "display-fps",
+    "estimated-vf-fps",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "vo-delayed-frame-count",
+    "mistimed-frame-count",
+    "pause",
+    "time-pos",
+    "paused-for-cache",
+];
+/// mpv's colours on this system: see spawn.
+#[cfg(windows)]
+const COLORSPACE_HINT: &str = "--target-colorspace-hint=auto";
+#[cfg(target_os = "macos")]
+const COLORSPACE_HINT: &str = "--target-colorspace-hint=no";
 const TIME_STEP: Duration = Duration::from_millis(250);
 /// Properties the page may set. Anything else (mpv can run programs) stays out of the site's reach. panscan,
 /// keepaspect and video-unscaled are the player's Picture menu: crop, stretch and original size. The file's own
@@ -144,6 +178,8 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
         .then(|| "--ao=null".to_string())
         .into_iter()
         .chain(shaders.map(|dir| format!("--gpu-shader-cache-dir={}", dir.display())))
+        // mpv's own log, from this start on (mpv empties it as it opens), for mpv_report.
+        .chain(log_file(app).map(|file| format!("--log-file={}", file.display())))
         .chain([
             format!("--input-ipc-server={pipe}"),
             // Only what the app asks for: no mpv.conf, scripts, on-screen controller or key bindings of its own.
@@ -165,7 +201,10 @@ fn spawn(app: &AppHandle) -> Result<Running, String> {
             // The GPU decodes; libplacebo renders, tone-mapping HDR for an SDR screen and passing it to an HDR one.
             "--vo=gpu-next".into(),
             "--hwdec=auto-safe".into(),
-            "--target-colorspace-hint=auto".into(),
+            // On Windows, an HDR film goes to a screen in HDR as HDR. On a Mac, mpv maps it to SDR itself: asking
+            // macOS for HDR output, which a MacBook's screen offers and the Mac mini's monitor doesn't, is the likeliest
+            // reason a MacBook Air showed only black under a playing film (December 2026; mpv_report tells from now on).
+            COLORSPACE_HINT.into(),
             // mpv otherwise assumes an SDR screen is 1000:1 and raises everything near black to meet that black, three
             // times the light the film holds on an OLED. An LCD's own glow adds its black either way.
             "--target-contrast=inf".into(),
@@ -217,7 +256,9 @@ async fn pump(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<Valu
         app.state::<Mpv>().gone(generation);
         return;
     };
-    for _ in 0..80 {
+    // mpv's window can take a while to appear on a first start (a new Mac checking every library it loads); each file
+    // loading attaches it again if this missed it.
+    for _ in 0..400 {
         if player::sink(&app, window) {
             break;
         }
@@ -262,7 +303,15 @@ async fn pump(app: AppHandle, pipe: String, mut rx: mpsc::UnboundedReceiver<Valu
                         time_sent = time.clone();
                         let _ = app.emit("mpv", json!({ "name": name, "value": message["data"], "time": time }));
                     }
+                    // mpv shows its window again as each picture starts, in front and kept clear of the menu bar:
+                    // put it back under the page, where the page is.
+                    Some("video-reconfig") => {
+                        player::sink(&app, window);
+                    }
                     Some(event @ ("file-loaded" | "seek" | "playback-restart" | "end-file")) => {
+                        if event == "file-loaded" {
+                            player::sink(&app, window);
+                        }
                         time_sent = time.clone();
                         let _ = app.emit("mpv", json!({ "event": event, "reason": message["reason"], "error": message["file_error"], "time": time }));
                     }
@@ -359,6 +408,73 @@ pub async fn mpv_frame_light(mpv: State<'_, Mpv>, level: u8) -> Result<FrameLigh
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Everything that says why a film plays with no picture, for the site to send to PostHog: mpv's answers (REPORTED),
+/// where its window is against the app's and on which screen, and mpv's own log since it started (errors, warnings and
+/// what it chose for decoding and drawing).
+#[tauri::command]
+pub async fn mpv_report(app: AppHandle, mpv: State<'_, Mpv>) -> Result<Value, String> {
+    let pipe = mpv.pipe();
+    let mut properties = serde_json::Map::new();
+    if let Some(pipe) = &pipe {
+        for name in REPORTED {
+            let value = ask(pipe, json!(["get_property", name])).await.unwrap_or_else(|e| json!({ "error": e }));
+            properties.insert(name.to_string(), value);
+        }
+    }
+    let window_app = app.clone();
+    let window = tauri::async_runtime::spawn_blocking(move || player::report(&window_app)).await.unwrap_or(Value::Null);
+    let log = log_file(&app).map(|file| log_lines(&file)).unwrap_or_default();
+    Ok(json!({ "running": pipe.is_some(), "properties": properties, "window": window, "log": log }))
+}
+
+fn log_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_cache_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("mpv.log"))
+}
+
+/// The lines of mpv's log worth reading afterwards, newest last: errors, warnings, and what it chose for the picture
+/// (video output, GPU, decoder, the screen's colours). Links are cut out: they carry the stream's token.
+fn log_lines(file: &std::path::Path) -> Vec<String> {
+    const KEEP: usize = 200;
+    let Ok(text) = std::fs::read(file) else { return Vec::new() };
+    // Only the end of a long log: a film's worth of it is mostly cache reports.
+    let text = String::from_utf8_lossy(&text[text.len().saturating_sub(4 << 20)..]).into_owned();
+    let worth = |line: &str| {
+        // "[   0.105][v][vo/gpu-next/libplacebo] Picked surface configuration…"
+        let level = line.get(10..13).unwrap_or("");
+        let module = line.get(13..).and_then(|rest| rest.strip_prefix('[')).and_then(|rest| rest.split(']').next()).unwrap_or("");
+        // The log file holds debug lines too (shader source, every allocation): never those.
+        if matches!(level, "[d]" | "[t]") {
+            return false;
+        }
+        matches!(level, "[f]" | "[e]" | "[w]")
+            || module.starts_with("vo")
+            || module.starts_with("mac")
+            || module.starts_with("vd")
+            || module.starts_with("hwdec")
+            || (module == "cplayer" && (line.contains("VO:") || line.contains("Video") || line.contains("EOF") || line.contains("finished")))
+    };
+    let mut kept: Vec<String> = text
+        .lines()
+        .filter(|line| worth(line))
+        .map(|line| {
+            let line = without_links(line);
+            line.chars().take(300).collect()
+        })
+        .collect();
+    let drop = kept.len().saturating_sub(KEEP);
+    kept.drain(..drop);
+    kept
+}
+
+fn without_links(line: &str) -> String {
+    line.split(' ')
+        .map(|word| if word.contains("://") { "<link>" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Lets the next look start when this one ends, however it ends.
