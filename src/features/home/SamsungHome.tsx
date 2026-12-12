@@ -82,13 +82,12 @@ function Spotlight({ item, active }: { item: Tile; active: boolean }) {
       {trailers && active && preview && <Preview item={item} />}
     </div>
     <div className="tv-copy">
-      {reason && <div className="truncate text-fg-muted">{reason}</div>}
       <h1 className="font-display font-semibold" aria-label={name}>
         {!logoReady && <span className="line-clamp-2">{name}</span>}
         {settled && logo && <img alt="" src={logo} decoding="async" hidden={!logoReady} onLoad={() => setLogoReady(true)} />}
       </h1>
       <p className="truncate font-medium">{facts.filter(Boolean).join("   ·   ")}</p>
-      <p className="line-clamp-2 text-fg-muted">{media?.episodeTitle || item.description || data?.description}</p>
+      <p className="line-clamp-2 text-fg-muted">{reason || media?.episodeTitle || item.description || data?.description}</p>
     </div>
   </>;
 }
@@ -162,6 +161,7 @@ export function SamsungHome() {
     e.preventDefault();
     e.stopPropagation();
     if (e.target !== card.current) {
+      if (e.key === "ArrowUp") toRail();
       if (e.key === "ArrowDown") card.current?.focus();
       if (e.key === "ArrowRight") info.current?.focus();
       if (e.key === "ArrowLeft") {

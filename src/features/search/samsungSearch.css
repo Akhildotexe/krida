@@ -1,0 +1,70 @@
+html[data-tv="samsung"] [data-tv-search] {
+  position: fixed;
+  inset: 14vh 4.8vw 4vh;
+  display: grid;
+  grid-template-columns: 33vw minmax(0,1fr);
+  gap: 4vw;
+  font-size: 1.5vw;
+  & section { display: flex; flex-direction: column; gap: 1.4vw; min-height: 0; min-width: 0; }
+  & form {
+    display: flex;
+    align-items: center;
+    gap: 1vw;
+    padding-inline: 1.25vw;
+    background: var(--color-surface);
+    border-radius: 0.8vw;
+    & input { min-width: 0; width: 100%; box-shadow: none; }
+    &:focus-within { outline: 0.22vw solid var(--color-fg); }
+  }
+  & h1, & form { font-size: 2.1vw; font-weight: 550; line-height: 4.65vw; min-height: 4.65vw; }
+  & h1 { padding-left: 0.6vw; }
+  & p { font-size: 1.32vw; color: var(--color-fg-muted); grid-column: 1/-1; }
+  & button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-surface);
+    border-radius: 0.85vw;
+    font-weight: 550;
+    &:focus { background: var(--color-accent); color: var(--color-on-accent); }
+  }
+  & .tv-keys {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.53vw;
+    & button { height: 4.15vw; font-size: 1.74vw; }
+    & button:nth-last-child(-n+3) { grid-column: span 2; font-size: 1.45vw; }
+    & svg { font-size: 2vw; }
+  }
+  & .tv-results {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5vw;
+    align-content: start;
+    overflow: auto;
+    scrollbar-width: none;
+    padding: 0.65vw;
+    scroll-padding: 0.65vw;
+    & button {
+      height: 6vw;
+      padding: 1.45vw;
+      justify-content: space-between;
+      & svg { opacity: 0.55; }
+    }
+    & a {
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-card);
+      opacity: 0.84;
+      & strong { font-size: 1.4vw; margin-top: 0.55vw; }
+      & span { font-size: 1.25vw; color: var(--color-fg-muted); }
+      & strong, & span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      &:focus {
+        opacity: 1;
+        transform: none;
+        box-shadow: none;
+        & > div { outline: 0.28vw solid var(--color-accent); outline-offset: 0.13vw; }
+      }
+    }
+  }
+}

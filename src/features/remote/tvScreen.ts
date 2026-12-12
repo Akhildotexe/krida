@@ -106,7 +106,8 @@ function run(command: ScreenCommand, navigate: ReturnType<typeof useNavigate>) {
       for (let i = 0; i < Math.min(12, Math.round(Math.abs(command.by) / 10)); i++) playerKey(command.by < 0 ? "j" : "l");
       return;
     case "open":
-      navigate(command.path);
+      if (samsung && command.path.startsWith("/search?")) navigate(command.path, { state: { phoneSearch: true } });
+      else navigate(command.path);
       if (command.play) void pressPlayWhenReady(command.path);
   }
 }

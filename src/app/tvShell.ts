@@ -28,6 +28,7 @@ export function useTvShell() {
         return;
       }
       if (!window.dispatchEvent(new Event("krida-player-back", { cancelable: true }))) return;
+      if (pathname === "/search" && !window.dispatchEvent(new Event("krida-search-back", { cancelable: true }))) return;
       if (document.fullscreenElement) void document.exitFullscreen();
       else if (pathname === "/") {
         if (window.dispatchEvent(new Event("krida-home-back", { cancelable: true }))) void signOut();
@@ -64,6 +65,13 @@ export function useTvShell() {
       }
     }
     const back = left.current.get(pathname);
+    if (samsung && pathname === "/" && back?.closest(".tv-tabs")) {
+      const current = document.querySelector<HTMLElement>("[data-tv-home] [data-tv-start]");
+      if (current) {
+        current.focus({ preventScroll: true });
+        return;
+      }
+    }
     if (back?.isConnected) {
       // A kept page shows again at once, with the card you left it from.
       const timer = setTimeout(() => back.focus({ preventScroll: true }), 50);

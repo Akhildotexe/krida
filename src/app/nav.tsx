@@ -291,6 +291,29 @@ const tvAppLabels = {
 
 const tvItem = "dock-item press relative grid size-13 place-items-center rounded-full";
 
+function SamsungNav() {
+  const { me, signOut } = useSession();
+  const { pathname } = useLocation();
+  if (!links.some(link => link.to === pathname)) return null;
+  return (
+    <nav aria-label="Main" className="tv-tabs">
+      <Wordmark />
+      {[links[1], links[0], links[2]].map(({ to, end, label, icon: Icon }) => (
+        <NavLink key={to} to={to} end={end} aria-label={label}>
+          {to === "/search" && <Icon aria-hidden />}{label}
+        </NavLink>
+      ))}
+      <PartyNavButton />
+      <NavLink to="/settings" aria-label={me?.name ?? "You"}>
+        <YouAvatar size={40} /><span className="truncate">{me?.name}</span>
+      </NavLink>
+      <button type="button" aria-label="Switch profile" onClick={() => void signOut()}>
+        <UserSwitchIcon aria-hidden />Profiles
+      </button>
+    </nav>
+  );
+}
+
 /**
  * The nav on a TV: a rail at the left edge, as Google's TV guidelines and YouTube, Disney+ and Apple TV have it. Icons
  * while you browse; moving into it with Left or Back shows each one's name and dims the page behind (styles.css,
@@ -299,7 +322,12 @@ const tvItem = "dock-item press relative grid size-13 place-items-center rounded
  */
 export function TvRail() {
   const [apps] = useState(tvApps);
-  const { me, signOut } = useSession();
+  if (samsung) return <SamsungNav />;
+  return <AndroidRail apps={apps} />;
+}
+
+function AndroidRail({ apps }: { apps: TvApp[] }) {
+  const { me } = useSession();
   return (
     <nav aria-label="Main" className="tv-rail fixed inset-y-0 left-0 z-40 flex flex-col gap-2 py-[27px] pl-2">
       <NavLink to="/settings" aria-label={me?.name ?? "You"} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10" : "fill-hover")}>
@@ -312,11 +340,6 @@ export function TvRail() {
       ))}
       <PartyNavButton />
       <span className="flex-1" />
-      {samsung && (
-        <button type="button" aria-label="Switch profile" onClick={() => void signOut()} className={cx(tvItem, "fill-hover text-fg-muted")}>
-          <UserSwitchIcon aria-hidden size={24} />
-        </button>
-      )}
       {apps.map((app) => {
         const { label, icon: Icon } = tvAppLabels[app];
         return (

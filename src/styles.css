@@ -1172,32 +1172,43 @@ html[data-tv="samsung"] {
   font-size: 1.5vw;
   --text-caption: 0.82rem;
   --text-body: 0.94rem;
-  --rail-pad: 6.4vw;
+  --rail-pad: 0px;
   --poster-w: 14.5vw;
   --wide-w: 27vw;
   --radius-card: 0.65rem;
-  & .tv-rail {
-    padding: 3vw 0 3vw 1.5vw;
-    gap: 1vw;
-    background: linear-gradient(90deg, var(--color-page), transparent);
-    &::before { width: 37vw; }
-    & .dock-item {
-      width: 5vw;
-      height: 5vw;
-      & svg { width: 2.55vw; height: 2.55vw; }
-      &::after {
-        left: calc(100% + 1.45vw);
-        max-width: 24vw;
-        font-size: 1.9vw;
-      }
-      &:focus::after { color: var(--color-fg); }
+  & .tv-tabs {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 0.5vw;
+    height: 12vh;
+    padding: 1.1vw 4.8vw 0;
+    background: linear-gradient(var(--color-page), color-mix(in srgb, var(--color-page) 78%, transparent) 67%, transparent);
+    & > span { margin-right: 2.3vw; font-size: 2.3vw; }
+    & > a, & > button {
+      display: flex;
+      align-items: center;
+      gap: 0.6vw;
+      width: auto;
+      height: 3.65vw;
+      padding: 0 1.25vw;
+      border-radius: 3vw;
+      font-size: 1.42vw;
+      font-weight: 550;
+      color: var(--color-fg-muted);
+      text-shadow: 0 1px 4px var(--color-page);
+      & > svg, & > span > svg { font-size: 1.85vw; width: 1.85vw; height: 1.85vw; }
+      &[aria-current] { background: color-mix(in srgb, var(--color-fg) 17%, transparent); color: var(--color-fg); }
+      &:focus { background: var(--color-accent); color: var(--color-on-accent); text-shadow: none; box-shadow: none; }
     }
-    & a:first-child > span > span:first-child {
-      width: 3.45vw !important;
-      height: 3.45vw !important;
-      font-size: 1.5vw !important;
+    & .dock-item::after { content: "Watch together"; }
+    & a[href="/settings"] {
+      margin-left: auto;
+      max-width: 16vw;
+      & > span:first-child > span:first-child { width: 2.6vw !important; height: 2.6vw !important; font-size: 1.25vw !important; }
     }
-    & a:first-child .absolute svg { width: 1vw; height: 1vw; }
   }
   & .tv-gate:has(.tv-password) {
     align-items: start;
@@ -1227,7 +1238,7 @@ html[data-tv="samsung"] {
     inset: 0;
     overflow: hidden;
     background: var(--color-page);
-    padding-left: 10vw;
+    padding-left: 5vw;
     & img { transition: opacity 100ms ease-out; }
     & .tv-scene {
       position: absolute;
@@ -1245,20 +1256,20 @@ html[data-tv="samsung"] {
     }
     & .tv-copy {
       position: absolute;
-      bottom: 66vh;
+      bottom: 64vh;
       width: 44vw;
       display: grid;
       gap: 0.62vw;
       font-size: 1.4vw;
       line-height: 1.35;
       text-shadow: 0 2px 8px var(--color-page);
-      & h1 { font-size: 3.45vw; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
-      & h1 img { height: 7.15vw; max-width: 33vw; object-fit: contain; object-position: left center; }
+      & h1 { font-size: 2.92vw; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+      & h1 img { height: 6.27vw; max-width: 34vw; object-fit: contain; object-position: left center; }
       & p:last-child { min-height: 3.8vw; }
     }
     & .tv-quick {
       position: absolute;
-      top: 37vh;
+      top: 38vh;
       display: flex;
       gap: 1.1vw;
       & button {
@@ -1275,13 +1286,13 @@ html[data-tv="samsung"] {
         &:focus { background: var(--color-accent); color: var(--color-on-accent); }
       }
     }
-    & .tv-shelves { position: absolute; top: 49vh; left: 10vw; }
+    & .tv-shelves { position: absolute; top: 50vh; left: 5vw; }
     & section + section { margin-top: 2.4vw; opacity: 0.62; }
     & header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      width: 85vw;
+      width: 90vw;
       margin-bottom: 1.45vw;
       font-weight: 600;
       font-size: 1.85vw;
@@ -1324,7 +1335,7 @@ html[data-tv="samsung"] {
       & span { display: block; height: 100%; background: var(--color-accent); }
     }
   }
-  &:has(.tv-rail:focus-within) [data-tv-home] { opacity: 0.48; }
+  &:has(.tv-tabs:focus-within) [data-tv-home] { opacity: 0.68; }
   & [data-film-zone] { gap: 0; }
   & [data-rail] {
     padding-block: 1.3vw;

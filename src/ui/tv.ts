@@ -96,7 +96,7 @@ function mark(at: HTMLElement | null) {
 export function focusFirst(force = false) {
   const now = document.activeElement;
   const focused = now instanceof HTMLElement && now !== document.body;
-  if (focused && (!force || now.dataset.variant === "primary" || now.hasAttribute("data-tv-start"))) return focused;
+  if (focused && (!force || now.dataset.variant === "primary" || now.hasAttribute("data-tv-start") || now.closest("[data-tv-search]"))) return focused;
   const next = first();
   if (next && next !== now) move(next, "down");
   return next?.dataset.variant === "primary" || !!next?.hasAttribute("data-tv-start");
@@ -142,7 +142,7 @@ function onKey(e: KeyboardEvent) {
   }
   const direction = directions[e.key];
   if (!direction) return;
-  if (from && (from.closest("[data-tv-home]") || keepsArrow(from, direction))) return;
+  if (from && (from.closest("[data-tv-home], [data-tv-search]") || keepsArrow(from, direction))) return;
   // In the player with nothing focused, the arrows are the player's: they seek, and up or down shows its controls.
   if (!from && document.documentElement.hasAttribute("data-player") && document.querySelector("[data-player-play]")) return;
   const next = from ? target(from, direction) : first();
@@ -159,10 +159,22 @@ function onKey(e: KeyboardEvent) {
  */
 function target(from: HTMLElement, direction: Direction) {
   const rail = from.closest<HTMLElement>(RAIL);
+  if (rail?.classList.contains("tv-tabs")) {
+    if (direction === "down") {
+      if (lastOnPage?.isConnected && shown(lastOnPage)) return lastOnPage;
+      return first();
+    }
+    return direction === "up" ? null : nearest(from, direction, undefined, rail);
+  }
   if (!rail) {
     if (samsung) {
       const layer = from.closest("dialog, [role=dialog], [role=menu], [data-tv-panel]");
       if (layer) return nearest(from, direction, undefined, layer);
+      const library = from.closest('nav[aria-label="Library"]');
+      if (library && direction === "right") {
+        const poster = library.closest("main")?.querySelector<HTMLElement>('a[href^="/title/"]');
+        if (poster) return poster;
+      }
       const settings = from.closest('nav[aria-label="Settings"]');
       if (settings && direction === "right") {
         return document.querySelector<HTMLElement>('section[aria-labelledby="settings-title"] :is(input,button,select,a[href],[role=switch]):not(:disabled)');
@@ -191,6 +203,12 @@ function target(from: HTMLElement, direction: Direction) {
     // Sideways in a row stays in that row: at its end nothing happens, and Left from its first card opens the rail.
     // The row's own cards come first, however far: a Top 10 card's numeral leaves a wide gap to the one before it.
     const row = direction === "left" || direction === "right" ? from.closest("[data-rail]") : null;
+    if (samsung && document.querySelector(".tv-tabs")) {
+      const next = nearest(from, direction, el => !el.closest(RAIL), row ?? undefined);
+      if (next || (direction !== "up" && direction !== "left")) return next;
+      lastOnPage = from;
+      return document.querySelector<HTMLElement>(`${RAIL} [aria-current="page"]`);
+    }
     const next = row
       ? (nearest(from, direction, undefined, row) ??
         (direction === "left" ? nearest(from, direction, undefined, document.querySelector(RAIL) ?? undefined) : null))
@@ -214,7 +232,7 @@ function target(from: HTMLElement, direction: Direction) {
  */
 function move(to: HTMLElement, direction: Direction) {
   to.focus({ preventScroll: true });
-  if (to.closest("[data-tv-home]")) return;
+  if (to.closest("[data-tv-home], .tv-tabs, [data-tv-search]")) return;
   if (samsung && to.closest('dialog, [role=dialog], [role=menu], [data-tv-panel], [data-tv-controls]')) {
     to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     return;
@@ -320,8 +338,8 @@ function first() {
   // A toast's buttons stay in reach of the arrows (an invite waits to be answered), but never take a new page's focus.
   const ok = (el: HTMLElement) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]") && shown(el);
   const layer = scope();
-  const start = layer.querySelector<HTMLElement>("[data-tv-start]");
-  if (start && ok(start)) return start;
+  const start = [...layer.querySelectorAll<HTMLElement>("[data-tv-start]")].find(ok);
+  if (start) return start;
   const main = [...layer.querySelectorAll<HTMLElement>('main [data-variant="primary"]')].find(ok);
   if (main) return main;
   const onScreen: [number, HTMLElement][] = [];
