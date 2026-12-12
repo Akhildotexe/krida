@@ -1,5 +1,5 @@
 // The controls along the bottom: the title, the timeline, and two capsules of glass with their menus.
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Glass } from "bubli";
 import {
   ClockClockwiseIcon,
@@ -90,7 +90,6 @@ export function PlayerControls(props: {
   const stream = streamOf(room);
   const isSeries = m.type === "series";
   const manyAudios = stream.audios.length > 1;
-  const [control, setControl] = useState("");
   const { others, mine, setMine, whoHasIt } = automatic;
   const autoRows = (
     <>
@@ -178,12 +177,6 @@ export function PlayerControls(props: {
     // Each piece fades itself (see `fade`); this wrapper only lets taps through to the video.
     <div
       data-tv-controls={samsung || undefined}
-      onFocusCapture={samsung ? (event) => {
-        const item = event.target;
-        setControl(item.matches('[role="slider"]') ? "← → Preview    ·    OK to seek    ·    Back to cancel" :
-          item.closest(".bubble-bar") ? item.getAttribute("aria-label") ?? "" : "");
-      } : undefined}
-      onBlurCapture={samsung ? () => setControl("") : undefined}
       className={cx(
         "pointer-events-none absolute right-[var(--safe-right)] bottom-[var(--safe-bottom)] left-[var(--safe-left)] flex flex-col gap-2 px-3 pb-4 sm:px-4 stage:px-6 stage:pb-6",
       )}
@@ -201,7 +194,8 @@ export function PlayerControls(props: {
       </div>
       {samsung && visible && (
         <div data-tv-hint className="flex items-center justify-between gap-4 px-1 text-body text-fg">
-          <span className="truncate">{control === "Change source" ? "Choose a different file" : control || "OK to play or pause   ·   ↑ Timeline   ·   ↓ Controls"}</span>
+          <span>OK to play or pause   ·   ↑ Timeline   ·   ↓ Controls</span>
+          <span data-tv-seek-hint>← → Preview    ·    OK to seek    ·    Back to cancel</span>
           {!!video?.videoHeight && <span className="tabular-nums">{video.videoWidth} × {video.videoHeight}</span>}
         </div>
       )}

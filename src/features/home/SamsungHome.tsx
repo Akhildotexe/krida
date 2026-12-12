@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { CaretDownIcon, InfoIcon, PlayIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, InfoIcon, PlayIcon } from "@phosphor-icons/react";
 import { art, getMeta, useAsync } from "../../data/cinemeta";
 import { useContinueWatching, useMyList } from "../../data/rows";
 import { useAuthed } from "../../data/session";
@@ -116,16 +116,19 @@ const Card = memo(function Card({ item }: { item: Tile }) {
   const episode = media?.type === "series" && !progress?.finished ? episodeLabel(media.season, media.episode) : "";
   return <>
     <Art src={artwork(item)} alt="" lookup={{ name }} className="absolute inset-0" eager />
-    <span className="tv-caption">
-      <strong className="truncate">{name}</strong>
-      {progress && <span>{progress.finished ? "Up next" : [episode, remaining && timeLeft(remaining.position, remaining.duration)].filter(Boolean).join("  ·  ")}</span>}
+    {progress ? <span className="tv-caption">
+      <strong className="line-clamp-2">{name}</strong>
+      {progress.finished ? <span>Up next</span> : (
+        <span className="tv-remaining">
+          {[episode, remaining && timeLeft(remaining.position, remaining.duration)].filter(Boolean).join("  ·  ") || "Resume"}
+        </span>
+      )}
       {remaining && <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>}
-    </span>
-    <span className="tv-cue" aria-hidden>{progress ? <PlayIcon weight="fill" /> : <InfoIcon weight="bold" />}</span>
+    </span> : <span className="tv-fallback line-clamp-3">{name}</span>}
   </>;
 });
 
-const capacity = (row: Shelf) => row.key === "continue" ? 4 : 5;
+const PAGE_SIZE = 4;
 
 function windowStart(at: number, count: number, size: number, previous = 0) {
   return Math.max(0, Math.min(Math.max(previous, at - size + 1), at, count - size));
@@ -142,13 +145,12 @@ function useNeighborArt(rows: Shelf[] | undefined, index: number, first: number,
     const row = rows[index];
     if (!row) return;
     const timer = setTimeout(() => {
-      const size = capacity(row);
-      const start = windowStart(position(row, last), row.items.length, size, last[row.key]?.first);
+      const start = windowStart(position(row, last), row.items.length, PAGE_SIZE, last[row.key]?.first);
       const next = rows[index === first ? first - 1 : first + 2];
-      const neighbors = [row.items[start - 1], row.items[start + size], row.items[start + size + 1]];
+      const neighbors = [row.items[start - 1], row.items[start + PAGE_SIZE], row.items[start + PAGE_SIZE + 1]];
       if (next) {
-        const offset = windowStart(position(next, last), next.items.length, capacity(next), last[next.key]?.first);
-        neighbors.push(...next.items.slice(offset, offset + capacity(next)));
+        const offset = windowStart(position(next, last), next.items.length, PAGE_SIZE, last[next.key]?.first);
+        neighbors.push(...next.items.slice(offset, offset + PAGE_SIZE));
       }
       for (const tile of neighbors) {
         const url = tile && artwork(tile);
@@ -238,7 +240,7 @@ export function SamsungHome() {
   const details = (tile: Tile) => navigate("/title/" + tile.type + "/" + tile.id);
   const select = (shelf: Shelf, at: number, from = last[shelf.key]?.first) => {
     const id = shelf.items[at].id;
-    const offset = windowStart(at, shelf.items.length, capacity(shelf), from);
+    const offset = windowStart(at, shelf.items.length, PAGE_SIZE, from);
     setRow(shelf.key);
     setLast(prev => ({ ...prev, [shelf.key]: { id, first: offset } }));
   };
@@ -251,10 +253,10 @@ export function SamsungHome() {
     const jump = e.keyCode === 417 || e.key === "MediaFastForward" ? 1 : e.keyCode === 412 || e.key === "MediaRewind" ? -1 : 0;
     if (jump) {
       e.preventDefault();
-      const at = Math.max(0, Math.min(row.items.length - 1, col + jump * capacity(row)));
+      const at = Math.max(0, Math.min(row.items.length - 1, col + jump * PAGE_SIZE));
       if (at !== col) {
         moving.current = true;
-        select(row, at, (last[row.key]?.first ?? 0) + jump * capacity(row));
+        select(row, at, (last[row.key]?.first ?? 0) + jump * PAGE_SIZE);
       }
       return;
     }
@@ -277,7 +279,13 @@ export function SamsungHome() {
         if (rows.length !== order.length) setOrder(rows.map(r => r.key));
         moving.current = true;
         setTop(windowStart(at, rows.length, 2, first));
-        setRow(rows[at].key);
+        // Stay in the same visible column on first entry. Revisiting a shelf
+        // restores the chosen title, including the first card before any moves.
+        const next = rows[at];
+        const offset = windowStart(col, row.items.length, PAGE_SIZE, last[row.key]?.first);
+        if (!last[row.key]) setLast(prev => ({ ...prev, [row.key]: { id: item.id, first: offset } }));
+        if (last[next.key]) setRow(next.key);
+        else select(next, Math.min(col - offset, next.items.length - 1));
       } else if (e.key === "ArrowUp" && !e.repeat) play.current?.focus();
       return;
     }
@@ -293,14 +301,13 @@ export function SamsungHome() {
       <div className="tv-shelves">
         {rows.slice(first, first + 2).map(shelf => {
           const at = position(shelf, last);
-          const size = capacity(shelf);
-          const offset = windowStart(at, shelf.items.length, size, last[shelf.key]?.first);
-          return <section key={shelf.key} aria-label={shelf.title} data-continue={shelf.key === "continue" || undefined}>
+          const offset = windowStart(at, shelf.items.length, PAGE_SIZE, last[shelf.key]?.first);
+          return <section key={shelf.key} aria-label={shelf.title}>
             <header><h2 className="truncate">{shelf.title}</h2>
-              {shelf === row && shelf.items.length > size && <span>{at + 1} / {shelf.items.length}</span>}
+              {shelf === row && shelf.items.length > PAGE_SIZE && <span>{at + 1} / {shelf.items.length}</span>}
             </header>
             <div className="tv-strip">
-              {shelf.items.slice(offset, offset + size).map((tile, slot) => {
+              {shelf.items.slice(offset, offset + PAGE_SIZE).map((tile, slot) => {
                 const selected = shelf === row && offset + slot === at;
                 return <button key={tile.id} ref={selected ? card : undefined} data-tv-start={selected || undefined}
                   tabIndex={selected ? 0 : -1} aria-label={(tile.progress ? actionFor(tile) : "More info") + " " + tile.name}
@@ -314,13 +321,16 @@ export function SamsungHome() {
         })}
       </div>
       <Spotlight item={item} card={card} active={shown && focused} />
-      {rows[first + 2] && <div className="tv-more" aria-hidden><CaretDownIcon weight="bold" /><span className="truncate">{rows[first + 2].title}</span></div>}
-      {index > 0 && !item.progress ? <div className="tv-quick tv-hints">
-        <span><kbd>OK</kbd> More info</span><span><PlayIcon weight="fill" />Play</span>
-      </div> : <div className="tv-quick">
-        <button ref={play} onClick={() => start(item)}><PlayIcon weight="fill" />{actionFor(item)}</button>
-        <button ref={info} onClick={() => details(item)}><InfoIcon />More info</button>
+      {index === 0 && <div className="tv-quick">
+        <button tabIndex={-1} ref={play} onClick={() => start(item)}><PlayIcon weight="fill" />{actionFor(item)}</button>
+        <button tabIndex={-1} ref={info} onClick={() => details(item)}><InfoIcon />More info</button>
       </div>}
+      <div className="tv-hints">
+        <span><kbd className="tv-cue">OK</kbd>{item.progress ? actionFor(item) : "More info"}</span>
+        {item.progress && index === 0
+          ? <span><kbd><ArrowUpIcon weight="bold" /></kbd>Options</span>
+          : <span><kbd><PlayIcon weight="fill" /></kbd>Play</span>}
+      </div>
     </main>
   );
 }

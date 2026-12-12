@@ -1175,6 +1175,8 @@ html[data-tv="samsung"] {
   --rail-pad: 0px;
   --poster-w: 14.5vw;
   --wide-w: 27vw;
+  --tv-lift: translateY(-0.16vw) scale(1.045);
+  --tv-ring: 0 0 0 0.15vw var(--color-page), 0 0 0 0.42vw var(--color-accent), 0 0.7vw 1vw var(--color-page);
   --radius-card: 0.65rem;
   & .tv-tabs {
     position: fixed;
@@ -1248,16 +1250,18 @@ html[data-tv="samsung"] {
     & .tv-scene {
       position: absolute;
       inset: 0 0 auto auto;
-      width: 70vw;
-      height: 50vh;
+      width: 66vw;
+      height: 21vw;
       contain: strict;
+      & img, & video { object-position: 50% 26%; }
       &::after {
         content: "";
         position: absolute;
         inset: 0;
         background:
-          linear-gradient(0deg, var(--color-page), transparent 40%),
-          linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 77%, transparent) 25%, transparent 63%);
+          linear-gradient(0deg, var(--color-page), transparent 45%),
+          linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 80%, transparent) 23%, transparent 60%),
+          linear-gradient(var(--color-page), color-mix(in srgb, var(--color-page) 23%, transparent) 40%);
       }
     }
     & .tv-copy {
@@ -1283,49 +1287,51 @@ html[data-tv="samsung"] {
       & h1[data-long] ~ p:last-child { -webkit-line-clamp: 1; }
       & p:last-child { color: color-mix(in srgb, var(--color-fg) 80%, transparent); }
     }
-    & .tv-quick {
+    & .tv-quick, & .tv-hints {
       position: absolute;
-      top: 16.65vw;
+      top: 16.25vw;
       display: flex;
+      align-items: center;
+      height: 3.45vw;
+      font-size: 1.36vw;
+      font-weight: 550;
+    }
+    & .tv-quick {
       gap: 0.55vw;
+      opacity: 0;
+      pointer-events: none;
+      &:focus-within { opacity: 1; pointer-events: auto; }
+      &:focus-within + .tv-hints { visibility: hidden; }
       & button {
         display: flex;
         align-items: center;
         gap: 0.62vw;
-        height: 3.45vw;
+        height: 100%;
         padding-inline: 1.5vw;
         border-radius: 3vw;
-        font-size: 1.4vw;
-        font-weight: 560;
         & svg { font-size: 1.72vw; }
-        &:first-child { background: color-mix(in srgb, var(--color-fg) 15%, transparent); }
         &:focus { background: var(--color-accent); color: var(--color-on-accent); }
       }
     }
     & .tv-hints {
-      height: 3.45vw;
-      gap: 2vw;
-      font-size: 1.35vw;
-      font-weight: 550;
-      & span { display: flex; align-items: center; gap: 0.55vw; }
-      & kbd { border: 0.1vw solid; padding: 0.12vw 0.4vw; font: inherit; font-size: 1.1vw; border-radius: 0.45vw; }
-    }
-    & .tv-more {
-      position: absolute;
-      bottom: 2.45vw;
-      display: flex;
-      align-items: center;
-      gap: 0.55vw;
-      max-width: 88vw;
-      font-size: 1.28vw;
-      line-height: 1.25;
-      color: var(--color-fg-muted);
-      & svg { flex-shrink: 0; }
+      gap: 1.8vw;
+      & span { display: flex; align-items: center; gap: 0.6vw; }
+      & kbd {
+        display: grid;
+        place-items: center;
+        height: 1.85vw;
+        min-width: 2.3vw;
+        border: 0.1vw solid var(--color-fg-muted);
+        padding-inline: 0.32vw;
+        font: inherit;
+        font-size: 1.08vw;
+        border-radius: 0.48vw;
+      }
     }
     & .tv-shelves {
       position: absolute;
       z-index: 1;
-      top: 21.45vw;
+      top: 20.9vw;
       left: 5vw;
       width: 90vw;
     }
@@ -1343,8 +1349,8 @@ html[data-tv="samsung"] {
     }
     & .tv-strip {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 1.12vw;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1.45vw;
       & > button {
         position: relative;
         aspect-ratio: 16/9;
@@ -1356,42 +1362,36 @@ html[data-tv="samsung"] {
         transition: transform 100ms var(--ease-snappy);
         & img { transition: opacity 85ms ease-out; }
         &:focus {
-          transform: translateY(-0.32vw) scale(1.025);
-          box-shadow: 0 0.7vw 1.2vw var(--color-page);
-          & .tv-cue { display: grid; }
+          z-index: 1;
+          transform: var(--tv-lift);
+          box-shadow: var(--tv-ring);
+          & .tv-caption strong { display: none; }
         }
+        &:not(:focus) .tv-remaining { display: none; }
       }
     }
-    & [data-continue] .tv-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    & .tv-cue {
-      display: none;
-      position: absolute;
-      right: 0.76vw;
-      top: 0.76vw;
-      width: 3vw;
-      height: 3vw;
-      border-radius: 50%;
-      place-items: center;
-      color: var(--color-on-accent);
-      background: var(--color-accent);
-      box-shadow: 0 0.16vw 0.85vw color-mix(in srgb, var(--color-page) 45%, transparent);
-      font-size: 1.87vw;
+    & .tv-shelves:focus-within button:not(:focus) > div { opacity: 0.76; }
+    & .tv-fallback {
+      position: relative;
+      margin: 0 1vw;
+      text-align: center;
+      font-weight: 550;
     }
+    & .tv-strip div:has(img.opacity-100) + .tv-fallback { display: none; }
     & .tv-caption {
       position: absolute;
       inset: auto 0 0;
-      display: grid;
-      padding: 3.3vw 0.92vw 0.81vw;
-      font-size: 1.2vw;
-      line-height: 1.28;
-      gap: 0.18vw;
-      background: linear-gradient(transparent, color-mix(in srgb, var(--color-page) 85%, transparent) 70%, var(--color-page));
-      & strong { font-size: 1.4vw; font-weight: 600; }
+      padding: 3.6vw 1vw 0.95vw;
+      font-size: 1.35vw;
+      font-weight: 550;
+      line-height: 1.22;
+      background: linear-gradient(transparent, color-mix(in srgb, var(--color-page) 83%, transparent) 71%, var(--color-page));
+      & strong { font-weight: 550; }
     }
     & .tv-progress {
       display: block;
-      margin-top: 0.4vw;
-      height: 0.36vw;
+      margin-top: 0.7vw;
+      height: 0.42vw;
       border-radius: 1vw;
       background: color-mix(in srgb, var(--color-fg) 32%, transparent);
       & span { display: block; height: 100%; background: var(--color-accent); border-radius: inherit; }
@@ -1411,9 +1411,10 @@ html[data-tv="samsung"] {
     transition: transform 100ms var(--ease-snappy);
   }
   & [data-card] > :first-child:focus > .relative {
-    transform: scale(1.035);
-    box-shadow: 0 0 0 0.14vw var(--color-accent);
+    transform: var(--tv-lift);
+    box-shadow: var(--tv-ring);
   }
+  & :is([data-tv-row], .grid:focus-within) > [data-card]:not(:focus-within) img.opacity-100 { opacity: 0.76; }
   & nav[aria-label="Library"] :is(a, button):focus {
     background: var(--color-surface);
     box-shadow: inset 0.26vw 0 var(--color-accent);
@@ -1438,13 +1439,17 @@ html[data-tv="samsung"] {
     & li:focus-within { background: var(--color-surface); }
     & li > button { width: 18vw; }
     & li > button:focus > span { opacity: 1; }
+    & ol:focus-within li:not(:focus-within) img.opacity-100 { opacity: 0.76; }
     & li [aria-pressed] svg { font-size: 2.25vw; }
   }
-  & :is(li, aside) button:focus:has(img) { outline: 0.22vw solid var(--color-fg); }
   & :is([data-sheet], aside, [role="dialog"], [data-tv-controls], [role="tablist"]) button:focus {
     transform: none;
     box-shadow: none;
     & :is(.text-fg, .text-fg-muted, .text-fg-faint, .text-accent) { color: inherit; }
+  }
+  & :is([aria-labelledby="episodes-heading"] li > button, aside button:has(img)):focus {
+    transform: var(--tv-lift);
+    box-shadow: var(--tv-ring);
   }
   & dialog[data-sheet][data-variant="side"] {
     width: 52vw;
@@ -1475,13 +1480,30 @@ html[data-tv="samsung"] {
       & canvas { width: 24vw !important; }
       & div { font-size: 1.75vw; font-weight: 600; }
     }
+    & [data-tv-seek-hint] { display: none; }
+    &:has([data-tv-transport] button:focus) [data-tv-hint] > span:first-child { visibility: hidden; }
     &:has([role="slider"]:focus) {
       & > div:first-child, & [data-tv-transport] { visibility: hidden; }
       & [data-tv-hint] { position: absolute; bottom: 4.5vw; left: 0; right: 0; justify-content: center; font-size: 1.45vw; }
-      & [data-tv-hint] span:last-child:not(:only-child) { display: none; }
+      & [data-tv-hint] span:not([data-tv-seek-hint]) { display: none; }
+      & [data-tv-seek-hint] { display: block; }
     }
     & .bubble-bar button { min-width: 4.9vw; height: 4.9vw; }
     & .bubble-bar button svg { width: 2.4vw; height: 2.4vw; }
+    & [data-tv-transport] .bubble-bar button[aria-label]:focus:not([aria-label="Change source"]) {
+      display: inline-flex;
+      align-items: center;
+      width: auto;
+      padding-inline: 1.2vw;
+      gap: 0.65vw;
+      &::after {
+        content: attr(aria-label);
+        white-space: nowrap;
+        font-size: 1.4vw;
+        font-weight: 550;
+      }
+      &[aria-label^="Play next:"]::after { content: "Play next"; }
+    }
     & [role="slider"]:focus { outline: 0.17vw solid var(--color-fg); outline-offset: 0.3vw; border-radius: 0.5vw; }
     & [role="dialog"] { max-height: 65dvh !important; overflow-y: auto; }
     & kbd { display: none; }

@@ -43,8 +43,9 @@ html[data-tv="samsung"] [data-tv-search] {
     align-content: start;
     overflow: auto;
     scrollbar-width: none;
-    padding: 0.65vw;
-    scroll-padding: 0.65vw;
+    padding: 1.2vw 0.9vw;
+    scroll-padding: 1.2vw 0.9vw;
+    &:focus-within a:not(:focus) img.opacity-100 { opacity: 0.76; }
     & button {
       height: 6vw;
       padding: 1.45vw;
@@ -55,15 +56,14 @@ html[data-tv="samsung"] [data-tv-search] {
       display: flex;
       flex-direction: column;
       border-radius: var(--radius-card);
-      opacity: 0.84;
-      & strong { font-size: 1.4vw; margin-top: 0.55vw; }
+      & > div { transition: transform 100ms var(--ease-snappy); }
+      & strong { font-size: 1.4vw; margin-top: 1.05vw; }
       & span { font-size: 1.25vw; color: var(--color-fg-muted); }
       & strong, & span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       &:focus {
-        opacity: 1;
         transform: none;
         box-shadow: none;
-        & > div { outline: 0.14vw solid var(--color-accent); outline-offset: 0.12vw; transform: translateY(-0.24vw); }
+        & > div { box-shadow: var(--tv-ring); transform: var(--tv-lift); }
       }
     }
   }

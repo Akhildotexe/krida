@@ -112,8 +112,14 @@ try {
   await resume.waitFor();
   await page.locator(".tv-shelves section:nth-child(2)").waitFor();
   await capture("home");
+  const hint = page.locator(".tv-hints span").first();
+  const quick = page.locator(".tv-quick");
+  assert.equal(await hint.textContent(), "OKResume");
+  assert.equal(await quick.evaluate(el => getComputedStyle(el).opacity), "0");
   await press("ArrowUp");
   await button("Resume").and(page.locator(":focus")).waitFor();
+  assert.equal(await quick.evaluate(el => getComputedStyle(el).opacity), "1");
+  assert.equal(await hint.isVisible(), false);
   await press("ArrowDown");
   await resume.waitFor();
   for (const width of [1920, 1280]) {
@@ -127,6 +133,11 @@ try {
     const strips = page.locator(".tv-strip");
     assert.equal(await strips.count(), 2);
     assert.equal(await strips.first().locator("button").count(), 4);
+    assert.equal(await strips.last().locator("button").count(), 4);
+    assert.equal(await resume.evaluate(el => {
+      const ring = getComputedStyle(el).boxShadow.split(/, (?=[a-z])/);
+      return ring.length >= 2 && ring[0] !== ring[1];
+    }), true, "A contrasting edge separates the selection from bright artwork");
     for (const strip of await strips.all()) {
       const bounds = (await strip.boundingBox())!;
       assert.equal(bounds.y + bounds.height <= width * 9 / 16 * 0.96, true, "Both rows fit above the TV safe edge");
@@ -152,24 +163,34 @@ try {
   assert.equal(await card.getAttribute("aria-label"), "Resume " + moved);
   await capture("next-card");
   assert.equal((await card.boundingBox())!.x > originalX + 200, true, "Right moves across the visible artwork");
-  await page.locator(".tv-shelves section:nth-child(2)").waitFor();
+  const firstPick = await page.locator(".tv-strip").last().locator("button").first().getAttribute("aria-label");
+  const column = () => card.evaluate(el => Array.from(el.parentElement!.children).indexOf(el));
+  await press("ArrowRight");
+  await press("ArrowRight");
+  const fourth = await selected();
+  assert.equal(await column(), 3);
+  await capture("fourth");
   await press("ArrowDown");
   await card.waitFor();
   const second = await selected();
+  assert.equal(await column(), 3, "Down keeps the same visible column in a new row");
+  assert.equal(await hint.textContent(), "OKMore info");
+  await capture("down");
   assert.equal((await card.boundingBox())!.y > 480, true);
   for (const img of originalArt) assert.equal(await img.evaluate(el => el.isConnected), true, "Browsing visible cards keeps the same artwork");
-  await press("ArrowRight");
+  await press("ArrowLeft");
   const other = await selected();
   assert.notEqual(second, other);
   await capture("lower-after");
   await press("ArrowUp");
   await resume.waitFor();
-  assert.equal(await selected(), moved);
+  assert.equal(await selected(), fourth);
   await press("ArrowDown");
   assert.equal(await selected(), other);
   await back();
-  await page.getByRole("heading", { name: second!, exact: true }).waitFor();
-  assert.equal(await selected(), second);
+  await page.getByRole("button", { name: firstPick!, exact: true }).and(card).waitFor();
+  assert.equal(await column(), 0);
+  assert.equal("More info " + await selected(), firstPick);
   await back();
   await resume.waitFor();
   assert.equal(await selected(), initial);
@@ -314,6 +335,9 @@ try {
   if (shared) {
     await button("Changal").click();
     await page.getByRole("link", { name: "Changal", exact: true }).waitFor();
+    await card.waitFor();
+    assert.equal(await hint.textContent(), "OKMore info");
+    assert.match((await card.getAttribute("aria-label"))!, /^More info /);
     await capture("changal");
     await samsungHeading.waitFor({ state: "detached" });
     assert.equal(await page.getByText(/^PIN (set|changed)\./).count(), 0);
@@ -377,6 +401,7 @@ try {
   const change = page.locator('[aria-label="Change source"]:focus');
   await change.waitFor();
   await capture("player-controls");
+  assert.equal(await page.locator("[data-tv-hint]").getByText("Choose a different file").count(), 0);
   await press("Enter");
   const current = page.locator(".source-list button[aria-current]:focus");
   await current.waitFor();
@@ -392,7 +417,15 @@ try {
   await change.waitFor();
   await press("ArrowRight");
   await press("ArrowRight");
-  await page.locator('[aria-label="Episodes"]:focus').waitFor();
+  const episodes = page.locator('[aria-label="Episodes"]:focus');
+  await episodes.waitFor();
+  assert.equal(await episodes.evaluate(el => getComputedStyle(el, "::after").content), '"Episodes"');
+  await capture("episode-control");
+  assert.equal(await episodes.evaluate(el => {
+    const icon = el.querySelector("svg")!.getBoundingClientRect();
+    const button = el.getBoundingClientRect();
+    return icon.right < button.x + button.width / 2 && el.scrollHeight <= el.clientHeight;
+  }), true, "The Episodes label fits beside its icon");
   await press("Enter");
   await page.locator("[data-tv-panel] button:focus").waitFor();
   await capture("episode-panel");
