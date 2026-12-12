@@ -1414,6 +1414,7 @@ html[data-tv="samsung"] {
     outline-offset: 0.25vw;
   }
   &:has([data-tv-panel], dialog[open]) :is([data-tv-next], [data-tv-hint], [data-tv-skip]) { visibility: hidden; }
+  &:has([data-tv-next]:focus-within, [data-tv-skip]:focus) [data-tv-hint] { visibility: hidden; }
   &:has([data-tv-controls] [role="slider"]:focus) :is([data-tv-next], [data-tv-skip]) { visibility: hidden; }
 }
 

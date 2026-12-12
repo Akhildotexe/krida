@@ -343,6 +343,7 @@ try {
     throw error;
   });
   await capture("next-episode");
+  assert.equal(await page.locator("[data-tv-hint]").isVisible(), false);
   await press("Enter");
   await page.locator("[data-tv-controls]").getByText(/S1 E2/).first().waitFor({ state: "attached" });
   console.log("PASS one OK skips the intro and one OK starts episode 2 at the credits");
