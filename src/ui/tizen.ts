@@ -40,6 +40,10 @@ export function startSamsungUpdates(built: string, interval: number) {
   };
 }
 
+export function isTvPlayKey(event: Pick<KeyboardEvent, "key" | "keyCode">) {
+  return event.keyCode === 415 || event.keyCode === 10252 || event.key === "MediaPlay" || event.key === "MediaPlayPause";
+}
+
 export function startSamsung() {
   window.addEventListener("keydown", (event) => {
     if (event.keyCode === 10009 || event.key === "GoBack" || event.key === "Escape") {

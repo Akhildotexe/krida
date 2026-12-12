@@ -20,7 +20,7 @@ import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom
 import { parseRating, publicScores } from "../../ui/scoreValues";
 import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
-import { samsung } from "../../ui/tizen";
+import { isTvPlayKey, samsung } from "../../ui/tizen";
 import { Avatar, Button, ButtonLink, cx, EmptyState, IconButton } from "../../ui/ui";
 import { RateButton } from "./taste";
 import { ListButton, toolbarItem } from "./watchStatus";
@@ -276,7 +276,12 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               </span>
             </div>
           )}
-          <div data-tv-actions={samsung || undefined} className="flex flex-col gap-3 self-stretch md:mt-1 md:flex-row md:flex-wrap md:items-center md:self-auto">
+          <div data-tv-actions={samsung || undefined} className="flex flex-col gap-3 self-stretch md:mt-1 md:flex-row md:flex-wrap md:items-center md:self-auto"
+            onKeyDown={samsung && !picking && !download.main ? e => {
+              if (!isTvPlayKey(e) || !e.currentTarget.contains(e.target as Node)) return;
+              e.preventDefault();
+              if (!e.repeat && !starting) e.currentTarget.querySelector<HTMLButtonElement>('button[data-variant="primary"]')?.click();
+            } : undefined}>
             <div className="flex gap-3 *:flex-1 md:*:flex-none">
               {picking && pickingWith.length ? (
                 <>

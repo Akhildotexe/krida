@@ -1183,8 +1183,8 @@ html[data-tv="samsung"] {
     display: flex;
     align-items: center;
     gap: 0.5vw;
-    height: 12vh;
-    padding: 1.1vw 4.8vw 0;
+    height: 10.5vh;
+    padding: 0.35vw 4.8vw 0;
     background: linear-gradient(var(--color-page), color-mix(in srgb, var(--color-page) 78%, transparent) 67%, transparent);
     & > span { margin-right: 2.3vw; font-size: 2.3vw; }
     & > a, & > button {
@@ -1200,8 +1200,14 @@ html[data-tv="samsung"] {
       color: var(--color-fg-muted);
       text-shadow: 0 1px 4px var(--color-page);
       & > svg, & > span > svg { font-size: 1.85vw; width: 1.85vw; height: 1.85vw; }
-      &[aria-current] { background: color-mix(in srgb, var(--color-fg) 17%, transparent); color: var(--color-fg); }
-      &:focus { background: var(--color-accent); color: var(--color-on-accent); text-shadow: none; box-shadow: none; }
+      &[aria-current] { color: var(--color-fg); text-decoration: underline; text-underline-offset: 0.65vw; }
+      &:focus {
+        background: color-mix(in srgb, var(--color-fg) 20%, transparent);
+        color: var(--color-fg);
+        text-decoration: none;
+        transform: none;
+        box-shadow: inset 0 0 0 0.14vw var(--color-fg);
+      }
     }
     & .dock-item::after { content: "Watch together"; }
     & a[href="/settings"] {
@@ -1239,100 +1245,156 @@ html[data-tv="samsung"] {
     overflow: hidden;
     background: var(--color-page);
     padding-left: 5vw;
-    & img { transition: opacity 100ms ease-out; }
     & .tv-scene {
       position: absolute;
       inset: 0 0 auto auto;
-      width: 76vw;
-      height: 68vh;
+      width: 70vw;
+      height: 50vh;
+      contain: strict;
       &::after {
         content: "";
         position: absolute;
         inset: 0;
         background:
-          linear-gradient(0deg, var(--color-page), transparent 46%),
-          linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 78%, transparent) 31%, transparent 65%);
+          linear-gradient(0deg, var(--color-page), transparent 40%),
+          linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 77%, transparent) 25%, transparent 63%);
       }
     }
     & .tv-copy {
       position: absolute;
-      bottom: 64vh;
+      top: 6.2vw;
       width: 44vw;
       display: grid;
-      gap: 0.62vw;
-      font-size: 1.4vw;
-      line-height: 1.35;
+      grid-template-columns: minmax(0, 1fr);
+      max-height: 10vw;
+      overflow: hidden;
+      gap: 0.33vw;
+      font-size: 1.38vw;
+      line-height: 1.28;
       text-shadow: 0 2px 8px var(--color-page);
-      & h1 { font-size: 2.92vw; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
-      & h1 img { height: 6.27vw; max-width: 34vw; object-fit: contain; object-position: left center; }
-      & p:last-child { min-height: 3.8vw; }
+      & h1 {
+        font-size: 3.45vw;
+        -webkit-line-clamp: 1;
+        line-height: 1.08;
+        letter-spacing: -0.038em;
+        overflow-wrap: anywhere;
+      }
+      & h1[data-long] { font-size: 2.28vw; -webkit-line-clamp: 2; }
+      & h1[data-long] ~ p:last-child { -webkit-line-clamp: 1; }
+      & p:last-child { color: color-mix(in srgb, var(--color-fg) 80%, transparent); }
     }
     & .tv-quick {
       position: absolute;
-      top: 38vh;
+      top: 16.65vw;
       display: flex;
-      gap: 1.1vw;
+      gap: 0.55vw;
       & button {
         display: flex;
         align-items: center;
-        gap: 0.7vw;
-        height: 4vw;
-        padding-inline: 1.8vw;
+        gap: 0.62vw;
+        height: 3.45vw;
+        padding-inline: 1.5vw;
         border-radius: 3vw;
-        background: color-mix(in srgb, var(--color-fg) 15%, transparent);
-        font-size: 1.45vw;
-        font-weight: 600;
-        & svg { font-size: 1.8vw; }
+        font-size: 1.4vw;
+        font-weight: 560;
+        & svg { font-size: 1.72vw; }
+        &:first-child { background: color-mix(in srgb, var(--color-fg) 15%, transparent); }
         &:focus { background: var(--color-accent); color: var(--color-on-accent); }
       }
     }
-    & .tv-shelves { position: absolute; top: 50vh; left: 5vw; }
-    & section + section { margin-top: 2.4vw; opacity: 0.62; }
+    & .tv-hints {
+      height: 3.45vw;
+      gap: 2vw;
+      font-size: 1.35vw;
+      font-weight: 550;
+      & span { display: flex; align-items: center; gap: 0.55vw; }
+      & kbd { border: 0.1vw solid; padding: 0.12vw 0.4vw; font: inherit; font-size: 1.1vw; border-radius: 0.45vw; }
+    }
+    & .tv-more {
+      position: absolute;
+      bottom: 2.45vw;
+      display: flex;
+      align-items: center;
+      gap: 0.55vw;
+      max-width: 88vw;
+      font-size: 1.28vw;
+      line-height: 1.25;
+      color: var(--color-fg-muted);
+      & svg { flex-shrink: 0; }
+    }
+    & .tv-shelves {
+      position: absolute;
+      z-index: 1;
+      top: 21.45vw;
+      left: 5vw;
+      width: 90vw;
+    }
+    & section + section { margin-top: 1.65vw; }
     & header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      width: 90vw;
-      margin-bottom: 1.45vw;
+      margin-bottom: 0.95vw;
       font-weight: 600;
-      font-size: 1.85vw;
-      line-height: 1.2;
-      & span { flex-shrink: 0; margin-left: 2vw; font-size: 1.25vw; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+      font-size: 1.82vw;
+      line-height: 1.16;
+      letter-spacing: -0.02em;
+      & span { flex-shrink: 0; margin-left: 2vw; font-size: 1.26vw; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
     }
     & .tv-strip {
-      display: flex;
-      gap: 1.45vw;
-      & > * {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 1.12vw;
+      & > button {
         position: relative;
-        width: 22.8vw;
         aspect-ratio: 16/9;
         overflow: hidden;
-        border-radius: 0.85vw;
-        opacity: 0.74;
+        border-radius: 0.74vw;
         text-align: left;
-      }
-      & > button[data-tv-start]:focus {
-        opacity: 1;
+        background: var(--color-surface);
         color: var(--color-fg);
-        transform: scale(1.055);
-        box-shadow: 0 0 0 0.14vw var(--color-page), 0 0 0 0.41vw var(--color-accent), 0 0.9vw 1.8vw var(--color-page);
+        transition: transform 100ms var(--ease-snappy);
+        & img { transition: opacity 85ms ease-out; }
+        &:focus {
+          transform: translateY(-0.32vw) scale(1.025);
+          box-shadow: 0 0.7vw 1.2vw var(--color-page);
+          & .tv-cue { display: grid; }
+        }
       }
+    }
+    & [data-continue] .tv-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    & .tv-cue {
+      display: none;
+      position: absolute;
+      right: 0.76vw;
+      top: 0.76vw;
+      width: 3vw;
+      height: 3vw;
+      border-radius: 50%;
+      place-items: center;
+      color: var(--color-on-accent);
+      background: var(--color-accent);
+      box-shadow: 0 0.16vw 0.85vw color-mix(in srgb, var(--color-page) 45%, transparent);
+      font-size: 1.87vw;
     }
     & .tv-caption {
       position: absolute;
       inset: auto 0 0;
-      display: flex;
-      padding: 3vw 1vw 1.26vw;
-      font-size: 1.32vw;
-      font-weight: 600;
-      background: linear-gradient(transparent, var(--color-page));
+      display: grid;
+      padding: 3.3vw 0.92vw 0.81vw;
+      font-size: 1.2vw;
+      line-height: 1.28;
+      gap: 0.18vw;
+      background: linear-gradient(transparent, color-mix(in srgb, var(--color-page) 85%, transparent) 70%, var(--color-page));
+      & strong { font-size: 1.4vw; font-weight: 600; }
     }
     & .tv-progress {
-      position: absolute;
-      inset: auto 1vw 0.64vw;
-      height: 0.3vw;
-      background: color-mix(in srgb, var(--color-fg) 30%, transparent);
-      & span { display: block; height: 100%; background: var(--color-accent); }
+      display: block;
+      margin-top: 0.4vw;
+      height: 0.36vw;
+      border-radius: 1vw;
+      background: color-mix(in srgb, var(--color-fg) 32%, transparent);
+      & span { display: block; height: 100%; background: var(--color-accent); border-radius: inherit; }
     }
   }
   &:has(.tv-tabs:focus-within) [data-tv-home] { opacity: 0.68; }
@@ -1350,7 +1412,13 @@ html[data-tv="samsung"] {
   }
   & [data-card] > :first-child:focus > .relative {
     transform: scale(1.035);
-    box-shadow: 0 0 0 0.18vw var(--color-page), 0 0 0 0.43vw var(--color-accent);
+    box-shadow: 0 0 0 0.14vw var(--color-accent);
+  }
+  & nav[aria-label="Library"] :is(a, button):focus {
+    background: var(--color-surface);
+    box-shadow: inset 0.26vw 0 var(--color-accent);
+    color: var(--color-fg);
+    transform: none;
   }
   & .rise-in { animation: none; }
   & .bubble-bar button svg { width: 1.95vw; height: 1.95vw; }

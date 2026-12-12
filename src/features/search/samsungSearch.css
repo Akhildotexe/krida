@@ -63,7 +63,7 @@ html[data-tv="samsung"] [data-tv-search] {
         opacity: 1;
         transform: none;
         box-shadow: none;
-        & > div { outline: 0.28vw solid var(--color-accent); outline-offset: 0.13vw; }
+        & > div { outline: 0.14vw solid var(--color-accent); outline-offset: 0.12vw; transform: translateY(-0.24vw); }
       }
     }
   }

@@ -110,6 +110,7 @@ try {
   const card = page.locator("[data-tv-start]:focus");
   const resume = page.getByRole("region", { name: "Continue watching" }).locator("[data-tv-start]:focus");
   await resume.waitFor();
+  await page.locator(".tv-shelves section:nth-child(2)").waitFor();
   await capture("home");
   await press("ArrowUp");
   await button("Resume").and(page.locator(":focus")).waitFor();
@@ -123,6 +124,16 @@ try {
     const nav = (await page.locator('.tv-tabs [href="/"]').boundingBox())!;
     assert.equal(nav.height >= width * 0.035 && nav.y > 0, true);
     assert.equal((await page.locator(".tv-tabs").boundingBox())!.width, width);
+    const strips = page.locator(".tv-strip");
+    assert.equal(await strips.count(), 2);
+    assert.equal(await strips.first().locator("button").count(), 4);
+    for (const strip of await strips.all()) {
+      const bounds = (await strip.boundingBox())!;
+      assert.equal(bounds.y + bounds.height <= width * 9 / 16 * 0.96, true, "Both rows fit above the TV safe edge");
+    }
+    assert.match(await resume.innerText(), /S1 E2.+15 min left/);
+    assert.equal(await resume.locator(".tv-progress > span").evaluate(el => (el as HTMLElement).style.width), "40%");
+    assert.equal(await page.locator(".tv-cue:visible").count(), 1);
   }
   await press("ArrowLeft");
   await page.locator('.tv-tabs [href="/"]:focus').waitFor();
@@ -133,15 +144,20 @@ try {
   await resume.waitFor();
   const selected = () => page.locator("[data-tv-home] h1").getAttribute("aria-label");
   const initial = await selected();
+  const originalX = (await card.boundingBox())!.x;
+  const originalArt = await page.locator(".tv-strip img").elementHandles();
   await press("ArrowRight");
   const moved = await selected();
   assert.notEqual(initial, moved);
   assert.equal(await card.getAttribute("aria-label"), "Resume " + moved);
   await capture("next-card");
+  assert.equal((await card.boundingBox())!.x > originalX + 200, true, "Right moves across the visible artwork");
   await page.locator(".tv-shelves section:nth-child(2)").waitFor();
   await press("ArrowDown");
   await card.waitFor();
   const second = await selected();
+  assert.equal((await card.boundingBox())!.y > 480, true);
+  for (const img of originalArt) assert.equal(await img.evaluate(el => el.isConnected), true, "Browsing visible cards keeps the same artwork");
   await press("ArrowRight");
   const other = await selected();
   assert.notEqual(second, other);
@@ -170,6 +186,18 @@ try {
   await page.getByRole("heading", { name: initial!, exact: true }).waitFor();
   assert.equal(await selected(), initial);
   console.log("PASS preview plays muted and stops on the first move, fast browsing starts no trailer");
+  const jumpPage = (code: number) => card.dispatchEvent("keydown", { keyCode: code, bubbles: true });
+  await jumpPage(417);
+  assert.equal(await page.locator(".tv-shelves header span").innerText(), "5 / 8");
+  await jumpPage(417);
+  assert.equal(await page.locator(".tv-shelves header span").innerText(), "8 / 8");
+  assert.equal(await page.locator(".tv-strip").first().locator("button").count(), 4);
+  await capture("last-card");
+  await jumpPage(412);
+  assert.equal(await page.locator(".tv-shelves header span").innerText(), "4 / 8");
+  await back();
+  assert.equal(await selected(), initial);
+  console.log("PASS two full rows, resume progress, stable artwork, forward and rewind by page and full last page");
   const returned = (await resume.boundingBox())!;
   assert.equal(returned.y > 0 && returned.y + returned.height <= 720, true);
   console.log("PASS sign-in above keyboard, full focused row, top navigation and return from recommendations");
@@ -191,6 +219,8 @@ try {
   await capture("search-results");
   await press("Enter");
   await page.locator("[data-tv-actions] button:focus").first().waitFor();
+  assert.equal(await page.locator("[data-tv-actions] button:focus").getAttribute("data-variant"), "primary");
+  await capture("title-ready");
   await back();
   await firstMatch.and(page.locator(":focus")).waitFor();
   await back();
@@ -201,6 +231,43 @@ try {
   await back();
   await home.waitFor();
   console.log("PASS D-pad searches Dune, opens details and restores focus to the same result");
+
+  // Playback unmounts the browsing shell. Check real video progress before Back,
+  // then the exact selection including the remembered column on the lower row.
+  const playAndReturn = async () => {
+    await page.locator(":focus").dispatchEvent("keydown", { keyCode: 10252, bubbles: true, cancelable: true });
+    await frame.waitForFunction(() => {
+      const video = document.querySelector("video");
+      return location.pathname.startsWith("/watch/") && video && !video.paused && video.currentTime > 0;
+    }, null, { timeout: 30000 });
+    await back();
+  };
+  await resume.waitFor();
+  await press("ArrowDown");
+  await press("ArrowRight");
+  const pick = await card.getAttribute("aria-label");
+  await playAndReturn();
+  await card.waitFor();
+  assert.equal(await card.getAttribute("aria-label"), pick);
+  await back();
+  await back();
+  await resume.waitFor();
+  await press("ArrowLeft");
+  await press("ArrowRight");
+  await page.locator('.tv-tabs [href="/library"]:focus').waitFor();
+  await press("Enter");
+  await page.locator('nav[aria-label="Library"] a:focus').waitFor();
+  await press("ArrowRight");
+  const poster = page.locator('main a[href^="/title/"]:focus');
+  await poster.waitFor();
+  const savedTitle = await poster.getAttribute("href");
+  await capture("library-selected");
+  await playAndReturn();
+  await poster.waitFor();
+  assert.equal(await poster.getAttribute("href"), savedTitle);
+  await back();
+  await resume.waitFor();
+  console.log("PASS Play/Pause from Discover and Library starts playback and Back restores the selection");
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await signIn(phone, base, profile);
   await phone.getByRole("link", { name: "Control TV" }).waitFor();

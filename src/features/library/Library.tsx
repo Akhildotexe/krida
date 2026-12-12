@@ -17,6 +17,8 @@ import { useEnglishDubs } from "./dubs";
 import { languageName } from "../../../shared/tags";
 import { plural } from "../../ui/format";
 import { Art } from "../../ui/artwork";
+import { isTvPlayKey, samsung } from "../../ui/tizen";
+import { usePlayTitle } from "../play";
 import { Button, ButtonLink, cx, EmptyState } from "../../ui/ui";
 import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "./components/shared";
 import { UpNext } from "./components/UpNext";
@@ -60,11 +62,28 @@ function useWide() {
   }, () => wide().matches);
 }
 
+function SamsungLibraryRemote() {
+  const play = usePlayTitle();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isTvPlayKey(event) || location.pathname !== "/library") return;
+      const link = document.activeElement?.closest<HTMLAnchorElement>('main a[href^="/title/"]');
+      const match = link?.pathname.match(/^\/title\/(series|movie)\/([^/]+)$/);
+      if (!match) return;
+      event.preventDefault();
+      if (!event.repeat) void play(match[1] === "series" ? "series" : "movie", match[2]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [play]);
+  return null;
+}
+
 export function LibraryPage() {
   const { token, me } = useAuthed();
   // Opening the Library shows what it last held while the live list loads.
   const data = useStored("library:overview", { token, separateStatuses: true }, useOverview());
-  return <LibraryView key={me._id} data={data} />;
+  return <>{samsung && <SamsungLibraryRemote />}<LibraryView key={me._id} data={data} /></>;
 }
 
 export function LibraryView({ data }: { data: Overview | undefined }) {

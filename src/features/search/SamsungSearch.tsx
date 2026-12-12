@@ -5,6 +5,7 @@ import { useReadyTiming } from "../../data/telemetry";
 import { Art } from "../../ui/artwork";
 import { art } from "../../data/cinemeta";
 import { toRail } from "../../ui/tv";
+import { isTvPlayKey } from "../../ui/tizen";
 import { usePlayTitle } from "../play";
 import { useSearch } from "./components/useSearch";
 import { pickTopResult } from "./components/topResult";
@@ -177,7 +178,7 @@ export function SamsungSearch() {
             </Link>}
             {matches.map(item => (
               <Link key={item.type + item.id} to={"/title/" + item.type + "/" + item.id} onKeyDown={e => {
-                if ([415, 10252].includes(e.keyCode) || ["MediaPlay", "MediaPlayPause"].includes(e.key)) {
+                if (isTvPlayKey(e)) {
                   e.preventDefault();
                   if (!e.repeat) void play(item.type, item.id);
                 }
