@@ -15,6 +15,7 @@ export const tv =
 export type TvApp = "youtube" | "settings";
 
 export function tvApps(): TvApp[] {
+  if (samsung) return []; // The launcher handles YouTube and its guest prompt.
   // A browser in dev shows the rail as the TV has it; pressing does nothing there.
   if (!android?.tvApps) return tv ? ["youtube", "settings"] : [];
   return JSON.parse(android.tvApps()) as TvApp[];

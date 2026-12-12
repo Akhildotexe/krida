@@ -44,9 +44,16 @@ try {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button(profile.name).waitFor();
   await capture("profiles");
+  const shared = (await button("Changal").count()) === 1;
+  if (process.argv.includes("--shared-viewers")) assert.equal(shared, true);
   assert.equal(await button(profile.name).evaluate(el => el.matches(":focus")), true);
   await press("ArrowRight");
   await press("ArrowRight");
+  if (shared) {
+    await press("Enter");
+    await page.getByText(/Use a personal profile and password/).waitFor();
+    await press("ArrowRight");
+  }
   await press("Enter");
   await button("Sign in to Krida").waitFor();
   await press("ArrowRight");
@@ -60,6 +67,7 @@ try {
   await button("Sign in to Krida").waitFor();
   await back();
   await button("Guest").waitFor();
+  if (shared) await press("ArrowLeft");
   await press("ArrowLeft");
   await press("ArrowLeft");
   assert.equal(await button(profile.name).evaluate(el => el.matches(":focus")), true);
@@ -79,12 +87,17 @@ try {
   await phone.screenshot({ path: out + "/phone-home.png" });
   await phone.getByRole("link", { name: "Control TV" }).tap();
   const picker = phone.getByRole("combobox", { name: "Choose TV" });
-  await phone.getByRole("heading", { name: "Samsung TV" }).or(picker).first().waitFor();
-  if (await picker.count()) {
-    const option = picker.locator("option").filter({ hasText: "Samsung TV" }).first();
-    await picker.selectOption({ label: await option.innerText() });
-  }
-  await phone.getByRole("heading", { name: "Samsung TV" }).waitFor();
+  const samsungHeading = phone.getByRole("heading", { name: "Samsung TV" });
+  const selectSamsung = async () => {
+    await samsungHeading.or(picker).first().waitFor();
+    if (await picker.count()) {
+      const option = picker.locator("option").filter({ hasText: "Samsung TV" }).first();
+      await option.waitFor({ state: "attached" });
+      await picker.selectOption({ label: await option.innerText() });
+    }
+    await samsungHeading.waitFor();
+  };
+  await selectSamsung();
   await phone.screenshot({ path: out + "/phone.png" });
   await phone.getByRole("button", { name: "OK", exact: true }).tap();
   await page.getByText("Continue watching").first().waitFor();
@@ -104,10 +117,36 @@ try {
   await press("Enter");
   await button("Guest").waitFor();
   assert.equal(await page.getByText("Continue watching").count(), 0);
+  if (shared) {
+    await button("Changal").click();
+    await button("Open Krida").waitFor();
+    assert.equal(await button("Switch profile").getByText("Changal", { exact: true }).count(), 1);
+    await capture("changal");
+    await samsungHeading.waitFor({ state: "detached" });
+    assert.equal(await page.getByText(/^PIN (set|changed)\./).count(), 0);
+    await press("Enter");
+    await page.getByRole("link", { name: "Changal", exact: true }).waitFor();
+    assert.equal(await page.getByText("Continue watching").count(), 0);
+    await back();
+    await button("Open Krida").waitFor();
+    await back();
+    await button("Guest").click();
+    await button("Open Krida").waitFor();
+    assert.equal(await button("Switch profile").innerText(), "Guest");
+    await button("YouTube").click();
+    await button("Open YouTube").waitFor();
+    await back();
+    await button("Open Krida").waitFor();
+    await back();
+    await button(profile.name).waitFor();
+    console.log("PASS one-tap Changal and Guest only after trust, separate libraries and guest YouTube prompt");
+  }
   await button(profile.name).click();
   await page.getByRole("group", { name: "PIN pad" }).waitFor();
   for (const digit of "2580") await press(digit);
   await button("Open Krida").waitFor();
+  // Switching viewers revokes the previous screen ID. Pick the new one before sending a title.
+  if (shared) await selectSamsung();
   await phone.goto(base + "/title/series/tt0903747");
   await phone.getByRole("button", { name: "Play on TV" }).tap();
   const player = tv.frames().find(frame => frame.url().startsWith(base + "/"))!;

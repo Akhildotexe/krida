@@ -14,7 +14,7 @@ const ref = (name: string) => makeFunctionReference<"mutation">(name);
  * Two QA profiles with real-sized libraries, written through the same public mutations the app uses, in a fixed order
  * so every run produces the same rows: a long Plan to watch, ratings, statuses across collections, Continue watching.
  */
-export async function seed(url: string, adminKey: string): Promise<Profile[]> {
+export async function seed(url: string, adminKey: string, sharedViewers = false): Promise<Profile[]> {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error(`Seeding only runs against a local backend, not ${url}`);
   const admin = new ConvexHttpClient(url);
   (admin as unknown as { setAdminAuth(key: string): void }).setAdminAuth(adminKey);
@@ -30,6 +30,7 @@ export async function seed(url: string, adminKey: string): Promise<Profile[]> {
     tokens.push(session.token);
   }
   const [one, two] = tokens;
+  if (sharedViewers) await admin.mutation(ref("profiles:addSharedViewers"), {});
   // The first profile owns the account, so the walk sees My files. A commit from before My files has no setOwner.
   await admin.mutation(ref("myFiles:setOwner"), { name: profiles[0].name }).catch(() => {});
 

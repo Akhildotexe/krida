@@ -28,6 +28,39 @@ async function signedInAs(t: Awaited<ReturnType<typeof fixture>>["t"], result: {
   return (await t.query(api.profiles.me, { token: result.token }))?.name ?? null;
 }
 
+test("shared viewers need a trusted device and never change a personal profile", async () => {
+  const { t, owner, device } = await fixture();
+  expect(await t.mutation(internal.profiles.addSharedViewers, {})).toEqual(["Changal", "Guest"]);
+  expect(await t.mutation(internal.profiles.addSharedViewers, {})).toEqual([]);
+  const viewers = (await t.query(api.profiles.list, {})).filter(p => p.sharedViewer);
+  expect(viewers.map(p => [p.name, p.sharedViewer, p.hasPin])).toEqual([["Changal", "family", false], ["Guest", "guest", false]]);
+  for (const viewer of viewers) {
+    const args = { profileId: viewer._id, password: "" };
+    for (const deviceToken of [undefined, "unknown"]) {
+      await expect(t.mutation(api.profiles.signIn, { ...args, deviceToken })).rejects.toThrow("Sign in with a personal profile");
+    }
+    const result = await t.mutation(api.profiles.signIn, { ...args, deviceToken: device });
+    if (!result.ok) throw new Error(result.message);
+    const { token } = result;
+    const me = await t.query(api.profiles.me, { token });
+    expect([me?.name, me?.owner, me?.prefs.private]).toEqual([viewer.name, false, true]);
+    await expect(t.mutation(api.profiles.setPin, { token, pin: "1234" })).rejects.toThrow("Shared profiles don't use a PIN");
+    await expect(t.mutation(api.profiles.update, { token, name: "Owner" })).rejects.toThrow("Shared profiles keep their names");
+    await t.mutation(api.profiles.signOut, { token });
+    expect(await t.query(api.profiles.me, { token })).toBeNull();
+  }
+  const personal = await t.mutation(api.profiles.signIn, { profileId: owner, password: "", deviceToken: device });
+  expect(personal.ok).toBe(false);
+  expect(await signedInAs(t, await t.mutation(api.profiles.signInWithPin, { profileId: owner, pin: "4821", deviceToken: device }))).toBe("Pin-QA");
+});
+
+test("a matching personal name aborts shared setup without creating or unlocking a profile", async () => {
+  const { t } = await fixture();
+  await t.mutation(internal.profiles.add, { name: "guest", hue: 10, password: "long-password" });
+  await expect(t.mutation(internal.profiles.addSharedViewers, {})).rejects.toThrow("A personal profile already uses that name");
+  expect((await t.query(api.profiles.list, {})).map(p => p.name)).toEqual(["Pin-QA", "Friend-QA", "guest"]);
+});
+
 test("a PIN signs in only with a device token a password sign-in issued", async () => {
   const { t, owner, device } = await fixture();
   expect(device).toMatch(/^[0-9a-f]{64}$/);

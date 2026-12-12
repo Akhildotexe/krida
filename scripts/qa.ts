@@ -40,7 +40,7 @@ if (command === "up") {
     await waitFor("the stand-in providers", () => providers.output().includes("providers http"), 120_000, providers);
     const standIns = providerEnv(/providers (\S+)/.exec(providers.output())![1]);
     setBackendEnv(repo, join(dir, "backend"), standIns);
-    const profiles = await seed(backend.url, backend.adminKey);
+    const profiles = await seed(backend.url, backend.adminKey, process.argv.includes("--shared-viewers"));
     const port = Number(process.env.PORT) || await freePort();
     const vite = start(process.execPath, [join(repo, "scripts/regress/vite-server.ts")], {
       cwd: repo,

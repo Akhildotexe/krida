@@ -108,7 +108,7 @@ export const list = query({
   handler: async (ctx) => {
     const profiles = await ctx.db.query("profiles").collect();
     return profiles.filter((p) => p.expiresAt === undefined || p.expiresAt > Date.now())
-      .sort((a, b) => a.order - b.order).map((p) => ({ ...publicProfile(p), hasPin: p.pinHash !== undefined }));
+      .sort((a, b) => a.order - b.order).map((p) => ({ ...publicProfile(p), hasPin: p.pinHash !== undefined, sharedViewer: p.sharedViewer }));
   },
 });
 
@@ -117,7 +117,7 @@ export const me = query({
   handler: async (ctx, { token }) => {
     const profile = await profileFromToken(ctx, token);
     if (!profile) return null;
-    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs, owner: profile.owner === true };
+    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs, owner: profile.owner === true, sharedViewer: profile.sharedViewer };
   },
 });
 
@@ -130,6 +130,13 @@ export const signIn = mutation({
     if (profile.expiresAt !== undefined)
       throw new ConvexError({ code: "INVALID", message: "Use your temporary profile's join link" });
     const now = Date.now();
+    if (profile.sharedViewer) {
+      const known = await findDevice(ctx, deviceToken);
+      if (!known || !deviceToken || password !== "")
+        throw new ConvexError({ code: "UNTRUSTED", message: "Sign in with a personal profile and password once on this device." });
+      await ctx.db.patch(known._id, { lastUsedAt: now });
+      return { ok: true as const, token: await startSession(ctx, profileId, now), deviceToken };
+    }
     if (profile.lockedUntil && profile.lockedUntil > now) {
       const minutes = Math.ceil((profile.lockedUntil - now) / 60000);
       throw new ConvexError({
@@ -164,7 +171,7 @@ export const signInWithPin = mutation({
     if (!PIN.test(pin)) throw new ConvexError({ code: "INVALID", message: "Enter 4 digits" });
     const profile = await ctx.db.get(profileId);
     if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
-    if (profile.expiresAt !== undefined || profile.pinHash === undefined)
+    if (profile.sharedViewer || profile.expiresAt !== undefined || profile.pinHash === undefined)
       throw new ConvexError({ code: "NO_PIN", message: "This profile has no PIN. Use your password." });
     const now = Date.now();
     if (profile.pinLockedUntil && profile.pinLockedUntil > now) {
@@ -243,6 +250,8 @@ export const update = mutation({
   handler: async (ctx, { token, name, hue, prefs, prefsPatch }) => {
     const profile = await requireProfile(ctx, token);
     const patch: Record<string, unknown> = {};
+    if (profile.sharedViewer && name !== undefined)
+      throw new ConvexError({ code: "FORBIDDEN", message: "Shared profiles keep their names." });
     if (name !== undefined) {
       const trimmed = name.trim();
       if (!trimmed) throw new ConvexError({ code: "INVALID", message: "Enter a name" });
@@ -260,6 +269,7 @@ export const changePassword = mutation({
   args: { token: v.string(), current: v.string(), next: v.string() },
   handler: async (ctx, { token, current, next }) => {
     const profile = await requireProfile(ctx, token);
+    if (profile.sharedViewer) throw new ConvexError({ code: "FORBIDDEN", message: "Shared profiles don't use a password" });
     const hash = await hashPassword(current, profile.salt);
     if (!safeEqual(hash, profile.passwordHash)) {
       return { ok: false as const, field: "current" as const, message: "Your current password is wrong" };
@@ -285,6 +295,7 @@ export const setPin = mutation({
   args: { token: v.string(), pin: v.string() },
   handler: async (ctx, { token, pin }) => {
     const profile = await requireProfile(ctx, token);
+    if (profile.sharedViewer) throw new ConvexError({ code: "FORBIDDEN", message: "Shared profiles don't use a PIN" });
     if (profile.expiresAt !== undefined)
       throw new ConvexError({ code: "FORBIDDEN", message: "Temporary profiles can't have a PIN" });
     if (!PIN.test(pin)) return { ok: false as const, message: "Use exactly 4 digits" };
@@ -335,6 +346,7 @@ export const resetPassword = internalMutation({
     assertSafeTarget("profiles:resetPassword", confirmProd);
     const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
     if (!profile) throw new Error("No such profile");
+    if (profile.sharedViewer) throw new Error("Shared profiles don't use a password");
     const salt = randomHex(16);
     await ctx.db.patch(profile._id, {
       salt,
@@ -355,7 +367,32 @@ export const setPinFor = internalMutation({
     if (!PIN.test(pin)) throw new Error("A PIN is exactly 4 digits");
     const profile = (await ctx.db.query("profiles").collect()).find((p) => p.name === name);
     if (!profile) throw new Error("No such profile");
+    if (profile.sharedViewer) throw new Error("Shared profiles don't use a PIN");
     await ctx.db.patch(profile._id, { pinHash: await hashPassword(pin, profile.salt), pinFailedAttempts: 0, pinLockedUntil: undefined });
+  },
+});
+
+// Never convert a personal account by name, even if somebody renames one before setup.
+export const addSharedViewers = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const profiles = await ctx.db.query("profiles").collect();
+    let order = Math.max(-1, ...profiles.filter(p => !p.expiresAt).map(p => p.order)) + 1;
+    const added: string[] = [];
+    for (const viewer of [
+      { name: "Changal", hue: 46, sharedViewer: "family" },
+      { name: "Guest", hue: 252, sharedViewer: "guest" },
+    ] as const) {
+      if (profiles.some(p => p.sharedViewer === viewer.sharedViewer)) continue;
+      if (profiles.some(p => p.name.trim().toLowerCase() === viewer.name.toLowerCase()))
+        throw new Error("A personal profile already uses that name");
+      await ctx.db.insert("profiles", {
+        ...viewer, order: order++, passwordHash: randomHex(32), salt: randomHex(16), failedAttempts: 0,
+        prefs: { audioLang: "eng", sounds: true, private: true }, prepare: false,
+      });
+      added.push(viewer.name);
+    }
+    return added;
   },
 });
 

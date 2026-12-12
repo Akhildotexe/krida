@@ -88,7 +88,7 @@ function ProfileSection() {
   const update = useUpdateProfile();
   return (
     <Group>
-      <NameField key={me.name} />
+      {!me.sharedViewer && <NameField key={me.name} />}
       <Field label="Colour">
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Profile colour">
           {HUES.map(({ hue: h, name }) => (
@@ -317,7 +317,7 @@ export function SettingsPage() {
   const { signOut } = useSession();
   const { section } = useParams();
   const wide = useMedia(DESKTOP);
-  const groups = useSections();
+  const groups = useSections().map(group => group.filter(s => !me.sharedViewer || (s.id !== "pin" && s.id !== "account")));
   // A TV signed in to this profile is on: the phone can drive it.
   const tvOn = (useScreens()?.length ?? 0) > 0;
   const all = groups.flat();

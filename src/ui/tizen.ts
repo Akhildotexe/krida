@@ -2,10 +2,12 @@
 export const samsung = typeof location !== "undefined" && location.pathname === "/tv";
 
 export function launchYouTube() {
-  if (window.parent === window) return false;
+  if (window.parent === window) {
+    window.location.assign("https://www.youtube.com/tv");
+    return;
+  }
   // The local widget has an opaque origin. Only fixed, public actions cross this boundary.
   window.parent.postMessage("krida:youtube", "*");
-  return true;
 }
 
 export function startSamsung() {

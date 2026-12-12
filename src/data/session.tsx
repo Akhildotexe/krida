@@ -7,6 +7,7 @@ import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
 import { forgetSynced } from "./sync";
 import { samsung } from "../ui/tizen";
+import { toast } from "../ui/toast";
 
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
 const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
@@ -34,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setToken = useCallback((next: string | null) => {
     if (next) storage().setItem(SESSION_KEY, next);
     else {
+      toast.dismiss();
       storage().removeItem(SESSION_KEY);
       forgetStored();
       void forgetSynced();

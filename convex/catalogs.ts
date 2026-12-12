@@ -214,9 +214,10 @@ async function simklRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
 
 /** What the others have been watching lately. */
 async function friendRowsFor(ctx: QueryCtx, me: Doc<"profiles">) {
+  if (me.sharedViewer) return [];
   const friends = [];
   for (const other of await ctx.db.query("profiles").collect()) {
-    if (other._id === me._id || other.expiresAt !== undefined) continue;
+    if (other._id === me._id || other.expiresAt !== undefined || other.sharedViewer) continue;
     const progress = await ctx.db
       .query("progress")
       .withIndex("by_profile_updated", (q) => q.eq("profileId", other._id))

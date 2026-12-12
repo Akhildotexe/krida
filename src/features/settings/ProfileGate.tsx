@@ -14,7 +14,28 @@ import { Wordmark } from "../../ui/wordmark";
 import { isPreviewBuild, onProduction, switchBackend } from "../../data/backend";
 
 export function ProfileGate() {
-  const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);
+  const trusted = deviceToken();
+  const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary && (!p.sharedViewer || samsung || trusted));
+  const signIn = useMutation(api.profiles.signIn);
+  const { setToken } = useSession();
+  const [notice, setNotice] = useState("");
+  const busy = useRef(false);
+  const openShared = async (profileId: Id<"profiles">, isGuest: boolean) => {
+    if (!trusted && isGuest && samsung) return setGuest(true);
+    if (!trusted) return setNotice("Use a personal profile and password once to enable one-tap access on this TV.");
+    busy.current = true;
+    setNotice("Opening…");
+    try {
+      const result = await signIn({ profileId, deviceToken: trusted, password: "" });
+      if (result.ok) setToken(result.token);
+      else setNotice(result.message);
+    } catch (err) {
+      if (err instanceof ConvexError && err.data.code === "UNTRUSTED") rememberDevice(null);
+      setNotice(err instanceof ConvexError ? err.data.message : "Couldn’t open this profile. Try again.");
+    } finally {
+      busy.current = false;
+    }
+  };
   const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
   const profile = profiles?.find((p) => p._id === selected);
   const [guest, setGuest] = useState(false);
@@ -23,12 +44,14 @@ export function ProfileGate() {
   // person asks for the password instead, or the pad hands over with a notice of why (no longer trusted, no PIN).
   const [passwordInstead, setPasswordInstead] = useState<{ notice?: string } | null>(null);
   const pick = (id: Id<"profiles"> | null) => {
+    setNotice("");
     setSelected(id);
     setPasswordInstead(null);
   };
   useEffect(() => {
     if (!samsung || guest) return;
     const back = () => {
+      if (busy.current) return;
       if (selected) pick(null);
       else if (window.parent !== window) window.parent.postMessage("krida:exit", "*");
     };
@@ -49,7 +72,7 @@ export function ProfileGate() {
         ) : profile ? (
           <PasswordStep key={profile._id} profile={profile} notice={passwordInstead?.notice} onBack={() => pick(null)} />
         ) : (
-          <div className="flex flex-col items-center gap-8">
+          <div className={cx("flex flex-col items-center", samsung ? "gap-[5vw]" : "gap-8")}>
             <h1 className={samsung ? "text-[4.3vw] font-medium tracking-tight" : "text-title font-medium text-fg-muted"}>Who’s watching?</h1>
             <ul className={cx("flex flex-wrap justify-center gap-8", samsung && "tv-profiles")}>
               {profiles.map((p, i) => (
@@ -58,10 +81,17 @@ export function ProfileGate() {
                       Avatar's own inline shadow hides any ring. */}
                   <button
                     autoFocus={samsung && last === i}
-                    onClick={() => { setLast(i); pick(p._id); }}
+                    onClick={() => {
+                      if (busy.current) return;
+                      setLast(i);
+                      if (p.sharedViewer) void openShared(p._id, p.sharedViewer === "guest");
+                      else pick(p._id);
+                    }}
                     className="group press flex flex-col items-center gap-3 rounded-sheet p-2 focus-visible:shadow-none focus-visible:outline-none"
                   >
-                    <Avatar
+                    {p.sharedViewer === "guest" ? (
+                      <span className="grid size-28 place-items-center rounded-full bg-raised"><UserIcon size="1em" /></span>
+                    ) : <Avatar
                       name={p.name}
                       hue={p.hue}
                       size={112}
@@ -69,12 +99,12 @@ export function ProfileGate() {
                         "outline-0 outline-offset-4 outline-fg/80 group-hover:outline-2",
                         "group-focus-visible:outline-3 group-focus-visible:outline-fg group-focus-visible:drop-shadow-[0_0_12px_oklch(1_0_0/0.35)]",
                       )}
-                    />
+                    />}
                     <span className="text-subhead text-fg-muted group-hover:text-fg group-focus-visible:text-fg">{p.name}</span>
                   </button>
                 </li>
               ))}
-              {samsung && (
+              {samsung && !profiles.some(p => p.sharedViewer === "guest") && (
                 <li>
                   <button autoFocus={last === profiles.length} onClick={() => { setLast(profiles.length); setGuest(true); }}
                     className="flex flex-col items-center gap-3 rounded-sheet p-2">
@@ -84,6 +114,7 @@ export function ProfileGate() {
                 </li>
               )}
             </ul>
+            {notice && <p role="status" className={cx("max-w-[45ch] text-center text-subhead text-fg-muted", samsung && "fixed bottom-[6vh]")}>{notice}</p>}
             {profiles.length === 0 && (
               <p className="max-w-[40ch] text-center text-body text-fg-muted">
                 No profiles yet. They are created from the server with <code>profiles:seed</code>.

@@ -198,6 +198,8 @@ export default defineSchema({
     name: v.string(),
     // The account's owner (Kausthubh): only this profile sees My files, the files that are his alone.
     owner: v.optional(v.boolean()),
+    // Shared viewers can only enter from a device already trusted by a password sign-in.
+    sharedViewer: v.optional(v.union(v.literal("family"), v.literal("guest"))),
     hue: v.number(),
     passwordHash: v.string(),
     salt: v.string(),

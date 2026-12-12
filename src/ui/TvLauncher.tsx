@@ -5,10 +5,11 @@ import { Avatar, Button } from "./ui";
 import { Wordmark } from "./wordmark";
 import { launchYouTube } from "./tizen";
 
-type Viewer = { name: string; hue: number };
+type Viewer = { name: string; hue: number; sharedViewer?: "family" | "guest" };
 
 export function TvLauncher({ viewer, onSwitch }: { viewer?: Viewer; onSwitch: () => void }) {
   const navigate = useNavigate();
+  const guest = !viewer || viewer.sharedViewer === "guest";
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   useLayoutEffect(() => {
@@ -25,7 +26,7 @@ export function TvLauncher({ viewer, onSwitch }: { viewer?: Viewer; onSwitch: ()
   }, [confirm, onSwitch]);
 
   const youtube = () => {
-    if (!launchYouTube()) setError("Open Krida in the Samsung TV app to launch YouTube.");
+    launchYouTube();
   };
   const tile = "flex h-[18vw] w-[32vw] items-center justify-center gap-[1vw] rounded-sheet border border-line bg-surface font-semibold";
   return (
@@ -33,7 +34,7 @@ export function TvLauncher({ viewer, onSwitch }: { viewer?: Viewer; onSwitch: ()
       <div className="absolute inset-x-[5vw] top-[4vw] flex items-center justify-between">
         <Wordmark className="text-[2.5vw]" />
         <button aria-label="Switch profile" onClick={onSwitch} className="flex items-center gap-3 rounded-full p-2 pr-5 text-[2vw]">
-          {viewer ? <Avatar {...viewer} size={44} /> : <UserIcon size={36} />}
+          {viewer && !guest ? <Avatar {...viewer} size={44} /> : <UserIcon size={36} />}
           <span className="max-w-[50vw] truncate">{viewer?.name ?? "Guest"}</span>
         </button>
       </div>
@@ -50,14 +51,14 @@ export function TvLauncher({ viewer, onSwitch }: { viewer?: Viewer; onSwitch: ()
             onClick={() => viewer ? navigate("/") : onSwitch()}>
             <Wordmark className="text-[5vw] text-inherit" />
           </button>
-          <button className={tile} onClick={() => viewer ? youtube() : setConfirm(true)}>
+          <button className={tile} onClick={() => guest ? setConfirm(true) : youtube()}>
             <YoutubeLogoIcon weight="fill" className="text-[5vw] text-danger" />
             <span className="text-[4vw] tracking-tight">YouTube</span>
           </button>
         </div>
       )}
       <p className="absolute bottom-[6vh] text-subhead text-fg-muted" role="status">
-        {error || (!viewer && !confirm ? "Guest · Sign in to watch Krida" : "")}
+        {error || (!confirm && guest ? (viewer ? "Everyone using Guest shares its watch history." : "Sign in once with a personal profile to enable Krida for guests.") : "")}
       </p>
     </main>
   );
