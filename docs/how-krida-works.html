@@ -313,6 +313,7 @@ details > div { padding: 0 0 1rem; }
 </svg>
 <figcaption>Only a text file passes through Convex. The segments, which are the film, go from TorBox to the browser.</figcaption>
 </figure>
+<p>On the web, hls.js feeds the player chunks of each segment as they arrive. After Play or a seek, the browser can show the first frames while the rest of the segment downloads. The source and resolution stay the same.</p>
 <p>If TorBox's playlist session has expired, the HTTP action calls <code>createstream</code> again for the same file, saves the new token and retries once (<code>convex/http.ts</code>).</p>
 
 <h2>One chart covers every room</h2>

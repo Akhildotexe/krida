@@ -21,6 +21,8 @@ export function useHlsStream(video: HTMLVideoElement | null, src: string, sync: 
       let networkRetries = 0;
       const hls = new Hls({
         startPosition: startAt > 1 ? startAt : -1,
+        // Let web playback start and seek as chunks arrive, before the whole segment downloads.
+        progressive: !android && !samsung,
         maxBufferLength: 30,
         maxMaxBufferLength: 90,
         backBufferLength: 30,
@@ -47,9 +49,22 @@ export function useHlsStream(video: HTMLVideoElement | null, src: string, sync: 
         }
       });
       hls.on(Hls.Events.FRAG_LOADED, () => (networkRetries = 0));
+      // A seek that interrupts a partial segment can leave frames in the parser. hls.js then
+      // asks for the segment before the target and fetches the target twice. Reset the parser
+      // before its seek handler aborts that request. Leave buffered and same-segment seeks alone.
+      const onSeek = () => {
+        const { frag } = hls.inFlightFragments.main;
+        const at = video.currentTime;
+        if (!frag?.loader || !frag.stats.chunkCount || (at >= frag.start && at < frag.end)) return;
+        if (!hls.mainForwardBufferInfo?.len) hls.startLoad(at, true);
+      };
+      if (hls.config.progressive) video.addEventListener("seeking", onSeek, true);
       hls.loadSource(src);
       hls.attachMedia(video);
-      return () => hls.destroy();
+      return () => {
+        video.removeEventListener("seeking", onSeek, true);
+        hls.destroy();
+      };
     }
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       // Safari plays HLS natively.
