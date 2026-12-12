@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Film } from "../../../ui/film";
+import { useBubli } from "bubli";
+import { BubbleSelect } from "../../../ui/BubbleSelect";
 import { useDismiss } from "../../../ui/dismiss";
 import { Grow } from "../../../ui/grow";
 import { Link, useLocation } from "react-router";
@@ -44,9 +46,12 @@ const sortLabel = (s: Sort, recent: string) => ({ recent, score: "Your score", t
 
 /** Beside search from 768px. Phones sort from the filter sheet, so the search keeps its width. */
 export function SortSelect({ value, options, onChange, recent }: SortChoice) {
+  if (useBubli().mode.glass === "bubble") {
+    return <BubbleSelect label="Sort by" className="shrink-0 max-md:hidden" value={value} onChange={onChange}
+      options={options.map((sort) => ({ value: sort, label: sortLabel(sort, recent) }))} />;
+  }
   return (
     <label className="fill-quiet relative shrink-0 rounded-full max-md:hidden">
-      <Film />
       <span className="sr-only">Sort by</span>
       <select value={value} onChange={(e) => onChange(e.target.value as Sort)}
         className={cx(toolbar, "cursor-pointer appearance-none bg-white/6 pr-9 pl-4 text-body font-medium text-fg-muted hover:bg-white/8 hover:text-fg")}>

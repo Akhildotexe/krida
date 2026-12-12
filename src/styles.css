@@ -318,14 +318,39 @@ html[data-theme="dark"] .bubli-root {
     box-shadow: none;
   }
 }
-/* Let the film move around a steady label. */
-@media (prefers-reduced-motion: no-preference) {
-  .bubli-button[data-bubli-state="bubble"] > :is(span, svg):not(.absolute) {
-    transition: opacity 150ms var(--ease-snappy);
+/* Follow the film's press spring, including the rebound on release. */
+.bubli-button[data-bubli-state="bubble"] > :is(span, svg):not(.absolute, .bubli-bend) {
+  opacity: calc(1 - var(--bubli-glyph-fade, 0) * var(--bubli-press, 0));
+}
+.bubli-panel[data-bubli-state="bubble"] {
+  & :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]) {
+    border-radius: 9999px;
+    min-height: 3rem;
+    font-weight: 500;
+    padding-inline: 1rem;
+    transition: background-color 100ms var(--ease-snappy);
+    &:hover:not(:disabled) {
+      background-color: var(--bubli-shade-strong);
+    }
   }
-  .bubli-button[data-bubli-state="bubble"]:active:not(:disabled) > :is(span, svg):not(.absolute) {
-    opacity: 0.65;
-    transition-duration: 65ms;
+  & .bubli-panel-scroll > :is([role="menu"], :has(> [role="menu"])) {
+    padding-block: 0.75rem;
+  }
+}
+/* Keep a full row between the two curves, including on a short landscape screen. */
+.bubble-options [role="listbox"] {
+  max-height: 19.25rem;
+  max-height: clamp(5.5rem, round(down, 45dvh, 2.75rem), 19.25rem);
+  scroll-snap-type: y proximity;
+  scrollbar-width: thin;
+  & [role="option"] {
+    scroll-snap-align: start;
+  }
+}
+/* Without the exit animation the trigger label would stay on top of the first option. */
+@media (prefers-reduced-motion: reduce) {
+  .bubli-panel-echo {
+    display: none;
   }
 }
 .bubli-panel[data-bubli-state="bubble"] .text-fg-faint {

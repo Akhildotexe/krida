@@ -254,10 +254,26 @@ async function wide(browser: Browser, name: string) {
   await nav.getByRole("link", { name: "Library" }).click();
   await page.getByRole("navigation", { name: "Library" }).first().waitFor({ timeout: 15_000 });
   check("Home is hidden while you're in the Library", !(await page.locator("[aria-label=Featured]").isVisible()));
+  const sort = page.getByRole("combobox", { name: "Sort by" });
+  await sort.click();
+  await page.getByRole("option", { name: "Title A–Z" }).click();
+  check("choosing a sort closes the list and shows the new order", (await sort.textContent()) === "Title A–Z" && (await sort.getAttribute("aria-expanded")) === "false");
   check("and reads as out of view, nothing left behind on screen", await page.evaluate(() => { const el = document.querySelector("[aria-label=Featured]"); return !!el && !el.checkVisibility(); }));
   await nav.getByRole("link", { name: "Home" }).click();
   await page.locator("[aria-label=Featured]").waitFor({ timeout: 5000 });
   check("and is the same page when you come back", homeMark && (await page.locator('[aria-label=Featured][data-kept="yes"]').count()) === 1);
+
+  // The highlight can move beyond the first screen without committing a preference.
+  await page.goto(`${base}/settings/playback`);
+  const audio = page.getByRole("combobox", { name: "Audio language" });
+  const language = await audio.textContent();
+  await audio.press("ArrowDown");
+  await page.keyboard.type("jap");
+  const japanese = page.getByRole("option", { name: "Japanese" });
+  await japanese.waitFor();
+  check("type-ahead highlights Japanese", (await audio.getAttribute("aria-activedescendant")) === await japanese.getAttribute("id"));
+  await page.keyboard.press("Escape");
+  check("Escape leaves the value and focus alone", (await audio.textContent()) === language && await audio.evaluate((el) => document.activeElement === el));
 
   // Settings: the beta switch, off by press and on by key.
   await page.goto(`${base}/settings/display`);
@@ -406,6 +422,9 @@ async function solidByDefault(browser: Browser, name: string) {
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden", timeout: 3000 });
   check("and closes", true);
+  await page.goto(`${base}/settings/playback`);
+  const audio = page.getByRole("combobox", { name: "Audio language" });
+  check("solid mode keeps the native picker", await audio.evaluate((el) => el instanceof HTMLSelectElement));
   await context.close();
 }
 
@@ -426,6 +445,10 @@ async function reduced(browser: Browser, name: string) {
   check("a menu is already its full size", size.height > 100);
   check("the look stays", (await page.getByRole("button", { name: /^(Play|Resume)/ }).first().getAttribute("data-bubli-state")) === "bubble");
   await page.keyboard.press("Escape");
+  await page.goto(`${base}/settings/playback`);
+  await page.getByRole("combobox", { name: "Audio language" }).click();
+  await page.getByRole("listbox", { name: "Audio language" }).waitFor();
+  check("the trigger label clears the options without animation", !(await page.locator(".bubli-panel-echo").isVisible()));
   await context.close();
 }
 

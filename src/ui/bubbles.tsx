@@ -18,8 +18,8 @@ function readable(opacity: number) {
  */
 const tune = (): BubbleTune => ({
   dark: {
-    bar: { opacity: browserBend() === "moz" ? 0.55 : 0.25, frost: 12, iridescence: 2.1, reflectivity: 1.7, clearCenter: 0.5, bevel: 8, wobble: 0.53, filmMoves: false },
-    menu: { ...panel(0.64, 22), wobble: 0.56, clearCenter: 0.74, iridescence: 1.85 },
+    bar: { opacity: browserBend() === "moz" ? 0.55 : 0.25, frost: 12, iridescence: 2, reflectivity: 1.6, clearCenter: 0.6, bevel: 12, wobble: 0.6, filmMoves: false },
+    menu: { ...panel(0.54, 20), wobble: 0.68, clearCenter: 0.56, iridescence: 2.1 },
     toast: { ...panel(0.6, 18), wobble: 0.62, clearCenter: 0.7, iridescence: 1.9 },
     sheet: panel(0.74, 26),
     dialog: { ...panel(0.84, 28), wobble: 0.22 },
@@ -30,15 +30,14 @@ function panel(opacity: number, frost: number) {
   return { opacity: readable(opacity), frost, iridescence: 1.5, reflectivity: 1.45, clearCenter: 0.86, wobble: 0.32, filmMoves: false };
 }
 
-// A narrow bevel and breaks in the film keep the reflected light from tracing a second outline.
-// Pause only the idle drift. Touch and pointer movement still wake the film.
+// Pause only the idle drift. A press still swells the film and pulls in nearby bubbles.
 const film = {
-  paused: true, glass: 0.96, bevel: 8, floorLight: 0.25, oilCoverage: 0.8, swirl: 0.32,
-  filmScale: 3.8, tilt: 1.25, glintIntensity: 0.55, glintSize: 0.9,
+  paused: true, glass: 0.86, bevel: 12, floorLight: 0.5, oilCoverage: 0.94, swirl: 0.42,
+  filmScale: 4.85, tilt: 1.25, refraction: 0.2, reflectivity: 1.5,
 };
-const panelMaterial = { ...film, tint: "oklch(0.17 0.008 60)", oilEdge: 11, maxDpr: 1.5 };
-// A small overshoot on arrival. Close faster and without a second bounce.
-const morph = { open: fromFrequency(4.8, 0.76), close: fromFrequency(6, 1) };
+const panelMaterial = { ...film, tint: "oklch(0.17 0.008 60)", oilEdge: 22, maxDpr: 1.5 };
+// Stretch out of the trigger first and let the sides catch up. Both axes close together.
+const morph = { open: fromFrequency(4.5, 0.74), openHeight: fromFrequency(6.5, 0.67), close: fromFrequency(6, 1) };
 
 /** How much body a thin pane keeps: enough, with its frost, for text over a bright picture. */
 const THIN_BODY = 0.5;

@@ -1,5 +1,7 @@
 // What every settings section is built from: groups of rows, fields, switches and selects.
 import { CaretDownIcon } from "@phosphor-icons/react";
+import { useBubli } from "bubli";
+import { BubbleSelect } from "../../ui/BubbleSelect";
 import { cx, Toggle } from "../../ui/ui";
 
 /** A setting's name and what it does, at the left of its row. */
@@ -47,7 +49,7 @@ export function SelectRow({
     <div className="flex min-h-12 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
       <RowText label={label} hint={hint} htmlFor={id} />
       <span className="sm:w-56">
-        <Select id={id} {...select} />
+        <Select id={id} label={label} {...select} />
       </span>
     </div>
   );
@@ -95,15 +97,20 @@ export const inputClass =
 
 export function Select({
   id,
+  label,
   value,
   onChange,
   options,
 }: {
   id: string;
+  label: string;
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
 }) {
+  if (useBubli().mode.glass === "bubble") {
+    return <BubbleSelect className="w-full" id={id} label={label} value={value} onChange={onChange} options={options} />;
+  }
   return (
     <span className="relative block">
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={cx(inputClass, "cursor-pointer appearance-none pr-10")}>

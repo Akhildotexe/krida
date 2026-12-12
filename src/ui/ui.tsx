@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Glass, Toggle as BubliToggle } from "bubli";
 import type { Material } from "bubli/engine";
 import { HoverFilm } from "./film";
-import { ICON, ON_PICTURE, QUIET, WHITE } from "./materials";
+import { ICON, ON_PICTURE, QUIET, THUMB, WHITE } from "./materials";
 import { useLiquidLens } from "./lens";
 import { useWheelScrollsX } from "./wheelScroll";
 import { initials } from "./format";
@@ -341,5 +341,5 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 /** A switch. Wrap it in a <label> with the setting’s name, or pass `label`. */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
-  return <BubliToggle checked={checked} onCheckedChange={onChange} aria-label={label} color="oklch(0.97 0.004 60)" />;
+  return <BubliToggle checked={checked} onCheckedChange={onChange} aria-label={label} color="oklch(0.97 0.004 60)" material={THUMB} />;
 }
