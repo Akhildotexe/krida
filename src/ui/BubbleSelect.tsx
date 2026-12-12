@@ -102,7 +102,7 @@ export function BubbleSelect<T extends string>({ id, label, value, options, onCh
       </Glass>
       <Grow open={open} from={trigger} handOver={film} echo={face} ref={panel}
         placement="bottom-end" gap={-size.height} onPlaced={() => show(active ?? selected)}
-        className="bubble-options w-56 max-w-[calc(100vw-16px)] text-body font-medium"
+        className="bubble-options w-44 max-w-[calc(100vw-16px)] text-body font-medium sm:w-56"
         style={{ minWidth: size.width }}>
         <div className="p-2" onMouseDown={(event) => event.preventDefault()}>
           <div id={listId} role="listbox" aria-label={label} className="relative overflow-y-auto overscroll-contain">

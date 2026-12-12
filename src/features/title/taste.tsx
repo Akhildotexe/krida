@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
-import { CloudCheckIcon, CloudSlashIcon, MagnifyingGlassIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, StarIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed } from "../../data/session";
 import { useRate, type RatingChange } from "../../data/mine";
@@ -43,6 +43,7 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const labelId = useId();
   const [at, setAt] = useState<number | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const show = (n: number | null) => { setPreview(n); onPreview?.(n); };
@@ -66,10 +67,11 @@ export function ScoreScale({ label, value, onPick, onCommit, onPreview, follow =
     if (follow && !disabled) onPick(next);
   };
   return (
-    <div ref={ref} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
+    <div ref={ref} role="radiogroup" aria-labelledby={labelId} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}
       onMouseLeave={() => show(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) show(null); }}
       // Tiles keep to the sheet's edges, in line with what's above and below them.
       className={cx("relative", variant === "tiles" ? "grid grid-cols-[repeat(5,auto)] justify-between gap-y-1.5" : "flex", className)}>
+      <span id={labelId} hidden>{label}</span>
       {SCORES.map((n) => {
         const picked = value === n;
         return (
@@ -179,14 +181,13 @@ function RatingChoices<T extends string>({ label, value, options, disabled, shap
 }) {
   const name = useId();
   // Narrow sheets drop to caption size so "Plan to watch" stays on one line.
-  return <div role="radiogroup" aria-label={label} className={cx("@container grid grid-cols-3 gap-1 bg-white/6 p-1", shape === "pill" ? "rounded-full" : "rounded-card")}>
+  return <div role="radiogroup" aria-label={label} className={cx("@container grid grid-cols-3 gap-1", shape === "pill" && "rounded-full bg-white/6 p-1")}>
     {options.map((option) => <label key={option.value} className="relative block min-w-0 cursor-pointer">
       <input type="radio" name={name} value={option.value} checked={value === option.value} disabled={disabled}
         onChange={() => onChange(option.value)} className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-      {/* Nested corners: the track's 12px less its 4px padding. */}
-      <span className={cx("flex min-h-10 items-center justify-center px-1 text-center text-body font-medium whitespace-nowrap @max-[340px]:text-caption text-fg-muted hover:bg-white/8 hover:text-fg",
-        "peer-checked:lens peer-checked:text-fg peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
-        shape === "pill" ? "rounded-full" : "rounded-[8px]")}>
+      <span className={cx("flex min-h-11 items-center justify-center rounded-full px-1 text-center text-body font-medium whitespace-nowrap @max-[340px]:text-caption text-fg-muted hover:bg-white/8 hover:text-fg",
+        "peer-checked:bg-white/16 peer-checked:text-fg peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+        shape === "grid" && "bg-white/5")}>
         {option.label}
       </span>
     </label>)}
@@ -219,13 +220,14 @@ export function RatingEditor({ item, instant, onClose, onSave }: { item: Item; i
   const chooseScope = (next: typeof scope) => { setScope(next); setDraft(undefined); setError(null); };
   const seasonName = season === 0 ? "the specials" : `season ${season}`;
   const target = scope === "show" ? (item.type === "series" ? "the show" : "the movie") : scope === "season" ? seasonName : `episode ${episode}`;
-  const watchNote = item.type === "movie" ? "Saving marks this movie watched, and clearing the score later keeps it watched." : undefined;
-  const syncNote = details?.sync === "on"
-    ? scope === "show" ? "Your exact score syncs to Simkl." : state === "rewatching" ? "This score stays in Krida. Simkl keeps the show as Watched, with your original history."
-      : "This score stays in Krida. The watched season or episode syncs to Simkl."
-    : details?.sync === "reconnect" ? "Saved in Krida. Reconnect Simkl in Settings to send changes."
-      : details?.sync === "off" ? "Saved in Krida. Turn on Keep Simkl up to date in Settings to send changes."
-        : "Saved in Krida. Connect Simkl in Settings to sync your history.";
+  const watchNote = item.type !== "movie" ? null
+    : current === null ? "Rating this movie marks it as watched."
+      : draft === null ? "Clearing your rating keeps this movie marked as watched." : null;
+  const syncNote = details?.sync === "reconnect" ? "Reconnect Simkl in Settings to sync."
+    : details?.sync === "on" && scope !== "show"
+      ? state === "rewatching" ? "This rating stays in Krida. Simkl keeps your original history."
+        : "Only your watch progress syncs to Simkl for seasons and episodes."
+      : null;
 
   /** Saves the draft, or `score` when Enter or a quick pick names one. Nothing changed just closes. */
   const save = async (score?: number) => {
@@ -267,12 +269,13 @@ export function RatingEditor({ item, instant, onClose, onSave }: { item: Item; i
 
   const actions = <div className="flex flex-col gap-3">
     {error && <p role="alert" className="flex items-start gap-2 text-caption text-danger"><WarningCircleIcon className="mt-px shrink-0 text-[16px]" aria-hidden />{error}</p>}
-    <div className="flex items-center justify-between gap-3">
-      <Button variant="ghost" className="-ml-3 min-h-11" disabled={saving || value === null} onClick={() => { setDraft(null); setError(null); }}>Clear rating</Button>
+    <div className="flex items-center justify-end gap-3">
+      {value !== null && <Button variant="ghost" className="mr-auto -ml-3 min-h-11" disabled={saving} onClick={() => { setDraft(current === null ? undefined : null); setError(null); }}>Clear rating</Button>}
       <Button variant="primary" className="min-h-11" loading={saving} onClick={() => void save()} disabled={!saving && !changed}>Save changes</Button>
     </div>
   </div>;
-  return <Sheet open onClose={onClose} variant="center" title={item.name} description="Your rating"
+  return <Sheet open onClose={onClose} variant="center" title={item.name}
+    description={<span aria-live="polite">Your rating{value !== null && <> · <span className="font-medium text-fg tabular-nums">{value}/10</span> · {scoreLabels[value]}</>}</span>}
     leading={<RatingPoster item={item} />} footer={details && actions}>
     {details === undefined ? <div role="status" className="flex min-h-64 items-center justify-center gap-3 text-body text-fg-muted"><Spinner /> Loading your rating…</div>
       : <div className="flex flex-col gap-6" aria-busy={saving}>
@@ -299,17 +302,7 @@ export function RatingEditor({ item, instant, onClose, onSave }: { item: Item; i
           </div>}
         </div>}
         <div className="flex flex-col gap-3">
-          {/* The number holds its slot while empty, so picking one moves nothing. */}
-          <div className="flex min-h-11 items-end justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-body font-medium">Your score for {target}</p>
-              <p aria-live="polite" className="mt-0.5 text-caption text-fg-muted">{value === null ? instant && scope === "show" ? "Tap a score to save it." : "How was it?" : scoreLabels[value]}</p>
-            </div>
-            <p aria-hidden className="flex shrink-0 items-baseline gap-0.5 tabular-nums">
-              <span className={cx("text-display font-semibold", value === null && "invisible")}>{value ?? 10}</span>
-              <span className={cx("text-body text-fg-faint", value === null && "invisible")}>/10</span>
-            </p>
-          </div>
+          {instant && scope === "show" && <p className="text-caption text-fg-muted">Tap a score to save it.</p>}
           <div ref={scale} className="flex flex-col gap-2">
             <ScoreScale label={`Your score for ${target}, out of 10`} value={value} follow disabled={saving} onPick={pick} onCommit={(n) => void save(n)} />
             <ScaleEnds />
@@ -318,15 +311,12 @@ export function RatingEditor({ item, instant, onClose, onSave }: { item: Item; i
         {item.type === "series" && <div className="flex flex-col gap-3">
           <p className="text-body font-medium">Watch status</p>
           <RatingChoices label="Watch status" shape="grid" value={state ?? null} disabled={saving} onChange={setState} options={WATCH_STATUSES} />
-          <p className="text-caption text-fg-muted">{state === "completed" ? "Marks every episode of the show watched."
-            : state === "rewatching" ? "Keeps your original episode history. Shows as Watched on Simkl."
-              : scope === "show" ? "Keeps your episode progress. Finish the show whenever you're ready."
+          <p className="text-caption text-fg-muted">{state === "completed" ? "Marks every episode as watched."
+            : state === "rewatching" ? details.sync === "on" ? "Keeps your history and stays Watched on Simkl." : "Keeps your original episode history."
+              : scope === "show" ? "Keeps your episode progress."
                 : `Saving a score marks ${target} watched.`}</p>
         </div>}
-        <div className="flex items-start gap-2 text-caption text-fg-muted">
-          {details.sync === "on" ? <CloudCheckIcon className="mt-px shrink-0 text-[16px]" aria-hidden /> : <CloudSlashIcon className="mt-px shrink-0 text-[16px]" aria-hidden />}
-          <p>{watchNote && `${watchNote} `}{syncNote}</p>
-        </div>
+        {(watchNote || syncNote) && <p className="text-caption text-fg-muted">{[watchNote, syncNote].filter(Boolean).join(" ")}</p>}
         {/* A real warning (Simkl didn't take it), so it gets the warning mark; the words stay readable grey. */}
         {details.syncError && <p role="alert" className="flex items-start gap-2 rounded-control bg-white/6 p-3 text-caption text-fg-muted">
           <WarningCircleIcon weight="fill" className="mt-px shrink-0 text-[16px] text-warning" aria-hidden />{details.syncError}

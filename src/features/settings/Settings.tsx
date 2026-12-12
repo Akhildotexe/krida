@@ -61,10 +61,10 @@ function InstallApp() {
           {state === "ios" ? (
             <>
               In Safari, tap Share <ExportIcon aria-label="(the square with an arrow)" className="inline -translate-y-px" />, then
-              Add to Home Screen. Krida opens full screen, like an app.
+              Add to Home Screen.
             </>
           ) : (
-            "On your home screen, opening full screen like an app."
+            "Open Krida from your home screen."
           )}
         </span>
       </span>
@@ -78,9 +78,9 @@ function InstallApp() {
 }
 
 const AUTO_SETTINGS = [
-  { key: "skipIntro", label: "Skip intros", hint: "Jumps past opening titles, with a moment to undo." },
-  { key: "skipRecap", label: "Skip recaps", hint: "Jumps past “Previously on…”." },
-  { key: "autoNext", label: "Play next episode", hint: "Starts the next one 10 seconds into the credits." },
+  { key: "skipIntro", label: "Skip intros", hint: undefined },
+  { key: "skipRecap", label: "Skip recaps", hint: undefined },
+  { key: "autoNext", label: "Play next episode", hint: "Starts 10 seconds into the credits." },
 ] as const;
 
 function ProfileSection() {
@@ -115,11 +115,10 @@ function PlaybackSection() {
   const { token, me } = useAuthed();
   const update = useUpdateProfile();
   return (
-    <Group>
+    <Group flat>
       <SelectRow
         id="audioLang"
         label="Audio language"
-        hint="Picked automatically when a file has it."
         value={me.prefs.audioLang}
         onChange={(v) => void update({ token, prefsPatch: { audioLang: v } })}
         options={LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))}
@@ -127,7 +126,6 @@ function PlaybackSection() {
       <SelectRow
         id="subLang"
         label="Subtitles"
-        hint="Turned on automatically in this language."
         value={me.prefs.subLang ?? ""}
         onChange={(v) => void update({ token, prefsPatch: { subLang: v || null } })}
         options={[{ value: "", label: "Off" }, ...LANGUAGE_CHOICES.map((l) => ({ value: l.code, label: l.name }))]}
@@ -159,10 +157,10 @@ function HomeSection() {
   const update = useUpdateProfile();
   return (
     <>
-      <Group>
+      <Group flat>
         <Switch
           label="Play trailers on Home"
-          hint="Muted, behind the banner and on a poster you rest on."
+          hint="Trailers play muted."
           checked={me.prefs.trailers !== false}
           onChange={(trailers) => void update({ token, prefsPatch: { trailers } })}
         />
@@ -180,13 +178,14 @@ function DisplaySection() {
   const update = useUpdateProfile();
   const [bubbles, setBubbles] = useBubbleGlass();
   const fullscreen = useFullscreen();
+  const showShortcuts = useMedia("(hover: hover) and (pointer: fine)");
   const openFullscreen = useOpenFullscreen();
   return (
-    <Group>
+    <Group flat>
       <InstallApp />
       <Switch
         label="Sounds"
-        hint="Quiet cues for invites, people joining, messages and Up next. Never during playback controls."
+        hint="Party alerts and Up next."
         checked={me.prefs.sounds}
         onChange={(sounds) => void update({ token, prefsPatch: { sounds } })}
       />
@@ -194,14 +193,14 @@ function DisplaySection() {
       <Switch
         label="Bubble glass"
         badge="Beta"
-        hint="Buttons, bars and menus become soap bubbles that wobble and bend the picture behind them. Off, they're solid. Just on this device."
+        hint="Translucent controls on this device."
         checked={bubbles}
         onChange={setBubbles}
       />
       {canFullscreen() && (
         <Switch
           label="Full screen"
-          hint="Krida fills the screen, without the browser's bars, on every page. Press F to switch it, Esc to leave."
+          hint={showShortcuts ? "Press F to toggle or Esc to exit." : undefined}
           checked={fullscreen}
           onChange={() => toggleFullscreen()}
         />
@@ -209,7 +208,6 @@ function DisplaySection() {
       {openFullscreen && (
         <Switch
           label="Open in full screen"
-          hint="Krida fills the screen as soon as it opens. Esc still leaves full screen."
           checked={openFullscreen[0]}
           onChange={openFullscreen[1]}
         />
@@ -224,10 +222,10 @@ function PrivacySection() {
   const others = (useQuery(api.profiles.list) ?? []).filter((p) => !p.temporary && p._id !== me._id);
   const friend = others.length === 1 ? others[0].name : "Others";
   return (
-    <Group>
+    <Group flat>
       <Switch
         label="Private mode"
-        hint={`${friend} won’t see what you watch while it’s on: not on their Home, not under the party button. Parties you start still reach them.`}
+        hint={`${friend} won’t see what you watch. Party invites still go through.`}
         checked={!!me.prefs.private}
         onChange={(on) => void update({ token, prefsPatch: { private: on } })}
       />
@@ -251,7 +249,7 @@ function PinSection() {
   );
 }
 
-type SectionDef = { id: string; title: string; lede: string; icon: React.ReactNode; body: React.ReactNode; value?: string };
+type SectionDef = { id: string; title: string; lede?: string; icon: React.ReactNode; body: React.ReactNode; value?: string };
 
 /** The sections, in the order the list shows them. The app's own appears only in Krida's apps. */
 function useSections(): SectionDef[][] {
@@ -263,7 +261,6 @@ function useSections(): SectionDef[][] {
         {
           id: "app",
           title: app.name,
-          lede: "This app's version and updates, and how it shows the picture.",
           icon: app.name === "Krida for Android" ? <DeviceMobileIcon /> : <DesktopIcon />,
           body: <AppSettings />,
           value: app.status.state === "ready" ? "Update ready" : app.version,
@@ -272,35 +269,33 @@ function useSections(): SectionDef[][] {
     : [];
   return [
     [
-      { id: "profile", title: "Profile", lede: "Your name and colour, as your friends see them.", icon: <UserIcon />, body: <ProfileSection /> },
-      { id: "playback", title: "Playback", lede: "How films and episodes start and what plays next.", icon: <FilmStripIcon />, body: <PlaybackSection /> },
+      { id: "profile", title: "Profile", icon: <UserIcon />, body: <ProfileSection /> },
+      { id: "playback", title: "Playback", icon: <FilmStripIcon />, body: <PlaybackSection /> },
       {
         id: "downloads",
         title: "Downloads",
-        lede: "Titles Krida is getting onto TorBox because no good copy was there, and getting your lists ready overnight.",
         icon: <DownloadSimpleIcon />,
         body: <Downloads />,
         value: downloading ? `${downloading} downloading` : undefined,
       },
-      { id: "taste", title: "Your taste", lede: "Where your picks come from: Simkl and your ratings.", icon: <HeartIcon />, body: <TasteSection /> },
-      { id: "home", title: "Home", lede: "What Home shows, and in what order.", icon: <HouseIcon />, body: <HomeSection /> },
+      { id: "taste", title: "Your taste", icon: <HeartIcon />, body: <TasteSection /> },
+      { id: "home", title: "Home", icon: <HouseIcon />, body: <HomeSection /> },
     ],
     [
-      { id: "display", title: "Display and sound", lede: "How Krida looks and sounds on this device.", icon: <MonitorIcon />, body: <DisplaySection /> },
+      { id: "display", title: "Display and sound", icon: <MonitorIcon />, body: <DisplaySection /> },
       ...appSection,
       {
         id: "privacy",
         title: "Privacy",
-        lede: "What your friends see of what you watch.",
         icon: <EyeSlashIcon />,
         body: <PrivacySection />,
         value: me.prefs.private ? "On" : "Off",
       },
-      { id: "account", title: "Account", lede: "The password for your profile. Changing it signs out your other devices.", icon: <LockIcon />, body: <AccountSection /> },
+      { id: "account", title: "Account", lede: "Changing your password signs you out on other devices.", icon: <LockIcon />, body: <AccountSection /> },
       {
         id: "pin",
         title: "PIN",
-        lede: "Four digits that sign you in, instead of your password, on a device where you've used your password once, like the TV.",
+        lede: "Use a four-digit PIN after signing in with your password once on each device.",
         icon: <NumpadIcon />,
         body: <PinSection />,
         value: me.hasPin ? "On" : "Off",
@@ -384,8 +379,8 @@ export function SettingsPage() {
       <h1 id="settings-title" className="font-display text-display font-semibold">
         {open.title}
       </h1>
-      <p className="mt-1 mb-6 text-body text-fg-muted">{open.lede}</p>
-      {open.body}
+      {open.lede && <p className="mt-1 text-body text-fg-muted">{open.lede}</p>}
+      <div className="mt-5">{open.body}</div>
     </section>
   );
 

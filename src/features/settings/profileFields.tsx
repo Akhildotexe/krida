@@ -145,7 +145,6 @@ export function PinForm() {
       <Field
         label={me.hasPin ? "New PIN" : "PIN"}
         htmlFor="pin"
-        hint={me.hasPin ? "Your PIN is on. Enter 4 new digits to change it." : "4 digits."}
         error={error}
       >
         <input

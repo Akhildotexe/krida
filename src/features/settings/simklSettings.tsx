@@ -71,8 +71,7 @@ export function SimklConnection() {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-body font-medium">Simkl</p>
           <p className="max-w-[56ch] text-body text-fg-muted">
-            Brings in what you’ve watched, rated and plan to watch. Your picks start from your real taste, and your Simkl
-            watchlist shows up in Plan to watch.
+            Import your watch history, ratings and watchlist.
           </p>
         </div>
         <Button variant="primary" loading={connecting} onClick={() => void connect()}>
@@ -132,7 +131,7 @@ export function SimklConnection() {
         label="Keep Simkl up to date"
         hint={
           status.canWrite
-            ? "What you finish here is marked watched, and Plan to watch and your Simkl watchlist stay the same. Changes from Simkl come in whenever you open Krida."
+            ? "Sync your watch history and Plan to watch. Krida imports changes when you open it."
             : "Simkl only allowed reading. Connect again to let Krida update it."
         }
         checked={status.writeBack && status.canWrite}

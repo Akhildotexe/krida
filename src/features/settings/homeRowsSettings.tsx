@@ -40,9 +40,6 @@ export function HomeRows() {
   const visible = all ? rows : rows.slice(0, FOLD);
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-body text-fg-muted">
-        Picks and “Because you watched” update as you watch. Hidden rows stay hidden; new rows appear at the end.
-      </p>
       <ul className="-mx-2 flex flex-col">
         {visible.map((r, i) => {
           const off = hidden.has(r.key);

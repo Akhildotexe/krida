@@ -39,14 +39,6 @@ const TITLES: Record<Collection, string> = {
 const ICONS: Record<Collection, Icon> = {
   plan: BookmarkSimpleIcon, watching: PlayCircleIcon, watched: CheckCircleIcon, rate: StarIcon, hold: PauseCircleIcon, dropped: XCircleIcon, stats: ChartBarIcon,
 };
-const NOTES: Record<Titles, string> = {
-  plan: "Your watchlist: saved here or on Simkl.",
-  watching: "What you’re in the middle of. Nearly finished comes first.",
-  watched: "Your diary, newest first.",
-  rate: "Titles you finished but haven’t scored. Scores sharpen your picks.",
-  hold: "Paused for now. Your progress is kept.",
-  dropped: "Titles you stopped. They stay out of your picks.",
-};
 // The sorts each collection offers, its own order first under the name that fits it.
 const SORTS: Partial<Record<Titles, { options: Sort[]; recent: string }>> = {
   plan: { options: ["recent", "released", "title"], recent: "Date added" },
@@ -150,18 +142,15 @@ export function LibraryView({ data }: { data: Overview | undefined }) {
             {!isWide && <Link to="/library" className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-body font-medium text-fg-muted hover:text-fg">
               <CaretLeftIcon aria-hidden /> Library</Link>}
             {current !== "stats" && <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-              <div className="min-w-0">
-                <h1 className="flex items-baseline gap-3 font-display text-display font-semibold md:text-hero">{TITLES[current]}
-                  {counts[current] !== undefined && <span aria-hidden className="font-sans text-subhead font-medium text-fg-faint tabular-nums">{counts[current]!.toLocaleString()}</span>}</h1>
-                {/* One line under the title either way, so nothing below moves when a filter is set. */}
-                <div className="mt-2 min-h-5">{filterNote(current) || <p className="text-body text-fg-muted">{NOTES[current]}</p>}</div>
-              </div>
+              <h1 className="flex items-baseline gap-3 font-display text-display font-semibold md:text-hero">{TITLES[current]}
+                {counts[current] !== undefined && <span aria-hidden className="font-sans text-subhead font-medium text-fg-faint tabular-nums">{counts[current]!.toLocaleString()}</span>}</h1>
               {totals[current] ? <div className="flex w-full items-center gap-2 lg:w-auto">
                 <SearchField value={query} onChange={setQuery} />
                 {sortChoice && <SortSelect {...sortChoice} />}
                 <FilterMenu value={filters} onChange={setFilters} scores={scoresIn(current)} sort={sortChoice}
                   genres={genreOptions} languages={languageOptions} onIntent={() => setFactsWanted(true)} />
               </div> : null}
+              {filtering && <div className="w-full">{filterNote(current)}</div>}
             </header>}
             <div className={cx("min-w-0", current !== "stats" && "mt-8")}>
               <CollectionView current={current} data={data} show={show} sort={sort} noMatch={noMatch} result={result}

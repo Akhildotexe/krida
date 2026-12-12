@@ -23,9 +23,6 @@ export function Ratings() {
     <div className="flex flex-col items-start gap-4 sm:flex-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-body font-medium">Your ratings</p>
-        <p className="max-w-[56ch] text-body text-fg-muted">
-          Rate what you’ve watched to find more of what you love. Give movies, shows, seasons and episodes a score from 1 to 10.
-        </p>
         <p className="min-h-5 text-body text-fg-faint tabular-nums">
           {summary === undefined ? "Loading your ratings…" : parts.length ? parts.join(" · ") : "Nothing rated yet."}
         </p>

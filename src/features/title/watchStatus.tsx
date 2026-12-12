@@ -148,7 +148,7 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         if (next !== null) { e.preventDefault(); options[next]?.focus(); }
         if (e.key === "Tab") close();
       }}>
-      <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>
+      {variant !== "toolbar" && <p className="truncate px-3 pt-2 pb-1 text-caption text-fg-muted" title={item.name}>{item.name}</p>}
       <div role="menu" aria-label={`Watch status for ${item.name}`}>
       {WATCH_STATUSES.map(({ value, label }) => {
           const Icon = icons[value];
@@ -172,13 +172,14 @@ export function StatusMenu({ item, size = "lg", variant = "icon", className, sta
         <XCircleIcon className="text-[20px]" />Remove from Plan to watch
       </button>}
       </div>
-      <div className="mx-3 mt-1 mb-2 border-t border-line pt-2 text-caption text-fg-faint">
-        {sync && <p>{sync === "on" ? "Changes sync to Simkl." : sync === "reconnect" ? "Reconnect Simkl in Settings to sync." : "Saved in Krida."}</p>}
-        {/* Down here rather than on each option, so arriving late moves nothing under the pointer. */}
-        {sync === "on" && <p className="mt-1">{nearestLists(item, simkl)}</p>}
-        {syncError && <p role="alert" className="mt-2 text-warning">{syncError}</p>}
-        {item.type === "series" && <p className="mt-1">Watched marks the whole show complete.</p>}
-      </div>
+      {(item.type === "series" || sync === "on" || sync === "reconnect" || syncError) && (
+        <div className="mx-4 mt-2 mb-2 space-y-1 text-caption text-fg-muted">
+          {item.type === "series" && <p>“Watched” applies to every episode.</p>}
+          {sync === "on" && <p>{nearestLists(item, simkl)}</p>}
+          {sync === "reconnect" && <p>Reconnect Simkl in Settings to sync.</p>}
+          {syncError && <p role="alert" className="text-warning">{syncError}</p>}
+        </div>
+      )}
     </div>
     </Grow>
   </>;

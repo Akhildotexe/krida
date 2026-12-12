@@ -21,55 +21,40 @@ export function Downloads() {
   });
   return (
     <div className="flex flex-col gap-8">
-      <Group>
+      <Group flat>
         <Switch
           label="Get my lists ready overnight"
-          hint="Each night Krida looks through your Plan to watch and your top 5 picks. Anything with no good copy on TorBox gets downloaded, a few at a time, so it plays when you get to it."
+          hint="Download missing titles from Plan to watch and your top five picks to TorBox."
           checked={list?.prepare ?? true}
           onChange={(on) => void setPrepare({ token, on })}
         />
       </Group>
       {list === undefined ? (
-        <div className="grid h-24 place-items-center text-fg-muted">
+        <div role="status" className="grid h-24 place-items-center text-fg-muted">
+          <span className="sr-only">Loading downloads…</span>
           <Spinner />
         </div>
       ) : (
         <>
-          <Section title="Downloading" empty="Nothing is downloading. Get it on a title that isn’t on TorBox starts one.">
-            {list.active.map((d) => <Row key={d.key} download={d} />)}
-          </Section>
-          <Section title="Ready" empty="Nothing has finished downloading yet. Titles show here once they do, ready to play.">
-            {list.ready.map((d) => <Row key={d.key} download={d} />)}
-          </Section>
-          {list.failed.length > 0 && (
-            <Section title="Didn’t work">
-              {list.failed.map((d) => <Row key={d.key} download={d} />)}
-            </Section>
+          <Section title="Downloading">{list.active.map((d) => <Row key={d.key} download={d} />)}</Section>
+          <Section title="Ready">{list.ready.map((d) => <Row key={d.key} download={d} />)}</Section>
+          <Section title="Didn’t work">{list.failed.map((d) => <Row key={d.key} download={d} />)}</Section>
+          <Section title="Already on TorBox">{list.fine.map((d) => <Row key={d.key} download={d} />)}</Section>
+          {!list.active.length && !list.ready.length && !list.failed.length && !list.fine.length && (
+            <p className="text-body text-fg-muted">No downloads yet. Choose “Get it” on a title to start one.</p>
           )}
-          {list.fine.length > 0 && (
-            <Section title="Already on TorBox">
-              {list.fine.map((d) => <Row key={d.key} download={d} />)}
-            </Section>
-          )}
-          <p className="max-w-[60ch] text-body text-fg-faint">
-            TorBox downloads up to {list.slots} at once. Overnight, Krida uses at most {list.autoSlots} of them, so Get it always
-            has room. Krida tries one copy at a time, best first, and moves on to the next after 5 minutes if nobody is sharing it.
-          </p>
         </>
       )}
     </div>
   );
 }
 
-function Section({ title, empty, children }: { title: string; empty?: string; children: React.ReactNode[] }) {
+function Section({ title, children }: { title: string; children: React.ReactNode[] }) {
+  if (!children.length) return null;
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-subhead font-semibold">{title}</h2>
-      {children.length ? (
-        <ul className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">{children}</ul>
-      ) : (
-        <p className="text-body text-fg-faint">{empty}</p>
-      )}
+      <ul className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">{children}</ul>
     </section>
   );
 }
