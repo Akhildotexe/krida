@@ -110,16 +110,14 @@ try {
   const card = page.locator("[data-tv-start]:focus");
   const resume = page.getByRole("region", { name: "Continue watching" }).locator("[data-tv-start]:focus");
   await resume.waitFor();
-  await page.locator(".tv-shelves section:nth-child(2)").waitFor();
+  await page.locator('.tv-shelves section[data-at="1"]').waitFor();
   await capture("home");
-  const hint = page.locator(".tv-hints span").first();
   const quick = page.locator(".tv-quick");
-  assert.equal(await hint.textContent(), "OKResume");
-  assert.equal(await quick.evaluate(el => getComputedStyle(el).opacity), "0");
+  assert.match((await resume.getAttribute("aria-label"))!, /^Resume /);
+  assert.equal(await quick.isVisible(), false, "Resume and More info stay out of the way while browsing");
   await press("ArrowUp");
   await button("Resume").and(page.locator(":focus")).waitFor();
-  assert.equal(await quick.evaluate(el => getComputedStyle(el).opacity), "1");
-  assert.equal(await hint.isVisible(), false);
+  assert.equal(await quick.isVisible(), true);
   await press("ArrowDown");
   await resume.waitFor();
   for (const width of [1920, 1280]) {
@@ -130,21 +128,22 @@ try {
     const nav = (await page.locator('.tv-tabs [href="/"]').boundingBox())!;
     assert.equal(nav.height >= width * 0.035 && nav.y > 0, true);
     assert.equal((await page.locator(".tv-tabs").boundingBox())!.width, width);
-    const strips = page.locator(".tv-strip");
-    assert.equal(await strips.count(), 2);
-    assert.equal(await strips.first().locator("button").count(), 4);
-    assert.equal(await strips.last().locator("button").count(), 4);
-    assert.equal(await resume.evaluate(el => {
+    const height = width * 9 / 16;
+    const strips = page.locator(".tv-shelves section");
+    const visible = (slot: string) => strips.first().locator(`[data-slot="${slot}"]`).boundingBox();
+    assert.equal((await visible("3"))!.x + (await visible("3"))!.width <= width * 0.95, true, "Four whole cards fit in the selected row");
+    assert.equal((await visible("4"))!.x < width, true, "The fifth card peeks from the right edge");
+    assert.equal(await resume.locator(".tv-art").evaluate(el => {
       const ring = getComputedStyle(el).boxShadow.split(/, (?=[a-z])/);
       return ring.length >= 2 && ring[0] !== ring[1];
     }), true, "A contrasting edge separates the selection from bright artwork");
-    for (const strip of await strips.all()) {
-      const bounds = (await strip.boundingBox())!;
-      assert.equal(bounds.y + bounds.height <= width * 9 / 16 * 0.96, true, "Both rows fit above the TV safe edge");
-    }
-    assert.match(await resume.innerText(), /S1 E2.+15 min left/);
+    const next = (await strips.nth(1).locator("header").boundingBox())!;
+    assert.equal(next.y > box.y + box.height && next.y + next.height < height, true, "The next row's name peeks under the selected row");
+    const scene = (await page.locator(".tv-scene").boundingBox())!;
+    assert.equal(scene.height >= height * 0.75 && scene.width >= width * 0.75, true, "The selected title's picture fills most of the screen");
+    assert.match((await page.locator(".tv-resume").innerText()).replace(/\s+/g, " "), /S1 E2.+15 min left/);
     assert.equal(await resume.locator(".tv-progress > span").evaluate(el => (el as HTMLElement).style.width), "40%");
-    assert.equal(await page.locator(".tv-cue:visible").count(), 1);
+    assert.equal(await page.locator(".tv-resume .tv-progress > span").evaluate(el => (el as HTMLElement).style.width), "40%");
   }
   await press("ArrowLeft");
   await page.locator('.tv-tabs [href="/"]:focus').waitFor();
@@ -155,16 +154,17 @@ try {
   await resume.waitFor();
   const selected = () => page.locator("[data-tv-home] h1").getAttribute("aria-label");
   const initial = await selected();
-  const originalX = (await card.boundingBox())!.x;
-  const originalArt = await page.locator(".tv-strip img").elementHandles();
+  const { x: originalX, y: originalY } = (await card.boundingBox())!;
+  const originalArt = await page.locator('.tv-shelves section:not([data-at="2"]) img.opacity-100').elementHandles();
+  assert.equal(originalArt.length >= 8, true);
   await press("ArrowRight");
   const moved = await selected();
   assert.notEqual(initial, moved);
   assert.equal(await card.getAttribute("aria-label"), "Resume " + moved);
   await capture("next-card");
   assert.equal((await card.boundingBox())!.x > originalX + 200, true, "Right moves across the visible artwork");
-  const firstPick = await page.locator(".tv-strip").last().locator("button").first().getAttribute("aria-label");
-  const column = () => card.evaluate(el => Array.from(el.parentElement!.children).indexOf(el));
+  const firstPick = await page.locator(".tv-strip").nth(1).locator('[data-slot="0"]').getAttribute("aria-label");
+  const column = async () => Number(await card.getAttribute("data-slot"));
   await press("ArrowRight");
   await press("ArrowRight");
   const fourth = await selected();
@@ -174,9 +174,11 @@ try {
   await card.waitFor();
   const second = await selected();
   assert.equal(await column(), 3, "Down keeps the same visible column in a new row");
-  assert.equal(await hint.textContent(), "OKMore info");
+  assert.equal(await card.getAttribute("aria-label"), "More info " + second);
   await capture("down");
-  assert.equal((await card.boundingBox())!.y > 480, true);
+  await tv.waitForTimeout(300);
+  // The first reading can land mid-lift (the focused card grows 6%), so allow that much.
+  assert.equal(Math.abs((await card.boundingBox())!.y - originalY) < 6, true, "Down slides the next row up to where the selection was");
   for (const img of originalArt) assert.equal(await img.evaluate(el => el.isConnected), true, "Browsing visible cards keeps the same artwork");
   await press("ArrowLeft");
   const other = await selected();
@@ -212,13 +214,13 @@ try {
   assert.equal(await page.locator(".tv-shelves header span").innerText(), "5 / 8");
   await jumpPage(417);
   assert.equal(await page.locator(".tv-shelves header span").innerText(), "8 / 8");
-  assert.equal(await page.locator(".tv-strip").first().locator("button").count(), 4);
+  assert.equal(await column(), 3, "The last page is full, with the last title in its last place");
   await capture("last-card");
   await jumpPage(412);
   assert.equal(await page.locator(".tv-shelves header span").innerText(), "4 / 8");
   await back();
   assert.equal(await selected(), initial);
-  console.log("PASS two full rows, resume progress, stable artwork, forward and rewind by page and full last page");
+  console.log("PASS sliding rows with a peek, resume progress, stable artwork, forward and rewind by page and full last page");
   const returned = (await resume.boundingBox())!;
   assert.equal(returned.y > 0 && returned.y + returned.height <= 720, true);
   console.log("PASS sign-in above keyboard, full focused row, top navigation and return from recommendations");
@@ -336,7 +338,6 @@ try {
     await button("Changal").click();
     await page.getByRole("link", { name: "Changal", exact: true }).waitFor();
     await card.waitFor();
-    assert.equal(await hint.textContent(), "OKMore info");
     assert.match((await card.getAttribute("aria-label"))!, /^More info /);
     await capture("changal");
     await samsungHeading.waitFor({ state: "detached" });

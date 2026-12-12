@@ -7,7 +7,7 @@ site for the live site, blocks inline styles and simulates Samsung key registrat
 ## What to check
 
 - Open the packaged app. All four profiles must fit at 1280×720 and 1920×1080. Right and Left move the focus ring. A new device needs a personal password before Changal or Guest can use Krida.
-- Sign in and check that the focused card fits at both sizes. Move Right, Down, Right, Up, Down. The artwork above the row must match the highlighted title and each row must remember its position. Test a long title, a show with several seasons and a profile with no history.
+- Sign in and check that the focused card fits at both sizes. Move Right, Down, Right, Up, Down. The picture and logo behind the row must match the highlighted title and each row must remember its position. The selected row stays in one place: rows slide up and down under it, four whole cards show with a fifth peeking at the right, and the next row's name peeks at the bottom. Cards are a picture with the name under it; Up from the first row brings out Resume and More info. Test a long title, a show with several seasons and a profile with no history.
 - Pause on a title with a preview. Verify the trailer is silent and stops as soon as you move. Rapid presses should not start any trailers. The local test supplies a clip from the QA video.
 - Back goes to the start of the current row, then the top of Home, then the picker. Profiles in the top menu also returns to the picker.
 - Open the top menu with Left from the first card. Check Left and Right move between labeled destinations and Down returns to the selected card. Search for Dune using the letter grid, open the first movie and press Back to return to the same poster. A query sent from the phone should focus its first result when it arrives.

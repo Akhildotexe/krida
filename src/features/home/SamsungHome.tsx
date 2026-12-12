@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { ArrowUpIcon, InfoIcon, PlayIcon } from "@phosphor-icons/react";
+import { InfoIcon, PlayIcon } from "@phosphor-icons/react";
 import { art, getMeta, useAsync } from "../../data/cinemeta";
 import { useContinueWatching, useMyList } from "../../data/rows";
 import { useAuthed } from "../../data/session";
@@ -15,6 +15,7 @@ import { usePlayTitle } from "../play";
 import { AmbientTrailer, useAmbientTrailers, useTitleTrailer } from "../trailers";
 import type { ProgressRow, RowItem } from "./Home";
 import { orderRows } from "./homeRows";
+import { logoFor, warmLogo } from "./logoArt";
 import { useResume } from "./slides";
 import { useHome } from "./useHome";
 
@@ -51,18 +52,26 @@ function Preview({ item }: { item: Tile }) {
 
 // The shelf has already requested this image. Reuse its decoded picture, including
 // any fallback, instead of starting another artwork lookup on every arrow press.
-function Spotlight({ item, active, card }: { item: Tile; active: boolean; card: RefObject<HTMLButtonElement | null> }) {
+// Two layers trade places, so one title's picture dissolves into the next.
+function Spotlight({ item, active, card, children }: { item: Tile; active: boolean; card: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
   const trailers = useAmbientTrailers("screen", true);
   const { id, type, name, progress } = item;
-  const picture = useRef<HTMLImageElement>(null);
+  const scene = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const source = card.current;
-    const image = picture.current;
-    if (!source || !image) return;
+    const box = scene.current;
+    if (!source || !box) return;
     const update = () => {
       const thumb = source.querySelector("img");
-      if (thumb?.naturalWidth) image.src = thumb.currentSrc;
-      else image.removeAttribute("src");
+      const url = thumb?.naturalWidth ? thumb.currentSrc : "";
+      const [a, b] = box.querySelectorAll<HTMLImageElement>(":scope > img");
+      const front = b.dataset.on === undefined ? a : b;
+      const back = front === a ? b : a;
+      if (front.dataset.on !== undefined && front.dataset.url === url) return;
+      delete front.dataset.on;
+      if (!url) return;
+      back.src = back.dataset.url = url;
+      back.dataset.on = "";
     };
     update();
     source.addEventListener("load", update, true);
@@ -70,9 +79,13 @@ function Spotlight({ item, active, card }: { item: Tile; active: boolean; card: 
   }, [card, item]);
   const [settled, setSettled] = useState<string>();
   const [preview, setPreview] = useState<string>();
+  const [, drawn] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const details = setTimeout(() => setSettled(id), 180);
+    const details = setTimeout(() => {
+      setSettled(id);
+      warmLogo(id, () => drawn(n => n + 1));
+    }, 180);
     const timer = setTimeout(() => setPreview(id), 1700);
     return () => {
       clearTimeout(details);
@@ -90,15 +103,30 @@ function Spotlight({ item, active, card }: { item: Tile; active: boolean; card: 
     ...item.genres.slice(0, 2),
     score && score.value + " " + score.short,
   ];
+  const remaining = progress && !progress.finished && progress.duration > 0 ? progress : null;
+  const episode = media?.type === "series" ? episodeLabel(media.season, media.episode) : "";
+  const logo = logoFor(id);
   return <>
-    <div className="tv-scene" aria-hidden>
-      <img alt="" ref={picture} decoding="async" className="absolute inset-0 size-full object-cover" />
+    <div className="tv-scene" aria-hidden ref={scene}>
+      <img alt="" decoding="async" />
+      <img alt="" decoding="async" />
       {trailers && active && preview === id && <Preview item={item} />}
     </div>
-    <div className="tv-copy">
-      <h1 className="font-display font-semibold line-clamp-2" data-long={name.length > 21 || undefined} aria-label={name}>{name}</h1>
-      <p className="truncate font-medium">{facts.filter(Boolean).join("   ·   ")}</p>
-      <p className="line-clamp-2 text-fg-muted">{reason || (!progress?.finished && media?.episodeTitle) || item.description || data?.description}</p>
+    <div className="tv-hero">
+      <div className="tv-copy">
+        <h1 className="font-display font-semibold" data-long={name.length > 21 || undefined} aria-label={name}>
+          {logo ? <img src={logo} alt="" /> : name}
+        </h1>
+        <p className="tv-facts truncate font-medium">{facts.filter(Boolean).map(fact => <span key={fact}>{fact}</span>)}</p>
+        {progress ? <p className="tv-resume">
+          <span className="truncate">{progress.finished ? "Up next" : [episode, media?.episodeTitle].filter(Boolean).join("  ·  ") || "Resume"}</span>
+          {remaining && <>
+            <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>
+            <span>{timeLeft(remaining.position, remaining.duration)}</span>
+          </>}
+        </p> : <p className="line-clamp-2 text-fg-muted">{reason || item.description || data?.description}</p>}
+      </div>
+      {children}
     </div>
   </>;
 }
@@ -109,22 +137,16 @@ function actionFor(item: Tile) {
 
 const artwork = (tile: Tile) => tile.background ?? art.background(tile.id) ?? tile.poster;
 
+// Only the picture and the name under it. Everything else about a title is in the hero.
 const Card = memo(function Card({ item }: { item: Tile }) {
   const { name, progress } = item;
-  const media = progress?.media;
   const remaining = progress && !progress.finished && progress.duration > 0 ? progress : null;
-  const episode = media?.type === "series" && !progress?.finished ? episodeLabel(media.season, media.episode) : "";
   return <>
-    <Art src={artwork(item)} alt="" lookup={{ name }} className="absolute inset-0" eager />
-    {progress ? <span className="tv-caption">
-      <strong className="line-clamp-2">{name}</strong>
-      {progress.finished ? <span>Up next</span> : (
-        <span className="tv-remaining">
-          {[episode, remaining && timeLeft(remaining.position, remaining.duration)].filter(Boolean).join("  ·  ") || "Resume"}
-        </span>
-      )}
+    <span className="tv-art">
+      <Art src={artwork(item)} alt="" lookup={{ name }} className="absolute inset-0" eager />
       {remaining && <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>}
-    </span> : <span className="tv-fallback line-clamp-3">{name}</span>}
+    </span>
+    <span className="tv-label truncate">{name}</span>
   </>;
 });
 
@@ -139,19 +161,15 @@ const position = (r: Shelf, last: Positions) => Math.max(0, r.items.findIndex(i 
 
 // Only warm the edges when the remote rests. A held arrow should never queue
 // an entire catalog of full-size backdrops ahead of the current selection.
-function useNeighborArt(rows: Shelf[] | undefined, index: number, first: number, last: Positions, active: boolean) {
+function useNeighborArt(rows: Shelf[] | undefined, index: number, last: Positions, active: boolean) {
   useEffect(() => {
     if (!rows || !active) return;
     const row = rows[index];
     if (!row) return;
     const timer = setTimeout(() => {
       const start = windowStart(position(row, last), row.items.length, PAGE_SIZE, last[row.key]?.first);
-      const next = rows[index === first ? first - 1 : first + 2];
-      const neighbors = [row.items[start - 1], row.items[start + PAGE_SIZE], row.items[start + PAGE_SIZE + 1]];
-      if (next) {
-        const offset = windowStart(position(next, last), next.items.length, PAGE_SIZE, last[next.key]?.first);
-        neighbors.push(...next.items.slice(offset, offset + PAGE_SIZE));
-      }
+      const neighbors = [row.items[start - 2], row.items[start + PAGE_SIZE + 2], row.items[start + PAGE_SIZE + 3]];
+      for (const tile of row.items.slice(start, start + PAGE_SIZE)) warmLogo(tile.id);
       for (const tile of neighbors) {
         const url = tile && artwork(tile);
         if (url) {
@@ -162,12 +180,12 @@ function useNeighborArt(rows: Shelf[] | undefined, index: number, first: number,
       }
     }, 140);
     return () => clearTimeout(timer);
-  }, [rows, index, first, last, active]);
+  }, [rows, index, last, active]);
 }
 
 // Playback unmounts the entire browsing shell. Keep only IDs, scoped to
-// this viewer and this history entry, so Back can rebuild the same two rows.
-let saved: { viewer: string; entry: string; rowKey: string; last: Positions; top: number; order: string[] } | undefined;
+// this viewer and this history entry, so Back can rebuild the same rows.
+let saved: { viewer: string; entry: string; rowKey: string; last: Positions; order: string[] } | undefined;
 
 export function SamsungHome() {
   const { me } = useAuthed();
@@ -184,19 +202,17 @@ export function SamsungHome() {
   const [focused, setFocused] = useState(false);
   const [rowKey, setRow] = useState(restore?.rowKey ?? "");
   const [last, setLast] = useState<Positions>(restore?.last ?? {});
-  const [top, setTop] = useState(restore?.top ?? 0);
   useLayoutEffect(() => {
-    if (shown) saved = { viewer: me._id, entry, rowKey, last, top, order };
-  }, [me._id, shown, entry, rowKey, last, top, order]);
+    if (shown) saved = { viewer: me._id, entry, rowKey, last, order };
+  }, [me._id, shown, entry, rowKey, last, order]);
   const moving = useRef(false);
   const card = useRef<HTMLButtonElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const info = useRef<HTMLButtonElement>(null);
   const index = Math.max(0, rows?.findIndex(r => r.key === rowKey) ?? 0);
   const row = rows?.[index];
-  const first = rows ? windowStart(index, rows.length, 2, top) : 0;
   const col = row ? position(row, last) : 0;
-  useNeighborArt(rows, index, first, last, shown && focused);
+  useNeighborArt(rows, index, last, shown && focused);
   useReadyTiming("home", !!rows);
 
   // Update the native focus in the same commit as the selection, before the next key.
@@ -218,7 +234,6 @@ export function SamsungHome() {
       } else if (index) {
         moving.current = true;
         setRow(rows[0].key);
-        setTop(0);
         setLast(prev => ({ ...prev, [rows[0].key]: { id: rows[0].items[0].id, first: 0 } }));
       } else if (document.activeElement === card.current) return;
       else card.current?.focus({ preventScroll: true });
@@ -278,7 +293,6 @@ export function SamsungHome() {
       if (rows[at]) {
         if (rows.length !== order.length) setOrder(rows.map(r => r.key));
         moving.current = true;
-        setTop(windowStart(at, rows.length, 2, first));
         // Stay in the same visible column on first entry. Revisiting a shelf
         // restores the chosen title, including the first card before any moves.
         const next = rows[at];
@@ -299,17 +313,21 @@ export function SamsungHome() {
     <main data-tv-home onKeyDown={onKey} onFocus={() => setFocused(true)}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       <div className="tv-shelves">
-        {rows.slice(first, first + 2).map(shelf => {
+        {/* The row above and the two below stay mounted, so a row slides to its new place instead of being swapped. */}
+        {rows.slice(Math.max(0, index - 1), index + 3).map(shelf => {
           const at = position(shelf, last);
           const offset = windowStart(at, shelf.items.length, PAGE_SIZE, last[shelf.key]?.first);
-          return <section key={shelf.key} aria-label={shelf.title}>
+          const from = Math.max(0, offset - 1);
+          return <section key={shelf.key} aria-label={shelf.title} data-at={rows.indexOf(shelf) - index}>
             <header><h2 className="truncate">{shelf.title}</h2>
-              {shelf === row && shelf.items.length > PAGE_SIZE && <span>{at + 1} / {shelf.items.length}</span>}
+              {shelf === row && shelf.items.length > PAGE_SIZE && <span className="sr-only">{at + 1} / {shelf.items.length}</span>}
             </header>
-            <div className="tv-strip">
-              {shelf.items.slice(offset, offset + PAGE_SIZE).map((tile, slot) => {
+            <div className="tv-strip" style={{ "--at": offset } as CSSProperties}>
+              {shelf.items.slice(from, offset + PAGE_SIZE + 2).map((tile, n) => {
+                const slot = from + n - offset;
                 const selected = shelf === row && offset + slot === at;
                 return <button key={tile.id} ref={selected ? card : undefined} data-tv-start={selected || undefined}
+                  data-slot={slot} style={{ "--i": from + n } as CSSProperties}
                   tabIndex={selected ? 0 : -1} aria-label={(tile.progress ? actionFor(tile) : "More info") + " " + tile.name}
                   onFocus={() => { if (!selected) select(shelf, offset + slot); }}
                   onClick={() => tile.progress ? start(tile) : details(tile)}>
@@ -320,17 +338,13 @@ export function SamsungHome() {
           </section>;
         })}
       </div>
-      <Spotlight item={item} card={card} active={shown && focused} />
-      {index === 0 && <div className="tv-quick">
-        <button tabIndex={-1} ref={play} onClick={() => start(item)}><PlayIcon weight="fill" />{actionFor(item)}</button>
-        <button tabIndex={-1} ref={info} onClick={() => details(item)}><InfoIcon />More info</button>
-      </div>}
-      <div className="tv-hints">
-        <span><kbd className="tv-cue">OK</kbd>{item.progress ? actionFor(item) : "More info"}</span>
-        {item.progress && index === 0
-          ? <span><kbd><ArrowUpIcon weight="bold" /></kbd>Options</span>
-          : <span><kbd><PlayIcon weight="fill" /></kbd>Play</span>}
-      </div>
+      {/* After the shelves: its layout effect reads the selected card, whose ref is set in tree order. */}
+      <Spotlight item={item} card={card} active={shown && focused}>
+        {index === 0 && <div className="tv-quick">
+          <button tabIndex={-1} ref={play} onClick={() => start(item)}><PlayIcon weight="fill" />{actionFor(item)}</button>
+          <button tabIndex={-1} ref={info} onClick={() => details(item)}><InfoIcon />More info</button>
+        </div>}
+      </Spotlight>
     </main>
   );
 }
