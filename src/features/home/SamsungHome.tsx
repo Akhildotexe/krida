@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { InfoIcon, PlayIcon } from "@phosphor-icons/react";
 import { art, getMeta, useAsync } from "../../data/cinemeta";
@@ -15,9 +15,16 @@ import { usePlayTitle } from "../play";
 import { AmbientTrailer, useAmbientTrailers, useTitleTrailer } from "../trailers";
 import type { ProgressRow, RowItem } from "./Home";
 import { orderRows } from "./homeRows";
-import { logoFor, warmLogo } from "./logoArt";
+import { useLogo, warmLogo } from "./logoArt";
 import { useResume } from "./slides";
 import { useHome } from "./useHome";
+
+/**
+ * Home on a Samsung TV. A boxed hero at the top holds the title you'd most likely put on, with Resume or Play under
+ * the remote. Down goes into the rows: the row with the remote sits under the menu, its selected title grown into a
+ * wide card at the left with its facts under it, the rest of the row as posters. Rows slide under the selection, so
+ * it never moves on the screen.
+ */
 
 type Tile = RowItem & { progress?: ProgressRow };
 type Shelf = { key: string; title: string; items: Tile[] };
@@ -43,6 +50,14 @@ function useShelves() {
   }, [history, list, home]);
 }
 
+const wide = (tile: Tile) => tile.background ?? art.background(tile.id) ?? tile.poster;
+const tall = (tile: Tile) => tile.poster ?? art.poster(tile.id) ?? tile.background;
+const remainingOf = (tile: Tile) => tile.progress && !tile.progress.finished && tile.progress.duration > 0 ? tile.progress : null;
+
+function actionFor(item: Tile) {
+  return item.progress ? item.progress.finished ? "Play next" : "Resume" : "Play";
+}
+
 // Mount only after the remote rests. A new selection tears down the decoder immediately.
 function Preview({ item }: { item: Tile }) {
   const { sources } = useTitleTrailer(item, 720, true);
@@ -50,42 +65,13 @@ function Preview({ item }: { item: Tile }) {
   return files?.length ? <AmbientTrailer kind="banner" sources={files} active muted /> : null;
 }
 
-// The shelf has already requested this image. Reuse its decoded picture, including
-// any fallback, instead of starting another artwork lookup on every arrow press.
-// Two layers trade places, so one title's picture dissolves into the next.
-function Spotlight({ item, active, card, children }: { item: Tile; active: boolean; card: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
-  const trailers = useAmbientTrailers("screen", true);
-  const { id, type, name, progress } = item;
-  const scene = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const source = card.current;
-    const box = scene.current;
-    if (!source || !box) return;
-    const update = () => {
-      const thumb = source.querySelector("img");
-      const url = thumb?.naturalWidth ? thumb.currentSrc : "";
-      const [a, b] = box.querySelectorAll<HTMLImageElement>(":scope > img");
-      const front = b.dataset.on === undefined ? a : b;
-      const back = front === a ? b : a;
-      if (front.dataset.on !== undefined && front.dataset.url === url) return;
-      delete front.dataset.on;
-      if (!url) return;
-      back.src = back.dataset.url = url;
-      back.dataset.on = "";
-    };
-    update();
-    source.addEventListener("load", update, true);
-    return () => source.removeEventListener("load", update, true);
-  }, [card, item]);
+/** What has happened since the remote came to rest on a title: its details may load, then its trailer may play. */
+function useRest(id: string, active: boolean) {
   const [settled, setSettled] = useState<string>();
   const [preview, setPreview] = useState<string>();
-  const [, drawn] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const details = setTimeout(() => {
-      setSettled(id);
-      warmLogo(id, () => drawn(n => n + 1));
-    }, 180);
+    const details = setTimeout(() => setSettled(id), 180);
     const timer = setTimeout(() => setPreview(id), 1700);
     return () => {
       clearTimeout(details);
@@ -93,99 +79,92 @@ function Spotlight({ item, active, card, children }: { item: Tile; active: boole
       setPreview(undefined);
     };
   }, [active, id]);
-  const { data } = useAsync(settled === id && !item.description ? "meta:" + type + ":" + id : null, () => getMeta(type, id));
+  return { settled: settled === id, preview: preview === id };
+}
+
+function Progress({ item }: { item: Tile }) {
+  const remaining = remainingOf(item);
+  if (!remaining) return null;
+  return <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>;
+}
+
+/** The title's logo, or its name set in type when it has none. Nothing until that's known, so the two never swap. */
+function Name({ item, heading }: { item: Tile; heading?: boolean }) {
+  const logo = useLogo(item.id);
+  const Tag = heading ? "h1" : "p";
+  return <Tag className="tv-name font-display font-semibold" data-long={item.name.length > 21 || undefined} aria-label={heading ? item.name : undefined} aria-hidden={!heading || undefined}>
+    {logo ? <img src={logo} alt="" /> : logo === null ? item.name : null}
+  </Tag>;
+}
+
+/** The facts line, then where you are in it or what it's about. */
+function About({ item, settled }: { item: Tile; settled: boolean }) {
+  const { id, type, progress } = item;
+  const { data } = useAsync(settled && !progress && !item.description ? "meta:" + type + ":" + id : null, () => getMeta(type, id));
   const score = cardScores(scoreSource(item))[0];
   const media = progress?.media;
+  const remaining = remainingOf(item);
   const reason = item.reason?.startsWith("Like ") ? "Because you watched " + item.reason.slice(5) : item.reason;
+  const episode = media?.type === "series" ? episodeLabel(media.season, media.episode) : "";
   const facts = [
     type === "series" ? "Series" : "Movie",
     item.year ?? data?.year,
     ...item.genres.slice(0, 2),
     score && score.value + " " + score.short,
   ];
-  const remaining = progress && !progress.finished && progress.duration > 0 ? progress : null;
-  const episode = media?.type === "series" ? episodeLabel(media.season, media.episode) : "";
-  const logo = logoFor(id);
   return <>
-    <div className="tv-scene" aria-hidden ref={scene}>
-      <img alt="" decoding="async" />
-      <img alt="" decoding="async" />
-      {trailers && active && preview === id && <Preview item={item} />}
-    </div>
-    <div className="tv-hero">
-      <div className="tv-copy">
-        <h1 className="font-display font-semibold" data-long={name.length > 21 || undefined} aria-label={name}>
-          {logo ? <img src={logo} alt="" /> : name}
-        </h1>
-        <p className="tv-facts truncate font-medium">{facts.filter(Boolean).map(fact => <span key={fact}>{fact}</span>)}</p>
-        {progress ? <p className="tv-resume">
-          <span className="truncate">{progress.finished ? "Up next" : [episode, media?.episodeTitle].filter(Boolean).join("  ·  ") || "Resume"}</span>
-          {remaining && <>
-            <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>
-            <span>{timeLeft(remaining.position, remaining.duration)}</span>
-          </>}
-        </p> : <p className="line-clamp-2 text-fg-muted">{reason || item.description || data?.description}</p>}
-      </div>
-      {children}
-    </div>
+    <p className="tv-facts truncate">{facts.filter(Boolean).map(fact => <span key={fact}>{fact}</span>)}</p>
+    {progress ? <p className="tv-resume truncate">
+      {[progress.finished ? "Up next" : [episode, media?.episodeTitle].filter(Boolean).join(" · ") || "Resume",
+        remaining && timeLeft(remaining.position, remaining.duration)].filter(Boolean).map(part => <span key={part}>{part}</span>)}
+    </p> : <p className="tv-about line-clamp-2">{reason || item.description || data?.description}</p>}
   </>;
 }
 
-function actionFor(item: Tile) {
-  return item.progress ? item.progress.finished ? "Play next" : "Resume" : "Play";
-}
-
-const artwork = (tile: Tile) => tile.background ?? art.background(tile.id) ?? tile.poster;
-
-// Only the picture and the name under it. Everything else about a title is in the hero.
-const Card = memo(function Card({ item }: { item: Tile }) {
-  const { name, progress } = item;
-  const remaining = progress && !progress.finished && progress.duration > 0 ? progress : null;
+const Poster = memo(function Poster({ item }: { item: Tile }) {
   return <>
-    <span className="tv-art">
-      <Art src={artwork(item)} alt="" lookup={{ name }} className="absolute inset-0" eager />
-      {remaining && <span className="tv-progress"><span style={{ width: Math.max(0, Math.min(100, remaining.position / remaining.duration * 100)) + "%" }} /></span>}
-    </span>
-    <span className="tv-label truncate">{name}</span>
+    <Art src={tall(item)} alt="" fallbackTitle={item.name} lookup={{ name: item.name }} className="absolute inset-0" eager />
+    <Progress item={item} />
   </>;
 });
 
-const PAGE_SIZE = 4;
-
-function windowStart(at: number, count: number, size: number, previous = 0) {
-  return Math.max(0, Math.min(Math.max(previous, at - size + 1), at, count - size));
+function Wide({ item, preview }: { item: Tile; preview: boolean }) {
+  const trailers = useAmbientTrailers("screen", true);
+  return <>
+    <span className="tv-scene">
+      <Art src={wide(item)} alt="" lookup={{ name: item.name }} className="absolute inset-0" eager />
+      {trailers && preview && <Preview item={item} />}
+    </span>
+    <Name item={item} />
+    <Progress item={item} />
+  </>;
 }
 
-type Positions = Record<string, { id: string; first: number }>;
-const position = (r: Shelf, last: Positions) => Math.max(0, r.items.findIndex(i => i.id === last[r.key]?.id));
+const PAGE_SIZE = 4;
+// One poster and its gap, in vw: how far a row slides for one press (--tv-step in styles.css).
+const STEP = 14.33;
 
-// Only warm the edges when the remote rests. A held arrow should never queue
-// an entire catalog of full-size backdrops ahead of the current selection.
-function useNeighborArt(rows: Shelf[] | undefined, index: number, last: Positions, active: boolean) {
+type Positions = Record<string, string>;
+const position = (r: Shelf, last: Positions) => Math.max(0, r.items.findIndex(i => i.id === last[r.key]));
+
+// The next title either way grows into a wide card, which is a picture the row hasn't asked for yet.
+function useNeighborArt(row: Shelf | undefined, col: number, active: boolean) {
   useEffect(() => {
-    if (!rows || !active) return;
-    const row = rows[index];
-    if (!row) return;
-    const timer = setTimeout(() => {
-      const start = windowStart(position(row, last), row.items.length, PAGE_SIZE, last[row.key]?.first);
-      const neighbors = [row.items[start - 2], row.items[start + PAGE_SIZE + 2], row.items[start + PAGE_SIZE + 3]];
-      for (const tile of row.items.slice(start, start + PAGE_SIZE)) warmLogo(tile.id);
-      for (const tile of neighbors) {
-        const url = tile && artwork(tile);
-        if (url) {
-          const image = new Image();
-          image.fetchPriority = "low";
-          image.src = url;
-        }
-      }
-    }, 140);
-    return () => clearTimeout(timer);
-  }, [rows, index, last, active]);
+    if (!row || !active) return;
+    for (const tile of [row.items[col + 1], row.items[col - 1]]) {
+      const url = tile && wide(tile);
+      if (!tile || !url) continue;
+      const image = new Image();
+      image.fetchPriority = "low";
+      image.src = url;
+      warmLogo(tile.id);
+    }
+  }, [row, col, active]);
 }
 
 // Playback unmounts the entire browsing shell. Keep only IDs, scoped to
 // this viewer and this history entry, so Back can rebuild the same rows.
-let saved: { viewer: string; entry: string; rowKey: string; last: Positions; order: string[] } | undefined;
+let saved: { viewer: string; entry: string; hero: boolean; rowKey: string; last: Positions; order: string[] } | undefined;
 
 export function SamsungHome() {
   const { me } = useAuthed();
@@ -199,152 +178,166 @@ export function SamsungHome() {
   const navigate = useNavigate();
   const resume = useResume();
   const playTitle = usePlayTitle();
+  const trailers = useAmbientTrailers("screen", true);
   const [focused, setFocused] = useState(false);
+  const [hero, setHero] = useState(restore?.hero ?? true);
   const [rowKey, setRow] = useState(restore?.rowKey ?? "");
   const [last, setLast] = useState<Positions>(restore?.last ?? {});
   useLayoutEffect(() => {
-    if (shown) saved = { viewer: me._id, entry, rowKey, last, order };
-  }, [me._id, shown, entry, rowKey, last, order]);
+    if (shown) saved = { viewer: me._id, entry, hero, rowKey, last, order };
+  }, [me._id, shown, entry, hero, rowKey, last, order]);
   const moving = useRef(false);
-  const card = useRef<HTMLButtonElement>(null);
-  const play = useRef<HTMLButtonElement>(null);
+  const slide = useRef(0);
+  const target = useRef<HTMLButtonElement>(null);
   const info = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const index = Math.max(0, rows?.findIndex(r => r.key === rowKey) ?? 0);
   const row = rows?.[index];
   const col = row ? position(row, last) : 0;
-  useNeighborArt(rows, index, last, shown && focused);
+  const featured = rows?.[0]?.items[0];
+  const item = row?.items[col];
+  const current = hero ? featured : item;
+  const rest = useRest(current?.id ?? "", shown && focused && !!current);
+  useNeighborArt(row, col, shown && focused && !hero);
   useReadyTiming("home", !!rows);
 
   // Update the native focus in the same commit as the selection, before the next key.
   useLayoutEffect(() => {
     // The catalog can arrive after history when returning from playback.
-    if (shown && (moving.current || document.activeElement?.matches(".tv-strip button:not([data-tv-start])"))) {
-      card.current?.focus({ preventScroll: true });
+    if (shown && (moving.current || document.activeElement?.matches("[data-tv-home] button:not([data-tv-start], .tv-more)"))) {
+      target.current?.focus({ preventScroll: true });
     }
     moving.current = false;
+    // The selection is already in its new place. Start the row a step back and let it run in.
+    if (slide.current) strip.current?.animate?.(
+      [{ transform: `translateX(${slide.current * STEP}vw)` }, { transform: "none" }],
+      { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+    );
+    slide.current = 0;
   });
 
   useLayoutEffect(() => {
     if (!shown || !row || !rows) return;
     const back = (e: Event) => {
       if (!focused) return;
-      if (col) {
-        moving.current = true;
-        setLast(prev => ({ ...prev, [row.key]: { id: row.items[0].id, first: 0 } }));
-      } else if (index) {
-        moving.current = true;
-        setRow(rows[0].key);
-        setLast(prev => ({ ...prev, [rows[0].key]: { id: rows[0].items[0].id, first: 0 } }));
-      } else if (document.activeElement === card.current) return;
-      else card.current?.focus({ preventScroll: true });
+      moving.current = true;
+      if (!hero && col) setLast(prev => ({ ...prev, [row.key]: row.items[0].id }));
+      else if (!hero) setHero(true);
+      else if (document.activeElement === target.current) {
+        moving.current = false;
+        return;
+      } else target.current?.focus({ preventScroll: true });
       e.preventDefault();
     };
     window.addEventListener("krida-home-back", back);
     return () => window.removeEventListener("krida-home-back", back);
-  }, [shown, focused, row, rows, index, col]);
+  }, [shown, focused, hero, row, rows, col]);
 
-  if (!rows || !row) return <main className="grid h-screen place-content-center gap-4 text-center">
+  if (!rows || !row || !item || !featured) return <main className="grid h-screen place-content-center gap-4 text-center">
     {!rows ? <p>Loading titles…</p> : <>
       <h1>No titles to show yet</h1>
       <Link data-variant="primary" className="rounded-full px-5 py-3" to="/search">Search for a movie or show</Link>
     </>}
   </main>;
 
-  const item = row.items[col];
   const start = (tile: Tile) => tile.progress ? resume(tile.progress) : playTitle(tile.type, tile.id);
   const details = (tile: Tile) => navigate("/title/" + tile.type + "/" + tile.id);
-  const select = (shelf: Shelf, at: number, from = last[shelf.key]?.first) => {
-    const id = shelf.items[at].id;
-    const offset = windowStart(at, shelf.items.length, PAGE_SIZE, from);
+  const select = (shelf: Shelf, at: number) => {
+    if (shelf === row && !hero) slide.current = Math.max(-PAGE_SIZE, Math.min(PAGE_SIZE, at - col));
+    moving.current = true;
+    setHero(false);
     setRow(shelf.key);
-    setLast(prev => ({ ...prev, [shelf.key]: { id, first: offset } }));
+    setLast(prev => ({ ...prev, [row.key]: item.id, [shelf.key]: shelf.items[at].id }));
   };
   const onKey = (e: KeyboardEvent) => {
     if (isTvPlayKey(e)) {
       e.preventDefault();
-      if (!e.repeat) void start(item);
+      if (!e.repeat) void start(hero ? featured : item);
       return;
     }
     const jump = e.keyCode === 417 || e.key === "MediaFastForward" ? 1 : e.keyCode === 412 || e.key === "MediaRewind" ? -1 : 0;
-    if (jump) {
+    if (jump && !hero) {
       e.preventDefault();
       const at = Math.max(0, Math.min(row.items.length - 1, col + jump * PAGE_SIZE));
-      if (at !== col) {
-        moving.current = true;
-        select(row, at, (last[row.key]?.first ?? 0) + jump * PAGE_SIZE);
-      }
+      if (at !== col) select(row, at);
       return;
     }
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.target !== card.current) {
+    if (hero) {
       if (e.key === "ArrowUp") toRail();
-      if (e.key === "ArrowDown") card.current?.focus();
+      if (e.key === "ArrowDown") select(rows[0], position(rows[0], last));
       if (e.key === "ArrowRight") info.current?.focus();
       if (e.key === "ArrowLeft") {
-        if (e.target === info.current) play.current?.focus();
-        else toRail();
+        if (e.target === info.current) target.current?.focus();
+        else if (!e.repeat) toRail();
       }
       return;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const at = index + (e.key === "ArrowDown" ? 1 : -1);
-      if (rows[at]) {
+      const next = rows[index + (e.key === "ArrowDown" ? 1 : -1)];
+      if (next) {
         if (rows.length !== order.length) setOrder(rows.map(r => r.key));
+        select(next, position(next, last));
+      } else if (e.key === "ArrowUp") {
         moving.current = true;
-        // Stay in the same visible column on first entry. Revisiting a shelf
-        // restores the chosen title, including the first card before any moves.
-        const next = rows[at];
-        const offset = windowStart(col, row.items.length, PAGE_SIZE, last[row.key]?.first);
-        if (!last[row.key]) setLast(prev => ({ ...prev, [row.key]: { id: item.id, first: offset } }));
-        if (last[next.key]) setRow(next.key);
-        else select(next, Math.min(col - offset, next.items.length - 1));
-      } else if (e.key === "ArrowUp" && !e.repeat) play.current?.focus();
+        setHero(true);
+      }
       return;
     }
     const at = col + (e.key === "ArrowRight" ? 1 : -1);
-    if (row.items[at]) {
-      moving.current = true;
-      select(row, at);
-    } else if (e.key === "ArrowLeft" && !e.repeat) toRail();
+    if (row.items[at]) select(row, at);
+    else if (e.key === "ArrowLeft" && !e.repeat) toRail();
   };
   return (
-    <main data-tv-home onKeyDown={onKey} onFocus={() => setFocused(true)}
+    <main data-tv-home data-hero={hero || undefined} onKeyDown={onKey} onFocus={() => setFocused(true)}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
+      <div className="tv-billboard" aria-hidden={!hero || undefined}>
+        <div className="tv-scene">
+          <Art src={featured.background ?? art.backgroundLarge(featured.id) ?? wide(featured)} alt="" lookup={{ name: featured.name }} className="absolute inset-0" eager />
+          {trailers && hero && rest.preview && <Preview item={featured} />}
+        </div>
+        <div className="tv-copy">
+          <Name item={featured} heading={hero} />
+          <About item={featured} settled={hero && rest.settled} />
+          {featured.progress && <Progress item={featured} />}
+          <div className="tv-buttons">
+            <button ref={hero ? target : undefined} data-tv-start={hero || undefined} tabIndex={hero ? 0 : -1} onClick={() => start(featured)}>
+              <PlayIcon weight="fill" />{actionFor(featured)}
+            </button>
+            <button ref={info} className="tv-more" tabIndex={-1} onClick={() => details(featured)}><InfoIcon />More info</button>
+          </div>
+        </div>
+      </div>
       <div className="tv-shelves">
         {/* The row above and the two below stay mounted, so a row slides to its new place instead of being swapped. */}
         {rows.slice(Math.max(0, index - 1), index + 3).map(shelf => {
           const at = position(shelf, last);
-          const offset = windowStart(at, shelf.items.length, PAGE_SIZE, last[shelf.key]?.first);
-          const from = Math.max(0, offset - 1);
-          return <section key={shelf.key} aria-label={shelf.title} data-at={rows.indexOf(shelf) - index}>
+          const open = !hero && shelf === row;
+          return <section key={shelf.key} aria-label={shelf.title} data-at={rows.indexOf(shelf) - index} data-open={open || undefined}>
             <header><h2 className="truncate">{shelf.title}</h2>
-              {shelf === row && shelf.items.length > PAGE_SIZE && <span className="sr-only">{at + 1} / {shelf.items.length}</span>}
+              {open && shelf.items.length > PAGE_SIZE && <span className="sr-only">{at + 1} / {shelf.items.length}</span>}
             </header>
-            <div className="tv-strip" style={{ "--at": offset } as CSSProperties}>
-              {shelf.items.slice(from, offset + PAGE_SIZE + 2).map((tile, n) => {
-                const slot = from + n - offset;
-                const selected = shelf === row && offset + slot === at;
-                return <button key={tile.id} ref={selected ? card : undefined} data-tv-start={selected || undefined}
-                  data-slot={slot} style={{ "--i": from + n } as CSSProperties}
+            <div className="tv-strip" ref={shelf === row ? strip : undefined}>
+              {shelf.items.slice(at, at + 7).map((tile, slot) => {
+                const selected = open && slot === 0;
+                return <button key={tile.id} ref={selected ? target : undefined} data-tv-start={selected || undefined}
+                  data-slot={slot} style={{ "--n": slot } as CSSProperties}
                   tabIndex={selected ? 0 : -1} aria-label={(tile.progress ? actionFor(tile) : "More info") + " " + tile.name}
-                  onFocus={() => { if (!selected) select(shelf, offset + slot); }}
+                  onFocus={() => { if (!selected) select(shelf, at + slot); }}
                   onClick={() => tile.progress ? start(tile) : details(tile)}>
-                  <Card item={tile} />
+                  {selected ? <Wide item={tile} preview={rest.preview} /> : <Poster item={tile} />}
                 </button>;
               })}
             </div>
           </section>;
         })}
       </div>
-      {/* After the shelves: its layout effect reads the selected card, whose ref is set in tree order. */}
-      <Spotlight item={item} card={card} active={shown && focused}>
-        {index === 0 && <div className="tv-quick">
-          <button tabIndex={-1} ref={play} onClick={() => start(item)}><PlayIcon weight="fill" />{actionFor(item)}</button>
-          <button tabIndex={-1} ref={info} onClick={() => details(item)}><InfoIcon />More info</button>
-        </div>}
-      </Spotlight>
+      {!hero && <div className="tv-info">
+        <h1 className="sr-only" aria-label={item.name}>{item.name}</h1>
+        <About item={item} settled={rest.settled} />
+      </div>}
     </main>
   );
 }

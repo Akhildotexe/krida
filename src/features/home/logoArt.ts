@@ -1,11 +1,14 @@
+import { useEffect, useSyncExternalStore } from "react";
 import { art } from "../../data/cinemeta";
 
 /**
  * Title logos for Samsung Home. Metahub centres each logo in a fixed transparent canvas, so drawn as it comes a
- * logo floats away from the facts under it and from the left margin. Each one is trimmed to its ink once and kept
- * for the session: moving back to a title, or on to one its row warmed, shows the logo in the same frame.
+ * logo floats away from the corner it should sit in. Each one is trimmed to its ink once and kept for the session:
+ * moving back to a title, or on to one its row warmed, shows the logo in the same frame.
  */
-const logos = new Map<string, string | false>();
+const logos = new Map<string, string | null>();
+const pending = new Set<string>();
+const watchers = new Set<() => void>();
 
 function trimmed(image: HTMLImageElement) {
   const scale = Math.min(1, 640 / image.naturalWidth);
@@ -35,27 +38,43 @@ function trimmed(image: HTMLImageElement) {
   return crop.toDataURL("image/png");
 }
 
-/** The trimmed logo for a title, when it has loaded. */
-export function logoFor(id: string) {
+/** A title's trimmed logo; null when it has none, undefined while that isn't known yet. */
+export function logoOf(id: string) {
   const url = art.logo(id);
-  return (url && logos.get(url)) || undefined;
+  return url ? logos.get(url) : null;
 }
 
-/** Load and trim a title's logo, once. `done` runs when a new one is ready to draw. */
-export function warmLogo(id: string, done?: () => void) {
+/** Load and trim a title's logo, once. */
+export function warmLogo(id: string) {
   const url = art.logo(id);
-  if (!url || logos.has(url)) return;
-  logos.set(url, false);
+  if (!url || logos.has(url) || pending.has(url)) return;
+  pending.add(url);
   const image = new Image();
+  const settle = (logo: string | null) => {
+    logos.set(url, logo);
+    pending.delete(url);
+    for (const watcher of watchers) watcher();
+  };
   image.crossOrigin = "anonymous";
   image.onload = () => {
     try {
-      logos.set(url, trimmed(image) ?? false);
+      settle(trimmed(image));
     } catch {
       // A canvas the browser won't read back: draw the logo as it came.
-      logos.set(url, url);
+      settle(url);
     }
-    done?.();
   };
+  image.onerror = () => settle(null);
   image.src = url;
+}
+
+const subscribe = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => { watchers.delete(watcher); };
+};
+
+/** The logo to draw for a title, loading it when it's first asked for. */
+export function useLogo(id: string) {
+  useEffect(() => warmLogo(id), [id]);
+  return useSyncExternalStore(subscribe, () => logoOf(id));
 }

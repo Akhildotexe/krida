@@ -292,24 +292,24 @@ const tvAppLabels = {
 const tvItem = "dock-item press relative grid size-13 place-items-center rounded-full";
 
 function SamsungNav() {
-  const { me, signOut } = useSession();
+  const { me } = useSession();
   const { pathname } = useLocation();
   if (!links.some(link => link.to === pathname)) return null;
+  // One button for you: Settings holds Switch profile, so the menu doesn't repeat it.
   return (
     <nav aria-label="Main" className="tv-tabs">
-      <Wordmark />
-      {[links[1], links[0], links[2]].map(({ to, end, label, icon: Icon }) => (
-        <NavLink key={to} to={to} end={end} aria-label={label}>
-          {to === "/search" && <Icon aria-hidden />}{label}
-        </NavLink>
-      ))}
-      <PartyNavButton />
       <NavLink to="/settings" aria-label={me?.name ?? "You"}>
         <YouAvatar size={40} /><span className="truncate">{me?.name}</span>
       </NavLink>
-      <button type="button" aria-label="Switch profile" onClick={() => void signOut()}>
-        <UserSwitchIcon aria-hidden />Profiles
-      </button>
+      <div>
+        {[links[1], links[0], links[2]].map(({ to, end, label, icon: Icon }) => (
+          <NavLink key={to} to={to} end={end} aria-label={label}>
+            {to === "/search" ? <Icon aria-hidden /> : label}
+          </NavLink>
+        ))}
+        <PartyNavButton />
+      </div>
+      <Wordmark />
     </nav>
   );
 }
