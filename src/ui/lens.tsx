@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Glass } from "bubli";
-import { motionSprings, runSpring, type Bubble, type RunningSpring } from "bubli/engine";
+import { Glass, useBubli } from "bubli";
+import { fromFrequency, motionSprings, runSpring, type Bubble, type RunningSpring } from "bubli/engine";
 import { useReducedMotion } from "motion/react";
 
 /** How far the lifted lens overhangs its item. */
 const LIFT_SWELL = 1.18;
+const glide = fromFrequency(5.3, 0.83);
 
 /**
  * bubli's sliding lens for bars whose items aren't all its own (a dock with a menu in it, tabs that scroll): at rest a
@@ -18,6 +19,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   const bubble = useRef<Bubble | null>(null);
   const spring = useRef<RunningSpring | null>(null);
   const reduce = useReducedMotion();
+  const glass = useBubli().mode.glass === "bubble";
   const still = useRef(false);
   still.current = !!reduce;
   const pressed = useRef(false);
@@ -69,7 +71,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
   useEffect(() => {
     const running = runSpring({
       from: 0,
-      config: motionSprings.lens,
+      config: glass ? glide : motionSprings.lens,
       still: () => still.current,
       epsilon: 0.05,
       onUpdate: (value, velocity) => {
@@ -87,7 +89,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
     return () => running.stop();
     // The lens lives as long as the bar does; the axis of a bar doesn't change while it's up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [glass]);
 
   useLayoutEffect(() => {
     const item = find(active);
@@ -165,7 +167,7 @@ export function useLiquidLens<T extends HTMLElement>(active: string | null | und
       name="lens"
       preset="lens"
       look="liquid"
-      material={{ radius: 9999, bevel: 12, iridescence: 0.5, tint: "auto", opacity: 0.12 }}
+      material={{ radius: 9999, bevel: 9, iridescence: 1.65, clearCenter: 0.76, wobble: 0.64, tint: "auto", opacity: 0.12 }}
       onBubble={(created: Bubble) => {
         bubble.current = created;
         created.setDormant(!element.current?.hasAttribute("data-lifted"));

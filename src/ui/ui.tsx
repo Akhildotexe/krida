@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Glass, Toggle as BubliToggle } from "bubli";
 import type { Material } from "bubli/engine";
 import { HoverFilm } from "./film";
-import { ON_PICTURE, QUIET, WHITE } from "./materials";
+import { ICON, ON_PICTURE, QUIET, WHITE } from "./materials";
 import { useLiquidLens } from "./lens";
 import { useWheelScrollsX } from "./wheelScroll";
 import { initials } from "./format";
@@ -167,7 +167,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         as="button"
         ref={ref as React.Ref<HTMLElement>}
         name="icon-button"
-        material={ON_PICTURE}
+        material={ICON}
         type={type}
         aria-label={label}
         title={label}

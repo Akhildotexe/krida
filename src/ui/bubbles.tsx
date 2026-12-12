@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { BubliFlat, BubliProvider, BubliTheme, Glass, type BubbleFamily, type BubbleTune } from "bubli";
-import { browserBend } from "bubli/engine";
+import { browserBend, fromFrequency } from "bubli/engine";
 import { useBubbleGlass } from "./surfaces";
 
 /**
@@ -18,15 +18,23 @@ function readable(opacity: number) {
  */
 const tune = (): BubbleTune => ({
   dark: {
-    // Floats over artwork all the time, so it stays thin and leans on the frost and the rim to hold its icons.
-    bar: { opacity: 0.34, frost: 16, iridescence: 1.5, reflectivity: 1.6, clearCenter: 0.78, bevel: 13, wobble: 0.35, filmMoves: false },
-    // Things you read: thicker, so a poster behind one never fights its text.
-    menu: { opacity: readable(0.74), frost: 26, iridescence: 1.3, reflectivity: 1.5, clearCenter: 0.86, wobble: 0.45, filmMoves: false },
-    sheet: { opacity: readable(0.8), frost: 30, iridescence: 1.1, reflectivity: 1.4, clearCenter: 0.9, wobble: 0.3, filmMoves: false },
-    toast: { opacity: readable(0.72), frost: 22, iridescence: 1.3, reflectivity: 1.5, clearCenter: 0.86, wobble: 0.45, filmMoves: false },
-    dialog: { opacity: readable(0.9), frost: 30, iridescence: 1, reflectivity: 1.4, clearCenter: 0.9, wobble: 0.3, filmMoves: false },
+    bar: { opacity: browserBend() === "moz" ? 0.55 : 0.25, frost: 12, iridescence: 2.1, reflectivity: 1.7, clearCenter: 0.58, bevel: 11, wobble: 0.53, filmMoves: false },
+    menu: { ...panel(0.64, 22), wobble: 0.56, clearCenter: 0.74, iridescence: 1.85 },
+    toast: { ...panel(0.6, 18), wobble: 0.62, clearCenter: 0.7, iridescence: 1.9 },
+    sheet: panel(0.74, 26),
+    dialog: { ...panel(0.84, 28), wobble: 0.22 },
   },
 });
+
+function panel(opacity: number, frost: number) {
+  return { opacity: readable(opacity), frost, iridescence: 1.5, reflectivity: 1.45, clearCenter: 0.86, wobble: 0.32, filmMoves: false };
+}
+
+// Freeze the drift, not the physics. Touch and pointer movement still wake the film.
+const film = { paused: true, glass: 0.68, filmScale: 3.8, tilt: 1.25, glintIntensity: 0.55, glintSize: 0.9 };
+const panelMaterial = { ...film, glass: 0.74, tint: "oklch(0.17 0.008 60)", oilEdge: 11, maxDpr: 1.5 };
+// A small overshoot on arrival. Close faster and without a second bounce.
+const morph = { open: fromFrequency(4.8, 0.76), close: fromFrequency(6, 1) };
 
 /** How much body a thin pane keeps: enough, with its frost, for text over a bright picture. */
 const THIN_BODY = 0.5;
@@ -65,7 +73,7 @@ export function KridaBubbles({ children }: { children: ReactNode }) {
   const [tuned] = useState(tune);
   return (
     <BubliProvider glass={bubbles ? "auto" : "plain"}>
-      <BubliTheme theme="dark" surface="bubble" motion="default" tune={tuned} panelMaterial={{ tint: "oklch(0.17 0.008 60)" }}>
+      <BubliTheme theme="dark" surface="bubble" motion="default" tune={tuned} material={film} panelMaterial={panelMaterial} morph={bubbles ? morph : undefined}>
         {children}
       </BubliTheme>
     </BubliProvider>
