@@ -9,29 +9,39 @@ import {
   CaretRightIcon,
   CaretUpIcon,
   HouseIcon,
+  MagnifyingGlassIcon,
   PauseIcon,
   PlayIcon,
   TelevisionSimpleIcon,
 } from "@phosphor-icons/react";
 import { tick } from "../../ui/haptics";
 import { cx } from "../../ui/ui";
-import { type ScreenCommand, useScreens, useSendToScreen } from "./screens";
+import { type ScreenCommand, useTargetScreen, useSendToScreen } from "./screens";
+import { toast } from "../../ui/toast";
 
 /**
- * Remote, from Settings on a phone (or /remote). It drives the newest TV signed in to this profile that's on: the pad
+ * Remote, from Home or Settings. It drives the TV chosen on this phone: the pad
  * moves the TV's focus and OK presses, as its own remote does, and while a film plays the player's buttons show
  * under it. Presses go through Krida's backend, so the phone can be on any network.
  */
 export function RemotePage() {
-  const screens = useScreens();
+  const { screen, screens, choose } = useTargetScreen();
   const send = useSendToScreen();
-  const screen = screens?.[0];
+  const [query, setQuery] = useState("");
   // Shows the press at once; the TV's own report comes a moment later and takes over once it differs from the one
   // the press was made on.
   const [pressed, setPressed] = useState<{ paused: boolean; on: boolean | undefined } | null>(null);
   const paused = pressed && pressed.on === screen?.state.paused ? pressed.paused : screen?.state.paused;
 
   if (screens === undefined) return <main className="min-h-[60dvh]" />;
+  const picker = screens.length > 1 || (screens.length === 1 && !screen) ? (
+    <select aria-label="Choose TV" value={screen?._id ?? ""} onChange={(e) => { setPressed(null); choose(e.target.value); }}
+      className="h-12 w-full rounded-control bg-raised px-4 text-body">
+      <option disabled value="">Choose TV</option>
+      {screens.map((s) => <option key={s._id} value={s._id}>{s.name} · {describe(s.state.path, s.state.title)} · {s._id.slice(-4)}</option>)}
+    </select>
+  ) : null;
+  if (!screen && picker) return <main className="mx-auto max-w-sm px-6 pt-24">{picker}</main>;
   if (!screen)
     return (
       <main className="mx-auto flex min-h-[70dvh] max-w-sm flex-col items-center justify-center gap-3 px-6 text-center">
@@ -43,21 +53,41 @@ export function RemotePage() {
 
   const press = (command: ScreenCommand) => {
     tick();
-    void send(screen._id, command);
+    void send(screen._id, command).catch(() => {
+      setPressed(null);
+      toast.error("Couldn’t reach the TV. Open Krida there and try again.");
+    });
   };
   const { state } = screen;
 
   return (
-    <main className="mx-auto flex min-h-[80dvh] w-full max-w-sm flex-col items-center gap-8 px-6 pt-20 pb-10">
+    <main className="mx-auto flex min-h-[80dvh] w-full max-w-sm flex-col items-center gap-6 px-6 pt-20 pb-10">
+      {picker}
       <header className="flex w-full items-center gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-raised text-fg">
           <TelevisionSimpleIcon aria-hidden size={22} />
         </span>
         <div className="min-w-0">
-          <h1 className="text-subhead font-semibold">Your TV</h1>
+          <h1 className="text-subhead font-semibold">{screen.name}</h1>
           <p className="truncate text-body text-fg-muted">{state.watching ? `Watching ${state.title}` : `On ${describe(state.path, state.title)}`}</p>
         </div>
       </header>
+
+      {!state.watching && (
+        <form className="flex w-full items-center gap-2 rounded-full bg-raised pl-5 pr-1" onSubmit={(event) => {
+          event.preventDefault();
+          if (query.trim().length < 2) return;
+          press({ kind: "open", path: "/search?q=" + encodeURIComponent(query.trim()), play: false });
+          event.currentTarget.querySelector("input")?.blur();
+        }}>
+          <input type="search" className="h-13 min-w-0 flex-1 bg-transparent text-body" aria-label="Search on TV"
+            placeholder="Search on TV" maxLength={160} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button aria-label="Send search to TV" className="press grid size-11 place-items-center rounded-full bg-accent text-on-accent disabled:opacity-40"
+            disabled={query.trim().length < 2}>
+            <MagnifyingGlassIcon size={22} />
+          </button>
+        </form>
+      )}
 
       {state.watching && state.duration ? (
         <div className="w-full" aria-hidden>
@@ -152,6 +182,7 @@ function RoundButton({ label, primary, onPress, children }: { label: string; pri
 
 /** Where the TV is, in a few words. */
 function describe(path: string, title: string) {
+  if (path === "/tv") return "TV home";
   if (path === "/") return "Home";
   if (path.startsWith("/search")) return "Search";
   if (path.startsWith("/library")) return "Library";

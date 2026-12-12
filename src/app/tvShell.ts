@@ -1,8 +1,11 @@
 // What the app shell does on a TV (src/ui/tv.ts): focus is the only pointer, so every page needs something focused.
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { onAndroid } from "../ui/android";
 import { focusFirst, tv } from "../ui/tv";
+import { samsung } from "../ui/tizen";
+import { canGoBack } from "../ui/history";
+import { useSession } from "../data/session";
 
 /**
  * A new page focuses its main action (Play, Resume), so the glow is there before the first press. A page you come
@@ -14,6 +17,22 @@ export function useTvShell() {
   const { pathname } = useLocation();
   const left = useRef(new Map<string, HTMLElement>());
   const here = useRef(pathname);
+  const { me } = useSession();
+
+  useLayoutEffect(() => {
+    if (!samsung || !me || pathname === "/tv") return;
+    const back = () => {
+      const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (sheet) {
+        if (sheet.dispatchEvent(new Event("cancel", { cancelable: true }))) sheet.close();
+      } else if (document.fullscreenElement) void document.exitFullscreen();
+      else if (pathname === "/") navigate("/tv", { replace: true });
+      else if (canGoBack()) navigate(-1);
+      else navigate("/");
+    };
+    window.addEventListener("krida-back", back);
+    return () => window.removeEventListener("krida-back", back);
+  }, [me, pathname, navigate]);
 
   useEffect(() => {
     if (!tv) return;
@@ -31,7 +50,7 @@ export function useTvShell() {
     if (focused instanceof HTMLElement && focused !== document.body) left.current.set(was, focused);
     here.current = pathname;
     // The player takes the remote with nothing focused: OK plays and pauses, and up or down brings its controls.
-    if (pathname.startsWith("/watch/")) return;
+    if (pathname.startsWith("/watch/") || pathname === "/tv") return;
     const back = left.current.get(pathname);
     if (back?.isConnected) {
       // A kept page shows again at once, with the card you left it from.

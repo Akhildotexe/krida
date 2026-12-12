@@ -19,6 +19,8 @@ import {
   YoutubeLogoIcon,
 } from "@phosphor-icons/react";
 import { openTvApp, type TvApp, tvApps } from "../ui/tv";
+import { samsung } from "../ui/tizen";
+import { RemoteShortcut } from "../features/remote";
 import { useSession } from "../data/session";
 import { useUpdateProfile } from "../data/profile";
 import { PartyNavButton, usePartyEntry } from "../features/party";
@@ -119,6 +121,7 @@ export function TopNav() {
         >
           <Wordmark className="drop-shadow-[0_1px_12px_oklch(0_0_0/0.5)]" />
         </Link>
+        {top && !scrolled && <RemoteShortcut />}
         {/* A branch preview running on your real account says so, so it's never mistaken for Krida itself. */}
         {onProduction && (
           <span className="glass ml-auto flex h-8 items-center gap-2 rounded-full px-3 text-caption font-medium text-fg-muted">
@@ -309,6 +312,11 @@ export function TvRail() {
       ))}
       <PartyNavButton />
       <span className="flex-1" />
+      {samsung && (
+        <Link to="/tv" aria-label="TV home" className={cx(tvItem, "fill-hover text-fg-muted")}>
+          <HouseIcon aria-hidden size={24} />
+        </Link>
+      )}
       {apps.map((app) => {
         const { label, icon: Icon } = tvAppLabels[app];
         return (

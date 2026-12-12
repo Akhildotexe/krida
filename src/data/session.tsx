@@ -6,9 +6,13 @@ import { api } from "../../convex/_generated/api";
 import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
 import { forgetSynced } from "./sync";
+import { samsung } from "../ui/tizen";
 
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
-export const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
+const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
+// A fresh TV launch asks who's watching. Only the trusted device for PIN sign-in persists.
+const storage = () => samsung ? sessionStorage : localStorage;
+export const readSession = () => storage().getItem(SESSION_KEY);
 
 /** The signed-in profile as the server sends it (profiles.me), prefs included: one shape, written in convex/schema.ts. */
 export type Me = NonNullable<FunctionReturnType<typeof api.profiles.me>>;
@@ -23,14 +27,14 @@ type Session = {
 const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(() => localStorage.getItem(SESSION_KEY));
+  const [token, setTokenState] = useState<string | null>(readSession);
   const me = useQuery(api.profiles.me, token ? { token } : "skip");
   const signOutMutation = useMutation(api.profiles.signOut);
 
   const setToken = useCallback((next: string | null) => {
-    if (next) localStorage.setItem(SESSION_KEY, next);
+    if (next) storage().setItem(SESSION_KEY, next);
     else {
-      localStorage.removeItem(SESSION_KEY);
+      storage().removeItem(SESSION_KEY);
       forgetStored();
       void forgetSynced();
     }

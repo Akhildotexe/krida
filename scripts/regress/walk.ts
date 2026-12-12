@@ -270,6 +270,16 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await capture(guest, "party-guest-chat");
     await host.context.close();
     await guest.context.close();
+    const samsung = await open({ width: 1280, height: 720 });
+    await samsung.page.goto(base + "/tv");
+    await samsung.page.getByRole("button", { name: profiles[0].name, exact: true }).waitFor();
+    await capture(samsung, "tv-profiles");
+    await samsung.page.getByRole("button", { name: profiles[0].name, exact: true }).click();
+    await samsung.page.getByLabel("Password", { exact: true }).fill(profiles[0].password);
+    await samsung.page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await samsung.page.getByRole("button", { name: "Open Krida" }).or(samsung.page.getByRole("link", { name: "Krida home" })).first().waitFor();
+    await capture(samsung, "tv-apps");
+    await samsung.context.close();
   } catch (error) {
     // Every open page as it was when the step failed, to see why without rerunning.
     for (const [i, o] of opened.entries()) await o.page.screenshot({ path: join(out, `failed-${i}.png`) }).catch(() => {});

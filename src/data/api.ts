@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ImdbTrailer } from "../../shared/imdb";
 import { CONVEX_URL } from "./backend";
-import { SESSION_KEY } from "./session";
+import { readSession } from "./session";
 import { logProblem } from "./log";
 import { track } from "./telemetry";
 import type { ShownRow } from "../../server/catalogs";
@@ -34,7 +34,7 @@ export class SlowDown extends ApiError {
 
 /** Endpoints that spend a limited allowance ask who's asking (server/session.ts). Answers are the same for everyone. */
 function sessionHeaders(): Record<string, string> {
-  const token = localStorage.getItem(SESSION_KEY);
+  const token = readSession();
   return token ? { "x-krida-backend": CONVEX_URL, "x-krida-session": token } : {};
 }
 

@@ -5,8 +5,10 @@
  * browser, `?tv` in dev shows the same.
  */
 import { android } from "./android";
+import { samsung, startSamsung } from "./tizen";
 
 export const tv =
+  samsung ||
   android?.isTv?.() === true || (import.meta.env.DEV && typeof location !== "undefined" && new URLSearchParams(location.search).has("tv"));
 
 /** The other apps the TV's rail can open, as the app reports them (none in a browser). */
@@ -46,6 +48,7 @@ let lastOnPage: HTMLElement | null = null;
 
 export function startTv() {
   if (!tv) return;
+  if (samsung) startSamsung();
   document.documentElement.dataset.tv = "";
   // Capture, so a move that lands is the arrow's only effect (the player's arrows seek). A move that finds nothing
   // carries on to whoever listens: the player's arrows still seek with nothing focused.

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
-import { ArrowRightIcon, ArrowLeftIcon, BackspaceIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, ArrowLeftIcon, BackspaceIcon, UserIcon } from "@phosphor-icons/react";
+import { samsung } from "../../ui/tizen";
+import { TvLauncher } from "../../ui/TvLauncher";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useSession } from "../../data/session";
@@ -15,6 +17,8 @@ export function ProfileGate() {
   const profiles = useQuery(api.profiles.list)?.filter((p) => !p.temporary);
   const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
   const profile = profiles?.find((p) => p._id === selected);
+  const [guest, setGuest] = useState(false);
+  const [last, setLast] = useState(0);
   // A profile with a PIN gets the number pad in a browser that signed in with a password before. Set when the
   // person asks for the password instead, or the pad hands over with a notice of why (no longer trusted, no PIN).
   const [passwordInstead, setPasswordInstead] = useState<{ notice?: string } | null>(null);
@@ -22,12 +26,22 @@ export function ProfileGate() {
     setSelected(id);
     setPasswordInstead(null);
   };
+  useEffect(() => {
+    if (!samsung || guest) return;
+    const back = () => {
+      if (selected) pick(null);
+      else if (window.parent !== window) window.parent.postMessage("krida:exit", "*");
+    };
+    window.addEventListener("krida-back", back);
+    return () => window.removeEventListener("krida-back", back);
+  }, [selected, guest]);
+  if (guest) return <TvLauncher onSwitch={() => setGuest(false)} />;
 
   return (
     <main className="relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16">
-      <Glow hue={profile?.hue} />
-      <div className="relative flex w-full max-w-md flex-col items-center gap-12">
-        <Wordmark className="text-display" />
+      {(!samsung || profile) && <Glow hue={profile?.hue} />}
+      <div className={cx("relative flex w-full flex-col items-center gap-12", samsung && !profile ? "max-w-[94vw]" : "max-w-md")}>
+        <Wordmark className={samsung && !profile ? "fixed top-[4vw] left-[5vw] text-[2.5vw]" : "text-display"} />
         {profiles === undefined ? (
           <Spinner className="text-fg-faint" />
         ) : profile && profile.hasPin && !passwordInstead && deviceToken() ? (
@@ -36,14 +50,15 @@ export function ProfileGate() {
           <PasswordStep key={profile._id} profile={profile} notice={passwordInstead?.notice} onBack={() => pick(null)} />
         ) : (
           <div className="flex flex-col items-center gap-8">
-            <h1 className="text-title font-medium text-fg-muted">Who’s watching?</h1>
-            <ul className="flex flex-wrap justify-center gap-8">
+            <h1 className={samsung ? "text-[4.3vw] font-medium tracking-tight" : "text-title font-medium text-fg-muted"}>Who’s watching?</h1>
+            <ul className={cx("flex flex-wrap justify-center gap-8", samsung && "tv-profiles")}>
               {profiles.map((p, i) => (
-                <li key={p._id} className="rise-in" style={{ ["--i" as string]: i }}>
+                <li key={p._id} className={samsung ? undefined : "rise-in"} style={{ ["--i" as string]: i }}>
                   {/* Focus rings the round avatar, in the TV's white glow, rather than the box around it. An outline, since
                       Avatar's own inline shadow hides any ring. */}
                   <button
-                    onClick={() => pick(p._id)}
+                    autoFocus={samsung && last === i}
+                    onClick={() => { setLast(i); pick(p._id); }}
                     className="group press flex flex-col items-center gap-3 rounded-sheet p-2 focus-visible:shadow-none focus-visible:outline-none"
                   >
                     <Avatar
@@ -59,6 +74,15 @@ export function ProfileGate() {
                   </button>
                 </li>
               ))}
+              {samsung && (
+                <li>
+                  <button autoFocus={last === profiles.length} onClick={() => { setLast(profiles.length); setGuest(true); }}
+                    className="flex flex-col items-center gap-3 rounded-sheet p-2">
+                    <span className="grid size-28 place-items-center rounded-full bg-raised"><UserIcon size="1em" /></span>
+                    <span className="text-subhead text-fg-muted">Guest</span>
+                  </button>
+                </li>
+              )}
             </ul>
             {profiles.length === 0 && (
               <p className="max-w-[40ch] text-center text-body text-fg-muted">

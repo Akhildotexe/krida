@@ -28,6 +28,20 @@ export function useSendToScreen() {
   return (screenId: Id<"screens">, command: ScreenCommand) => (token ? send({ token, screenId, command }) : Promise.resolve(null));
 }
 
+/** Keep the phone pointed at the same TV even as another TV reports playback. */
+export function useTargetScreen() {
+  const screens = useScreens();
+  const { me } = useSession();
+  const key = "krida.target." + me?._id;
+  const [chosen, setChosen] = useState(() => sessionStorage.getItem(key));
+  const screen = chosen ? screens?.find((s) => s._id === chosen) : screens?.length === 1 ? screens[0] : undefined;
+  const choose = (id: string) => {
+    sessionStorage.setItem(key, id);
+    setChosen(id);
+  };
+  return { screen, screens, choose };
+}
+
 function useNow(every: number) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

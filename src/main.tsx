@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Outlet, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { ConvexProvider, ConvexReactClient, useConvex, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
@@ -20,6 +20,8 @@ import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
 import { startTv, tv } from "./ui/tv";
+import { samsung } from "./ui/tizen";
+import { TvLauncher } from "./ui/TvLauncher";
 import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline, useWhatsNew } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -59,10 +61,11 @@ startTv();
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function Gate() {
-  const { token, me, setToken } = useSession();
+  const { token, me, setToken, signOut } = useSession();
   const online = useOnline();
   useOfflineNotice();
-  const watching = useLocation().pathname.startsWith("/watch/");
+  const { pathname } = useLocation();
+  const watching = pathname.startsWith("/watch/");
   useNewBuildNotice(watching);
   // Around the player too: the remote's Home button leaves it, and the phone's remote reaches it.
   useTvShell();
@@ -109,6 +112,7 @@ function Gate() {
     };
   }, [token, signedIn, touchSimkl]);
 
+  if (!token && samsung && pathname !== "/tv") return <Navigate replace to="/tv" />;
   if (!token) return <ProfileGate />;
   if (me === undefined)
     return (
@@ -122,6 +126,7 @@ function Gate() {
       </div>
     );
   if (me === null) return <ProfileGate />;
+  if (samsung && pathname === "/tv") return <TvLauncher viewer={me} onSwitch={() => void signOut()} />;
   return (
     <PartyProvider>
       <PartyUIProvider>
@@ -180,6 +185,7 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/join" element={<JoinTemporary />} />
                 <Route element={<Gate />}>
+                  <Route path="tv" element={<NotFound />} />
                   <Route
                     path="/watch/:roomId"
                     element={

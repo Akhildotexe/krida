@@ -8,6 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useSession } from "../../data/session";
 import { pressRemote, tv } from "../../ui/tv";
+import { samsung } from "../../ui/tizen";
 import type { ScreenCommand } from "./screens";
 
 const KEY = "krida.screen";
@@ -22,16 +23,19 @@ export function useTvScreen() {
   const { pathname } = useLocation();
   const register = useMutation(api.screens.register);
   const report = useMutation(api.screens.report);
-  const [screenId, setScreenId] = useState<Id<"screens"> | null>(null);
+  const [active, setActive] = useState<{ id: Id<"screens">; token: string } | null>(null);
+  const screenId = active?.token === token ? active.id : null;
+  const done = useRef<number | null>(null);
 
   useEffect(() => {
     if (!tv || !token || !me) return;
     let live = true;
-    void register({ token, screenId: stored() ?? undefined, name: "TV" })
+    void register({ token, screenId: stored() ?? undefined, name: samsung ? "Samsung TV" : "TV" })
       .then((id) => {
         if (!live) return;
         store(id);
-        setScreenId(id);
+        done.current = null;
+        setActive({ id, token });
       })
       .catch(() => {});
     return () => {
@@ -41,7 +45,6 @@ export function useTvScreen() {
 
   // Presses from before this TV opened Krida are stale; only new ones run, each once.
   const commands = useQuery(api.screens.commands, tv && token && screenId ? { token, screenId } : "skip");
-  const done = useRef<number | null>(null);
   useEffect(() => {
     if (!commands) return;
     if (done.current === null) {
@@ -88,7 +91,8 @@ export function useTvScreen() {
 function run(command: ScreenCommand, navigate: ReturnType<typeof useNavigate>) {
   switch (command.kind) {
     case "key":
-      if (command.key === "home") navigate("/");
+      if (command.key === "home") navigate(samsung ? "/tv" : "/");
+      else if (command.key === "back" && samsung) window.dispatchEvent(new Event("krida-back"));
       else if (command.key === "back") {
         const page = window as { kridaBack?: () => boolean };
         if (!page.kridaBack?.() && location.pathname !== "/") navigate(-1);
@@ -103,7 +107,7 @@ function run(command: ScreenCommand, navigate: ReturnType<typeof useNavigate>) {
       return;
     case "open":
       navigate(command.path);
-      if (command.play) void pressPlayWhenReady();
+      if (command.play) void pressPlayWhenReady(command.path);
   }
 }
 
@@ -123,9 +127,10 @@ function playerKey(key: string) {
  * "Play on TV": the title page's main action, once the page has drawn it. Only one that shows counts: Home stays
  * mounted behind other pages (Pages.tsx) with its own Resume.
  */
-async function pressPlayWhenReady() {
+async function pressPlayWhenReady(path: string) {
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
+    if (location.pathname !== path) return;
     const play = [...document.querySelectorAll<HTMLElement>('main [data-variant="primary"]')].find(
       (el) => el.checkVisibility({ checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 0,
     );

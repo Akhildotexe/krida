@@ -1,7 +1,7 @@
 import type { ConvexReactClient } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { DETAIL_MAX, MESSAGE_MAX, scrub } from "../../shared/logs";
-import { SESSION_KEY } from "./session";
+import { readSession } from "./session";
 import { platform, track, trackError } from "./telemetry";
 
 /*
@@ -25,7 +25,7 @@ export function logProblem(kind: string, message: string, detail?: Record<string
   const extra = detail === undefined ? undefined : typeof detail === "string" ? detail : JSON.stringify(detail);
   void client
     .mutation(api.logs.report, {
-      token: localStorage.getItem(SESSION_KEY) ?? undefined,
+      token: readSession() ?? undefined,
       kind,
       message: scrub(message, MESSAGE_MAX),
       detail: extra === undefined ? undefined : scrub(extra, DETAIL_MAX),

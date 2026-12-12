@@ -993,6 +993,33 @@ html {
  * sideways scroll would clip, and drop snapping: tv.ts slides the focused card to the row's edge itself.
  */
 html[data-tv] {
+  & .tv-profiles button {
+    width: 19vw;
+    & > span:first-child {
+      width: 11vw !important;
+      height: 11vw !important;
+      font-size: 4.6vw !important;
+    }
+    & > span:last-child {
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 2.1vw;
+      line-height: 1.4;
+    }
+    &:focus:not(:has(img, picture)) {
+      background: transparent;
+      box-shadow: none;
+      color: var(--color-fg);
+      & > span:first-child {
+        outline: 4px solid var(--color-fg);
+        outline-offset: 7px;
+      }
+      & > span:last-child { color: var(--color-fg); }
+    }
+  }
+  & [data-variant="primary"]:focus > span.text-inherit { color: inherit; }
   --rail-pad: 56px;
   --toast-bottom: 27px;
   & .dock-tip {
