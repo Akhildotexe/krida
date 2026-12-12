@@ -304,18 +304,28 @@ html[data-theme="dark"] .bubli-root {
   box-shadow: 0 0 24px -6px oklch(1 0 0 / 0.24), 0 10px 24px -10px oklch(0 0 0 / 0.75);
 }
 .bubble-bar[data-bubli-state="bubble"] {
-  --bubli-lens-rest: oklch(1 0 0 / 0.2);
-  --bubli-lens-rest-edge: inset 0 1px 0 oklch(1 0 0 / 0.32), 0 2px 8px oklch(0 0 0 / 0.24);
+  --bubli-lens-rest: radial-gradient(ellipse closest-side, oklch(1 0 0 / 0.24), transparent);
+  --bubli-lens-rest-edge: none;
   box-shadow: 0 2px 4px oklch(0 0 0 / 0.2), 0 12px 30px -8px oklch(0 0 0 / 0.55);
+  & :is(.fill-hover:hover:not(:disabled), .dock-item.fill-raised, .fill-hover[aria-expanded="true"]) {
+    background: radial-gradient(ellipse closest-side, oklch(1 0 0 / 0.14), transparent);
+  }
 }
-/* The label responds on contact while the film deforms around it. */
+/* Inside glass, a change of shade marks the selection. Keep the keyboard focus outline. */
+:is(.bubble-panel, .bubli-panel, .bubble-bar)[data-bubli-state="bubble"] {
+  & :is(.lens, .fill-quiet:not(:focus-within), .fill-raised),
+  & .bubli-button:not(.bubble-white, [data-bubli-state="bubble"]) {
+    box-shadow: none;
+  }
+}
+/* Let the film move around a steady label. */
 @media (prefers-reduced-motion: no-preference) {
   .bubli-button[data-bubli-state="bubble"] > :is(span, svg):not(.absolute) {
-    transition: scale 220ms var(--ease-spring);
+    transition: opacity 150ms var(--ease-snappy);
   }
   .bubli-button[data-bubli-state="bubble"]:active:not(:disabled) > :is(span, svg):not(.absolute) {
-    scale: 0.95;
-    transition: scale 65ms ease-out;
+    opacity: 0.65;
+    transition-duration: 65ms;
   }
 }
 .bubli-panel[data-bubli-state="bubble"] .text-fg-faint {
