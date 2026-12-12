@@ -1,13 +1,43 @@
 // The Samsung widget always starts at /tv. The router changes the path as we browse.
 export const samsung = typeof location !== "undefined" && location.pathname === "/tv";
 
-export function launchYouTube() {
-  if (window.parent === window) {
-    window.location.assign("https://www.youtube.com/tv");
-    return;
-  }
-  // The local widget has an opaque origin. Only fixed, public actions cross this boundary.
-  window.parent.postMessage("krida:youtube", "*");
+// The iframe changes routes as people browse. A plain reload on "/" would lose TV mode.
+// Check only while idle at Home or the picker. Recheck after the network round trip too.
+export function startSamsungUpdates(built: string, interval: number) {
+  const idle = 60_000;
+  const controller = new AbortController();
+  let lastInput = Date.now();
+  let lastCheck = 0;
+  const active = () => { lastInput = Date.now(); };
+  const safe = () => !controller.signal.aborted && navigator.onLine && document.visibilityState === "visible"
+    && Date.now() - lastInput >= idle
+    && (location.pathname === "/" || document.querySelector("[data-tv-picker]"))
+    && !document.querySelector("dialog[open], [role=dialog], input:focus, textarea:focus, [data-player]");
+  const check = async () => {
+    if (!safe() || Date.now() - lastCheck < interval) return;
+    lastCheck = Date.now();
+    try {
+      const response = await fetch("/version.json", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) return;
+      const { commit } = await response.json();
+      if (!safe() || typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit) || commit === built) return;
+      // Stale CDN or offline shell responses must never cause a reload loop.
+      const key = "krida.tv.update";
+      if (sessionStorage.getItem(key) === commit) return;
+      sessionStorage.setItem(key, commit);
+      location.replace("/tv");
+    } catch {
+      // A failed check leaves this session untouched.
+    }
+  };
+  const events = ["keydown", "pointerdown", "input", "focusin", "visibilitychange"];
+  for (const event of events) document.addEventListener(event, active, true);
+  const timer = setInterval(check, idle);
+  return () => {
+    controller.abort();
+    clearInterval(timer);
+    for (const event of events) document.removeEventListener(event, active, true);
+  };
 }
 
 export function startSamsung() {

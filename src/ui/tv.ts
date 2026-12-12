@@ -15,7 +15,7 @@ export const tv =
 export type TvApp = "youtube" | "settings";
 
 export function tvApps(): TvApp[] {
-  if (samsung) return []; // The launcher handles YouTube and its guest prompt.
+  if (samsung) return [];
   // A browser in dev shows the rail as the TV has it; pressing does nothing there.
   if (!android?.tvApps) return tv ? ["youtube", "settings"] : [];
   return JSON.parse(android.tvApps()) as TvApp[];
@@ -50,7 +50,7 @@ let lastOnPage: HTMLElement | null = null;
 export function startTv() {
   if (!tv) return;
   if (samsung) startSamsung();
-  document.documentElement.dataset.tv = "";
+  document.documentElement.dataset.tv = samsung ? "samsung" : "";
   // Capture, so a move that lands is the arrow's only effect (the player's arrows seek). A move that finds nothing
   // carries on to whoever listens: the player's arrows still seek with nothing focused.
   window.addEventListener("keydown", onKey, { capture: true });
@@ -96,17 +96,18 @@ function mark(at: HTMLElement | null) {
 export function focusFirst(force = false) {
   const now = document.activeElement;
   const focused = now instanceof HTMLElement && now !== document.body;
-  if (focused && (!force || now.dataset.variant === "primary")) return focused;
+  if (focused && (!force || now.dataset.variant === "primary" || now.hasAttribute("data-tv-start"))) return focused;
   const next = first();
   if (next && next !== now) move(next, "down");
-  return next?.dataset.variant === "primary";
+  return next?.dataset.variant === "primary" || !!next?.hasAttribute("data-tv-start");
 }
 
-function toRail() {
+export function toRail() {
   if (!["/", "/search", "/library"].includes(location.pathname) || document.documentElement.hasAttribute("data-player")) return false;
   if (document.activeElement?.closest(RAIL)) return false;
   const here = document.querySelector<HTMLElement>(`${RAIL} [aria-current="page"]`) ?? document.querySelector<HTMLElement>(`${RAIL} a[href]`);
   if (!here) return false;
+  if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) lastOnPage = document.activeElement;
   move(here, "left");
   return true;
 }
@@ -114,6 +115,22 @@ function toRail() {
 function onKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  if (samsung && e.key === "Enter" && e.repeat) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (samsung && from?.matches(".tv-sources .source-list li > div:first-child > button:first-child")
+    && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    const details = from.nextElementSibling;
+    if (details instanceof HTMLButtonElement && !e.repeat && (e.key === "ArrowRight") !== (details.getAttribute("aria-expanded") === "true")) {
+      details.click();
+      if (e.key === "ArrowRight") requestAnimationFrame(() => from.scrollIntoView({ block: "start", behavior: "instant" }));
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   // A new page starts with nothing focused: OK, like an arrow, lands on its main action.
   if (e.key === "Enter" && !from && !document.documentElement.hasAttribute("data-player")) {
     const next = first();
@@ -125,14 +142,15 @@ function onKey(e: KeyboardEvent) {
   }
   const direction = directions[e.key];
   if (!direction) return;
-  if (from && keepsArrow(from, direction)) return;
+  if (from && (from.closest("[data-tv-home]") || keepsArrow(from, direction))) return;
   // In the player with nothing focused, the arrows are the player's: they seek, and up or down shows its controls.
-  if (!from && document.documentElement.hasAttribute("data-player")) return;
+  if (!from && document.documentElement.hasAttribute("data-player") && document.querySelector("[data-player-play]")) return;
   const next = from ? target(from, direction) : first();
-  if (!next) return;
+  // At a boundary the TV browser mustn't scroll or seek underneath a focused control.
+  if (!next && (!samsung || !from)) return;
   e.preventDefault();
   e.stopPropagation();
-  move(next, direction);
+  if (next) move(next, direction);
 }
 
 /**
@@ -142,6 +160,34 @@ function onKey(e: KeyboardEvent) {
 function target(from: HTMLElement, direction: Direction) {
   const rail = from.closest<HTMLElement>(RAIL);
   if (!rail) {
+    if (samsung) {
+      const layer = from.closest("dialog, [role=dialog], [role=menu], [data-tv-panel]");
+      if (layer) return nearest(from, direction, undefined, layer);
+      const settings = from.closest('nav[aria-label="Settings"]');
+      if (settings && direction === "right") {
+        return document.querySelector<HTMLElement>('section[aria-labelledby="settings-title"] :is(input,button,select,a[href],[role=switch]):not(:disabled)');
+      }
+      const controls = from.closest("[data-tv-controls]");
+      if (controls) {
+        if (direction === "up") return from.matches('[role=slider]') ? null : controls.querySelector<HTMLElement>('[role=slider]');
+        if (direction === "down") return controls.querySelector<HTMLElement>("[data-player-play]");
+        return nearest(from, direction, undefined, controls.querySelector("[data-tv-transport]") ?? controls);
+      }
+      if (from.closest("[data-tv-next], [data-tv-skip]")) {
+        if (direction === "down") return document.querySelector<HTMLElement>("[data-player-play]");
+        if (direction === "up") return document.querySelector<HTMLElement>('[data-tv-controls] [role="slider"]');
+        return nearest(from, direction, undefined, from.closest("[data-tv-next], [data-tv-skip]")!);
+      }
+      const seasons = from.closest('section[aria-labelledby="episodes-heading"]');
+      if (seasons && from.closest('[aria-label="Seasons"]') && direction === "down") {
+        return seasons.querySelector<HTMLElement>("ol li > button:enabled");
+      }
+      if (direction === "down" && from.closest("[data-tv-actions]")) {
+        const episodes = document.querySelector('section[aria-labelledby="episodes-heading"]');
+        const next = episodes?.querySelector<HTMLElement>('[aria-selected=true], ol li > button:enabled');
+        if (next) return next;
+      }
+    }
     // Sideways in a row stays in that row: at its end nothing happens, and Left from its first card opens the rail.
     // The row's own cards come first, however far: a Top 10 card's numeral leaves a wide gap to the one before it.
     const row = direction === "left" || direction === "right" ? from.closest("[data-rail]") : null;
@@ -168,27 +214,44 @@ function target(from: HTMLElement, direction: Direction) {
  */
 function move(to: HTMLElement, direction: Direction) {
   to.focus({ preventScroll: true });
+  if (to.closest("[data-tv-home]")) return;
+  if (samsung && to.closest('dialog, [role=dialog], [role=menu], [data-tv-panel], [data-tv-controls]')) {
+    to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    return;
+  }
   const row = to.closest<HTMLElement>("[data-rail]");
+  const behavior = samsung ? "instant" : "smooth";
   if (row) {
     // The row's own slot for the card lines up, so a Top 10 card's numeral stays in view beside it.
     const slot = [...row.children].find((child) => child.contains(to)) ?? to;
     const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
     const by = slot.getBoundingClientRect().left - row.getBoundingClientRect().left - pad;
-    if (Math.abs(by) > 1) row.scrollBy({ left: by, behavior: "smooth" });
+    if (Math.abs(by) > 1) row.scrollBy({ left: by, behavior });
+    // A card can start on screen while its title and progress are below the fold.
+    // Check both edges, including on Right from the sidebar and when returning up.
+    if (samsung) {
+      const section = row.closest("section") ?? row;
+      const bounds = section.getBoundingClientRect();
+      const margin = innerHeight * 0.04;
+      if (bounds.top < margin || box(to).bottom > innerHeight - margin) {
+        scrollBy({ top: bounds.top - innerHeight * 0.15, behavior });
+      }
+      return;
+    }
   }
   if (direction === "left" || direction === "right") {
-    if (!row) to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    if (!row) to.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
     return;
   }
   if (to.closest(RAIL)) return;
   const top = box(to).top + scrollY;
-  if (top < innerHeight * 0.9) {
-    scrollTo({ top: 0, behavior: "smooth" });
+  if (samsung ? box(to).bottom + scrollY <= innerHeight * 0.96 : top < innerHeight * 0.9) {
+    scrollTo({ top: 0, behavior });
     return;
   }
   const section = row?.closest("section");
   if (section) scrollTo({ top: section.getBoundingClientRect().top + scrollY - innerHeight * 0.2, behavior: "smooth" });
-  else to.scrollIntoView({ block: "center", behavior: "smooth" });
+  else to.scrollIntoView({ block: "center", behavior });
 }
 
 /**
@@ -257,6 +320,8 @@ function first() {
   // A toast's buttons stay in reach of the arrows (an invite waits to be answered), but never take a new page's focus.
   const ok = (el: HTMLElement) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]") && shown(el);
   const layer = scope();
+  const start = layer.querySelector<HTMLElement>("[data-tv-start]");
+  if (start && ok(start)) return start;
   const main = [...layer.querySelectorAll<HTMLElement>('main [data-variant="primary"]')].find(ok);
   if (main) return main;
   const onScreen: [number, HTMLElement][] = [];

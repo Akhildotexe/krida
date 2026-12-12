@@ -4,7 +4,6 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { ConvexError } from "convex/values";
 import { ArrowRightIcon, ArrowLeftIcon, BackspaceIcon, UserIcon } from "@phosphor-icons/react";
 import { samsung } from "../../ui/tizen";
-import { TvLauncher } from "../../ui/TvLauncher";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useSession } from "../../data/session";
@@ -20,8 +19,7 @@ export function ProfileGate() {
   const { setToken } = useSession();
   const [notice, setNotice] = useState("");
   const busy = useRef(false);
-  const openShared = async (profileId: Id<"profiles">, isGuest: boolean) => {
-    if (!trusted && isGuest && samsung) return setGuest(true);
+  const openShared = async (profileId: Id<"profiles">) => {
     if (!trusted) return setNotice("Use a personal profile and password once to enable one-tap access on this TV.");
     busy.current = true;
     setNotice("Opening…");
@@ -38,7 +36,6 @@ export function ProfileGate() {
   };
   const [selected, setSelected] = useState<Id<"profiles"> | null>(null);
   const profile = profiles?.find((p) => p._id === selected);
-  const [guest, setGuest] = useState(false);
   const [last, setLast] = useState(0);
   // A profile with a PIN gets the number pad in a browser that signed in with a password before. Set when the
   // person asks for the password instead, or the pad hands over with a notice of why (no longer trusted, no PIN).
@@ -49,7 +46,7 @@ export function ProfileGate() {
     setPasswordInstead(null);
   };
   useEffect(() => {
-    if (!samsung || guest) return;
+    if (!samsung) return;
     const back = () => {
       if (busy.current) return;
       if (selected) pick(null);
@@ -57,14 +54,13 @@ export function ProfileGate() {
     };
     window.addEventListener("krida-back", back);
     return () => window.removeEventListener("krida-back", back);
-  }, [selected, guest]);
-  if (guest) return <TvLauncher onSwitch={() => setGuest(false)} />;
+  }, [selected]);
 
   return (
-    <main className="relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16">
+    <main className={cx("relative grid min-h-dvh place-items-center overflow-hidden px-6 py-16", samsung && "tv-gate")}>
       {(!samsung || profile) && <Glow hue={profile?.hue} />}
-      <div className={cx("relative flex w-full flex-col items-center gap-12", samsung && !profile ? "max-w-[94vw]" : "max-w-md")}>
-        <Wordmark className={samsung && !profile ? "fixed top-[4vw] left-[5vw] text-[2.5vw]" : "text-display"} />
+      <div className={cx("relative flex w-full flex-col items-center gap-12", samsung ? "max-w-[94vw]" : "max-w-md")}>
+        <Wordmark className={samsung ? "fixed top-[4vw] left-[5vw] text-[2.5vw]" : "text-display"} />
         {profiles === undefined ? (
           <Spinner className="text-fg-faint" />
         ) : profile && profile.hasPin && !passwordInstead && deviceToken() ? (
@@ -74,7 +70,7 @@ export function ProfileGate() {
         ) : (
           <div className={cx("flex flex-col items-center", samsung ? "gap-[5vw]" : "gap-8")}>
             <h1 className={samsung ? "text-[4.3vw] font-medium tracking-tight" : "text-title font-medium text-fg-muted"}>Who’s watching?</h1>
-            <ul className={cx("flex flex-wrap justify-center gap-8", samsung && "tv-profiles")}>
+            <ul data-tv-picker={samsung || undefined} className={cx("flex flex-wrap justify-center gap-8", samsung && "tv-profiles")}>
               {profiles.map((p, i) => (
                 <li key={p._id} className={samsung ? undefined : "rise-in"} style={{ ["--i" as string]: i }}>
                   {/* Focus rings the round avatar, in the TV's white glow, rather than the box around it. An outline, since
@@ -84,7 +80,7 @@ export function ProfileGate() {
                     onClick={() => {
                       if (busy.current) return;
                       setLast(i);
-                      if (p.sharedViewer) void openShared(p._id, p.sharedViewer === "guest");
+                      if (p.sharedViewer) void openShared(p._id);
                       else pick(p._id);
                     }}
                     className="group press flex flex-col items-center gap-3 rounded-sheet p-2 focus-visible:shadow-none focus-visible:outline-none"
@@ -104,15 +100,6 @@ export function ProfileGate() {
                   </button>
                 </li>
               ))}
-              {samsung && !profiles.some(p => p.sharedViewer === "guest") && (
-                <li>
-                  <button autoFocus={last === profiles.length} onClick={() => { setLast(profiles.length); setGuest(true); }}
-                    className="flex flex-col items-center gap-3 rounded-sheet p-2">
-                    <span className="grid size-28 place-items-center rounded-full bg-raised"><UserIcon size="1em" /></span>
-                    <span className="text-subhead text-fg-muted">Guest</span>
-                  </button>
-                </li>
-              )}
             </ul>
             {notice && <p role="status" className={cx("max-w-[45ch] text-center text-subhead text-fg-muted", samsung && "fixed bottom-[6vh]")}>{notice}</p>}
             {profiles.length === 0 && (
@@ -205,7 +192,7 @@ function PasswordStep({ profile, notice, onBack }: { profile: GateProfile; notic
   };
 
   return (
-    <form onSubmit={submit} className="rise-in flex w-full flex-col items-center gap-6">
+    <form onSubmit={submit} className={cx("rise-in flex w-full flex-col items-center gap-6", samsung && "tv-password")}>
       <div className="flex flex-col items-center gap-3">
         <Avatar name={profile.name} hue={profile.hue} size={96} />
         <h1 className="text-title font-semibold">{profile.name}</h1>

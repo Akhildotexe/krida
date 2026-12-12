@@ -9,6 +9,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { getMeta, nextEpisode, useAsync } from "../../data/cinemeta";
 import { mediaFor, type Media } from "../play";
 import { offsetIn } from "../../ui/anchor";
+import { samsung } from "../../ui/tizen";
 import { Avatar, cx, IconButton } from "../../ui/ui";
 import type { Member, RoomData } from "./shared";
 import { presenceLine, type Presence } from "./presence";
@@ -112,7 +113,8 @@ function useAnchoredPlace(anchor: string, ref: React.RefObject<HTMLElement | nul
       const b = offsetIn(button, frame);
       const edge = offsetIn((button.closest("[data-panel-edge]") as HTMLElement | null) ?? button, frame);
       const sideways = H < SIDEWAYS_FRAME;
-      const width = Math.min(sideways ? SIDEWAYS_WIDTH : PANEL_MAX.width, W - 2 * GAP);
+      const width = samsung ? W * 0.45 : Math.min(sideways ? SIDEWAYS_WIDTH : PANEL_MAX.width, W - 2 * GAP);
+      const height = samsung ? H * 0.75 : PANEL_MAX.height;
       const right = sideways ? GAP : Math.min(Math.max(W - (edge.x + edge.w), GAP), W - width - GAP);
       const left = W - right - width;
       const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
@@ -125,14 +127,14 @@ function useAnchoredPlace(anchor: string, ref: React.RefObject<HTMLElement | nul
               right,
               width,
               bottom: H - b.y + GAP,
-              height: `min(${PANEL_MAX.height}px, calc(${b.y - 2 * GAP}px - var(--safe-top)))`,
+              height: `min(${height}px, calc(${b.y - 2 * GAP}px - var(--safe-top)))`,
               transformOrigin: `${centre.x - left}px calc(100% + ${centre.y - (b.y - GAP)}px)`,
             }
           : {
               right,
               width,
               top: b.y + b.h + GAP,
-              height: `min(${PANEL_MAX.height}px, calc(${H - b.y - b.h - 2 * GAP}px - var(--safe-bottom)))`,
+              height: `min(${height}px, calc(${H - b.y - b.h - 2 * GAP}px - var(--safe-bottom)))`,
               transformOrigin: `${centre.x - left}px ${centre.y - (b.y + b.h + GAP)}px`,
             },
       });
@@ -163,7 +165,12 @@ export function SidePanel({ label, anchor, onClose, children }: { label: string;
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const panel = ref.current;
+    const start = samsung ? requestAnimationFrame(() => {
+      const choice = panel?.querySelector<HTMLElement>('button[aria-selected=true], ol button:enabled') ?? panel?.querySelector<HTMLElement>("button:enabled");
+      choice?.focus();
+    }) : 0;
     return () => {
+      cancelAnimationFrame(start);
       const at = document.activeElement;
       if ((!at || at === document.body || panel?.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
     };
@@ -171,6 +178,7 @@ export function SidePanel({ label, anchor, onClose, children }: { label: string;
   const place = useAnchoredPlace(anchor, ref);
   return (
     <motion.aside
+      data-tv-panel={samsung || undefined}
       ref={ref}
       aria-label={label}
       initial={{ opacity: 0, scale: 0.94 }}

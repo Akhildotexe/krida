@@ -91,7 +91,7 @@ export function useTvScreen() {
 function run(command: ScreenCommand, navigate: ReturnType<typeof useNavigate>) {
   switch (command.kind) {
     case "key":
-      if (command.key === "home") navigate(samsung ? "/tv" : "/");
+      if (command.key === "home") navigate("/");
       else if (command.key === "back" && samsung) window.dispatchEvent(new Event("krida-back"));
       else if (command.key === "back") {
         const page = window as { kridaBack?: () => boolean };

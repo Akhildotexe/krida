@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "./toast";
 import { useAppUpdate } from "./appUpdate";
 import { tv } from "./tv";
+import { samsung, startSamsungUpdates } from "./tizen";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer
 // Krida is out.
@@ -43,6 +44,7 @@ let newBuildOnTv = false;
 export function useNewBuildNotice(paused: boolean) {
   useEffect(() => {
     if (!BUILT || paused) return;
+    if (samsung) return startSamsungUpdates(BUILT, CHECK_EVERY_MS);
     let last = 0;
     const check = async () => {
       if (document.visibilityState !== "visible" || Date.now() - last < CHECK_EVERY_MS) return;

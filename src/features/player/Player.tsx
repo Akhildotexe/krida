@@ -16,6 +16,7 @@ import { fade } from "./chrome";
 import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
+import { samsung } from "../../ui/tizen";
 import { useFloatingChat, useRoomNotes } from "./notes";
 import { ChatOverlay, GesturePill, LevelMeter, ScrubCard, SeekRipple, SkipStack, StatusPills, TouchTransport } from "./overlays";
 import { speedLabel, usePictureInPicture, useSpeed } from "./playback";
@@ -257,7 +258,34 @@ export function Player({
   const { overlayOn, floating } = useFloatingChat(room, me, token);
 
   const { active, wake, rest } = useAutoHide();
-  const visible = active || paused || menu !== null || blocked || !!fatal;
+  const [navigating, setNavigating] = useState(false);
+  const visible = active || paused || menu !== null || blocked || !!fatal || navigating || (samsung && panelOpen);
+  useEffect(() => {
+    if (!samsung) return;
+    const follow = () => setNavigating(!!document.activeElement?.closest("[data-tv-controls], dialog[open], [data-tv-panel]"));
+    const leave = () => queueMicrotask(follow);
+    const back = (event: Event) => {
+      const at = document.activeElement;
+      if (menu) {
+        document.querySelector<HTMLElement>('[data-tv-transport] button[aria-expanded="true"]')?.focus();
+        setMenu(null);
+      } else if (panelOpen) {
+        onClosePanel();
+      } else if (at instanceof HTMLElement && at.closest("[data-tv-controls], [data-tv-skip], [data-tv-next]")) {
+        at.blur();
+        rest();
+      } else return;
+      event.preventDefault();
+    };
+    document.addEventListener("focusin", follow);
+    document.addEventListener("focusout", leave);
+    window.addEventListener("krida-player-back", back);
+    return () => {
+      document.removeEventListener("focusin", follow);
+      document.removeEventListener("focusout", leave);
+      window.removeEventListener("krida-player-back", back);
+    };
+  }, [menu, panelOpen, onClosePanel, rest]);
   // The file's own subtitles, which mpv draws, rise above the controls with them, as the page's own do below.
   useEffect(() => {
     if (mpv && mpvLiftsSubtitles()) mpv.liftSubtitles(visible ? SUBTITLE_LIFT_PX : 0);
@@ -332,6 +360,18 @@ export function Player({
   const skipped = useAutoSkip({ video, room, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow: sync.serverNow });
 
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
+  // Offer one-press actions only while watching. Never take focus out of the timeline, a menu or a sheet.
+  const shortcut = skip ? (autoParts.some(p => p.part === skip.part) ? null : "[data-tv-skip]")
+    : next.showUpNext && next.atCredits ? "[data-tv-play-next]" : null;
+  useEffect(() => {
+    if (!samsung || !shortcut || paused || panelOpen || menu) return;
+    // The previous prompt can still own focus during its exit animation.
+    const at = document.activeElement;
+    if (at !== document.body && !at?.matches("[data-tv-skip], [data-tv-play-next]")) return;
+    const button = document.querySelector<HTMLElement>(shortcut);
+    if (button && !document.querySelector("dialog[open]")) button.focus({ preventScroll: true });
+  }, [shortcut, paused, panelOpen, menu]);
+
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
   const keepers = skipSetting && mine(skipSetting) ? others.filter((x) => !x.auto[skipSetting]) : [];
   const keepersNote =
@@ -462,7 +502,7 @@ export function Player({
           end (its cards decide what's next), or while the party waits for someone: pressing it there would start
           everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
       <AnimatePresence>
-        {paused && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
+        {paused && !(samsung && navigating) && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
           <motion.div
             key="paused"
             initial={{ opacity: 0 }}

@@ -277,7 +277,7 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await samsung.page.getByRole("button", { name: profiles[0].name, exact: true }).click();
     await samsung.page.getByLabel("Password", { exact: true }).fill(profiles[0].password);
     await samsung.page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await samsung.page.getByRole("button", { name: "Open Krida" }).or(samsung.page.getByRole("link", { name: "Krida home" })).first().waitFor();
+    await samsung.page.getByRole("button", { name: "Open Krida" }).or(samsung.page.getByText("Continue watching", { exact: true })).first().waitFor();
     await capture(samsung, "tv-apps");
     await samsung.context.close();
   } catch (error) {

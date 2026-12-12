@@ -86,16 +86,17 @@ so run it first. Keep the same QA instance for the Samsung test, which also hand
 npm run doctor
 npm run build:tizen
 unzip -t .artifacts/tizen/Krida.wgt
-npm run qa -- up --shared-viewers
+VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers
 npm run qa -- status
 node scripts/e2e-remote.ts
 node scripts/e2e-tizen.ts --shared-viewers
+node scripts/e2e-tizen-update.ts
 npm run qa -- down
 ```
 
 Keep QA credentials out of reports. On failure, save the logs and shut down the QA instance you started.
 Report local results and physical TV results separately. Only a signed install on the target TV can confirm
-the Samsung keyboard, app switching, playback codecs and remote keys. See [the TV setup guide](../../../tizen/README.md).
+the Samsung keyboard, fullscreen layout, playback codecs and remote keys. See [the TV setup guide](../../../tizen/README.md).
 
 ### Android and desktop
 
@@ -133,7 +134,7 @@ npm run regress -- --base main     # or any commit with the same package-lock.js
 - It checks out the base under `.artifacts/regress/base-tree`, runs each side on its own fresh local backend with the
   same seed, and walks the steps in `scripts/regress/walk.ts`: profile gate, sign-in, Home, three title pages, Search,
   every Library collection, the filter, Settings, saving and rating a title, the player (paused at 0:30, the sources
-  sheet, the intro skipping itself), Home on a phone, a party in two browsers and the Samsung profile picker and launcher.
+  sheet, the intro skipping itself), Home on a phone, a party in two browsers and the Samsung profile picker and Home.
 - Outside data (`/api`, artwork, Cinemeta) comes from `.artifacts/regress/network/`. A response it hasn't seen is
   fetched once: `/api` GETs from the live site's public endpoints, other GETs from where they point. `--offline`
   refuses anything new. Trailers and every POST are refused the same way on both sides.

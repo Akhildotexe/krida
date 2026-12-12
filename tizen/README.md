@@ -4,7 +4,7 @@ Krida runs as a regular Tizen app. Samsung Home stays available. This build need
 
 ## Check locally
 
-Run `npm run qa -- up --shared-viewers`, then `node scripts/e2e-tizen.ts --shared-viewers` and `npm run qa -- down`. The test substitutes the local site and simulates Samsung's app list, launch calls and key registration. Open the QA URL with `/tv` to try the screens without a TV. A standalone browser follows a link to YouTube's TV website.
+Run `VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers`, then `node scripts/e2e-tizen.ts --shared-viewers`, `node scripts/e2e-tizen-update.ts` and `npm run qa -- down`. The test builds the widget, substitutes the local site and simulates Samsung's remote. Keep the widget styles in `widget.css`. The TV can ignore an inline style block and leave Krida in a small frame in the corner.
 
 ## Install on the TV
 
@@ -16,8 +16,11 @@ On Android, connect to the TV's Wi-Fi. Choose the TV in Apps2Samsung and select 
 
 ## Check on the TV
 
-- Open Krida from Apps. Sign in with a personal profile and password once per device. Set a PIN under Settings for later visits. Use Up on the two app tiles to switch profiles. Changal and Guest open without a PIN on trusted devices. Guest has a shared watch history.
-- Press Back from Krida Home to return to the tiles. Test Play/Pause, rewind, fast forward and Caption during a video where the remote has those buttons.
+- Open Krida from Apps. Sign in with a personal profile and password once per device. Set a PIN under Settings for later visits. Changal and Guest open without a PIN on trusted devices. Guest has a shared watch history.
+- Selecting a profile opens Krida Home. The large preview follows the highlighted card. Play/Pause starts it directly. OK resumes a title in Continue watching or opens details for other titles. Up from the first row reaches Resume or Play and More info. Left at the first card opens the side rail.
+- Back returns to the start of the row, then the top of Home, then the profiles. You can also use Switch profile in the side rail.
+- During playback, OK toggles pause. Left and Right jump ten seconds. Up opens the timeline. Hold an arrow to move further, then OK to seek or Back to cancel. Down opens controls. Right from Play selects Change source. In the source list, Right expands details, Left closes them and OK picks a file.
+- The source sheet describes the original file. The player displays the dimensions of the stream the TV actually receives. Conversion can change picture and sound formats.
 - From the same profile on a phone, tap the TV name on Home. Send a search and open a title. Test Play on TV, pause and seeking.
-- YouTube opens TizenTube first, then TizenBrew if installed, otherwise YouTube. Set TizenBrew to open TizenTube automatically if you use it. YouTube manages its own accounts. Krida asks Guest viewers to choose Watch as guest inside YouTube. It cannot prevent access to an unlocked YouTube account.
+- Hosted updates apply automatically when the profile picker or Home has been idle for a minute and a new build is available. The TV checks at most every ten minutes while idle. A fresh launch also loads the current site. Signed widget changes still require installing the new package.
 - To remove the widget, delete Krida in Samsung Apps.

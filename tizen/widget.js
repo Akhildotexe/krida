@@ -15,25 +15,6 @@ if (window.tizen) {
   }
 }
 
-function openYouTube() {
-  const failed = () => frame.contentWindow.postMessage("krida:unavailable", site);
-  if (!window.tizen) return failed();
-  try {
-    tizen.application.getAppsInfo((apps) => {
-      const byName = (name) => apps.find((app) => app.name === name);
-      const app = byName("TizenTube") || byName("TizenBrewNextGeneration") || byName("TizenBrew") || byName("YouTube");
-      if (!app) return failed();
-      try {
-        tizen.application.launch(app.id, () => {}, failed);
-      } catch {
-        failed();
-      }
-    }, failed);
-  } catch {
-    failed();
-  }
-}
-
 function exit() {
   if (window.tizen) tizen.application.getCurrentApplication().exit();
 }
@@ -45,7 +26,6 @@ window.addEventListener("message", (event) => {
     loading.hidden = true;
     frame.focus();
   }
-  if (event.data === "krida:youtube") openYouTube();
   if (event.data === "krida:exit") exit();
 });
 document.addEventListener("visibilitychange", () => {

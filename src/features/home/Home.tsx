@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { Doc } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { useReadyTiming } from "../../data/telemetry";
+import { samsung } from "../../ui/tizen";
+import { SamsungHome } from "./SamsungHome";
 import { orderRows } from "./homeRows";
 import { useHome, type HomeData } from "./useHome";
 import { useContinueWatching, useMyList } from "../../data/rows";
@@ -22,6 +24,10 @@ export type Seed = NonNullable<HomeRow["seed"]>;
 export type Person = NonNullable<HomeRow["people"]>[number];
 
 export function Home() {
+  return samsung ? <SamsungHome /> : <StandardHome />;
+}
+
+function StandardHome() {
   const { token, me } = useAuthed();
   const home = useHome(token);
   const dismissKey = `krida.makeItYours.${me._id}`;

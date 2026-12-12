@@ -10,6 +10,8 @@ import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
 import { isFinger } from "../../ui/pointer";
+import { samsung } from "../../ui/tizen";
+import { clampTime } from "./skipping";
 
 // ---------------------------------------------------------------------------------------------
 // Controls
@@ -98,7 +100,9 @@ export function Seekbar({
   const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
-  const shown = drag ?? time;
+  const [target, setTarget] = useState<number | null>(null);
+  const repeats = useRef(0);
+  const shown = target ?? drag ?? time;
   const thumb = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLCanvasElement>(null);
   const bubble = useRef<Bubble | null>(null);
@@ -186,7 +190,28 @@ export function Seekbar({
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(shown)}
       aria-valuetext={`${formatTime(shown)} of ${formatTime(duration)}`}
+      onBlur={() => {
+        if (!samsung) return;
+        setTarget(null);
+        away();
+      }}
       onKeyDown={(e) => {
+        if (samsung && ["ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            if (target !== null) onSeek(target);
+            e.currentTarget.blur();
+          } else if (duration > 0) {
+            repeats.current = e.repeat ? repeats.current + 1 : 0;
+            const step = repeats.current >= 6 ? 60 : repeats.current >= 3 ? 30 : 10;
+            const t = clampTime((target ?? time) + (e.key === "ArrowRight" ? step : -step), duration);
+            setTarget(t);
+            const margin = Math.min(width / 2, window.innerWidth * 0.09);
+            point({ t, x: Math.max(margin, Math.min(width - margin, t / duration * width)) });
+          }
+          return;
+        }
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation();
         if (e.key === "ArrowLeft") onSkip(-5);
         if (e.key === "ArrowRight") onSkip(5);
@@ -250,6 +275,7 @@ export function Seekbar({
           the right one loads. Before the first frame there's only the time. */}
       {hover !== null && (
         <div
+          data-tv-preview={samsung || undefined}
           className="pointer-events-none absolute bottom-full left-0 mb-2 flex flex-col items-center gap-1.5"
           style={{ transform: `translateX(${hover.x}px) translateX(-50%)` }}
         >
@@ -267,6 +293,9 @@ export function Seekbar({
           )}
           <div className="rounded-full bg-black/75 px-2.5 py-1 text-caption text-fg tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
             {formatTime(hover.t)}
+            {samsung && target !== null && (
+              <span className="ml-3 text-fg-muted">{target >= time ? "+" : "−"}{formatTime(Math.abs(target - time))}</span>
+            )}
           </div>
         </div>
       )}
@@ -352,7 +381,7 @@ export function Popover({
   }, [onClose, open]);
   // Opened from the keyboard, focus goes into the menu; a click leaves it on the button.
   const focusIn = () => {
-    if (document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button, input")?.focus();
+    if (samsung || document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button:enabled, input:enabled, [role=switch]")?.focus();
   };
   return (
     <Grow

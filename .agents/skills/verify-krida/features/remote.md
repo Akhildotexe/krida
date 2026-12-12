@@ -25,4 +25,4 @@ through Convex, so the phone can be on any network. Only TVs heard from in the l
 - `node scripts/e2e-remote.ts` drives a stand-in TV (960×540, with the app's bridge stubbed) and a phone (390×844) on
   the QA app, and checks each sub-feature above. Its screenshots go in `.artifacts/remote/`.
 - For Samsung, follow [the Tizen checks](tizen.md). Start the QA backend with `--shared-viewers`. Run the single-TV remote test first, before a second screen registers.
-- On a Samsung TV, verify the remote, video and TizenTube in person. The browser test cannot check those native features. See `tizen/README.md`.
+- On a Samsung TV, verify remote input, full-screen layout and video in person. See `tizen/README.md`.

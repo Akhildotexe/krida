@@ -80,6 +80,7 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
       {showUpNext && nextUp && !hidden && (
         <motion.div
           key="next"
+          data-tv-next=""
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.23, 1, 0.32, 1] } }}
           exit={{ opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }}
@@ -121,6 +122,7 @@ export function NextCards({ room, upNext, nextUp, panelOpen, showUpNext, hidden,
                 className="relative isolate h-9 overflow-hidden px-3.5"
                 icon={<SkipForwardIcon weight="fill" />}
                 onClick={onPlayNow}
+                data-tv-play-next=""
               >
                 {/* The countdown fills the button, so it's felt without reading the number. */}
                 {countdown !== null && !reduceMotion && (

@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { currentScreen } from "../../ui/screen";
+import { samsung } from "../../ui/tizen";
 import { useAuthed } from "../../data/session";
 import { ago, episodeLabel, plural } from "../../ui/format";
 import { errorMessage, type Media } from "./play";
@@ -168,6 +169,19 @@ function SourceList({
   const [sort, setSort] = useState<Sort>(BEST);
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!samsung) return;
+    const frame = requestAnimationFrame(() => {
+      const root = list.current;
+      if (!root || !root.closest("dialog[open]")) return;
+      const current = root.querySelector<HTMLElement>(".source-list button[aria-current]:enabled");
+      const target = current ?? root.querySelector<HTMLElement>(".source-list button:enabled");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   // A tab picked at the clipped edge scrolls fully into view.
   const resTabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -227,14 +241,15 @@ function SourceList({
   return (
     // The pick, the tabs and the column headers stay put; only the rows under them scroll. A sheet as short as a
     // phone held sideways has no room under them for a row, so there it all scrolls together.
-    <div className="flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y">
+    <div ref={list} className={cx("flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y", samsung && "tv-sources")}>
       {data.olderFrom !== undefined && (
         <p className="flex shrink-0 items-center gap-2 pb-3 text-caption text-fg-muted">
           <WarningCircleIcon className="shrink-0" size={16} />
           AIOStreams isn’t answering. Sources from {ago(data.olderFrom)}.
         </p>
       )}
-      {pick && (
+      {samsung && <p className="text-caption text-fg-muted">Quality and audio describe the file. The stream may differ.</p>}
+      {pick && !samsung && (
         <PickCard
           option={pick}
           art={art}

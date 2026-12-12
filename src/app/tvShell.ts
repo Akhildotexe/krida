@@ -17,22 +17,27 @@ export function useTvShell() {
   const { pathname } = useLocation();
   const left = useRef(new Map<string, HTMLElement>());
   const here = useRef(pathname);
-  const { me } = useSession();
+  const { me, signOut } = useSession();
 
   useLayoutEffect(() => {
     if (!samsung || !me || pathname === "/tv") return;
     const back = () => {
-      const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
+      const sheet = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].pop();
       if (sheet) {
         if (sheet.dispatchEvent(new Event("cancel", { cancelable: true }))) sheet.close();
-      } else if (document.fullscreenElement) void document.exitFullscreen();
-      else if (pathname === "/") navigate("/tv", { replace: true });
+        return;
+      }
+      if (!window.dispatchEvent(new Event("krida-player-back", { cancelable: true }))) return;
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else if (pathname === "/") {
+        if (window.dispatchEvent(new Event("krida-home-back", { cancelable: true }))) void signOut();
+      }
       else if (canGoBack()) navigate(-1);
       else navigate("/");
     };
     window.addEventListener("krida-back", back);
     return () => window.removeEventListener("krida-back", back);
-  }, [me, pathname, navigate]);
+  }, [me, pathname, navigate, signOut]);
 
   useEffect(() => {
     if (!tv) return;
@@ -51,6 +56,13 @@ export function useTvShell() {
     here.current = pathname;
     // The player takes the remote with nothing focused: OK plays and pauses, and up or down brings its controls.
     if (pathname.startsWith("/watch/") || pathname === "/tv") return;
+    if (samsung && pathname.startsWith("/settings/")) {
+      const current = document.querySelector<HTMLElement>('nav[aria-label="Settings"] [aria-current=page]');
+      if (current) {
+        current.focus();
+        return;
+      }
+    }
     const back = left.current.get(pathname);
     if (back?.isConnected) {
       // A kept page shows again at once, with the card you left it from.

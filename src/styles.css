@@ -1166,6 +1166,257 @@ html[data-tv] {
   }
 }
 
+/* Samsung renders the app at a logical resolution independent of panel size. One rem
+   is roughly 1/66 of the picture width, even while the on-screen keyboard is up. */
+html[data-tv="samsung"] {
+  font-size: 1.5vw;
+  --text-caption: 0.82rem;
+  --text-body: 0.94rem;
+  --rail-pad: 6.4vw;
+  --poster-w: 14.5vw;
+  --wide-w: 27vw;
+  --radius-card: 0.65rem;
+  & .tv-rail {
+    padding: 3vw 0 3vw 1.5vw;
+    gap: 1vw;
+    background: linear-gradient(90deg, var(--color-page), transparent);
+    &::before { width: 37vw; }
+    & .dock-item {
+      width: 5vw;
+      height: 5vw;
+      & svg { width: 2.55vw; height: 2.55vw; }
+      &::after {
+        left: calc(100% + 1.45vw);
+        max-width: 24vw;
+        font-size: 1.9vw;
+      }
+      &:focus::after { color: var(--color-fg); }
+    }
+    & a:first-child > span > span:first-child {
+      width: 3.45vw !important;
+      height: 3.45vw !important;
+      font-size: 1.5vw !important;
+    }
+    & a:first-child .absolute svg { width: 1vw; height: 1vw; }
+  }
+  & .tv-gate:has(.tv-password) {
+    align-items: start;
+    padding-block: 4vw 0;
+  }
+  & .tv-password {
+    width: 46vw;
+    gap: 1.5vw;
+    & > div:first-child {
+      flex-direction: row;
+      & span {
+        width: 5vw !important;
+        height: 5vw !important;
+        font-size: 2.3vw !important;
+      }
+      & h1 { font-size: 2.5vw; }
+    }
+    & > div:nth-child(2) { max-width: none; }
+    & input { height: 5.2vw; font-size: 2vw; }
+    & button[type="submit"] { width: 5.2vw; height: 5.2vw; font-size: 2.5vw; }
+    & [role="alert"] { height: auto; min-height: 1.85vw; }
+  }
+  & .tv-gate [role="group"] button { width: 6vw; height: 6vw; font-size: 2.3vw; }
+
+  & [data-tv-home] {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: var(--color-page);
+    padding-left: 10vw;
+    & img { transition: opacity 100ms ease-out; }
+    & .tv-scene {
+      position: absolute;
+      inset: 0 0 auto auto;
+      width: 76vw;
+      height: 68vh;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(0deg, var(--color-page), transparent 46%),
+          linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 78%, transparent) 31%, transparent 65%);
+      }
+    }
+    & .tv-copy {
+      position: absolute;
+      bottom: 66vh;
+      width: 44vw;
+      display: grid;
+      gap: 0.62vw;
+      font-size: 1.4vw;
+      line-height: 1.35;
+      text-shadow: 0 2px 8px var(--color-page);
+      & h1 { font-size: 3.45vw; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+      & h1 img { height: 7.15vw; max-width: 33vw; object-fit: contain; object-position: left center; }
+      & p:last-child { min-height: 3.8vw; }
+    }
+    & .tv-quick {
+      position: absolute;
+      top: 37vh;
+      display: flex;
+      gap: 1.1vw;
+      & button {
+        display: flex;
+        align-items: center;
+        gap: 0.7vw;
+        height: 4vw;
+        padding-inline: 1.8vw;
+        border-radius: 3vw;
+        background: color-mix(in srgb, var(--color-fg) 15%, transparent);
+        font-size: 1.45vw;
+        font-weight: 600;
+        & svg { font-size: 1.8vw; }
+        &:focus { background: var(--color-accent); color: var(--color-on-accent); }
+      }
+    }
+    & .tv-shelves { position: absolute; top: 49vh; left: 10vw; }
+    & section + section { margin-top: 2.4vw; opacity: 0.62; }
+    & header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 85vw;
+      margin-bottom: 1.45vw;
+      font-weight: 600;
+      font-size: 1.85vw;
+      line-height: 1.2;
+      & span { flex-shrink: 0; margin-left: 2vw; font-size: 1.25vw; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+    }
+    & .tv-strip {
+      display: flex;
+      gap: 1.45vw;
+      & > * {
+        position: relative;
+        width: 22.8vw;
+        aspect-ratio: 16/9;
+        overflow: hidden;
+        border-radius: 0.85vw;
+        opacity: 0.74;
+        text-align: left;
+      }
+      & > button[data-tv-start]:focus {
+        opacity: 1;
+        color: var(--color-fg);
+        transform: scale(1.055);
+        box-shadow: 0 0 0 0.14vw var(--color-page), 0 0 0 0.41vw var(--color-accent), 0 0.9vw 1.8vw var(--color-page);
+      }
+    }
+    & .tv-caption {
+      position: absolute;
+      inset: auto 0 0;
+      display: flex;
+      padding: 3vw 1vw 1.26vw;
+      font-size: 1.32vw;
+      font-weight: 600;
+      background: linear-gradient(transparent, var(--color-page));
+    }
+    & .tv-progress {
+      position: absolute;
+      inset: auto 1vw 0.64vw;
+      height: 0.3vw;
+      background: color-mix(in srgb, var(--color-fg) 30%, transparent);
+      & span { display: block; height: 100%; background: var(--color-accent); }
+    }
+  }
+  &:has(.tv-rail:focus-within) [data-tv-home] { opacity: 0.48; }
+  & [data-film-zone] { gap: 0; }
+  & [data-rail] {
+    padding-block: 1.3vw;
+    clip-path: inset(-3vw 0 -3vw 2.1vw);
+    mask-image: none;
+    & :is(img, video, p) { transition: none; }
+  }
+  & [data-tv-row] > :not([data-tv-here]) :is(img, video) { filter: none; }
+  & [data-tv-row] > :not([data-tv-here]) p { opacity: 1; }
+  & [data-card] > :first-child > .relative {
+    transition: transform 100ms var(--ease-snappy);
+  }
+  & [data-card] > :first-child:focus > .relative {
+    transform: scale(1.035);
+    box-shadow: 0 0 0 0.18vw var(--color-page), 0 0 0 0.43vw var(--color-accent);
+  }
+  & .rise-in { animation: none; }
+  & .bubble-bar button svg { width: 1.95vw; height: 1.95vw; }
+  & .tv-title > .flex { max-width: 84vw; padding-top: 4vw; }
+  & main:has(> nav[aria-label="Settings"]) { padding-block: 3vw; }
+  & nav[aria-label="Settings"] { position: static; }
+  & .tv-title > .flex > :not([data-tv-actions]) { max-width: 52vw; }
+  & section[aria-labelledby="episodes-heading"] {
+    & > div:first-child {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 1vw;
+      & > div:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+    }
+    & ol { grid-template-columns: 1fr; }
+    & li { align-items: center; padding: 1vw; }
+    & li:focus-within { background: var(--color-surface); }
+    & li > button { width: 18vw; }
+    & li > button:focus > span { opacity: 1; }
+    & li [aria-pressed] svg { font-size: 2.25vw; }
+  }
+  & :is(li, aside) button:focus:has(img) { outline: 0.22vw solid var(--color-fg); }
+  & :is([data-sheet], aside, [role="dialog"], [data-tv-controls], [role="tablist"]) button:focus {
+    transform: none;
+    box-shadow: none;
+    & :is(.text-fg, .text-fg-muted, .text-fg-faint, .text-accent) { color: inherit; }
+  }
+  & dialog[data-sheet][data-variant="side"] {
+    width: 52vw;
+    max-height: 94dvh;
+    inset: 3dvh 2vw auto auto;
+    transition-duration: 100ms;
+  }
+  & dialog[data-sheet][data-variant="center"] { max-width: 52vw; }
+  & dialog[data-sheet] button[aria-label="Close"] { font-size: 1.8vw; }
+  & .tv-sources {
+    & .scroll-fade-y { mask-image: none; }
+    & .source-columns { grid-template-columns: 9vw minmax(0, 1fr) 6vw 7vw; }
+    & [aria-haspopup="menu"] { max-width: none; }
+    & .source-list button { border-radius: var(--radius-control); scroll-margin-block: 0.5vw; }
+    & .source-list li > div:first-child:has(> button:first-child:focus) {
+      background: var(--color-accent);
+      color: var(--color-on-accent);
+      & > button { color: inherit; }
+    }
+    & .source-list button:focus [role="img"] > span { background-color: currentColor; }
+    & .source-list button[aria-current] [role="img"] { display: none; }
+    & .source-list button[aria-current] > span:nth-child(3)::after { content: "Playing"; font-size: var(--text-caption); }
+  }
+  & [data-tv-controls] {
+    & > div:has([role="slider"]) > span { font-size: 1.6vw; width: 7.6vw; color: var(--color-fg); }
+    & [data-tv-preview] {
+      bottom: calc(100% + 1vw);
+      & canvas { width: 24vw !important; }
+      & div { font-size: 1.75vw; font-weight: 600; }
+    }
+    &:has([role="slider"]:focus) {
+      & > div:first-child, & [data-tv-transport] { visibility: hidden; }
+      & [data-tv-hint] { position: absolute; bottom: 4.5vw; left: 0; right: 0; justify-content: center; font-size: 1.45vw; }
+      & [data-tv-hint] span:last-child:not(:only-child) { display: none; }
+    }
+    & .bubble-bar button { min-width: 4.9vw; height: 4.9vw; }
+    & .bubble-bar button svg { width: 2.4vw; height: 2.4vw; }
+    & [role="slider"]:focus { outline: 0.17vw solid var(--color-fg); outline-offset: 0.3vw; border-radius: 0.5vw; }
+    & [role="dialog"] { max-height: 65dvh !important; overflow-y: auto; }
+    & kbd { display: none; }
+  }
+  & [data-tv-next] { width: 44vw; }
+  & [data-tv-skip], & [data-tv-play-next] { min-height: 4.5vw; font-size: 1.6vw; padding-inline: 1.6vw; }
+  & :is([data-tv-skip], [data-tv-play-next]):focus {
+    outline: 0.23vw solid var(--color-fg);
+    outline-offset: 0.25vw;
+  }
+  &:has([data-tv-panel], dialog[open]) :is([data-tv-next], [data-tv-hint], [data-tv-skip]) { visibility: hidden; }
+  &:has([data-tv-controls] [role="slider"]:focus) :is([data-tv-next], [data-tv-skip]) { visibility: hidden; }
+}
+
 /* The focused card's backdrop behind a TV's rows (TvBackdrop, tvShell.tsx): faint, fading toward the rows' side. */
 .tv-backdrop {
   position: fixed;

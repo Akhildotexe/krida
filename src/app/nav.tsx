@@ -299,7 +299,7 @@ const tvItem = "dock-item press relative grid size-13 place-items-center rounded
  */
 export function TvRail() {
   const [apps] = useState(tvApps);
-  const { me } = useSession();
+  const { me, signOut } = useSession();
   return (
     <nav aria-label="Main" className="tv-rail fixed inset-y-0 left-0 z-40 flex flex-col gap-2 py-[27px] pl-2">
       <NavLink to="/settings" aria-label={me?.name ?? "You"} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10" : "fill-hover")}>
@@ -313,9 +313,9 @@ export function TvRail() {
       <PartyNavButton />
       <span className="flex-1" />
       {samsung && (
-        <Link to="/tv" aria-label="TV home" className={cx(tvItem, "fill-hover text-fg-muted")}>
-          <HouseIcon aria-hidden size={24} />
-        </Link>
+        <button type="button" aria-label="Switch profile" onClick={() => void signOut()} className={cx(tvItem, "fill-hover text-fg-muted")}>
+          <UserSwitchIcon aria-hidden size={24} />
+        </button>
       )}
       {apps.map((app) => {
         const { label, icon: Icon } = tvAppLabels[app];

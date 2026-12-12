@@ -21,7 +21,6 @@ import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
 import { startTv, tv } from "./ui/tv";
 import { samsung } from "./ui/tizen";
-import { TvLauncher } from "./ui/TvLauncher";
 import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline, useWhatsNew } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -61,7 +60,7 @@ startTv();
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function Gate() {
-  const { token, me, setToken, signOut } = useSession();
+  const { token, me, setToken } = useSession();
   const online = useOnline();
   useOfflineNotice();
   const { pathname } = useLocation();
@@ -126,7 +125,7 @@ function Gate() {
       </div>
     );
   if (me === null) return <ProfileGate />;
-  if (samsung && pathname === "/tv") return <TvLauncher viewer={me} onSwitch={() => void signOut()} />;
+  if (samsung && pathname === "/tv") return <Navigate replace to="/" />;
   return (
     <PartyProvider>
       <PartyUIProvider>

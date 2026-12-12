@@ -14,6 +14,7 @@ import { currentScreen } from "../../ui/screen";
 import { formatSize, plural } from "../../ui/format";
 import { Button, cx, Spinner } from "../../ui/ui";
 import { ANY, COLS, ORDER_TEXT, SPEED, SPEED_IN_APP, SUBS_SHOWN, type Sort, type SortKey, audioLabel, hdrName, hdrTag, mbps, mismatchLabel, nextSort, realLanguages, resLabel, subsLabel, widestChannels } from "./sourceLabels";
+import { samsung } from "../../ui/tizen";
 import type { SourceOption } from "./sources";
 
 // ---------- pieces
@@ -225,7 +226,7 @@ export function SourceRow({
   onPick: () => void;
   canGet: boolean;
 }) {
-  const audio = audioLabel(o);
+  const audio = samsung ? [audioLabel(o), o.audio[0], widestChannels(o)].filter(Boolean).join(" · ") || undefined : audioLabel(o);
   const subs = subsLabel(o);
   const kind = [hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
   const detailsId = `source-${o.index}`;
@@ -256,7 +257,7 @@ export function SourceRow({
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-body text-fg" title={o.languages.join(", ")}>
-              {audio ?? <span className="text-fg-faint">Audio not listed</span>}
+              {audio ?? (samsung ? null : <span className="text-fg-faint">Audio not listed</span>)}
             </span>
             {o.unavailable ? (
               <span className="truncate text-caption text-fg-muted">Unavailable right now</span>
@@ -270,7 +271,7 @@ export function SourceRow({
             ) : (
               <span className="flex min-w-0 items-center gap-1 text-caption text-fg-faint" title={o.subtitles.join(", ")}>
                 <SubtitlesIcon className="shrink-0" aria-label="Subtitles" />
-                <span className="truncate">{subs ?? "None"}</span>
+                <span className="truncate">{subs ?? (samsung ? "No subtitles" : "None")}</span>
               </span>
             )}
           </span>

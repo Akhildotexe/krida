@@ -10,6 +10,7 @@ mkdirSync(out, { recursive: true });
 writeFileSync(widget, zipSync({
   "config.xml": readFileSync("tizen/config.xml"),
   "index.html": readFileSync("tizen/index.html"),
+  "widget.css": readFileSync("tizen/widget.css"),
   "widget.js": readFileSync("tizen/widget.js"),
   "icon.png": readFileSync("public/icon-512.png"),
 }, { mtime: new Date(2026, 0, 1) }));

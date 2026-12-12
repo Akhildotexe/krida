@@ -90,7 +90,7 @@ The bundle name must differ from the one before the push. Don't sign in on produ
 
 ### Samsung Tizen TV
 
-The widget loads `https://krida-tv.vercel.app/tv`. Hosted UI and remote changes reach installed apps on reload.
+The widget loads `https://krida-tv.vercel.app/tv`. Hosted UI and remote changes apply on a fresh launch or automatically while idle on the picker or Home. Check the packaged stylesheet and idle update test before shipping. A change to a widget file needs a new signed install.
 The site build packages the public widget files with `node scripts/tizen.mjs --site`. After a TV release, verify
 the real download against a clean local build. An HTTP success alone can be the site's HTML fallback.
 
