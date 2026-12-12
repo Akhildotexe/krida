@@ -8,7 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useSession } from "../../data/session";
 import { pressRemote, tv } from "../../ui/tv";
-import { samsung } from "../../ui/tizen";
+import { samsung, tvClock } from "../../ui/tizen";
 import type { ScreenCommand } from "./screens";
 
 const KEY = "krida.screen";
@@ -64,7 +64,7 @@ export function useTvScreen() {
     let sent = "";
     let at = 0;
     const tick = () => {
-      const video = document.querySelector("video");
+      const video = tvClock();
       const watching = document.documentElement.hasAttribute("data-player");
       const state = {
         path: location.pathname,

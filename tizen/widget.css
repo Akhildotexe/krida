@@ -9,7 +9,10 @@ html, body {
   font: 28px sans-serif;
 }
 
-iframe, main {
+html, iframe { color-scheme: dark; }
+html.playing, html.playing body { background: transparent; }
+object { pointer-events: none; }
+iframe, main, object {
   position: fixed;
   top: 0;
   left: 0;

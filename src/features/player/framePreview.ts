@@ -142,7 +142,7 @@ export class FramePreview {
     const playing = () => void this.start();
     const paused = () => this.fillLanes();
     const keep = () => {
-      if (!this.source || main.paused || main.seeking || main.readyState < 2 || !main.videoWidth) return;
+      if (!this.source || main.paused || main.seeking || main.readyState < 2 || !main.videoWidth || !(main instanceof HTMLVideoElement)) return;
       const index = this.index(main.currentTime);
       if (this.has(index)) return;
       const t = main.currentTime;

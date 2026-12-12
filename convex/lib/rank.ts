@@ -29,7 +29,7 @@ export type RankContext = {
  * Krida for Windows, where mpv plays the original file (HEVC 10-bit, HDR and Dolby Vision, lossless audio) and
  * tone-maps it for any screen, so nothing is lost to the conversion and only the connection limits a file.
  */
-export type Screen = "sdr" | "hdr" | "app";
+export type Screen = "sdr" | "hdr" | "app" | "samsung";
 
 export type SourceOption = Omit<SourceInfo, "path"> & {
   /** Position in the stored list of the copy to play (a cached one when there is one). It shifts when the list is
@@ -87,7 +87,7 @@ const APP_MAX_MBPS = 60;
 const APP_MAX_BYTES = 60e9;
 
 export function speedOf(info: Pick<SourceInfo, "resolution" | "bitrate" | "size" | "packSize">, screen?: Screen): Speed {
-  if (screen === "app") {
+  if (screen === "app" || screen === "samsung") {
     if (info.bitrate) return info.bitrate > APP_MAX_MBPS ? "buffer" : "smooth";
     if (!info.size) return "unknown";
     return info.size > APP_MAX_BYTES ? "buffer" : "smooth";
@@ -221,11 +221,22 @@ const APP_BITRATE_CAP: Record<string, number> = { ...BITRATE_CAP, "2160p": APP_M
 /** Audio the browser turns into stereo AAC and the app passes on as it is. */
 const LOSSLESS_AUDIO = /truehd|atmos|dts-?hd|dts:?x|flac/i;
 
+// Samsung's TV decoder can use the HDR10 base of a hybrid release. TrueHD
+// Atmos and DTS-only soundtracks are a poor bet even on a TV with eARC.
+export function samsungFormats(o: Pick<SourceOption, "filename" | "audio" | "hdr">) {
+  const tags = o.audio.join(" ") + " " + (o.filename ?? "");
+  const plus = /dd\+|ddp|e-?ac-?3|dolby.digital.plus/i.test(tags);
+  const atmos = plus && /atmos/i.test(tags) && !/truehd/i.test(tags);
+  const unsupported = !plus && !/\b(?:aac|ac-?3|dd)\b/i.test(tags) && /truehd|dts/i.test(tags);
+  const hdr = o.hdr.find(tag => tag !== "DV");
+  return { plus, atmos, unsupported, hdr };
+}
+
 function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number, ctx: RankContext) {
   const app = ctx.screen === "app";
   let score = RES_POINTS[o.resolution ?? ""] ?? 12;
   score += QUALITY_POINTS[o.quality ?? ""] ?? 2;
-  const cap = (app ? APP_BITRATE_CAP : BITRATE_CAP)[o.resolution ?? ""] ?? 30;
+  const cap = (app || ctx.screen === "samsung" ? APP_BITRATE_CAP : BITRATE_CAP)[o.resolution ?? ""] ?? 30;
   if (o.bitrate) score += (Math.min(o.bitrate, cap) / cap) * 6;
   // Your AIOStreams sort order still counts, a little.
   score += 4 * (1 - position / Math.max(total, 1));
@@ -234,7 +245,11 @@ function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number
   else if (o.speed === "slow") score -= 6;
   else if (o.speed === "unknown") score -= 8;
   if (o.upscale) score -= 10;
-  if (app) {
+  if (ctx.screen === "samsung") {
+    const { hdr, atmos, plus, unsupported } = samsungFormats(o);
+    score += o.dvOnly ? -18 : hdr === "HDR10+" ? 7 : hdr ? 5 : 0;
+    score += unsupported ? -12 : atmos ? 5 : plus ? 2 : 0;
+  } else if (app) {
     // mpv reads Dolby Vision's own color data and maps HDR to whatever screen it's on, so more of it is better.
     if (o.hdr.length > 0) score += 4;
     if (o.hdr.includes("DV")) score += 2;

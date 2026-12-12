@@ -16,7 +16,7 @@ import { fade } from "./chrome";
 import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
-import { samsung } from "../../ui/tizen";
+import { samsung, samsungPlayer } from "../../ui/tizen";
 import { useFloatingChat, useRoomNotes } from "./notes";
 import { ChatOverlay, GesturePill, LevelMeter, ScrubCard, SeekRipple, SkipStack, StatusPills, TouchTransport } from "./overlays";
 import { speedLabel, usePictureInPicture, useSpeed } from "./playback";
@@ -33,6 +33,7 @@ import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, us
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
 import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { useMpvReports } from "./mpvReport";
+import { samsungAudio, useSamsungVideo } from "./samsungVideo";
 import { usePlaybackHealth } from "./playTiming";
 import { episodeLabel } from "../../ui/format";
 import { isFinger } from "../../ui/pointer";
@@ -88,8 +89,6 @@ export function Player({
   // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts). Not YouTube's.
   const desktopMpv = useMpvVideo();
   const mpv = room.youtube ? null : desktopMpv;
-  const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null) : mpv ? (mpv as unknown as HTMLVideoElement) : element;
-  usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
   useMpvReports(mpv, stream);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
@@ -108,9 +107,14 @@ export function Player({
   // The room keeps the selected language while a source switch unmounts this player.
   const preferredAudio = useMemo(() => {
     const i = stream.audios.findIndex((a) => a.language === (audioLanguage ?? me.prefs.audioLang));
-    return i === -1 ? 0 : i;
+    const preferred = i === -1 ? 0 : i;
+    return samsungPlayer() ? samsungAudio(stream.audios, preferred) : preferred;
   }, [stream.audios, audioLanguage, me.prefs.audioLang]);
   const [audio, setAudio] = useState(preferredAudio);
+  const tv = useSamsungVideo(token, room.youtube || mpv ? null : room.stream, audio);
+  const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null)
+    : mpv ? (mpv as unknown as HTMLVideoElement) : tv.video ?? element;
+  usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
   // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
   const preview = useFramePreview(room.youtube ? "" : `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, stream.size, video);
@@ -135,7 +139,7 @@ export function Player({
   }
 
   // ----- speed: yours alone in the room; a party shares one clock, so it plays at 1×. Holding the picture is 2×.
-  const speed = useSpeed(room.kind === "party");
+  const speed = useSpeed(room.kind === "party" || !!tv.video);
   const [held, setHeld] = useState(false);
   const rate = !speed ? 1 : held ? 2 : speed.speed;
   const browserPip = usePictureInPicture(video);
@@ -152,8 +156,23 @@ export function Player({
     onAutoplayBlocked: useCallback(() => setBlocked(true), []),
   });
 
+  // Freeze a solo session when the TV leaves Krida. A party keeps its own
+  // clock and the returning viewer catches up with everyone else.
+  const nativeVideo = tv.video;
+  const sendControl = sync.send;
+  useEffect(() => {
+    if (!nativeVideo) return;
+    const hide = () => {
+      if (!document.hidden || nativeVideo.paused) return;
+      nativeVideo.pause();
+      if (room.kind === "solo") sendControl("pause", false, nativeVideo.currentTime);
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [nativeVideo, room.kind, sendControl]);
+
   // ----- the stream, the element's state, and starting once ready
-  useHlsStream(mpv || room.youtube ? null : video, src, sync, setFatal);
+  useHlsStream(mpv || tv.video || room.youtube ? null : video, src, sync, setFatal);
   useEffect(() => {
     if (!youtube) return;
     const refused = () => setFatal(youtube.refusal ?? "YouTube couldn’t play it.");
@@ -302,7 +321,7 @@ export function Player({
   useAndroidVolumeKeys(touch.showLevel);
   // Measured on the page's own element. In the app it has no picture: mpv draws it, and sets the fit itself.
   const fitScale = useFitScale(element, touch.fit);
-  const fit = !mpv || mpvFits() ? { fit: touch.fit, setFit: touch.setFit } : null;
+  const fit = !tv.video && (!mpv || mpvFits()) ? { fit: touch.fit, setFit: touch.setFit } : null;
   useEffect(() => {
     if (mpv && mpvFits()) mpv.setFit(touch.fit);
   }, [mpv, touch.fit]);
@@ -419,7 +438,7 @@ export function Player({
         // clear, over mpv's picture, and still takes the clicks.
         className={cx(
           "absolute inset-0 h-full w-full touch-none object-contain transition-[scale] duration-300 ease-spring",
-          mpv || room.youtube ? "bg-transparent" : "bg-black",
+          mpv || tv.video || room.youtube ? "bg-transparent" : "bg-black",
         )}
         style={{ filter: brightnessFilter(touch.brightness), scale: fitScale }}
         {...touch.handlers}
@@ -619,6 +638,8 @@ export function Player({
       )}
 
       <PlayerControls
+        tvMode={tv.mode}
+        convert={tv.convert}
         room={room}
         video={video}
         visible={visible}

@@ -11,10 +11,11 @@ import {
   SubtitlesIcon,
 } from "@phosphor-icons/react";
 import { currentScreen } from "../../ui/screen";
+import { samsungFormats } from "../../../convex/lib/rank";
 import { formatSize, plural } from "../../ui/format";
 import { Button, cx, Spinner } from "../../ui/ui";
 import { ANY, COLS, ORDER_TEXT, SPEED, SPEED_IN_APP, SUBS_SHOWN, type Sort, type SortKey, audioLabel, hdrName, hdrTag, mbps, mismatchLabel, nextSort, realLanguages, resLabel, subsLabel, widestChannels } from "./sourceLabels";
-import { samsung } from "../../ui/tizen";
+import { samsung, samsungPlayer } from "../../ui/tizen";
 import type { SourceOption } from "./sources";
 
 // ---------- pieces
@@ -226,9 +227,11 @@ export function SourceRow({
   onPick: () => void;
   canGet: boolean;
 }) {
-  const audio = samsung ? [audioLabel(o), o.audio[0], widestChannels(o)].filter(Boolean).join(" · ") || undefined : audioLabel(o);
+  const formats = samsungPlayer() ? samsungFormats(o) : null;
+  const codec = formats?.atmos ? "DD+ Atmos" : o.audio[0];
+  const audio = samsung ? [audioLabel(o), codec, widestChannels(o)].filter(Boolean).join(" · ") || undefined : audioLabel(o);
   const subs = subsLabel(o);
-  const kind = [hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
+  const kind = [formats?.hdr ?? hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
   const detailsId = `source-${o.index}`;
 
   // Two lines, each column the same thing on every row: the picture, what it sounds like, how it plays, its size.
@@ -358,7 +361,11 @@ function SourceDetails({
         </>
       ),
     ],
-    currentScreen() === "app"
+    samsungPlayer()
+      ? ["On Samsung TV", o.dvOnly
+          ? "Dolby Vision only. Choose a file with HDR10 or SDR for accurate colors."
+          : "Krida tries the original file first. For Atmos, look for Dolby Digital Plus with Atmos."]
+      : currentScreen() === "app"
       ? ["In the app", <>The original file, picture and sound as they are. {SPEED_IN_APP[o.speed]}</>]
       : [
           "In the browser",

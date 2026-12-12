@@ -4,7 +4,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../ui/screen";
+import { playbackScreen } from "../../ui/screen";
 import { useAuthed } from "../../data/session";
 
 export type MyParty = NonNullable<FunctionReturnType<typeof api.rooms.mine>>;
@@ -26,7 +26,7 @@ export function PartyProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!party || onPartyPage) return;
-    const beat = () => void heartbeat({ token, roomId: party._id, watching: picking, screen: currentScreen() }).catch(() => {});
+    const beat = () => void heartbeat({ token, roomId: party._id, watching: picking, ...playbackScreen() }).catch(() => {});
     beat();
     // Picking beats as often as the player did, so presence never flickers mid-vote.
     const id = setInterval(beat, picking ? 5000 : 10_000);

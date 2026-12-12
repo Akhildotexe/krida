@@ -114,6 +114,24 @@ describe("the screen it plays on", () => {
   });
 });
 
+describe("Samsung AVPlay", () => {
+  const movie = { type: "movie" as const, screen: "samsung" as const };
+  const pick = (...tags: string[]) => rankSources(tags.map(tag => ({
+    name: "⚡Addon 2160p", description: "📦 16 GB (18 Mbps)", filename: `Movie.2160p.WEB-DL.${tag}.mkv`,
+  })), movie).pick?.filename;
+
+  test("prefers an HDR10 base to Dolby Vision alone, including hybrid files", () => {
+    expect(pick("DV.DDP.Atmos", "DV.HDR10+.DDP")).toBe("Movie.2160p.WEB-DL.DV.HDR10+.DDP.mkv");
+    expect(pick("DV.HEVC", "HEVC")).toBe("Movie.2160p.WEB-DL.HEVC.mkv");
+  });
+
+  test("prefers Dolby Digital Plus Atmos over stereo, TrueHD Atmos and DTS", () => {
+    expect(pick("HDR.AAC", "HDR.TrueHD.Atmos", "HDR.DTS-HD", "HDR.DDP5.1.Atmos")).toBe("Movie.2160p.WEB-DL.HDR.DDP5.1.Atmos.mkv");
+    expect(pick("HDR.TrueHD.Atmos", "HDR.AAC")).toBe("Movie.2160p.WEB-DL.HDR.AAC.mkv");
+    expect(pick("HDR.TrueHD.Atmos.DDP", "HDR.DDP.Atmos")).toBe("Movie.2160p.WEB-DL.HDR.DDP.Atmos.mkv");
+  });
+});
+
 describe("Krida for Windows, which plays the original file", () => {
   const file = (filename: string, description: string) => ({ name: "⚡Addon 2160p", description, filename, size: undefined });
   const remux = file("Movie.2021.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.Atmos.mkv", "📦 58 GB (55 Mbps)");

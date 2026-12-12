@@ -32,7 +32,7 @@ try {
   const files = unzipSync(readFileSync(out + "/Krida.wgt"));
   const widget = out + "/packaged";
   mkdirSync(widget, { recursive: true });
-  for (const name of ["index.html", "widget.js", "widget.css"]) {
+  for (const name of ["index.html", "widget.js", "widget.css", "avplay.js"]) {
     assert.ok(files[name], name + " missing from Krida.wgt");
     const body = strFromU8(files[name])
       .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="style-src 'self'; script-src 'self'; object-src 'none'">`)

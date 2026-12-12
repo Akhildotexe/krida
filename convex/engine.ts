@@ -11,7 +11,7 @@ import { showNamesOf } from "./lib/titleNames";
 import { listKey, loadSources } from "./sources";
 import { bingeFor } from "./lib/rooms";
 import { track, trackError } from "./lib/telemetry";
-import { introValidator, mediaValidator, screenValidator, sourceSummaryValidator, subtitleTrackValidator } from "./schema";
+import { introValidator, mediaValidator, playbackScreenValidator, sourceSummaryValidator, subtitleTrackValidator } from "./schema";
 
 type Media = NonNullable<Doc<"rooms">["media"]>;
 /** Who a stream is picked for: their language settings, their screen, and the binge group the room keeps to. */
@@ -289,7 +289,7 @@ export const prepare = internalAction({
     key: v.optional(v.string()),
     startAt: v.number(),
     // The screens in the room: SDR if anyone's is (see rooms.screenFor).
-    screen: v.optional(screenValidator),
+    screen: v.optional(playbackScreenValidator),
   },
   handler: async (ctx, { roomId, jobId, index, key, screen }) => {
     const room = await ctx.runQuery(internal.rooms.getInternal, { roomId });
@@ -360,7 +360,7 @@ export const prepare = internalAction({
 /** Prepare a stream before anyone asks for it, so switching to it is instant. */
 export const warm = internalAction({
   // Ranked for this profile's languages and screen, and the room's binge group; without them (older callers), for none.
-  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")), screen: v.optional(screenValidator), binge: v.optional(v.string()) },
+  args: { media: mediaValidator, profileId: v.optional(v.id("profiles")), screen: v.optional(playbackScreenValidator), binge: v.optional(v.string()) },
   handler: async (ctx, { media, profileId, screen, binge }) => {
     try {
       await sharedStream(ctx, media, await viewerOf(ctx, profileId, screen, binge));

@@ -4,7 +4,15 @@ Krida runs as a regular Tizen app. Samsung Home stays available. This build need
 
 ## Check locally
 
-Run `VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers`, then `node scripts/e2e-tizen.ts --shared-viewers`, `node scripts/e2e-tizen-update.ts` and `npm run qa -- down`. The test builds the widget, substitutes the local site and simulates Samsung's remote. Keep the widget styles in `widget.css`. The TV can ignore an inline style block and leave Krida in a small frame in the corner.
+Run `VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers`, then `node scripts/e2e-tizen.ts --shared-viewers`, `node scripts/e2e-tizen-update.ts`, `node scripts/e2e-tizen-avplay.ts` and `npm run qa -- down`. The tests build the widget, substitute the local site and simulate Samsung's remote and decoder. Keep the widget styles in `widget.css`. The TV can ignore an inline style block and leave Krida in a small frame in the corner.
+
+## Original picture and sound
+
+Widget 1.1.0 needs the matching site and backend release. Install it once with the same signing certificate. A page refresh alone cannot add Samsung's [AVPlay player](https://developer.samsung.com/smarttv/develop/guides/multimedia/media-playback/using-avplay.html) to 1.0.1.
+
+During playback, pause to see **Original file** or **Converted stream** and the dimensions the player reports. If the original fails, Krida tries the converted stream at the same position. For a silent file or incorrect colors, open **Picture → Use converted stream**. The next file tries the original again.
+
+On the QN90C, choose HDR10 or HDR10+ and a Dolby Digital Plus Atmos soundtrack when available. A Dolby Vision-only file may show incorrect colors. Source labels describe what the file advertises. Verify HDR on the TV and Atmos on the connected sound system. The app cannot confirm either from the filename or resolution.
 
 ## Install on the TV
 
@@ -19,7 +27,7 @@ On Android, connect to the TV's Wi-Fi. Choose the TV in Apps2Samsung and select 
 - Open Krida from Apps. Sign in with a personal profile and password once per device. Set a PIN under Settings for later visits. Changal and Guest open without a PIN on trusted devices. Guest has a shared watch history.
 - Selecting a profile opens Krida Home. The large preview follows the highlighted card. Play/Pause starts it directly. OK resumes a title in Continue watching or opens details for other titles. Up from the first row reaches Resume or Play and More info.
 - Left at the first card opens the top menu. Move across to Search or Library and press OK. Down returns to the page. In Search, use the letter grid or send a query from your phone. Right from the last letter in a row goes to results. Back from a title returns to the same result.
-- Back returns to the start of the row, then the top of Home, then the profiles. You can also select Profiles in the top menu.
+- Back returns to the start of the row, then the top of Home, then the profiles. You can also switch profiles in Settings.
 - During playback, OK toggles pause. Left and Right jump ten seconds. Up opens the timeline. Hold an arrow to move further, then OK to seek or Back to cancel. Down opens controls. Right from Play selects Change source. In the source list, Right expands details, Left closes them and OK picks a file.
 - The source sheet describes the original file. The player displays the dimensions of the stream the TV actually receives. Conversion can change picture and sound formats.
 - From the same profile on a phone, tap the TV name on Home. Send a search and open a title. Test Play on TV, pause and seeking.

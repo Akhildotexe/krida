@@ -8,8 +8,8 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../ui/screen";
-import { samsung } from "../../ui/tizen";
+import { currentScreen, playbackScreen } from "../../ui/screen";
+import { samsung, samsungPlayer } from "../../ui/tizen";
 import { useAuthed } from "../../data/session";
 import { ago, episodeLabel, plural } from "../../ui/format";
 import { errorMessage, type Media } from "./play";
@@ -62,7 +62,7 @@ export function SourcesSheet({
       season: media.season,
       episode: media.episode,
       refresh,
-      screen: currentScreen(),
+      ...playbackScreen(),
     }).then(
       (data) => setState({ key, data, loading: false }),
       (error) => setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false }),
@@ -248,7 +248,9 @@ function SourceList({
           AIOStreams isn’t answering. Sources from {ago(data.olderFrom)}.
         </p>
       )}
-      {samsung && <p className="text-caption text-fg-muted">Quality and audio describe the file. The stream may differ.</p>}
+      {samsung && <p className="text-caption text-fg-muted">{samsungPlayer()
+        ? "These are file formats. Check the player for the active stream."
+        : "Quality and audio describe the file. The stream may differ."}</p>}
       {pick && !samsung && (
         <PickCard
           option={pick}

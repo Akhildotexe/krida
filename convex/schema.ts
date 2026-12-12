@@ -180,6 +180,9 @@ export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("
 
 /** Whether a device's screen is showing HDR right now (CSS `dynamic-range`), or it's Krida for Windows (`Screen`). */
 export const screenValidator = v.union(v.literal("sdr"), v.literal("hdr"), v.literal("app"));
+// Keep the public screen argument compatible with installed clients. Only a
+// signed widget with AVPlay can also request Samsung's original-file ranking.
+export const playbackScreenValidator = v.union(screenValidator, v.literal("samsung"));
 
 export const sourceSummaryValidator = v.object({
   addon: v.string(),
@@ -715,7 +718,7 @@ export default defineSchema({
     // puts them back.
     swept: v.optional(v.boolean()),
     // Their screen, from their last heartbeat: what the room plays is picked to look right on it.
-    screen: v.optional(screenValidator),
+    screen: v.optional(playbackScreenValidator),
   })
     .index("by_room", ["roomId"])
     .index("by_room_profile", ["roomId", "profileId"])

@@ -45,6 +45,8 @@ const BARS_HINTS: Record<BarsState, string> = {
 };
 
 export function PlayerControls(props: {
+  tvMode: string | null;
+  convert: (() => void) | null;
   room: RoomData;
   video: HTMLVideoElement | null;
   visible: boolean;
@@ -113,6 +115,11 @@ export function PlayerControls(props: {
   // picture in picture, and the keys for the first two.
   const pictureRows = (
     <>
+      {props.convert && (
+        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); props.convert?.(); }}>
+          Use converted stream
+        </button>
+      )}
       {fit &&
         FITS.map((x) => (
           <MenuRow key={x.fit} selected={fit.fit === x.fit} onClick={() => fit.setFit(x.fit)} hint={x.hint}>
@@ -196,7 +203,9 @@ export function PlayerControls(props: {
         <div data-tv-hint className="flex items-center justify-between gap-4 px-1 text-body text-fg">
           <span>OK to play or pause   ·   ↑ Timeline   ·   ↓ Controls</span>
           <span data-tv-seek-hint>← → Preview    ·    OK to seek    ·    Back to cancel</span>
-          {!!video?.videoHeight && <span className="tabular-nums">{video.videoWidth} × {video.videoHeight}</span>}
+          {(props.tvMode || !!video?.videoHeight) && <span className="tabular-nums">
+            {[props.tvMode, video?.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : null].filter(Boolean).join(" · ")}
+          </span>}
         </div>
       )}
       <Timeline
@@ -281,7 +290,7 @@ export function PlayerControls(props: {
                 <ListNumbersIcon weight={episodesOpen ? "fill" : "regular"} />
               </IconButton>
             )}
-            {(fit || pip) && (
+            {(fit || pip || props.convert) && (
               <IconButton
                 label={samsung ? "Picture" : "Picture (V)"}
                 aria-haspopup="dialog"

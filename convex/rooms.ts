@@ -17,12 +17,13 @@ export const create = mutation({
     // The picked source's key; positions shift when the list is fetched again.
     sourceKey: v.optional(v.string()),
     screen: v.optional(screenValidator),
+    avplay: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey, screen }) => {
+  handler: async (ctx, { token, media, startAt = 0, sourceIndex, sourceKey, screen, avplay }) => {
     const profile = await requireProfile(ctx, token);
     if (isGuest(profile)) throw guestOnly();
     const roomId = await newRoom(ctx, profile._id, "solo", media);
-    await upsertMember(ctx, roomId, profile._id, true, screen);
+    await upsertMember(ctx, roomId, profile._id, true, avplay ? "samsung" : screen);
     await startJob(ctx, (await ctx.db.get(roomId))!, { index: sourceIndex, key: sourceKey, startAt, by: profile._id });
     return roomId;
   },
@@ -68,13 +69,14 @@ export const createParty = mutation({
     startAt: v.optional(v.number()),
     inviteIds: v.array(v.id("profiles")),
     screen: v.optional(screenValidator),
+    avplay: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, media, startAt = 0, inviteIds, screen }) => {
+  handler: async (ctx, { token, media, startAt = 0, inviteIds, screen, avplay }) => {
     const profile = await requireProfile(ctx, token);
     if (isGuest(profile)) throw guestOnly();
     const roomId = await newRoom(ctx, profile._id, "party", media);
     await leaveOtherParties(ctx, profile._id, roomId);
-    await upsertMember(ctx, roomId, profile._id, true, screen);
+    await upsertMember(ctx, roomId, profile._id, true, avplay ? "samsung" : screen);
     await event(ctx, roomId, profile._id, "started the party");
     if (media) await startJob(ctx, (await ctx.db.get(roomId))!, { startAt, by: profile._id });
     const now = Date.now();
@@ -301,8 +303,9 @@ export const heartbeat = mutation({
     // Optional so tabs still running the previous version keep their presence.
     watching: v.optional(v.boolean()),
     screen: v.optional(screenValidator),
+    avplay: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, roomId, position, buffering, watching = true, screen }) => {
+  handler: async (ctx, { token, roomId, position, buffering, watching = true, screen, avplay }) => {
     const profile = await requireProfile(ctx, token);
     const member = await ctx.db
       .query("roomMembers")
@@ -323,7 +326,7 @@ export const heartbeat = mutation({
       lastSeenAt: now,
       watching,
       ...(position !== undefined ? { position } : {}),
-      ...(screen ? { screen } : {}),
+      ...(avplay ? { screen: "samsung" as const } : screen ? { screen } : {}),
       buffering: watching ? (buffering ?? false) : false,
     });
     // Someone in the lobby or the player keeps the party alive; browsing elsewhere doesn't.
@@ -785,15 +788,16 @@ export const warm = mutation({
     token: v.string(),
     media: mediaValidator,
     screen: v.optional(screenValidator),
+    avplay: v.optional(v.boolean()),
     roomId: v.optional(v.id("rooms")),
   },
-  handler: async (ctx, { token, media, screen, roomId }) => {
+  handler: async (ctx, { token, media, screen, roomId, avplay }) => {
     const profile = await requireProfile(ctx, token);
     const room = roomId ? await ctx.db.get(roomId) : null;
     await ctx.scheduler.runAfter(0, internal.engine.warm, {
       media,
       profileId: profile._id,
-      screen: roomId ? await screenFor(ctx, roomId, profile._id) : screen,
+      screen: roomId ? await screenFor(ctx, roomId, profile._id) : avplay ? "samsung" : screen,
       binge: room ? bingeFor(room, media) : undefined,
     });
   },

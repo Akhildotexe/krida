@@ -3579,6 +3579,12 @@
           ]
         },
         "optional": true
+      },
+      "avplay": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": true
       }
     }
   },
@@ -3736,6 +3742,12 @@
           ]
         },
         "optional": true
+      },
+      "avplay": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": true
       }
     }
   },
@@ -3808,6 +3820,12 @@
               "value": "app"
             }
           ]
+        },
+        "optional": true
+      },
+      "avplay": {
+        "fieldType": {
+          "type": "boolean"
         },
         "optional": true
       }
@@ -5484,6 +5502,12 @@
         },
         "optional": true
       },
+      "avplay": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": true
+      },
       "roomId": {
         "fieldType": {
           "type": "id",
@@ -6006,6 +6030,12 @@
               "value": "app"
             }
           ]
+        },
+        "optional": true
+      },
+      "avplay": {
+        "fieldType": {
+          "type": "boolean"
         },
         "optional": true
       }

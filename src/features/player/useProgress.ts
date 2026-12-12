@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { useMutation } from "convex/react";
 import type { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../ui/screen";
+import { playbackScreen } from "../../ui/screen";
 import type { RoomData } from "../party";
 
 /** A heartbeat every 5 seconds with the position and whether this viewer is buffering. */
@@ -22,7 +22,7 @@ export function usePresence(
         position: video.currentTime,
         buffering,
         watching: true,
-        screen: currentScreen(),
+        ...playbackScreen(),
       }).catch(() => {});
     };
     beat();

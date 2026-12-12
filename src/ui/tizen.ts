@@ -1,6 +1,15 @@
 // The Samsung widget always starts at /tv. The router changes the path as we browse.
 export const samsung = typeof location !== "undefined" && location.pathname === "/tv";
 
+let playerPort: MessagePort | null = null;
+export const samsungPlayer = () => playerPort;
+type Clock = Pick<HTMLVideoElement, "paused" | "duration" | "currentTime">;
+let nativeClock: Clock | null = null;
+export function setSamsungClock(clock: Clock | null) {
+  nativeClock = clock;
+}
+export const tvClock = () => nativeClock ?? document.querySelector("video");
+
 // The iframe changes routes as people browse. A plain reload on "/" would lose TV mode.
 // Check only while idle at Home or the picker. Recheck after the network round trip too.
 export function startSamsungUpdates(built: string, interval: number) {
@@ -53,7 +62,7 @@ export function startSamsung() {
       return;
     }
     if (!document.documentElement.hasAttribute("data-player")) return;
-    const video = document.querySelector("video");
+    const video = tvClock();
     if (!video) return;
     const key = mediaKey(event.keyCode, video.paused);
     if (key) {
@@ -61,7 +70,18 @@ export function startSamsung() {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     }
   });
-  if (parent !== window) parent.postMessage("krida:ready", "*");
+  if (parent !== window) {
+    // The installed shell is a local file. A website embedding /tv must
+    // never receive the session token, even if it offers a matching port.
+    window.addEventListener("message", event => {
+      if (event.source !== parent || parent !== top || event.data !== "krida:avplay") return;
+      // Chromium serializes local message origins as "null", like sandboxed
+      // pages. Its ancestor list still distinguishes the file scheme.
+      if (event.origin !== "file://" && !(event.origin === "null" && location.ancestorOrigins?.[0] === "file://")) return;
+      if (event.ports.length === 1 && !playerPort) playerPort = event.ports[0];
+    });
+    parent.postMessage("krida:ready", "*");
+  }
 }
 
 function mediaKey(code: number, paused: boolean) {

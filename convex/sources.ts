@@ -241,8 +241,9 @@ export const listRanked = action({
     episode: v.optional(v.number()),
     refresh: v.optional(v.boolean()),
     screen: v.optional(screenValidator),
+    avplay: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, type, videoId, name, season, episode, refresh, screen }): Promise<Ranked> => {
+  handler: async (ctx, { token, type, videoId, name, season, episode, refresh, screen, avplay }): Promise<Ranked> => {
     const profileId = await ctx.runQuery(internal.profiles.validate, { token });
     if (!profileId) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue" });
     try {
@@ -260,7 +261,7 @@ export const listRanked = action({
         episode: episode ?? base.episode,
         audioLang: prefs?.audioLang,
         subLang: prefs?.subLang,
-        screen,
+        screen: avplay ? "samsung" : screen,
       });
       // Only display fields leave the server; the playback URLs carry account credentials.
       return { options, pick: pick?.index ?? null, olderFrom };

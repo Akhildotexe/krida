@@ -258,6 +258,9 @@
  * Krida for Windows: mpv draws the picture under the page, which lets it show through (features/player/desktop.ts).
  * Outside the layers, so it outranks <html class="bg-page">.
  */
+html[data-avplay],
+html[data-avplay] body,
+html[data-avplay] [data-watch-surface],
 html[data-desktop-video],
 html[data-desktop-video] body {
   background: transparent;

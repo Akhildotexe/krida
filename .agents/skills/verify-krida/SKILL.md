@@ -79,8 +79,8 @@ changed before driving it.
 ### Samsung TV and the phone remote
 
 For changes to `tizen/`, `scripts/tizen.mjs`, `/tv`, TV navigation, shared viewers or phone controls, follow
-[Samsung TV](features/tizen.md). Start with a fresh local QA backend. The general remote test expects a single TV,
-so run it first. Keep the same QA instance for the Samsung test, which also handles multiple screens.
+[Samsung TV](features/tizen.md). Start each suite with fresh profiles. The phone remote test can save a new
+episode position. The Samsung Home test checks the original Continue watching entry.
 
 ```sh
 npm run doctor
@@ -89,8 +89,11 @@ unzip -t .artifacts/tizen/Krida.wgt
 VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers
 npm run qa -- status
 node scripts/e2e-remote.ts
+npm run qa -- down
+VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers
 node scripts/e2e-tizen.ts --shared-viewers
 node scripts/e2e-tizen-update.ts
+node scripts/e2e-tizen-avplay.ts
 npm run qa -- down
 ```
 

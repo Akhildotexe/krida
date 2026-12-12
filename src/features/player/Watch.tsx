@@ -6,7 +6,7 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence } from "motion/react";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen } from "../../ui/screen";
+import { playbackScreen } from "../../ui/screen";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { episodeLabel } from "../../ui/format";
@@ -142,7 +142,7 @@ function Room({ room }: { room: RoomData }) {
   const playing = room.status === "ready" && (!!room.stream || !!room.youtube);
   useEffect(() => {
     if (playing) return;
-    const beat = () => void heartbeat({ token, roomId: room._id, watching: true, screen: currentScreen() }).catch(() => {});
+    const beat = () => void heartbeat({ token, roomId: room._id, watching: true, ...playbackScreen() }).catch(() => {});
     beat();
     const id = setInterval(beat, 5000);
     return () => clearInterval(id);
@@ -152,7 +152,7 @@ function Room({ room }: { room: RoomData }) {
   const refreshSources = async () => {
     setRefreshing(true);
     try {
-      await listSources({ token, type: media.type, videoId: media.videoId, refresh: true, screen: currentScreen() });
+      await listSources({ token, type: media.type, videoId: media.videoId, refresh: true, ...playbackScreen() });
       await retry({ token, roomId: room._id });
     } catch (error) {
       toast.error(errorMessage(error, "Couldn't refresh sources. Try again."));
@@ -179,6 +179,7 @@ function Room({ room }: { room: RoomData }) {
   return (
     <div
       onPointerDownCapture={enterPlayerLandscape}
+      data-watch-surface=""
       className={cx(
         "fixed overflow-hidden text-fg",
         // In the app, mpv's picture is under the page: the room is see-through while it plays.

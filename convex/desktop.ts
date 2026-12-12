@@ -4,9 +4,9 @@ import { internal } from "./_generated/api";
 import { fileLink as torboxFileLink } from "./lib/providers";
 
 /**
- * Krida for Windows (desktop/) plays a stream's own file in mpv, at its full quality, instead of TorBox's HLS: this is
- * that file's link. The link carries the account's TorBox key, which the owner accepts for the app; the web never
- * asks for it. Null when the stream is gone.
+ * The Windows app (mpv) and packaged Samsung widget (AVPlay) request the original file here.
+ * Its link carries the account's TorBox key. Keep it in the shell and out of logs and the hosted page.
+ * Returns null when the stream is gone.
  */
 export const fileLink = action({
   args: { token: v.string(), streamId: v.id("streams") },

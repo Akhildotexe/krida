@@ -15,19 +15,28 @@ if (window.tizen) {
   }
 }
 
+let disconnect;
 function exit() {
+  disconnect?.();
   if (window.tizen) tizen.application.getCurrentApplication().exit();
 }
 
 window.addEventListener("message", (event) => {
   if (event.origin !== site || event.source !== frame.contentWindow) return;
   if (event.data === "krida:ready") {
+    disconnect?.();
+    if (window.webapis?.avplay) {
+      const channel = new MessageChannel();
+      disconnect = connectAVPlay(channel.port1, webapis.avplay);
+      frame.contentWindow.postMessage("krida:avplay", site, [channel.port2]);
+    }
     clearTimeout(timeout);
     loading.hidden = true;
     frame.focus();
   }
   if (event.data === "krida:exit") exit();
 });
+window.addEventListener("pagehide", () => disconnect?.());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && loading.hidden) frame.focus();
 });

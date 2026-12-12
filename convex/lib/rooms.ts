@@ -211,6 +211,7 @@ export async function screenFor(ctx: MutationCtx, roomId: Id<"rooms">, by?: Id<"
     .map((m) => m.screen);
   if (screens.includes("sdr")) return "sdr";
   if (screens.includes("hdr")) return "hdr";
+  if (screens.includes("samsung")) return "samsung";
   return screens.length > 0 && screens.every((s) => s === "app") ? "app" : undefined;
 }
 
