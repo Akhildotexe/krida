@@ -1,6 +1,6 @@
 ---
 name: verify-krida
-description: "Drive Krida (the streaming web app in this repo) in a real browser to prove a change works: start it on a throwaway local backend with seeded QA profiles, use the changed screen like a person would, capture an accessibility snapshot and a screenshot, and run the regression gate that proves nothing else changed. Use before saying any change to Krida is done, after a refactor or move, and when a screen looks wrong."
+description: "Verify Krida in the browser, on a phone and on Samsung Tizen TV. Run the changed feature with local QA profiles, save screenshots and accessibility snapshots, and check for regressions. Use before calling a change done or when a screen looks wrong."
 ---
 
 # Verify Krida
@@ -76,6 +76,29 @@ changed before driving it.
 
 ## The apps
 
+### Samsung TV and the phone remote
+
+For changes to `tizen/`, `scripts/tizen.mjs`, `/tv`, TV navigation, shared viewers or phone controls, follow
+[Samsung TV](features/tizen.md). Start with a fresh local QA backend. The general remote test expects a single TV,
+so run it first. Keep the same QA instance for the Samsung test, which also handles multiple screens.
+
+```sh
+npm run doctor
+npm run build:tizen
+unzip -t .artifacts/tizen/Krida.wgt
+npm run qa -- up --shared-viewers
+npm run qa -- status
+node scripts/e2e-remote.ts
+node scripts/e2e-tizen.ts --shared-viewers
+npm run qa -- down
+```
+
+Keep QA credentials out of reports. On failure, save the logs and shut down the QA instance you started.
+Report local results and physical TV results separately. Only a signed install on the target TV can confirm
+the Samsung keyboard, app switching, playback codecs and remote keys. See [the TV setup guide](../../../tizen/README.md).
+
+### Android and desktop
+
 A change to the player, `src/data/desktop.ts`, `src/ui/android.ts` or anything under `desktop/` or `android/` also
 needs the app it touches. Both run against the QA app on the Mac mini.
 
@@ -110,7 +133,7 @@ npm run regress -- --base main     # or any commit with the same package-lock.js
 - It checks out the base under `.artifacts/regress/base-tree`, runs each side on its own fresh local backend with the
   same seed, and walks the steps in `scripts/regress/walk.ts`: profile gate, sign-in, Home, three title pages, Search,
   every Library collection, the filter, Settings, saving and rating a title, the player (paused at 0:30, the sources
-  sheet, the intro skipping itself), Home on a phone, and a party in two browsers.
+  sheet, the intro skipping itself), Home on a phone, a party in two browsers and the Samsung profile picker and launcher.
 - Outside data (`/api`, artwork, Cinemeta) comes from `.artifacts/regress/network/`. A response it hasn't seen is
   fetched once: `/api` GETs from the live site's public endpoints, other GETs from where they point. `--offline`
   refuses anything new. Trailers and every POST are refused the same way on both sides.

@@ -6,7 +6,7 @@ in a browser that signed in with a password before (it keeps a device token).
 
 ## Sub-features
 
-- `gate-list` shows every profile as a button with its name.
+- `gate-list` shows personal profiles as named buttons. Shared viewers appear on Samsung TV and on other devices after a password sign-in. See [Samsung TV](tizen.md) for the trust and switching checks.
 - `gate-sign-in` signs in with the right password and opens Home.
 - `gate-wrong` refuses a wrong password with "Wrong password. Check it and try again."
 - `gate-switch` goes back to the list with `Switch profile`.

@@ -1,6 +1,6 @@
 ---
 name: ship-krida
-description: "Take verified Krida work to production and leave main, the main checkout and the worktree list clean. Use only when I say ship, deploy, release, or merge and deploy."
+description: "Ship verified Krida changes to the site, phone and desktop apps, and Samsung Tizen TV. Check the deployment, widget download and any requested hardware install. Use only when the owner asks for a release or deployment."
 ---
 
 # Ship Krida
@@ -18,6 +18,10 @@ Push only `main`. Every other branch pushed to GitHub gets a Vercel preview, and
 - In a cloud session (AGENTS.md, "Cloud sessions") the steps are the same, in bash, except where a step says "Cloud".
 
 ## 1. Ready
+
+For Samsung changes, run the [TV and phone checks](../verify-krida/SKILL.md#samsung-tv-and-the-phone-remote)
+before the release. Check the diff for `tizen/`, `scripts/tizen.mjs`, the hosted `/tv` page and shared remote code.
+The Android and desktop dry run does not cover Samsung. Keep signing keys and device identifiers off the site and out of Git.
 
 Run these in the worktree, in Git Bash:
 
@@ -84,6 +88,28 @@ The bundle name must differ from the one before the push. Don't sign in on produ
 
 ## 5. Release the apps
 
+### Samsung Tizen TV
+
+The widget loads `https://krida-tv.vercel.app/tv`. Hosted UI and remote changes reach installed apps on reload.
+The site build packages the public widget files with `node scripts/tizen.mjs --site`. After a TV release, verify
+the real download against a clean local build. An HTTP success alone can be the site's HTML fallback.
+
+```sh
+npm run build:tizen
+curl -fsS https://krida-tv.vercel.app/tv -o /dev/null
+curl -fsS https://krida-tv.vercel.app/Krida.wgt -o .artifacts/tizen/live.wgt
+unzip -t .artifacts/tizen/live.wgt
+cmp .artifacts/tizen/Krida.wgt .artifacts/tizen/live.wgt
+```
+
+For a first install or a changed widget, follow [Samsung setup](../../../tizen/README.md) on the requested TV.
+Keep the package ID and signing author stable. Bump the widget version in `tizen/config.xml` for a native update.
+Have the owner complete Samsung authentication on their own device if required. Leave existing apps and their data intact.
+Verify the installed version and launch, then check the screen, remote and video on hardware. Report the download,
+signing, install and hardware results separately. A site rollback leaves the installed widget in place.
+
+### Desktop and Android
+
 Only when `desktop/` or `android/` changed since their last release; otherwise skip. On the Mac mini, in the
 worktree, now that `main` has the change:
 
@@ -109,8 +135,8 @@ npm run release -- "What's new, one line people will read"
 ## 6. Update the main checkout
 
 ```sh
-M=C:/Users/kaust/OneDrive/Documents/dev/krida
-git -C $M status --porcelain; git -C $M branch --show-current
+M=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+git -C "$M" status --porcelain; git -C "$M" branch --show-current
 ```
 
 If it's clean and on `main`, run `git -C $M pull --ff-only`, then `npm run setup` in `$M`. If it's dirty or on another branch, leave it alone and tell me.
