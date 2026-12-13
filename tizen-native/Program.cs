@@ -81,8 +81,6 @@ sealed class SamsungDecoder : IDecoder, ITracks
 
 sealed class Program : NUIApplication
 {
-    // A glide takes Tempo. While a button is held the presses come faster than that, so it takes QuickTempo.
-    const int Tempo = 190, QuickTempo = 120;
     // What a wave changes about a view.
     const int Place = 1, Extent = 2, Fade = 4, Zoom = 8;
     sealed class Wave
@@ -90,20 +88,40 @@ sealed class Program : NUIApplication
         public Animation Motion;
         public readonly Dictionary<string,int> Riders = new Dictionary<string,int>();
     }
+    // A view on its way: when it set off, how long it takes, the speed it set off at, and its two ends.
+    struct Flight { public long Began; public int Span; public float Speed, FromX, FromY, ToX, ToY; }
+    // What a screen left behind, dissolving over the next one until Ends.
+    sealed class Leaving
+    {
+        public Animation Motion;
+        public long Ends;
+        public readonly List<View> Views = new List<View>();
+    }
     readonly Dictionary<string,(Layer layer, View view)> views = new Dictionary<string,(Layer,View)>();
     // Everything that moves on one redraw rides one animation, a wave. A redraw that changes no place, size or
     // opacity (a poster that just arrived) starts none and stops none. A view that has to move again before its
     // wave is over stops that wave where it is, and the new wave carries on from there with everything the old
-    // one was still moving. So quick presses bend a glide towards its new end, and nothing jumps to the old end
-    // first.
+    // one was still moving, each at the speed it had (Motion.Carry). So quick presses and a held button read as
+    // one movement: nothing jumps to the old end first, and nothing stops and starts again.
     readonly Dictionary<string,Wave> riding = new Dictionary<string,Wave>();
     readonly List<Wave> waves = new List<Wave>();
     readonly Dictionary<string,int> loose = new Dictionary<string,int>();
+    readonly Dictionary<string,Flight> flights = new Dictionary<string,Flight>();
+    readonly List<Leaving> exits = new List<Leaving>();
     // The size each cropped picture's view was made with.
     readonly Dictionary<string,(int w,int h)> made = new Dictionary<string,(int,int)>();
-    AlphaFunction ease;
+    // One curve per starting speed, in eighths.
+    readonly Dictionary<int,AlphaFunction> curves = new Dictionary<int,AlphaFunction>();
+    AlphaFunction appear, vanish;
+    // The screen on show, and how many there have been.
+    string stage;
+    int turn;
+    // How long redraws take on this TV, and how soon after a press its redraw is done.
+    readonly List<int> spent = new List<int>(), answered = new List<int>();
+    string slowest;
+    int worst = -1;
     float unit = 1;
-    long lastKey = -1000, keyBefore = -2000;
+    long pressed = -1;
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     readonly SamsungDecoder decoder = new SamsungDecoder();
     readonly Dictionary<string,string> keys = new Dictionary<string,string> {
@@ -120,8 +138,8 @@ sealed class Program : NUIApplication
     protected override async void OnCreate()
     {
         base.OnCreate();
-        // Quick out of the gate, long settle: the same curve the web app's menus use.
-        ease = new AlphaFunction(new Vector2(.23f,1f), new Vector2(.32f,1f));
+        appear = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseOutSine);
+        vanish = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseInSine);
         var window = Window.Instance;
         window.BackgroundColor = Color.Transparent;
         var api = new Api();
@@ -138,13 +156,12 @@ sealed class Program : NUIApplication
         decoder.Failed = async () => await app.DecoderError();
         window.KeyEvent += async (_, args) => {
             if (args.Key.State != Key.StateType.Down) return;
-            keyBefore = lastKey;
-            lastKey = clock.ElapsedMilliseconds;
+            pressed = clock.ElapsedMilliseconds;
             var name = args.Key.KeyPressedName;
             await app.Key(keys.TryGetValue(name, out var key) ? key : name);
         };
         timer = new Tizen.NUI.Timer(350);
-        timer.Tick += (sender, args) => { _ = app.Tick(); return true; };
+        timer.Tick += (sender, args) => { Sweep(clock.ElapsedMilliseconds); _ = app.Tick(); return true; };
         timer.Start();
         Render();
         await app.Initialize();
@@ -191,62 +208,145 @@ sealed class Program : NUIApplication
     Vector3 Grow(string key, Layer s) => made.TryGetValue(key,out var first) ?
         new Vector3(s.Scale*s.W/first.w,s.Scale*s.H/first.h,1) : new Vector3(s.Scale,s.Scale,1);
 
-    void Aim(Animation motion, View view, string key, Layer s, int what)
+    // The curve for a move that sets off at this speed (Motion has the family).
+    AlphaFunction Curve(int eighths)
     {
-        if ((what & Place) != 0) motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
-        if ((what & Extent) != 0) motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
-        if ((what & Fade) != 0) motion.AnimateTo(view,"Opacity",s.Alpha,ease);
-        if ((what & Zoom) != 0) motion.AnimateTo(view,"Scale",Grow(key,s),ease);
+        if (!curves.TryGetValue(eighths,out var curve))
+            curves[eighths] = curve = new AlphaFunction(new Vector2(Motion.Lead,eighths/8f*Motion.Lead), new Vector2(Motion.Tail(eighths/8f),1f));
+        return curve;
     }
 
-    void Remove(string key)
+    // A move takes its span of the wave. Opacity takes Dissolve whatever else the view is doing.
+    void Aim(Animation motion, View view, string key, Layer s, int what, AlphaFunction curve, int span)
+    {
+        void To(string property, object value)
+        {
+            if (span >= Motion.Travel) motion.AnimateTo(view,property,value,curve);
+            else motion.AnimateTo(view,property,value,0,span,curve);
+        }
+        if ((what & Place) != 0) To("Position",new Position(Px(s.X),Px(s.Y),0));
+        if ((what & Extent) != 0) To("Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0));
+        if ((what & Zoom) != 0) To("Scale",Grow(key,s));
+        if ((what & Fade) != 0) motion.AnimateTo(view,"Opacity",s.Alpha,0,Motion.Dissolve,appear);
+    }
+
+    // Takes a view off the screen: at once, or left with "exit" to dissolve where it is.
+    void Remove(string key, Leaving exit = null)
     {
         Cut(key);
         loose.Remove(key);
+        flights.Remove(key);
         View view = views[key].view;
         views.Remove(key);
         made.Remove(key);
+        if (exit != null)
+        {
+            exit.Views.Add(view);
+            exit.Motion.AnimateTo(view,"Opacity",0f,vanish);
+            return;
+        }
         if (view is VideoView video) { try { video.Stop(); } catch (Exception) { } }
         Window.Instance.Remove(view);
         view.Dispose();
     }
 
+    // Throws away what has finished dissolving.
+    void Sweep(long now)
+    {
+        if (stopped) return;
+        for (int i = exits.Count-1; i >= 0; i--)
+        {
+            var exit = exits[i];
+            if (now < exit.Ends) continue;
+            exit.Motion.Stop();
+            exit.Motion.Dispose();
+            foreach (var view in exit.Views) { Window.Instance.Remove(view); view.Dispose(); }
+            exits.RemoveAt(i);
+        }
+    }
+
     void Render()
     {
         if (stopped) return;
+        long began = clock.ElapsedMilliseconds;
+        Paint(began);
+        if (spent.Count >= 3000) return;
+        // The numbers behind "does it feel quick on this TV": sent once, after the app has been used a while.
+        long now = clock.ElapsedMilliseconds;
+        int cost = (int)(now-began);
+        if (cost > worst) { worst = cost; slowest = stage; }
+        spent.Add(cost);
+        if (pressed >= 0 && now-pressed < 400) answered.Add((int)(now-pressed));
+        pressed = -1;
+        if ((spent.Count != 300 && spent.Count != 3000) || answered.Count == 0) return;
+        spent.Sort();
+        answered.Sort();
+        app.Note("Redraws, the first " + spent.Count, $"median {spent[spent.Count/2]} ms, slowest {spent.Last()} ms on {slowest}. " +
+            $"A press is drawn in {answered[answered.Count/2]} ms (median of {answered.Count}), {answered.Last()} ms at most");
+    }
+
+    void Paint(long now)
+    {
         app.SyncPreview();
         var window = Window.Instance;
         unit = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
         var scene = app.Draw();
+        // Another screen: what only the old one had is left to dissolve over the new one, which is whole from
+        // its first frame.
+        string next = app.Stage;
+        bool turned = stage != null && next != stage;
+        if (next != stage) { stage = next; turn++; }
         var keys = new string[scene.Count];
         var keep = new HashSet<string>();
         for (int i = 0; i < scene.Count; i++)
         {
             var s = scene[i];
-            keys[i] = s.Kind+":"+(s.Key ?? i.ToString());
+            // A layer without a key is its place in its screen's list, so no screen takes over another's views.
+            keys[i] = s.Kind+":"+(s.Key ?? "#"+turn+":"+i);
             if (!keep.Add(keys[i])) { keys[i] += ":"+i; keep.Add(keys[i]); }
         }
         bool changed = false;
+        Sweep(now);
         for (int i = waves.Count-1; i >= 0; i--)
         {
             if (waves[i].Motion.State != Animation.States.Stopped) continue;
-            foreach (var rider in waves[i].Riders.Keys) riding.Remove(rider);
+            foreach (var rider in waves[i].Riders.Keys) { riding.Remove(rider); flights.Remove(rider); }
             waves[i].Motion.Dispose();
             waves.RemoveAt(i);
         }
-        foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray()) { Remove(key); changed = true; }
-        long now = clock.ElapsedMilliseconds;
-        bool quick = lastKey - keyBefore < 140 && now - lastKey < 260;
+        Leaving exit = null;
+        foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray())
+        {
+            var (layer,view) = views[key];
+            // What is left dissolves on top of the new screen. A note is on top of its screen anyway, so it
+            // dissolves too; anything else that leaves within a screen may be under other things, and goes at once.
+            bool dissolve = (turned || layer.Key?.StartsWith("note") == true) && layer.Alpha > 0 && !(view is VideoView);
+            if (dissolve && exit == null) exit = new Leaving { Motion = new Animation(Motion.Leave), Ends = now + Motion.Leave + 100 };
+            Remove(key,dissolve ? exit : null);
+            changed = true;
+        }
+        if (exit != null) { exits.Add(exit); exit.Motion.Play(); }
         Wave wave = null;
         // Puts a view on this redraw's wave, for what changed now and for what a stopped wave still owed it.
-        void Ride(string key, View view, Layer s, int what)
+        void Ride(string key, View view, Layer s, int what, float fromX, float fromY)
         {
             if (loose.TryGetValue(key,out int owed)) { what |= owed; loose.Remove(key); }
             if (what == 0) return;
-            wave ??= new Wave { Motion = new Animation(quick ? QuickTempo : Tempo) };
+            wave ??= new Wave { Motion = new Animation(Motion.Travel) };
             wave.Riders[key] = what;
             riding[key] = wave;
-            Aim(wave.Motion,view,key,s,what);
+            float speed = 0;
+            // Still on its way from the last press: it carries on at the speed it had.
+            if (flights.TryGetValue(key,out var was))
+            {
+                double moment = (now-was.Began)/(double)was.Span;
+                speed = (what & Place) != 0 ?
+                    Motion.Carry(was.Speed,moment,was.FromX,was.FromY,was.ToX,was.ToY,s.X,s.Y,out fromX,out fromY) :
+                    Motion.Carry(was.Speed,moment);
+            }
+            int eighths = (int)Math.Round(speed*8), span = s.Mark ? Motion.Step : Motion.Travel;
+            flights[key] = new Flight { Began = now, Span = span, Speed = eighths/8f, FromX = fromX, FromY = fromY, ToX = s.X, ToY = s.Y };
+            Aim(wave.Motion,view,key,s,what,Curve(eighths),span);
         }
         int index = 0;
         foreach (var s in scene)
@@ -277,12 +377,13 @@ sealed class Program : NUIApplication
             if (create && cropped) made[key] = (s.W,s.H);
             if (create)
             {
-                view.Position2D = new Position2D(Px(s.X), Px(s.Y));
+                // New on screen: it fades in where it belongs. A note also comes in from its edge of the screen.
+                int startY = glide && s.Key.StartsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
+                view.Position2D = new Position2D(Px(s.X), Px(startY));
                 view.Size2D = new Size2D(Px(s.W), Px(s.H));
                 view.Scale = Grow(key,s);
-                // New on screen: it fades in where it belongs.
                 view.Opacity = glide ? 0 : s.Alpha;
-                if (glide && s.Alpha > 0) Ride(key,view,s,Fade);
+                if (glide && s.Alpha > 0) Ride(key,view,s,startY == s.Y ? Fade : Fade | Place,s.X,startY);
             }
             else if (glide)
             {
@@ -290,7 +391,7 @@ sealed class Program : NUIApplication
                 if (sized && text) view.Size2D = new Size2D(Px(s.W), Px(s.H));
                 // A picture changes size by its scale, words change size at once, the rest glide to it.
                 Ride(key,view,s,(moved ? Place : 0) | (sized && !text && !cropped ? Extent : 0) | (faded ? Fade : 0) |
-                    (scaled || sized && cropped ? Zoom : 0));
+                    (scaled || sized && cropped ? Zoom : 0),old.X,old.Y);
             }
             else if (placed)
             {
@@ -354,7 +455,11 @@ sealed class Program : NUIApplication
             }
         }
         // What a stopped wave left part of the way and this redraw did not move again still has to arrive.
-        foreach (var key in loose.Keys.ToArray()) Ride(key,views[key].view,views[key].layer,0);
+        foreach (var key in loose.Keys.ToArray())
+        {
+            var (layer,view) = views[key];
+            Ride(key,view,layer,0,layer.X,layer.Y);
+        }
         if (wave == null) return;
         waves.Add(wave);
         wave.Motion.Play();
@@ -370,7 +475,14 @@ sealed class Program : NUIApplication
         timer?.Dispose();
         decoder.Stop();
         foreach (var key in views.Keys.ToArray()) Remove(key);
-        ease.Dispose();
+        foreach (var exit in exits)
+        {
+            exit.Motion.Dispose();
+            foreach (var view in exit.Views) view.Dispose();
+        }
+        foreach (var curve in curves.Values) curve.Dispose();
+        appear.Dispose();
+        vanish.Dispose();
         base.OnTerminate();
     }
 }

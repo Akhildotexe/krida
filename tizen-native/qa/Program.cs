@@ -93,6 +93,41 @@ void Snapshot(string name)
     File.WriteAllText(root + "/" + name + ".json", snapshot.ToString());
 }
 
+// ---- Motion: the arithmetic the TV's glides follow (Motion.cs), played here the way Program.cs plays it.
+{
+    const double frame = 1000/60.0;
+    Check(Motion.At(0,frame/Motion.Travel).progress is > 0 and < .06f, "a move from rest starts with a small step, not a jump");
+    Check(Motion.At(0,100.0/Motion.Travel).progress > .55f && Motion.At(0,200.0/Motion.Travel).progress > .85f,
+        "and is most of the way in a tenth of a second");
+    // A held button: a press every 100 ms, each sending the row one card further, for a second and a half.
+    const float card = 342;
+    float from = 0, to = 0, speed = 0;
+    double began = -1000;
+    int pressed = 0;
+    var places = new List<float>();
+    for (double t = 0; t < 2400; t += frame)
+    {
+        for (; pressed < 16 && pressed*100 <= t; pressed++)
+        {
+            speed = Motion.Carry(speed,(pressed*100-began)/Motion.Travel,from,0,to,0,to+card,0,out from,out _);
+            speed = (float)Math.Round(speed*8)/8;
+            to += card;
+            began = pressed*100;
+        }
+        places.Add(from + (to-from)*Motion.At(speed,(t-began)/Motion.Travel).progress);
+    }
+    var steps = places.Zip(places.Skip(1),(a,b) => b-a).ToList();
+    // While it is held and up to speed, from the sixth press to the last.
+    var held = steps.Skip((int)(600/frame)).Take((int)(850/frame)).ToList();
+    Console.WriteLine($"  held: {held.Min():F1} to {held.Max():F1} px a frame, {to-places[(int)(1500/frame)]:F0} px behind at the last press, " +
+        $"{to-places[(int)((1500+Motion.Travel)/frame)]:F1} px to go {Motion.Travel} ms after it");
+    Check(steps.All(s => s >= 0), "a held button never moves a row backwards");
+    Check(held.Min() > held.Max()*.8f, "a held button keeps a row moving: its slowest frame is over 0.8 of its fastest");
+    Check(to-places[(int)((1500+Motion.Travel)/frame)] < 2, "and the row is home when the last move is over");
+    // Turning back mid-move starts by slowing down, where a move from rest would lurch the other way.
+    Check(Motion.Carry(0,.25,0,0,card,0,0,0,out _,out _) < 0, "turning back mid-move carries the old speed");
+}
+
 // ---- A weak connection: every request takes 700 ms. What does each screen show while it waits, and for how long?
 if (args.Contains("--slow"))
 {
@@ -292,6 +327,17 @@ if (args.Contains("--scrub"))
     rows.Add(("…and after letting go: the picture under the marker", releaseMs < 0 ? "never" : releaseMs + " ms"));
     await app.Key("Back");
 
+    await decoder.Seek(5100, true);
+    wide.Delay = _ => 300;
+    await app.Key("Pause");
+    await app.SamplesReady;
+    await app.Key("Right");
+    Expect(Pictures().Any(l => l.Key == "tile@5110"), "first Right after pausing already has the picture");
+    await app.Key("Back");
+    await app.Key("Left");
+    Expect(Pictures().Any(l => l.Key == "tile@5090"), "first Left after pausing already has the picture");
+    await app.Key("Back");
+
     var lines = new List<string> { "A film in 2.4:1. Pictures take 600 ms each (300 or 400 ms where noted), simulated on this Mac.", "", "| What | Result |", "| --- | --- |" };
     foreach (var r in rows) lines.Add($"| {r.what} | {r.result} |");
     File.WriteAllLines(root + "/scrub.md", lines);
@@ -348,6 +394,93 @@ Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "pas
 await Task.WhenAll(app.CatalogReady, app.SyncReady);
 await Until(() => app.Draw().Any(l => l.Kind == "backdrop" && l.W == 1728), "featured picture");
 await Task.Delay(900);
+
+if (args.Contains("--previews"))
+{
+    var probe = new PreviewProbe();
+    Api.Http = new HttpClient(probe);
+    // A fixed set of cold titles, none previously warmed by the profile picker or featured picture.
+    app.Shelves.Insert(0, new Shelf("Preview test", Enumerable.Range(0, 9).Select(i => new JObject {
+        ["id"] = "tt99999999" + i, ["name"] = "Title " + i, ["type"] = "movie"
+    })));
+    await app.Key("Down");
+    var selected = Api.Id(app.Selected);
+    bool Showing(string id) => app.Draw().SingleOrDefault(l => l.Kind == "video").Value == "https://preview.invalid/" + id;
+    await Task.Delay(950);
+    Check(Showing(selected), "a slow synopsis does not hold up the trailer");
+    await app.Key("Right");
+    var adjacent = Api.Id(app.Selected);
+    await Task.Delay(950);
+    Check(adjacent != selected && Showing(adjacent), "a nearby trailer is ready on focus");
+    await app.Key("Left");
+    await Task.Delay(950);
+    Check(Showing(selected) && probe.Calls == 1, "returning uses the same batch of preview links");
+    for (int i = 0; i < 6; i++) { await app.Key("Right"); await Task.Delay(60); }
+    Check(probe.Calls == 1 && !app.Draw().Any(l => l.Kind == "video"), "racing past titles starts no trailers");
+    await Task.Delay(950);
+    Check(Showing(Api.Id(app.Selected)), "only the settled card plays");
+    return;
+}
+
+// ---- Motion can't be seen in a picture. --motion walks Home, a title and the menu at a person's pace, with a
+// held button in the middle, and saves every scene the TV would draw with the moment it drew it. motion.mjs
+// plays that back in a browser under the TV's rules for moving things.
+if (args.Contains("--motion"))
+{
+    var takes = new JArray();
+    var walked = Stopwatch.StartNew();
+    string last = null;
+    void Take(string key)
+    {
+        var scene = JArray.FromObject(app.Draw().Where(l => l.Kind != "video")).ToString(Newtonsoft.Json.Formatting.None);
+        if (key == null && scene == last) return;
+        last = scene;
+        takes.Add(new JObject { ["at"] = walked.ElapsedMilliseconds, ["key"] = key, ["stage"] = app.Stage, ["scene"] = JArray.Parse(scene) });
+    }
+    // The press, then whatever arrives on its own before the next one (a picture, the dots).
+    async Task Step(string key, int rest)
+    {
+        long until = walked.ElapsedMilliseconds + rest;
+        if (key != null) await app.Key(key);
+        Take(key);
+        while (walked.ElapsedMilliseconds < until) { await Task.Delay(40); Take(null); }
+    }
+    await Step(null, 1200);
+    await Step("Down", 1000);
+    var longRow = app.Shelves.FindIndex(s => s.Items.Length >= 18);
+    Check(longRow >= 0, "the measured row has room for the entire hold");
+    for (int i = 0; i < longRow; i++) await Step("Down", 500);
+    foreach (var _ in Enumerable.Range(0,3)) await Step("Right", 700);
+    foreach (var _ in Enumerable.Range(0,10)) await Step("Right", 100);
+    await Step(null, 1000);
+    await Step("Left", 250);
+    await Step("Left", 250);
+    await Step("Left", 1000);
+    if (longRow > 0)
+    {
+        await Step("Back", 450);
+        await Step("Back", 450);
+        await Step("Down", 700);
+    }
+    await Step("Down", 800);
+    await Step("Down", 800);
+    await Step("Up", 1000);
+    await Step("OK", 1600);
+    await Step("Right", 450);
+    await Step("Right", 450);
+    await Step("Left", 600);
+    await Step("Back", 1300);
+    foreach (var _ in Enumerable.Range(0,4)) await Step("Up", 600);
+    await Step("Right", 1200);
+    await Step("Left", 1000);
+    await Step("Left", 1200);
+    await Step("Right", 1000);
+    await Step("Down", 1200);
+    Check(takes.Select(t => (string)t["stage"]).Distinct().Count() >= 4, "the walk passes through Home, a title, the Library and Search");
+    File.WriteAllText(root + "/motion.json", takes.ToString(Newtonsoft.Json.Formatting.None));
+    Console.WriteLine($"motion.json: {takes.Count} scenes over {walked.ElapsedMilliseconds/1000.0:F1} s");
+    return;
+}
 
 // ---- Home
 Check(app.Draw().Single(l => l.Value == "Home").X > Find("Search").X && Find("Library").X > Find("Home").X, "Search, Home, Library");
@@ -675,6 +808,7 @@ await app.TitleReady;
 await Task.Delay(700);
 Snapshot("series");
 Check(Has("Play S1 E2") && !Has("S1 E2"), "the Play button names the episode it will start");
+Check(Has("Sources for S1 E2"), "sources belong to the same episode as Play");
 await Press("Right", "OK");
 Check(app.Page == Screen.Episodes, "episode list");
 await Press("Left");
@@ -850,6 +984,29 @@ sealed class Pump : SynchronizationContext
         task.ContinueWith(_ => pump.queue.CompleteAdding(), TaskScheduler.Default);
         foreach (var (d, state) in pump.queue.GetConsumingEnumerable()) d(state);
         task.GetAwaiter().GetResult();
+    }
+}
+
+sealed class PreviewProbe : DelegatingHandler
+{
+    public int Calls;
+    public PreviewProbe() : base(new HttpClientHandler()) { }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var uri = request.RequestUri;
+        if (uri.AbsolutePath.EndsWith("/trailers"))
+        {
+            Calls++;
+            var ids = Uri.UnescapeDataString(uri.Query.Substring(5)).Split(',');
+            var clips = JArray.FromObject(ids.Select(id => new { id, files = new[] { new { height = 720, url = "https://preview.invalid/" + id } } }));
+            return new HttpResponseMessage { Content = new StringContent(clips.ToString()) };
+        }
+        if (uri.AbsolutePath.Contains("/meta/"))
+        {
+            await Task.Delay(2200, ct);
+            return new HttpResponseMessage { Content = new StringContent("{\"meta\":{}}") };
+        }
+        return await base.SendAsync(request, ct);
     }
 }
 

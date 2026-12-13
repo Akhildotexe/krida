@@ -42,7 +42,7 @@ sealed partial class App
         {
             int y = 232+i*78;
             bool on = i == Row;
-            if (on) Box(T.Edge-20,y,376,64,rail && !top ? 1 : .14f,true,32,"librail");
+            if (on) Box(T.Edge-20,y,376,64,rail && !top ? 1 : .14f,true,32,"librail",true);
             bool ink = on && rail && !top;
             Text(Shelves[i].Name,T.Edge+6,y+11,250,T.Body,on ? 1 : T.Dim,on,ink:ink);
             Text(Shelves[i].Items.Length.ToString(),T.Edge+236,y+13,96,T.Meta,on ? .9f : T.Faint,false,"right",ink);

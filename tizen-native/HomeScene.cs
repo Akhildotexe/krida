@@ -119,24 +119,26 @@ sealed partial class App
 
     // The menu: profile on the left, the three places in the middle. One pill glides to the place
     // you're on, white while the remote is in the menu.
+    // The menu is keyed throughout: it is the same menu on Home, Search and the Library, so it stays put while
+    // the screen under it changes.
     void Header()
     {
         int[] x = { 861, 645, 1077 };
         bool here = top && nav == 3;
-        if (here) Box(88,28,74,74,1,true,17);
-        if (activeId != null) Avatar(Math.Max(0,profiles.ToList().FindIndex(p => (string)p["_id"] == activeId)),96,36,58,10);
-        Icon("CaretDown",170,54,23);
-        if (here) Text("Switch profile",210,44,390,T.Body,1,true);
+        if (here) Box(88,28,74,74,1,true,17,"menu:me:on");
+        if (activeId != null) Avatar(Math.Max(0,profiles.ToList().FindIndex(p => (string)p["_id"] == activeId)),96,36,58,10,key:"menu:me");
+        Icon("CaretDown",170,54,23,key:"menu:caret");
+        if (here) Text("Switch profile",210,44,390,T.Body,1,true,key:"menu:switch");
         bool menu = top && nav != 3;
-        Box(x[menu ? nav : tab],32,198,66,menu ? 1 : .14f,true,33,"navpill");
+        Box(x[menu ? nav : tab],32,198,66,menu ? 1 : .14f,true,33,"navpill",true);
         for (int i = 0; i < 3; i++)
         {
             bool on = menu && nav == i;
             int w = Wide(names[i],29) + (i == 1 ? 46 : 0), left = x[i] + (198-w)/2;
-            if (i == 1) Icon("MagnifyingGlass",left,32+19,29,on);
-            Text(names[i],left + (i == 1 ? 46 : 0),32+11,198,29,on || tab == i ? 1 : .8f,true,"label",on);
+            if (i == 1) Icon("MagnifyingGlass",left,32+19,29,on,key:"menu:glass");
+            Text(names[i],left + (i == 1 ? 46 : 0),32+11,198,29,on || tab == i ? 1 : .8f,true,"label",on,key:"menu:" + i);
         }
-        Text("▶ krida",1520,35,303,39,1,true,"right");
+        Text("▶ krida",1520,35,303,39,1,true,"right",key:"menu:krida");
         if (busy) Dots(1440,60);
     }
 
@@ -185,7 +187,13 @@ sealed partial class App
     void Prefetch()
     {
         var shelf = Current;
-        if (shelf == null || racing) return;
+        if (shelf == null) return;
+        // A held arrow can cover a screenful before the first download finishes. Keep a
+        // rolling buffer of small posters even while deferring the heavier art.
+        if (!featured)
+            for (int i = shelf.Column+5; i < Math.Min(shelf.Column+13,shelf.Items.Length); i++)
+                art.Warm(ArtUrl(shelf.Items[i],"poster"));
+        if (racing) return;
         if (!featured)
             foreach (int step in new[] { 1,-1,2 })
             {
@@ -230,8 +238,8 @@ sealed partial class App
 
     void DrawHome()
     {
-        Prefetch();
         DrawRows();
+        Prefetch();
         // The menu is drawn last, so a row sliding away passes under it.
         Header();
     }

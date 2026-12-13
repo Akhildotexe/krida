@@ -116,6 +116,52 @@ sealed partial class App
         Redraw();
     }
 
+    // Only keep signed links in memory. A batch covers the neighbouring posters without opening
+    // extra video decoders or downloading their movies. A missing trailer gets a short retry window.
+    readonly Dictionary<string,(string url,long until)> clips = new Dictionary<string,(string,long)>();
+
+    async Task ShowClip(string id, CancellationToken ct)
+    {
+        if (!id.StartsWith("tt")) return;
+        var dwell = Task.Delay(550, ct);
+        long now = clock.ElapsedMilliseconds;
+        bool Ready(string key) => clips.TryGetValue(key, out var hit) && hit.until > now;
+        if (!Ready(id))
+        {
+            var ids = new List<string> { id };
+            if (Page == Screen.Browse && !featured && Current != null)
+            {
+                foreach (int i in new[] { Current.Column+1, Current.Column-1 })
+                {
+                    if (i < 0 || i >= Current.Items.Length) continue;
+                    string near = Api.Id(Current.Items[i]);
+                    if (near?.StartsWith("tt") == true && !Ready(near) && !ids.Contains(near)) ids.Add(near);
+                }
+            }
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(5000);
+                var data = await api.Data("trailers?ids=" + string.Join(",", ids.Select(Uri.EscapeDataString)), timeout.Token, false);
+                ct.ThrowIfCancellationRequested();
+                foreach (var key in ids)
+                {
+                    var file = ArrayOf(data.FirstOrDefault(t => (string)t["id"] == key)?["files"])
+                        .Where(t => Uri.TryCreate((string)t["url"], UriKind.Absolute, out var u) && u.Scheme == "https")
+                        .OrderBy(t => Math.Abs(((int?)t["height"] ?? 0) - 720)).FirstOrDefault();
+                    string url = (string)file?["url"];
+                    if (clips.Count >= 96) clips.Remove(clips.Keys.First());
+                    clips[key] = (url, now + (url == null ? 45000 : 1200000));
+                }
+            }
+            catch (Exception) { return; } // Artwork stays in place. A later visit can retry.
+        }
+        await dwell;
+        if (ct.IsCancellationRequested || !clips.TryGetValue(id, out var entry) || entry.url == null) return;
+        clip = entry.url;
+        Redraw();
+    }
+
     async Task Rest(JToken item, CancellationToken ct)
     {
         try
@@ -127,8 +173,8 @@ sealed partial class App
                 Redraw();
             }
             else await Task.Delay(160, ct);
-            var dwell = Task.Delay(1100,ct);
             var id = Api.Id(item);
+            var trailer = ShowClip(id, ct);
             if (!metadata.ContainsKey(id))
             {
                 var info = new JObject();
@@ -142,31 +188,17 @@ sealed partial class App
                 }
                 catch (Exception) { }
                 ct.ThrowIfCancellationRequested();
-                if (metadata.Count >= 400) metadata.Remove(metadata.Keys.First());
-                metadata[id] = info;
-                titlesDirty = info.Count > 0;
-                Redraw();
-            }
-            if (Page != Screen.Profiles && id.StartsWith("tt") && metadata[id]["facts"] == null)
-                _ = Ratings(item, metadata[id], ct);
-            await dwell;
-            ct.ThrowIfCancellationRequested();
-            if (id.StartsWith("tt"))
-            {
-                try
+                if (info.Count > 0)
                 {
-                    var data = await api.Data("trailers?ids=" + Uri.EscapeDataString(id), ct, false);
-                    var file = ArrayOf(data.FirstOrDefault(t => (string)t["id"] == id)?["files"])
-                        .OrderBy(t => Math.Abs((int)t["height"] - 720)).FirstOrDefault();
-                    ct.ThrowIfCancellationRequested();
-                    if (Uri.TryCreate((string)file?["url"], UriKind.Absolute, out var url) && url.Scheme == "https")
-                    {
-                        clip = url.AbsoluteUri;
-                        Redraw();
-                    }
+                    if (metadata.Count >= 400) metadata.Remove(metadata.Keys.First());
+                    metadata[id] = info;
+                    titlesDirty = true;
+                    Redraw();
                 }
-                catch (Exception) { }
             }
+            if (Page != Screen.Profiles && id.StartsWith("tt") && metadata.TryGetValue(id, out var saved) && saved["facts"] == null)
+                _ = Ratings(item, saved, ct);
+            await trailer;
             if (ct.IsCancellationRequested || Page != Screen.Profiles) return;
             await Task.Delay(clip == null ? 4500 : 45000, ct);
             EndPreview();

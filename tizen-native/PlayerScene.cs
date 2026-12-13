@@ -65,7 +65,7 @@ sealed partial class App
             {
                 int y = 160+(i-start)*78;
                 bool on = c == trackColumn && i == at, active = i == trackActive[c];
-                if (on) Box(x-24,y,396,66,1,true,33,"trackfocus");
+                if (on) Box(x-24,y,396,66,1,true,33,"trackfocus",true);
                 if (active) Icon("Check",x,y+19,28,on);
                 Text(list[i],x+44,y+13,310,T.Body,active || on ? 1 : T.Dim,active,ink:on);
             }
@@ -84,13 +84,17 @@ sealed partial class App
         {
             int y = 168+i*84;
             bool on = i == settingIndex;
-            if (on) Box(1096,y,788,70,1,true,35,"settingfocus");
+            if (on) Box(1096,y,788,70,1,true,35,"settingfocus",true);
             Text(rows[i].name,1128,y+14,420,T.Body,on ? 1 : .92f,on,ink:on);
             Text(rows[i].value,1440,y+16,412,T.Meta,on ? .8f : T.Faint,false,"right",on);
         }
         string id = rows[settingIndex].id;
         Text(id == "source" || id == "restart" ? "OK to open" : "OK to change",1128,980,700,T.Small,T.Faint);
     }
+
+    // The film with nothing over it: playing, the remote at rest, and the controls' few seconds over.
+    bool Bare => Page == Screen.Video && !tracks && !settings && !Time.Active && transport < 0 && Time.Playing &&
+        clock.ElapsedMilliseconds > controlsUntil;
 
     void DrawVideo()
     {
@@ -101,7 +105,7 @@ sealed partial class App
         // An intro about to skip itself needs no button; one that won't does.
         var prompt = scrub ? null : NextPrompt ? nextAt > 0 ? "Next episode in " + Math.Max(1,(nextAt-clock.ElapsedMilliseconds+999)/1000) : "Next episode"
             : Skip != null && SkipsItself(out _) == null ? "Skip " + (Segment("intro") != null ? "intro" : "recap") : null;
-        bool hidden = !scrub && transport < 0 && Time.Playing && clock.ElapsedMilliseconds > controlsUntil;
+        bool hidden = Bare;
         // The dimming goes down first, so the words and buttons on top of it stay at full strength.
         if (scrub) Shade("bottom",0,330,1920,750);
         else if (!hidden)
@@ -149,7 +153,7 @@ sealed partial class App
                 // A picture on its way: the slot says which moment it will show.
                 // The outer slots run off the screen's edges; their time sits in the part that shows.
                 else if (!mid) Text(Stamp(at),Math.Max(x,0),y+bh/2-18,Math.Min(x+bw,1920)-Math.Max(x,0),T.Meta,T.Dim,false,"center");
-                else Dots(x+bw/2-30,y+bh/2-6);
+                else Dots(x+bw/2-30,y+bh/2-6,of:"tile@" + second);
             }
             double delta = Time.Target-position;
             Text(Stamp(Time.Target),752,772,416,T.Heading,1,true,"center");
@@ -176,7 +180,7 @@ sealed partial class App
         Box(x0,line,wide,6,.3f,true,3);
         if (scrub) Box(x0+(int)(wide*Math.Min(1,position/Math.Max(1,Time.Duration)))-2,line-7,4,20,.7f,true,2);
         Box(x0,line,progress,6,1,true,3);
-        Box(x0+progress-11,line-8,22,22,1,true,11,"knob");
+        Box(x0+progress-11,line-8,22,22,1,true,11,"knob",true);
         Text(Stamp(pos),x0,line+18,300,T.Meta,1,true);
         Text(scrub ? Stamp(Time.Duration) : "−" + Stamp(Time.Duration-pos),1524,line+18,300,T.Meta,.9f,false,"right");
     }

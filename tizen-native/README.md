@@ -5,12 +5,13 @@ This is a separate Samsung TV app with a native NUI interface and Tizen Multimed
 ## How it is put together
 
 - `App` (one class across `Browse.cs`, `Remote.cs`, `Previews.cs`, `Search.cs`, `Library.cs`, `Pairing.cs`, `Storyboard.cs` and the `*Scene.cs` files) holds the state and turns remote keys into changes. `Draw()` describes the screen as a list of `Layer`s in 1080p coordinates. `Program.cs` is the only Tizen code: it turns layers into NUI views and glides the ones that keep their key between frames.
-- Motion comes from keys. A layer with a key glides to its new place, size and opacity, and a new one fades in. A layer that leaves the scene is removed in that frame, so a screen keeps what a press sends away, and what the next press brings in, as layers at opacity 0 one step off their place (`WideCard`, the grids' row above). Everything that moves on a redraw shares one animation. A press that arrives before it ends stops it where it is and the next one carries on from there.
+- Layers with a key keep their place when the scene changes. `Motion.cs` calculates how fast a moving layer is travelling when the next press arrives. `Program.cs` carries that speed into the next move. Focus moves first, the cards settle behind it, and the previous screen fades away.
+- The selected title requests trailer links independently of its synopsis. On Home it asks for the neighbouring links too. Only the selected trailer plays, after focus settles. Links stay in memory and expire.
 - A poster or backdrop is fitted to its view once. Its view never changes size afterwards: it is scaled, and a row's cards have one shape (2:3) in every row for that. Resizing such a view left the picture at its first size on the TV.
 - `Scene.cs` has the type sizes, spacing and helpers every screen uses (`T`, `Button`, `Poster`, `Ring`, `Dots`). Use them before adding a number.
 - Nothing waits for the network before drawing. Profiles, each profile's Home and Library, the public rows and title details are kept on disk (`Disk.cs`) and shown at once, then replaced when the server answers. Pictures are downloaded once into a disk cache (`Art`) and shown from there.
 - A TV stays signed in per profile. Switching profiles keeps the sign-ins; a profile with a PIN asks for it every time and the server checks it. "Sign out of this TV" forgets them all.
-- The timeline's pictures come from `/api/frame?…&jpeg=384`: the same keyframe the site decodes in the browser, decoded on the server (`server/thumb.ts`) because the TV's one video decoder is playing the film. Against a server without that mode the app shows the time instead of pictures.
+- The timeline's pictures come from `/api/frame?…&jpeg=384`: the same keyframe the site decodes in the browser, decoded on the server (`server/thumb.ts`) because the TV's one video decoder is playing the film. Against a server without that mode the app shows the time instead of pictures. Pausing prepares nearby pictures. Holding an arrow prioritizes the middle picture and fills the strip when you let go.
 - A film starts in the profile's languages from Settings on the site (`prefs.audioLang`, `prefs.subLang`), chosen when the file opens and before anything plays (`ChooseTracks`). A choice made in Audio and subtitles is kept on the TV per profile and title, and wins the next time that title plays. The "Play" log line names the audio and subtitles the TV ended up with.
 - The app reports failures and a few timings (profiles, Home data, time to the picture, timeline pictures) to `logs:report` with platform `tizen-native`. Read them with `node scripts/logs.mjs --prod`.
 
@@ -22,16 +23,24 @@ From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
 dotnet build -c Release tizen-native/Krida.csproj
 npm run qa -- up --shared-viewers
 dotnet run -c Release --project tizen-native/qa -- --slow
+dotnet run -c Release --project tizen-native/qa -- --previews
 dotnet run -c Release --project tizen-native/qa -- --scrub
+dotnet run -c Release --project tizen-native/qa -- --motion
+node tizen-native/qa/motion.mjs --check
 dotnet run -c Release --project tizen-native/qa
-dotnet run -c Release --project tizen-native/qa -- --pair
 node tizen-native/qa/render.mjs
+npm run qa -- down
+npm run qa -- up --shared-viewers
+dotnet run -c Release --project tizen-native/qa -- --pair
 npm run qa -- down
 ```
 
 Use a fresh QA session. The test drives the same C# remote and layout code as the TV, on one thread as the TV does, against the disposable local database. It writes progress, a score, a PIN, a profile setting and a Plan to watch entry there, refuses non-local database and playback URLs, and reads public catalogs and episode metadata over the network. It never plays a remote movie; audio and subtitle tracks are simulated.
 
-What the four runs give you, all in `.artifacts/native/`:
+The runs save their results in `.artifacts/native/`.
+
+- `--previews` checks slow metadata, nearby trailer links, scrolling past cards and returning to a card. It simulates trailer responses and checks the video layer without decoding a movie.
+- `--motion` records a walk with the remote. Open `motion.html` to compare the same scenes with the previous and current curves. `motion.md` samples positions in that simulation. Use the TV to judge actual playback.
 
 - The main run checks every screen and writes `journeys.md`: how many presses each everyday task takes and how long the screen takes to show, each against a budget. It fails when a task gets longer or slower. Add a row with `Begin()` and `Journey(…)` when you add a flow. It also checks that a press on Home drops no picture and brings none in from nowhere (`Glides`).
 - `--slow` delays every request by 700 ms and writes `slow.md`: how long each wait is and what the screen shows meanwhile. It saves those loading screens as `slow-*.json`.
@@ -39,7 +48,7 @@ What the four runs give you, all in `.artifacts/native/`:
 - `--pair` scans the TV's code with uv and ZXing, opens the link in a mobile browser and checks that only the matching profile can approve it. Give it its own fresh QA session: the main run leaves a PIN on the first profile, and a locked profile asks for the PIN instead of a sign-in.
 - `render.mjs` draws the saved screens as PNGs (`render.mjs slow-home-empty slow-opening` for named ones). They use this machine's fonts and renderer: they show layout, spacing and focus, not Samsung's type or motion.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.2.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.3.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
 
 ## TV checks
 

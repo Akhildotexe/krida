@@ -61,10 +61,10 @@ sealed class Storyboard : IFrames
     {
         if (Unsupported != null) return null;
         if (size <= 0) { Unsupported = "The file's size is unknown"; return null; }
-        index ??= Index();
+        var asked = index ??= Index();
         JToken found;
-        try { found = await index; }
-        catch (Exception ex) { index = null; Unsupported = "Keyframe index: " + ex.Message; return null; }
+        try { found = await asked; }
+        catch (Exception) { if (index == asked) index = null; return null; }
         if (!(found is JObject) || !(found["points"] is JArray points) || points.Count == 0)
         {
             Unsupported = "This file has no keyframe index";
@@ -118,6 +118,7 @@ sealed partial class App
     readonly Dictionary<long,string> frameAt = new Dictionary<long,string>();
     // Seconds asked for and not here yet, and those that failed with when, so one isn't asked for over and over.
     readonly HashSet<long> flying = new HashSet<long>();
+    long lastStep = -1000, focusUntil;
     readonly Dictionary<long,long> missed = new Dictionary<long,long>();
     readonly List<long> waits = new List<long>();
     TaskCompletionSource<bool> landing;
@@ -140,6 +141,8 @@ sealed partial class App
     void CloseFrames()
     {
         storyboard = null;
+        lastStep = -1000;
+        focusUntil = 0;
         frameAt.Clear();
         flying.Clear();
         missed.Clear();
@@ -151,16 +154,27 @@ sealed partial class App
     // Asks for the pictures the timeline is showing, and the two the next presses in the same direction will
     // reveal. Each is asked for the moment it is wanted and shown the moment it lands: one that is slow to
     // arrive holds up nothing else.
-    void Sample(int sign = 0)
+    void Sample(int sign = 0, bool prime = false)
     {
         if (sign != 0) travel = sign;
-        if (storyboard == null || framesOff || !Time.Active) return;
+        if (storyboard == null || framesOff || (!Time.Active && !prime)) return;
+        double center = prime ? Time.Position : Time.Target;
         long now = clock.ElapsedMilliseconds;
-        foreach (int slot in new[] {0,1,-1,2,-2,3*travel,4*travel})
+        // While a held arrow moves the target, spend the available slots on the marker.
+        // The last key handler and the player clock both refill the strip once it stops.
+        if (sign != 0)
         {
+            focusUntil = now - lastStep < 180 ? now + 145 : 0;
+            lastStep = now;
+        }
+        // Pause is a useful signal of intent. Prepare the first step in either direction once,
+        // without polling for frames throughout the film or moving the decoder.
+        foreach (int slot in prime ? new[] {1,-1,0,2,-2} : new[] {0,1,-1,2,-2,3*travel,4*travel})
+        {
+            if (!prime && slot != 0 && now < focusUntil) break;
             // The picture under the marker may go when the others are still on their way.
             if (flying.Count >= (slot == 0 ? 7 : 5)) continue;
-            double at = Time.Target + slot*10;
+            double at = center + slot*10;
             long second = (long)Math.Round(at);
             if (at < 0 || at >= Time.Duration || frameAt.ContainsKey(second) || flying.Contains(second)) continue;
             if (missed.TryGetValue(second,out long failed) && now-failed < 4000) continue;

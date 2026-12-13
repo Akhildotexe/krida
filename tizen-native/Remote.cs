@@ -562,6 +562,7 @@ sealed partial class App
             Sample(sign);
             Redraw();
             await seek;
+            Sample();
         }
         else if (Time.Active)
         {
@@ -590,7 +591,11 @@ sealed partial class App
             Time.Toggle();
             transport = -1;
             Redraw();
-            if (!Time.Playing) await player.Save(true);
+            if (!Time.Playing)
+            {
+                if (!suspended) Sample(prime:true);
+                await player.Save(true);
+            }
         }
     }
 
@@ -649,7 +654,7 @@ sealed partial class App
         if (titlesDirty && now - titlesSaved > 6000) SaveTitles(now);
         if (Page == Screen.Keyboard && signing && !pin && !busy && !suspended) await PollPairing(now);
         // Anything showing loading dots steps with the clock.
-        if (busy || opening != null || sourcesLoading || titleLoading && Page != Screen.Video || search != null ||
+        if (waiting || busy || opening != null || sourcesLoading || titleLoading && Page != Screen.Video || search != null ||
             (Page == Screen.Browse && !home.Loaded)) Redraw();
         // A picture that failed is asked for again, and the ones ahead of the marker are fetched once it rests.
         if (Page == Screen.Video && Time.Active)

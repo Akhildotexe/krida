@@ -12,16 +12,17 @@ readonly struct Layer
     public readonly string Kind, Value, Key;
     public readonly int X, Y, W, H, Size, Radius;
     public readonly float Alpha, Scale;
-    public readonly bool Bold, Ink;
+    // Mark: this shows where the remote is (an outline, a pill). It moves at the quicker pace, to keep up with it.
+    public readonly bool Bold, Ink, Mark;
     public Layer(string kind, string value, int x, int y, int w, int h, int size = 0, float alpha = 1,
-        int radius = 0, bool bold = false, bool ink = false, string key = null, float scale = 1)
+        int radius = 0, bool bold = false, bool ink = false, string key = null, float scale = 1, bool mark = false)
     {
         Kind = kind; Value = value ?? ""; X = x; Y = y; W = w; H = h; Size = size; Alpha = alpha;
-        Radius = radius; Bold = bold; Ink = ink; Key = key; Scale = scale;
+        Radius = radius; Bold = bold; Ink = ink; Key = key; Scale = scale; Mark = mark;
     }
     public bool Equals(Layer other) => Kind == other.Kind && Value == other.Value && X == other.X && Y == other.Y &&
         W == other.W && H == other.H && Size == other.Size && Alpha == other.Alpha && Radius == other.Radius &&
-        Bold == other.Bold && Ink == other.Ink && Key == other.Key && Scale == other.Scale;
+        Bold == other.Bold && Ink == other.Ink && Key == other.Key && Scale == other.Scale && Mark == other.Mark;
 }
 
 // One scale for the whole app, so every screen spaces and sizes things the same way.
@@ -45,9 +46,9 @@ sealed partial class App
         int tall = lines == 1 ? size*3/2 : align == "para" ? size*lines*3/2 : size*lines*5/4;
         layers.Add(new Layer(align, text, x, y, w, tall, size, alpha, 0, bold, ink, key, scale));
     }
-    void Box(int x, int y, int w, int h, float alpha = 1, bool light = false, int radius = 0, string key = null)
+    void Box(int x, int y, int w, int h, float alpha = 1, bool light = false, int radius = 0, string key = null, bool mark = false)
     {
-        if (w > 0 && h > 0) layers.Add(new Layer("box", light ? "white" : "black", x, y, w, h, 0, alpha, radius, key:key));
+        if (w > 0 && h > 0) layers.Add(new Layer("box", light ? "white" : "black", x, y, w, h, 0, alpha, radius, key:key, mark:mark));
     }
     void Icon(string icon, int x, int y, int size, bool ink = false, float alpha = 1, string key = null) =>
         layers.Add(new Layer("asset","res:" + icon + (ink ? "-ink" : ""),x,y,size,size,0,alpha,key:key));
@@ -153,8 +154,8 @@ sealed partial class App
     // The layer is the logo's own shape, so it sits exactly where the words beside it start.
     void Logo(JToken item, int x, int y, int w, int h, int size, string key = null, bool center = false, float alpha = 1)
     {
-        var logo = racing ? null : ArtUrl(item,"logo");
-        string file = logo == null ? null : art.Path(logo);
+        var logo = ArtUrl(item,"logo");
+        string file = logo == null || (racing && !art.Has(logo)) ? null : art.Path(logo);
         if (file == null)
         {
             if (alpha > 0) Text((string)item["name"],x,y+h-size*5/2,w,size,alpha,true,center ? "center" : "label",lines:2);
@@ -175,8 +176,8 @@ sealed partial class App
     void Backdrop(JToken item, int x, int y, int w, int h, int radius, string key, bool large = false,
         bool trailer = true, float alpha = 1, bool under = false)
     {
-        string url = racing ? null : ArtUrl(item,"background",large ? "large" : "medium");
-        bool here = !string.IsNullOrWhiteSpace(url) && art.Path(url) != null;
+        string url = ArtUrl(item,"background",large ? "large" : "medium");
+        bool here = !string.IsNullOrWhiteSpace(url) && (racing ? art.Has(url) : art.Path(url) != null);
         if (!here || under) Image(ArtUrl(item,"poster"),x,y,w,h,radius,alpha,"backdrop",key + ":poster");
         if (here) Image(url,x,y,w,h,radius,alpha,"backdrop",key);
         if (trailer && clip != null && PreviewItem != null)
@@ -203,21 +204,45 @@ sealed partial class App
     // The outline that marks the card under the remote: white with a dark gap, behind the card.
     void Ring(int x, int y, int w, int h, int radius, string key = "ring")
     {
-        Box(x-8,y-8,w+16,h+16,1,true,radius+8,key);
-        Box(x-4,y-4,w+8,h+8,1,false,radius+4,key + ":gap");
+        Box(x-8,y-8,w+16,h+16,1,true,radius+8,key,true);
+        Box(x-4,y-4,w+8,h+8,1,false,radius+4,key + ":gap",true);
     }
-    // Three dots that step with the clock while something loads.
-    void Dots(int x, int y, int size = 12)
+    // Three dots that step with the clock while something loads. A wait shorter than Patience shows none: dots
+    // that come and go within a moment read as a flicker, not as news. "of" names what is waited for when one
+    // place waits for one thing after another; "now" is for a wait known to be long.
+    const int Patience = 400;
+    readonly Dictionary<string,(long since, long seen)> dotted = new Dictionary<string,(long,long)>();
+    bool waiting;
+    void Dots(int x, int y, int size = 12, string of = null, bool now = false)
     {
-        int step = (int)(clock.ElapsedMilliseconds/350%3);
-        for (int i = 0; i < 3; i++) Box(x+i*(size*2),y,size,size,i == step ? 1 : .3f,true,size/2);
+        long t = clock.ElapsedMilliseconds;
+        string id = of ?? x + ":" + y;
+        // The wait the last redraws showed, or a new one.
+        long since = dotted.TryGetValue(id,out var wait) && t - wait.seen < 900 ? wait.since : t;
+        if (dotted.Count > 60) foreach (var old in dotted.Where(w => t - w.Value.seen > 2000).Select(w => w.Key).ToArray()) dotted.Remove(old);
+        dotted[id] = (since,t);
+        waiting = true;
+        if (!now && t - since < Patience) return;
+        int step = (int)(t/350%3);
+        for (int i = 0; i < 3; i++) Box(x+i*(size*2),y,size,size,i == step ? 1 : .3f,true,size/2,"dot:" + id + ":" + i);
     }
+
+    // Which screen this is. When it changes, the renderer lets what the old screen leaves behind dissolve over
+    // the new one. Within a screen things glide. Search is one screen whether the remote is on its keys or on
+    // its results.
+    public string Stage => opening != null ? "opening" :
+        Page == Screen.Video ? tracks ? "tracks" : settings ? "settings" : Time.Active ? "seek" : Bare ? "film" : "controls" :
+        Page == Screen.Keyboard ? signing ? pin ? "pin" : "password" : "search" :
+        Page == Screen.Browse ? tab == 1 ? "search" : tab == 2 ? "library" : "home" :
+        Page == Screen.Sources ? player.Room != null ? "sources over the film" : "sources" : Page.ToString();
 
     public List<Layer> Draw()
     {
         layers.Clear();
+        waiting = false;
         bool picture = Page == Screen.Video || (Page == Screen.Sources && player.Room != null && opening == null);
-        if (!picture || opening != null) Box(0,0,1920,1080);
+        // One black ground for every screen that has one, so it stays put while screens change over it.
+        if (!picture || opening != null) Box(0,0,1920,1080,key:"ground");
         if (opening != null) DrawOpening();
         else switch (Page)
         {
@@ -235,9 +260,10 @@ sealed partial class App
             // Over the film a note sits at the top, clear of the controls, and is quiet: dark glass, not a white slab.
             bool film = Page == Screen.Video;
             int w = Math.Min(1500,Wide(message,T.Body) + 96), y = film ? 48 : 944;
-            Box(960-w/2,y,w,72,film ? .78f : .96f,!film,36);
-            if (film) Box(960-w/2,y,w,72,.12f,true,36);
-            Text(message,960-w/2,y+15,w,T.Body,1,true,"center",!film);
+            // Keyed, so a note fades in from its edge of the screen and fades out, where a screen's own words don't.
+            Box(960-w/2,y,w,72,film ? .78f : .96f,!film,36,"note");
+            if (film) Box(960-w/2,y,w,72,.12f,true,36,"note:glass");
+            Text(message,960-w/2,y+15,w,T.Body,1,true,"center",!film,key:"note:words");
         }
         return layers;
     }

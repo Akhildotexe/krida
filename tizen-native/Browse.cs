@@ -110,6 +110,8 @@ sealed partial class App
     static int Bound(int n, int count) => Math.Max(0, Math.Min(count - 1, n));
     static IEnumerable<JToken> ArrayOf(JToken data) => data as JArray ?? new JArray();
     void Log(string kind, string text, string detail = null) => api.Report(kind, text, detail, Page.ToString());
+    /// A timing only the TV's own renderer can take.
+    public void Note(string what, string detail) => Log("native-perf", what, detail);
     void Fail(Exception ex) { ReportError(ex); Log("native-error", ex.GetType().Name + ": " + ex.Message, ex.StackTrace); }
 
     /// Opens on the profiles this TV saw last time, then checks them with the server.
@@ -404,7 +406,8 @@ sealed partial class App
     {
         bool Fits(JToken i) => Api.Id(i)?.StartsWith("tt") == true && !resumes.ContainsKey(Api.Id(i));
         var picks = home.Recs.Where(r => (string)r["key"] == "picks").SelectMany(r => ArrayOf(r["items"])).Where(Fits).Take(6).ToArray();
-        bool settled = hero != null && (heroPersonal || picks.Length == 0 || clock.ElapsedMilliseconds - entered > 2500);
+        // The public catalog can arrive before the profile's watch history.
+        bool settled = hero != null && Fits(hero) && (heroPersonal || picks.Length == 0 || clock.ElapsedMilliseconds - entered > 2500);
         if (settled) return;
         var pool = picks.Length > 0 ? picks : catalog.Where(r => (string)r["style"] == "top10" || (string)r["key"] == "tmdb:trending:movie")
             .Select(r => ArrayOf(r["items"]).FirstOrDefault(Fits)).Where(i => i != null).Take(6).ToArray();

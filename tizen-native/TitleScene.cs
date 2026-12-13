@@ -15,8 +15,9 @@ sealed partial class App
     {
         string id = Api.Id(title);
         Backdrop(title,0,0,1920,1080,0,key + id,true);
-        Shade("left",0,0,1500,1080);
-        Shade("bottom",0,560,1920,520,.9f);
+        // Keyed like the picture they shade, so all three stay put between this title's screens.
+        Shade("left",0,0,1500,1080,key:key + "left");
+        Shade("bottom",0,560,1920,520,.9f,key:key + "bottom");
     }
 
     void DrawTitle()
@@ -80,6 +81,8 @@ sealed partial class App
             else if (id == "list") { bool kept = saved.Contains(Api.Id(media)); label = kept ? "In Plan to watch" : "Plan to watch"; icon = kept ? "Check" : "Plus"; }
             else if (id == "rate") { label = mine != null ? "Rated " + mine : "Rate"; icon = "Star"; }
             else (label,icon) = actionNames[id];
+            // On a show the copies are one episode's, the one Play starts, so the button says which.
+            if (id == "sources" && Episode(media) != null) label += " for " + Episode(media);
             at += Button(label,at,buttons,68,on,icon,"act:" + id,T.Body,shade:i == 0 ? T.Raised : T.Glass) + 14;
         }
         if (titleLoading) Dots(at+12,buttons+28);
@@ -95,7 +98,7 @@ sealed partial class App
             Text(Join((string)media?["name"],Episode(media),(string)media?["episodeTitle"]),260,580,1400,T.Body,T.Dim,false,"center");
         }
         Text(opening,260,668,1400,T.Title,1,true,"center");
-        Dots(924,740,14);
+        Dots(924,740,14,now:true);
         Text("Back to cancel",260,980,1400,T.Small,T.Faint,false,"center");
     }
 
@@ -162,7 +165,7 @@ sealed partial class App
         {
             int y = 370 + (i-start)*82;
             bool on = i == index && seasons;
-            if (i == index) Box(90,y,508,68,on ? 1 : .16f,true,34,"season");
+            if (i == index) Box(90,y,508,68,on ? 1 : .16f,true,34,"season",true);
             Text("Season "+list[i],118,y+13,238,T.Body,i == index ? 1 : T.Dim,true,ink:on);
             int count = episodes.Count(e => (int)e["season"] == list[i]);
             Text(count + (count == 1 ? " episode" : " episodes"),359,y+16,210,T.Small,on ? .8f : T.Faint,false,"right",on);
