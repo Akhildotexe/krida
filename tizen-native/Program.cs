@@ -471,6 +471,7 @@ sealed class Program : NUIApplication
     {
         stopped = true;
         app?.StopPairing();
+        app?.DisconnectPhone();
         timer?.Stop();
         timer?.Dispose();
         decoder.Stop();

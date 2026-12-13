@@ -106,6 +106,7 @@ sealed partial class App
     public void ResumeApp()
     {
         suspended = false;
+        ConnectPhone();
         if (Page == Screen.Keyboard && signing) StartPairing();
         Redraw();
     }

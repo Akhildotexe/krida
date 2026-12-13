@@ -168,6 +168,7 @@ sealed partial class App
         OpenFrames(Frames?.Invoke((long?)player.Stream?["size"] ?? 0));
         Page = Screen.Video;
         transport = -1;
+        NewVideo();
         tracks = settings = false;
         autoSkipped = creditsKept = null;
         nextAt = 0;
@@ -187,6 +188,8 @@ sealed partial class App
     /// Leaves the picture at once. The position is saved and the room closed behind the title page.
     void ExitPlayer(bool completed)
     {
+        EndShare();
+        takeRequest = null;
         resume = completed ? 0 : Time.Position;
         if (Time.Playing && !Time.Active) Time.Toggle();
         Page = Screen.Title;
@@ -357,7 +360,7 @@ sealed partial class App
 
     async Task Automatic(long now)
     {
-        if (!Time.Playing || tracks || settings) { nextAt = 0; return; }
+        if (!Time.Playing || tracks || settings || shareCode != null) { nextAt = 0; return; }
         var segment = SkipsItself(out string part);
         if (segment != null)
         {
@@ -501,7 +504,8 @@ sealed partial class App
         ("skipRecap","Skip recaps",OnOff(Auto("skipRecap"))),
         ("autoNext","Play next episode",OnOff(Auto("autoNext"))),
         ("fill","Picture",FillOn ? "Fill the screen" : "Fit"),
-        ("restart","Start from the beginning","")
+        ("restart","Start from the beginning",""),
+        ("share", guestAllowed ? "Remove guest" : "Share remote", guestAllowed ? guestName : "")
     };
 
     async Task SettingsKey(string key)
@@ -512,6 +516,11 @@ sealed partial class App
         else if (key == "OK" || key == "Left" || key == "Right")
         {
             string id = rows[settingIndex].id;
+            if (id == "share")
+            {
+                if (key == "OK") await ShareKey(guestAllowed ? "remove" : "invite");
+                return;
+            }
             if (id == "source" || id == "restart")
             {
                 if (key != "OK") return;
@@ -605,6 +614,12 @@ sealed partial class App
         string said = message;
         try
         {
+            if (shareCode != null)
+            {
+                if (key == "Back") await ShareKey("remove");
+                else if (key == "OK" && guestName != null) await ShareKey("approve");
+                return;
+            }
             if (rateItem != null) { await RatingKey(key); return; }
             if (busy)
             {
@@ -650,6 +665,7 @@ sealed partial class App
     public async Task Tick()
     {
         var now = clock.ElapsedMilliseconds;
+        PhoneTick(now);
         if (message != null && now > dismiss) { message = null; Redraw(); }
         if (titlesDirty && now - titlesSaved > 6000) SaveTitles(now);
         if (Page == Screen.Keyboard && signing && !pin && !busy && !suspended) await PollPairing(now);
@@ -688,6 +704,7 @@ sealed partial class App
     public async Task Suspend()
     {
         suspended = true;
+        DisconnectPhone();
         StopPairing();
         Redraw();
         if (Page == Screen.Video && Time.Active) await Key("Back");

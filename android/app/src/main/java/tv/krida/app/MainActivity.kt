@@ -322,7 +322,16 @@ class MainActivity : ComponentActivity() {
         if (!isInPictureInPictureMode) web.onPause()
     }
 
+    private val nearby = NearbyTvs()
+
+    fun findTvs() = nearby.scan { beacon ->
+        runOnUiThread {
+            if (!isDestroyed) dispatch(JSONObject().put("type", "tv").put("beacon", beacon))
+        }
+    }
+
     override fun onDestroy() {
+        nearby.close()
         unregisterReceiver(mediaButton)
         super.onDestroy()
     }

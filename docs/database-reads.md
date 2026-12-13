@@ -10,6 +10,8 @@ written rows, so:
 - A profile's own tables are pulled by what changed (`sync.pull`), so a rating reads a row or two and a play saving
   its position reads one. A browser starting fresh reads them once, page by page (`sync.snapshot`).
 - The Samsung app reads `library.overview`, `library.toRate` and `progress.continueWatching` directly.
+- A TV subscribes to its own `televisions.inbox` and reports changes and a heartbeat. The phone reads
+  `televisions.mine` for its profile’s recent TVs. A guest subscribes to just the shared TV with `televisions.shared`.
 - `simkl.syncState` is the connection and its sync without the library.
 - Stats rebuild (about 1 MB read) only while Stats was opened in the last 15 minutes; otherwise a change hides them
   and they rebuild when Stats is next opened, or overnight (`convex/lib/statsCache.ts`, `wrapped.viewedAt`).

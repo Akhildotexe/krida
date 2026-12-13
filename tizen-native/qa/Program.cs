@@ -35,6 +35,7 @@ Directory.CreateDirectory(root);
 foreach (var dir in new[] { root + "/data", root + "/cache/frames" })
     if (Directory.Exists(dir)) Directory.Delete(dir, true);
 var prefs = new Dictionary<string,string>();
+if (args.Contains("--remote")) prefs["room-name"] = "Test TV " + Guid.NewGuid().ToString("N")[..6];
 var decoder = new TestDecoder();
 Api api = null;
 App Launch()
@@ -391,6 +392,36 @@ if (pairing)
 foreach (char c in (string)user["password"]) await app.Key(c.ToString());
 await app.Key("OK");
 Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "password sign-in and device trust");
+if (args.Contains("--remote"))
+{
+    // The browser drives the phone. Only a physical key on this side can approve a guest.
+    using var mobile = Process.Start("node", "tizen-native/qa/remote.mjs \"" + prefs["room-name"] + "\"");
+    bool invited = false, allowed = false;
+    while (!mobile.HasExited)
+    {
+        await app.Tick();
+        if (!invited && app.Page == Screen.Video && !decoder.Playing && decoder.Position >= 10)
+        {
+            await Press("Down","Right","OK");
+            for (int i=0; i<7; i++) await Press("Down");
+            await Press("OK");
+            Check(Shows("Scan or enter"),"TV shows the sharing code");
+            Snapshot("share-remote");
+            invited = true;
+        }
+        if (!allowed && Shows("OK to allow"))
+        {
+            Snapshot("approve-remote");
+            await Press("OK");
+            allowed = true;
+        }
+        await Task.Delay(100);
+    }
+    Check(mobile.ExitCode == 0 && allowed && app.Page == Screen.Video && decoder.Playing && decoder.Position >= 9,
+        "casting back from the phone keeps the position and disconnect leaves playback running");
+    app.DisconnectPhone();
+    return;
+}
 await Task.WhenAll(app.CatalogReady, app.SyncReady);
 await Until(() => app.Draw().Any(l => l.Kind == "backdrop" && l.W == 1728), "featured picture");
 await Task.Delay(900);

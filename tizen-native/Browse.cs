@@ -314,12 +314,14 @@ sealed partial class App
         Rebuild();
         Log("native-perf", "Home", home.Loaded ? "shown from last time" : "first visit, waiting for the server");
         SyncReady = Sync(id, token, true);
+        ConnectPhone();
         if (!catalogAsked) CatalogReady = LoadCatalog();
     }
 
     /// Back to the profiles. Sign-ins stay on this TV, so coming back needs no password.
     void Leave()
     {
+        DisconnectPhone();
         Cancel();
         StopSearch();
         api.Token = null;

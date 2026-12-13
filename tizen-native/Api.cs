@@ -23,7 +23,11 @@ sealed class Api
         this.site = site;
     }
 
-    public const string Build = "0.3.3";
+    public const string Build = "0.4.0";
+    public string ShareUrl(string code) => web + "/remote?code=" + Uri.EscapeDataString(code);
+    public Uri SyncUrl => new UriBuilder(cloud) {
+        Scheme = cloud.StartsWith("https:") ? "wss" : "ws", Path = "/api/1.46.0/sync"
+    }.Uri;
     int reports;
     readonly System.Collections.Generic.HashSet<string> reported = new System.Collections.Generic.HashSet<string>();
 

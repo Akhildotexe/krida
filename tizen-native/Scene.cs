@@ -255,6 +255,7 @@ sealed partial class App
             default: DrawTitle(); break;
         }
         if (rateItem != null) DrawRating();
+        if (shareCode != null) DrawShare();
         if (message != null && clock.ElapsedMilliseconds <= dismiss)
         {
             // Over the film a note sits at the top, clear of the controls, and is quiet: dark glass, not a white slab.

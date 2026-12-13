@@ -15,6 +15,7 @@ import {
   MonitorIcon,
   NumpadIcon,
   SignOutIcon,
+  TelevisionSimpleIcon,
   UserIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
@@ -337,6 +338,9 @@ export function SettingsPage() {
       <main className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pt-20 pb-32">
         <h1 className="sr-only">Settings</h1>
         {who}
+        <Link to="/remote" className={cx(row, "flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead")}>
+          <TelevisionSimpleIcon size={20} /><span className="flex-1 font-medium">TV remote</span><CaretRightIcon />
+        </Link>
         {groups.map((g, i) => (
           <nav key={i} aria-label={i === 0 ? "Your settings" : "This device and account"} className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">
             {g.map((s) => (
@@ -378,6 +382,9 @@ export function SettingsPage() {
     <main className="mx-auto grid w-full max-w-5xl grid-cols-[15rem_minmax(0,1fr)] gap-14 px-8 pt-24 pb-32">
       <nav aria-label="Settings" className="sticky top-24 flex flex-col gap-1 self-start">
         <div className="px-3 pb-5">{who}</div>
+        <Link to="/remote" className="flex h-11 items-center gap-3 rounded-control px-3 text-body font-medium text-fg-muted hover:bg-white/5 hover:text-fg">
+          <TelevisionSimpleIcon size={18} />TV remote
+        </Link>
         {groups.map((g, i) => (
           <div key={i} className={cx("flex flex-col gap-1", i > 0 && "mt-3 border-t border-line pt-3")}>
             {g.map((s) => (

@@ -89,7 +89,7 @@ sealed partial class App
             Text(rows[i].value,1440,y+16,412,T.Meta,on ? .8f : T.Faint,false,"right",on);
         }
         string id = rows[settingIndex].id;
-        Text(id == "source" || id == "restart" ? "OK to open" : "OK to change",1128,980,700,T.Small,T.Faint);
+        Text(id == "source" || id == "restart" || id == "share" ? "OK to open" : "OK to change",1128,980,700,T.Small,T.Faint);
     }
 
     // The film with nothing over it: playing, the remote at rest, and the controls' few seconds over.

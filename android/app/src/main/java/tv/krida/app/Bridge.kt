@@ -13,6 +13,9 @@ class Bridge(private val app: MainActivity) {
     @JavascriptInterface
     fun version(): String = BuildConfig.VERSION_NAME
 
+    @JavascriptInterface
+    fun findTvs() = onUi { app.findTvs() }
+
     /** What's new in this version, shown once after an update (empty before 1.2). */
     @JavascriptInterface
     fun notes(): String = BuildConfig.RELEASE_NOTES

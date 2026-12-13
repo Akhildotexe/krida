@@ -15,6 +15,22 @@ Krida for Samsung TV is an app with a native NUI interface and Tizen Multimedia 
 - A film starts in the profile's languages from Settings on the site (`prefs.audioLang`, `prefs.subLang`), chosen when the file opens and before anything plays (`ChooseTracks`). A choice made in Audio and subtitles is kept on the TV per profile and title, and wins the next time that title plays. The "Play" log line names the audio and subtitles the TV ended up with.
 - The app reports failures and a few timings (profiles, Home data, time to the picture, timeline pictures) to `logs:report` with platform `tizen-native`. Read them with `node scripts/logs.mjs --prod`.
 
+## Control a TV from a phone
+
+Choose the same profile on the TV and phone. In Settings, open TV remote. Choose a room and rename it.
+Identify shows the room name and a short identifier on the TV. Each phone remembers its own choice.
+Tap the TV button on a title or in the solo player to send it to that room. Watch on this phone moves
+playback back. Disconnect leaves the TV playing.
+
+To share one video with another profile, open Settings in the TV player and choose Share remote. Your friend
+scans the code or enters it in TV remote. Press OK on the TV to allow them, or Back to decline. Remove guest
+ends access immediately. Changing video or leaving the profile also ends access.
+
+The native app subscribes to `televisions:inbox` over the Convex sync socket. The Android picker sends a short
+UDP broadcast on port 43692. The TV answers with a random identifier for the current session. Android uses it
+to put nearby TVs first. Other clients and networks that block broadcasts use the regular profile list.
+Both devices need internet access.
+
 ## Build and test
 
 From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
@@ -32,6 +48,7 @@ node tizen-native/qa/render.mjs
 npm run qa -- down
 npm run qa -- up --shared-viewers
 dotnet run -c Release --project tizen-native/qa -- --pair
+dotnet run -c Release --project tizen-native/qa -- --remote
 npm run qa -- down
 ```
 
@@ -46,9 +63,10 @@ The runs save their results in `.artifacts/native/`.
 - `--slow` delays every request by 700 ms and writes `slow.md`: how long each wait is and what the screen shows meanwhile. It saves those loading screens as `slow-*.json`.
 - `--scrub` seeks through a two-hour film in 2.4:1 whose timeline pictures arrive late, one of them never, and writes `scrub.md`: the pictures' shape, how long the one under the marker takes, and how many are there on the next press.
 - `--pair` scans the TV's code with uv and ZXing, opens the link in a mobile browser and checks that only the matching profile can approve it. Give it its own fresh QA session: the main run leaves a PIN on the first profile, and a locked profile asks for the PIN instead of a sign-in.
+- `--remote` runs the native TV code alongside mobile browsers. It checks room selection, search, casting, guest approval, a busy TV, playback moving both ways and disconnect. The second TV is an idle registration.
 - `render.mjs` draws the saved screens as PNGs (`render.mjs slow-home-empty slow-opening` for named ones). They use this machine's fonts and renderer: they show layout, spacing and focus, not Samsung's type or motion.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.3.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.4.0.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
 
 ## TV checks
 

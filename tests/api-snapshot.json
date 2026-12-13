@@ -4707,6 +4707,771 @@
       }
     }
   },
+  "televisions:inbox": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "secret": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:join": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "code": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:leave": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:mine": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:open": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "secret": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "name": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:press": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "video": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "command": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "key"
+                  },
+                  "optional": false
+                },
+                "key": {
+                  "fieldType": {
+                    "type": "union",
+                    "value": [
+                      {
+                        "type": "literal",
+                        "value": "Up"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "Down"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "Left"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "Right"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "OK"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "Back"
+                      },
+                      {
+                        "type": "literal",
+                        "value": "Home"
+                      }
+                    ]
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "search"
+                  },
+                  "optional": false
+                },
+                "text": {
+                  "fieldType": {
+                    "type": "string"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "identify"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "cast"
+                  },
+                  "optional": false
+                },
+                "media": {
+                  "fieldType": {
+                    "type": "object",
+                    "value": {
+                      "type": {
+                        "fieldType": {
+                          "type": "union",
+                          "value": [
+                            {
+                              "type": "literal",
+                              "value": "movie"
+                            },
+                            {
+                              "type": "literal",
+                              "value": "series"
+                            }
+                          ]
+                        },
+                        "optional": false
+                      },
+                      "imdbId": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": false
+                      },
+                      "videoId": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": false
+                      },
+                      "season": {
+                        "fieldType": {
+                          "type": "number"
+                        },
+                        "optional": true
+                      },
+                      "episode": {
+                        "fieldType": {
+                          "type": "number"
+                        },
+                        "optional": true
+                      },
+                      "name": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": false
+                      },
+                      "episodeTitle": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": true
+                      },
+                      "poster": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": true
+                      },
+                      "background": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": true
+                      },
+                      "logo": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": true
+                      },
+                      "year": {
+                        "fieldType": {
+                          "type": "string"
+                        },
+                        "optional": true
+                      },
+                      "ref": {
+                        "fieldType": {
+                          "type": "object",
+                          "value": {
+                            "imdbId": {
+                              "fieldType": {
+                                "type": "string"
+                              },
+                              "optional": false
+                            },
+                            "season": {
+                              "fieldType": {
+                                "type": "number"
+                              },
+                              "optional": true
+                            },
+                            "episode": {
+                              "fieldType": {
+                                "type": "number"
+                              },
+                              "optional": true
+                            }
+                          }
+                        },
+                        "optional": true
+                      }
+                    }
+                  },
+                  "optional": false
+                },
+                "position": {
+                  "fieldType": {
+                    "type": "number"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "pause"
+                  },
+                  "optional": false
+                },
+                "paused": {
+                  "fieldType": {
+                    "type": "boolean"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "seek"
+                  },
+                  "optional": false
+                },
+                "by": {
+                  "fieldType": {
+                    "type": "union",
+                    "value": [
+                      {
+                        "type": "literal",
+                        "value": -10
+                      },
+                      {
+                        "type": "literal",
+                        "value": 10
+                      }
+                    ]
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "take"
+                  },
+                  "optional": false
+                }
+              }
+            },
+            {
+              "type": "object",
+              "value": {
+                "kind": {
+                  "fieldType": {
+                    "type": "literal",
+                    "value": "finish"
+                  },
+                  "optional": false
+                },
+                "request": {
+                  "fieldType": {
+                    "type": "string"
+                  },
+                  "optional": false
+                }
+              }
+            }
+          ]
+        },
+        "optional": false
+      },
+      "request": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "sent": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:rename": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "name": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:report": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "secret": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "state": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "page": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "video": {
+              "fieldType": {
+                "type": "object",
+                "value": {
+                  "id": {
+                    "fieldType": {
+                      "type": "string"
+                    },
+                    "optional": false
+                  },
+                  "media": {
+                    "fieldType": {
+                      "type": "object",
+                      "value": {
+                        "type": {
+                          "fieldType": {
+                            "type": "union",
+                            "value": [
+                              {
+                                "type": "literal",
+                                "value": "movie"
+                              },
+                              {
+                                "type": "literal",
+                                "value": "series"
+                              }
+                            ]
+                          },
+                          "optional": false
+                        },
+                        "imdbId": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": false
+                        },
+                        "videoId": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": false
+                        },
+                        "season": {
+                          "fieldType": {
+                            "type": "number"
+                          },
+                          "optional": true
+                        },
+                        "episode": {
+                          "fieldType": {
+                            "type": "number"
+                          },
+                          "optional": true
+                        },
+                        "name": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": false
+                        },
+                        "episodeTitle": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": true
+                        },
+                        "poster": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": true
+                        },
+                        "background": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": true
+                        },
+                        "logo": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": true
+                        },
+                        "year": {
+                          "fieldType": {
+                            "type": "string"
+                          },
+                          "optional": true
+                        },
+                        "ref": {
+                          "fieldType": {
+                            "type": "object",
+                            "value": {
+                              "imdbId": {
+                                "fieldType": {
+                                  "type": "string"
+                                },
+                                "optional": false
+                              },
+                              "season": {
+                                "fieldType": {
+                                  "type": "number"
+                                },
+                                "optional": true
+                              },
+                              "episode": {
+                                "fieldType": {
+                                  "type": "number"
+                                },
+                                "optional": true
+                              }
+                            }
+                          },
+                          "optional": true
+                        }
+                      }
+                    },
+                    "optional": false
+                  },
+                  "position": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": false
+                  },
+                  "duration": {
+                    "fieldType": {
+                      "type": "number"
+                    },
+                    "optional": false
+                  },
+                  "paused": {
+                    "fieldType": {
+                      "type": "boolean"
+                    },
+                    "optional": false
+                  }
+                }
+              },
+              "optional": true
+            }
+          }
+        },
+        "optional": false
+      },
+      "through": {
+        "fieldType": {
+          "type": "number"
+        },
+        "optional": false
+      },
+      "result": {
+        "fieldType": {
+          "type": "object",
+          "value": {
+            "request": {
+              "fieldType": {
+                "type": "string"
+              },
+              "optional": false
+            },
+            "ok": {
+              "fieldType": {
+                "type": "boolean"
+              },
+              "optional": false
+            }
+          }
+        },
+        "optional": true
+      },
+      "close": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": true
+      }
+    }
+  },
+  "televisions:share": {
+    "kind": "mutation",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "secret": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "video": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "action": {
+        "fieldType": {
+          "type": "union",
+          "value": [
+            {
+              "type": "literal",
+              "value": "invite"
+            },
+            {
+              "type": "literal",
+              "value": "approve"
+            },
+            {
+              "type": "literal",
+              "value": "remove"
+            }
+          ]
+        },
+        "optional": false
+      }
+    }
+  },
+  "televisions:shared": {
+    "kind": "query",
+    "args": {
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "id": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "televisions"
+        },
+        "optional": false
+      },
+      "run": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
   "wrapped:get": {
     "kind": "query",
     "args": {

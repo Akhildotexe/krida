@@ -9,6 +9,7 @@ import { android } from "../../ui/android";
 import { canFullscreen, toggleFullscreen as toggleAppFullscreen, useFullscreen } from "../../ui/fullscreen";
 import { Button, cx, IconButton, Spinner } from "../../ui/ui";
 import type { Media } from "../play";
+import { CastButton, useFinishTransfer } from "../remote";
 import { ReactionLayer, SITE, type Member, type RoomData, type UpNext } from "../party";
 import { useAndroidPlayer, useAndroidVolumeKeys } from "./androidPlayer";
 import { AUTO_SKIPS, joinNames, MIN_AUTO_SKIP, useAutomatic, type SkipPart } from "./automatic";
@@ -175,6 +176,7 @@ export function Player({
   const marksAt = (duration: number) => playerMarks([stream.intro, stream.recap, stream.outro], duration);
   const { paused, time, setTime, duration, waiting, canPlay, volume, setVolume, muted, ended } = useVideoState(video, stream.duration ?? 0, setBlocked, marksAt);
   useAutoStart(video, room, online, me, sync, setBlocked);
+  useFinishTransfer(canPlay && !paused && !waiting && !fatal);
 
   // ----- presence and progress
   // Buffering means "can't play here yet", whether or not we're paused, so a party that paused to
@@ -440,6 +442,9 @@ export function Player({
           <ArrowLeftIcon />
         </IconButton>
         <span className="flex-1" />
+        {video && !room.youtube && room.kind === "solo" && !mpv && (
+          <CastButton media={m} video={video} togglePlay={togglePlay} className={cx("pointer-events-auto", fade(visible))} />
+        )}
         {othersBuffering.length > 0 && (
           <span
             className={cx("hidden items-center gap-2 rounded-full glass px-3 py-1.5 text-caption text-fg-muted sm:flex", fade(visible))}

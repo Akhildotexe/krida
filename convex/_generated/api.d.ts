@@ -59,6 +59,7 @@ import type * as rooms from "../rooms.js";
 import type * as simkl from "../simkl.js";
 import type * as sources from "../sources.js";
 import type * as sync from "../sync.js";
+import type * as televisions from "../televisions.js";
 import type * as wrapped from "../wrapped.js";
 import type * as youtube from "../youtube.js";
 
@@ -120,6 +121,7 @@ declare const fullApi: ApiFromModules<{
   simkl: typeof simkl;
   sources: typeof sources;
   sync: typeof sync;
+  televisions: typeof televisions;
   wrapped: typeof wrapped;
   youtube: typeof youtube;
 }>;

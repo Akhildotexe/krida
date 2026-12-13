@@ -22,6 +22,28 @@ export const mediaValidator = v.object({
   ref: v.optional(v.object({ imdbId: v.string(), season: v.optional(v.number()), episode: v.optional(v.number()) })),
 });
 
+export const tvState = v.object({
+  page: v.string(),
+  video: v.optional(v.object({
+    id: v.string(), media: mediaValidator, position: v.number(), duration: v.number(), paused: v.boolean(),
+  })),
+});
+
+export const tvCommand = v.union(
+  v.object({ kind: v.literal("key"), key: v.union(...(["Up", "Down", "Left", "Right", "OK", "Back", "Home"] as const).map(k => v.literal(k))) }),
+  v.object({ kind: v.literal("search"), text: v.string() }),
+  v.object({ kind: v.literal("identify") }),
+  v.object({ kind: v.literal("cast"), media: mediaValidator, position: v.number() }),
+  v.object({ kind: v.literal("pause"), paused: v.boolean() }),
+  v.object({ kind: v.literal("seek"), by: v.union(v.literal(-10), v.literal(10)) }),
+  v.object({ kind: v.literal("take") }),
+  v.object({ kind: v.literal("finish"), request: v.string() }),
+);
+export const tvPress = v.object({
+  seq: v.number(), at: v.number(), video: v.string(), request: v.string(), command: tvCommand,
+  guest: v.boolean(),
+});
+
 export const prefsValidator = v.object({
   audioLang: v.string(),
   subLang: v.optional(v.string()),
@@ -380,6 +402,15 @@ export default defineSchema({
     .index("by_at", ["at"]),
   // The newest change forgotten per profile: a copy from before it can't catch up by pulling.
   syncFloors: defineTable({ profileId: v.id("profiles"), at: v.number() }).index("by_profile", ["profileId"]),
+
+  televisions: defineTable({
+    profileId: v.id("profiles"), install: v.string(), session: v.string(), run: v.string(),
+    name: v.string(), beacon: v.string(), seen: v.number(), state: tvState,
+    seq: v.number(), presses: v.array(tvPress),
+    result: v.optional(v.object({ request: v.string(), ok: v.boolean() })),
+    codeHash: v.optional(v.string()), expires: v.optional(v.number()),
+    guest: v.optional(v.object({ hash: v.string(), name: v.string(), allowed: v.boolean() })),
+  }).index("by_install", ["install"]).index("by_profile", ["profileId", "seen"]).index("by_code", ["codeHash"]),
 
   tvLogins: defineTable({
     profileId: v.id("profiles"),

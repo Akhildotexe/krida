@@ -22,6 +22,7 @@ import { useUpdateProfile } from "../data/profile";
 import { PartyNavButton, usePartyEntry } from "../features/party";
 import { DockTip } from "../ui/dockTip";
 import { NavSearch } from "../features/search";
+import { RemoteShortcut } from "../features/remote";
 import { useLiquidLens } from "../ui/lens";
 import { usePrefetchPlace } from "../data/prefetch";
 import { onProduction } from "../data/backend";
@@ -118,6 +119,7 @@ export function TopNav() {
           <Wordmark className="drop-shadow-[0_1px_12px_oklch(0_0_0/0.5)]" />
         </Link>
         {/* A branch preview running on your real account says so, so it's never mistaken for Krida itself. */}
+        <RemoteShortcut />
         {onProduction && (
           <span className="glass ml-auto flex h-8 items-center gap-2 rounded-full px-3 text-caption font-medium text-fg-muted">
             <span aria-hidden className="size-2 rounded-full bg-warning" />

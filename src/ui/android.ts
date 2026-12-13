@@ -10,6 +10,7 @@ type Insets = { top: number; right: number; bottom: number; left: number };
 type Bridge = {
   /** The app's version name, such as 1.2. */
   version(): string;
+  findTvs?(): void;
   /** What's new in this version. */
   notes(): string;
   /** JSON `{state, version, notes}`: where the app's own updates stand (appUpdate.ts). */
@@ -37,6 +38,7 @@ export const android: Bridge | null = (window as { KridaAndroid?: Bridge }).Krid
 
 /** What the phone tells the page: a volume key's new level, the small window opening or closing, its play button. */
 export type AndroidEvent =
+  | { type: "tv"; beacon: string }
   | ({ type: "insets" } & Insets)
   | { type: "volume"; value: number }
   | { type: "pip"; on: boolean }

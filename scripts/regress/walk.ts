@@ -230,7 +230,7 @@ export async function walk(base: string, profiles: Profile[], network: Network, 
     await phone.page.getByRole("heading", { level: 2 }).nth(2).waitFor({ timeout: 60_000 });
     await capture(phone, "phone-home");
     // Settings on a phone is a list of sections, each on its own page.
-    for (const [step, path] of [["phone-settings", "/settings"], ["phone-settings-playback", "/settings/playback"]]) {
+    for (const [step, path] of [["phone-settings", "/settings"], ["phone-settings-playback", "/settings/playback"], ["phone-remote", "/remote"]]) {
       await phone.page.goto(`${base}${path}`, { waitUntil: "domcontentloaded" });
       await settingsReady(phone.page);
       await capture(phone, step);

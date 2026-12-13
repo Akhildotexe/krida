@@ -22,6 +22,7 @@ import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
 import { Avatar, Button, ButtonLink, cx, EmptyState, IconButton } from "../../ui/ui";
 import { RateButton } from "./taste";
+import { CastButton } from "../remote";
 import { ListButton, toolbarItem } from "./watchStatus";
 import { RatingsStrip } from "../../ui/ratings";
 import { TrailerDialog, trailerIds } from "../trailers";
@@ -289,6 +290,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               ) : (
                 <>
                   {download.main ?? playButton()}
+                  {!download.main && progress !== undefined && simkl !== undefined && <CastButton media={targetMedia} startAt={startAt} />}
                 </>
               )}
             </div>

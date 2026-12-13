@@ -28,7 +28,7 @@ import { Title } from "./features/title";
 import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav } from "./app/nav";
-import { ApproveTv } from "./features/remote";
+import { ApproveTv, Remote } from "./features/remote";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
 import { cx, Spinner } from "./ui/ui";
@@ -198,6 +198,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="person/:id" element={<Person />} />
                     <Route path="library" element={null} />
                     <Route path="files" element={<MyFiles />} />
+                    <Route path="remote" element={<Remote />} />
                     <Route path="settings/:section?" element={<Settings />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />
                     <Route path="*" element={<NotFound />} />
