@@ -328,6 +328,7 @@ sealed partial class App
     {
         var now = clock.ElapsedMilliseconds;
         if (message != null && now > dismiss) { message = null; Redraw(); }
+        if (Page == Screen.Keyboard && signing && !busy && !suspended) await PollPairing(now);
         if (Page != Screen.Video || busy || Time.Active) return;
         Redraw();
         if (saving || now - lastSave < 20000) return;
@@ -351,6 +352,7 @@ sealed partial class App
     public async Task Suspend()
     {
         suspended = true;
+        StopPairing();
         Redraw();
         if (Page == Screen.Video && Time.Active) await Key("Back");
         if (Page == Screen.Video && Time.Playing) await Key("Pause");

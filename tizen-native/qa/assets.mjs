@@ -29,7 +29,7 @@ try {
         await img.decode();
         const inset = hue ? 48 : 0;
         ctx.drawImage(img, inset, inset, size-2*inset, size-2*inset);
-      } else {
+      } else if (!hue) {
         const horizontal = name === "left";
         const g = ctx.createLinearGradient(0, name === "bottom" ? size : 0, horizontal ? size : 0, name === "top" ? size : 0);
         g.addColorStop(0, "rgba(5,5,7,.96)");
@@ -45,11 +45,13 @@ try {
   for (const name of ["left","top","bottom"]) await save(name, {});
   const icon = (name, color, weight = "regular") =>
     renderToStaticMarkup(createElement(icons[name + "Icon"], { color, weight, size: 96 }));
-  for (const name of ["Play", "Pause", "Plus", "Check", "Stack", "FilmStrip", "ArrowLeft", "SkipForward", "GearSix", "LockSimple", "CaretDown","MagnifyingGlass","ArrowCounterClockwise"]) {
+  for (const name of ["Backspace", "Play", "Pause", "Plus", "Check", "Stack", "FilmStrip", "ArrowLeft", "SkipForward", "GearSix", "LockSimple", "CaretDown","MagnifyingGlass","ArrowCounterClockwise"]) {
     for (const dark of [false, true]) await save(name + (dark ? "-ink" : ""), {
       svg: icon(name, dark ? "#101012" : "#fff", ["Play","Pause","SkipForward"].includes(name) ? "fill" : "bold")
     });
   }
-  for (const [i,name] of ["Planet","Ghost","Lightning","Cat"].entries())
-    await save("avatar" + i, { svg: icon(name,"white","duotone"), hue: [251,194,35,153][i] });
+  for (const dark of [false, true]) await save("Space" + (dark ? "-ink" : ""), {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M7 33v24h82V33" fill="none" stroke="${dark ? "#101012" : "#fff"}" stroke-width="8" stroke-linejoin="round"/></svg>`
+  });
+  for (const [i,hue] of [251,194,35,153].entries()) await save("avatar" + i, { hue });
 } finally { await browser.close(); }

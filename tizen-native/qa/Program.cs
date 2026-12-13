@@ -32,6 +32,8 @@ await app.Load();
 await app.PicksReady;
 await Task.Delay(850);
 Snapshot("profiles");
+var pairing = args.Contains("--pair");
+app.QrDir = Path.GetFullPath(".artifacts/native");
 var picked = app.Draw().First(l => l.Kind == "backdrop").Value;
 app.EndPreview();
 Check(app.Draw().First(l => l.Kind == "backdrop").Value != picked, "completed profile trailer advances to the next pick");
@@ -39,11 +41,31 @@ await app.Key("Down");
 Check(app.Draw().Any(l => l.Key == "profile1" && l.W == 170), "vertical profiles");
 await app.Key("Up");
 var profiles = (JArray)await api.Call("profiles:list");
+Check(profiles.All(p => app.Draw().Any(l => l.Kind == "center" && l.Value == ((string)p["name"])[..1].ToUpperInvariant())), "profile initials");
 Check(profiles.Count == 4 && profiles.Count(p => p["sharedViewer"] != null) == 2, "four profiles");
 var user = session["profiles"][0];
 int selected = profiles.ToList().FindIndex(p => (string)p["name"] == (string)user["name"]);
 for (int i = 0; i < selected; i++) await app.Key("Right");
 await app.Key("OK");
+if (pairing)
+{
+    await app.PairReady;
+    var abandoned = app.Draw().Single(l => l.Kind == "frame");
+    await app.Key("Back");
+    Check(!File.Exists(abandoned.Value) && app.Page == Screen.Profiles, "Back discards pairing");
+    await app.Key("OK");
+    await app.PairReady;
+    var qr = app.Draw().Single(l => l.Kind == "frame");
+    Snapshot("pair");
+    using var phone = Process.Start("node", "tizen-native/qa/phone.mjs");
+    await phone.WaitForExitAsync();
+    Check(phone.ExitCode == 0, "phone approval");
+    for (int i = 0; i < 20 && api.Token == null; i++) { await app.Tick(); await Task.Delay(250); }
+    Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "QR login issues TV session and trust");
+    Check(!File.Exists(qr.Value), "QR removed after login");
+    await app.CatalogReady;
+    return;
+}
 foreach (char c in (string)user["password"]) await app.Key(c.ToString());
 await app.Key("OK");
 Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "password sign-in and device trust");
@@ -52,11 +74,26 @@ void Snapshot(string name)
     var scene = app.Draw().Where(l => l.Kind != "video").ToList();
     Check(scene.All(layer => layer.X >= 0 && layer.X + layer.W <= 1920 && layer.Y >= 0
         && (layer.Y + layer.H <= 1080 || layer.Y >= 920)), "bounds " + name);
-    File.WriteAllText(".artifacts/native/" + name + ".json", JArray.FromObject(scene).ToString().Replace(".png\"", "-preview.png\""));
+    var snapshot = JArray.FromObject(scene);
+    foreach (var layer in snapshot.Where(l => (string)l["Kind"] == "frame"))
+    {
+        var source = (string)layer["Value"];
+        if (name == "pin")
+        {
+            var file = ".artifacts/native/pin-code.png";
+            File.Copy(source,file,true);
+            layer["Value"] = file;
+        }
+        else if (name == "seek") layer["Value"] = source.Replace(".png","-preview.png");
+    }
+    File.WriteAllText(".artifacts/native/" + name + ".json", snapshot.ToString());
 }
 await Task.WhenAll(app.CatalogReady,app.PersonalReady);
 await Task.Delay(1100);
 Snapshot("featured");
+Check(app.Draw().Single(l => l.Value == "Home").X == 861 &&
+    app.Draw().Single(l => l.Value == "Search").X < 861 && app.Draw().Single(l => l.Value == "Library").X > 861,
+    "Search, Home, Library");
 Check(app.Draw().Any(l => l.Kind=="backdrop" && l.W == 1728), "featured landing");
 await app.Key("Down");
 Check(app.Shelves.Count > 2, "catalog rows");
@@ -81,15 +118,22 @@ Console.WriteLine($"200 inputs and layouts on host in {clock.Elapsed.TotalMillis
 await app.Key("Back");
 await app.Key("Back");
 await app.Key("Up");
-await app.Key("Right");
+await app.Key("Left");
 await app.Key("OK");
 Check(app.Page == Screen.Keyboard, "search remote");
 Snapshot("keyboard");
+Check(app.Draw().Any(l => l.Value == "a" && l.Ink), "search starts on a");
+foreach (var key in new[] { "OK","Up","OK","Right","OK" }) await app.Key(key);
+Check(app.Draw().Any(l => l.Value == "a" && l.Y == 131), "wide Space and Backspace");
+foreach (var key in new[] { "OK","Left","Down" }) await app.Key(key);
+Check(app.Draw().Any(l => l.Value == "a" && l.Ink), "return from space to original column");
+for (int i = 0; i < 6; i++) await app.Key("Down");
+Check(app.Draw().Any(l => l.Value == "Comedy" && l.Ink), "Down reaches search suggestions");
+for (int i = 0; i < 6; i++) await app.Key("Up");
 foreach (var letter in "dune")
 {
     int target = Array.IndexOf(app.Keys, letter.ToString());
-    int start = Array.IndexOf(app.Keys, "Search");
-    for (int row = start; row < target / 6; row++) await app.Key("Down");
+    for (int row = 0; row < target / 6; row++) await app.Key("Down");
     for (int col = 0; col < target % 6; col++) await app.Key("Right");
     await app.Key("OK");
     for (int col = 0; col < target % 6; col++) await app.Key("Left");
@@ -97,10 +141,10 @@ foreach (var letter in "dune")
 }
 await app.SearchReady;
 Check(app.Draw().Any(x => x.Value == "dune"), "D-pad typing");
-await app.Key("OK");
+for (int i = 0; i < 6; i++) await app.Key("Right");
 Check(app.Page == Screen.Browse && app.Shelves[0].Name.Contains("dune"), "search data");
 Snapshot("search");
-Check(app.Draw().Any(l => l.Value == "Space"), "keyboard remains beside results");
+Check(app.Draw().Any(l => l.Value == "res:Space"), "keyboard remains beside results");
 if (app.Shelves[0].Items.Length > 8)
 {
     await app.Key("Down"); await app.Key("Down");
@@ -162,6 +206,7 @@ await app.Key("Back");
 await app.Key("Back");
 await app.Key("Back");
 await app.Key("Right");
+await app.Key("Right");
 await app.Key("OK");
 Check(app.Shelves.Any(s => s.Name == "Plan to watch" && s.Items.Any(i => Api.Id(i) == "tt1160419")), "library save and read");
 Snapshot("library");
@@ -212,14 +257,15 @@ await app.Key("OK");
 await app.Key("OK");
 Check(app.Draw().Any(x => x.Value == "nigga"), "three taps");
 await api.Write("profiles:setPin", new { pin = "2345" });
-await app.Key("Right");
-await app.Key("Right");
-await app.Key("Right");
+await app.Key("Left");
+await app.Key("Left");
 await app.Key("OK");
 Check(app.Page == Screen.Profiles && api.Token == null, "sign out");
 await app.Load();
 await app.Key("OK");
 Check(app.Keys.Contains("Password"), "pin enabled");
+await app.PairReady;
+Check(app.Draw().Any(l => l.Kind == "frame"), "phone approval is available with the PIN pad");
 Snapshot("pin");
 foreach (char c in "0000") await app.Key(c.ToString());
 Check(app.Page == Screen.Keyboard && api.Token == null, "wrong PIN stays locked");

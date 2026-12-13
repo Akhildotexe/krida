@@ -31,6 +31,7 @@ sealed partial class App
     readonly int[] rows = new int[3];
     readonly HashSet<string> saved = new HashSet<string>();
     readonly Dictionary<string,JToken> resumes = new Dictionary<string,JToken>();
+    static readonly int[] navOrder = { 3,1,0,2 }; // Profile, Search, Home, Library
     readonly string[] names = { "Home", "Search", "Library", "Profiles" };
     CancellationTokenSource request = new CancellationTokenSource();
     CancellationTokenSource catalogs;
@@ -104,17 +105,19 @@ sealed partial class App
         entry = auth ? "" : query;
         keyboard = keyIndex = 0;
         suggestion = -1;
-        if (!auth) { tab = nav = 1; top = false; if (entry.Length == 0) Suggestions(); }
+        if (auth) StartPairing();
+        else { tab = nav = 1; top = false; if (entry.Length == 0) Suggestions(); }
     }
 
     public string[] Keys
     {
         get
         {
+            if (!signing) return SearchKeys;
             if (pin) return new[] { "1","2","3","4","5","6","7","8","9","0","Delete","Password","Cancel" };
             var letters = keyboard == 2 ? "!@#$%^&*()_+-=[]{};':\",.<>/?\\|~\u0060" : "abcdefghijklmnopqrstuvwxyz0123456789";
             if (keyboard == 1) letters = letters.ToUpperInvariant();
-            return new[] { signing ? "Sign in" : "Search", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
+            return new[] { "Sign in", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
                 .Concat(letters.Select(c => c.ToString())).ToArray();
         }
     }
@@ -127,6 +130,7 @@ sealed partial class App
         if (key == "Back")
         {
             entry = "";
+            StopPairing();
             Page = signing ? Screen.Profiles : Screen.Browse;
             top = !signing;
             return;
@@ -145,7 +149,7 @@ sealed partial class App
             if (signing) await Run(Login);
             else await ShowResults();
         }
-        else if (value == "Cancel") { entry = ""; Page = Screen.Profiles; }
+        else if (value == "Cancel") { StopPairing(); entry = ""; Page = Screen.Profiles; }
         else if (value == "Password") { pin = false; entry = ""; keyIndex = 0; }
         else if (value == "Clear") entry = "";
         else if (value == "Delete") { if (entry.Length > 0) entry = entry.Substring(0, entry.Length - 1); }
@@ -165,6 +169,13 @@ sealed partial class App
         ct.ThrowIfCancellationRequested();
         entry = "";
         if ((bool?)user["ok"] != true) { Notify(pin ? "Check your PIN or use Password" : "Check your password"); return; }
+        await EnterHome(user,ct);
+    }
+
+    async Task EnterHome(JToken user, CancellationToken ct, bool paired = false)
+    {
+        StopPairing(!paired);
+        entry = "";
         api.Token = (string)user["token"];
         if ((string)user["deviceToken"] != null) { Device = (string)user["deviceToken"]; Trust(Device); }
         pin = false;
@@ -174,7 +185,7 @@ sealed partial class App
         featured = true;
         catalogs = new CancellationTokenSource();
         var data = api.Catalog("rows", catalogs.Token);
-        PersonalReady = Personal(profileId, catalogs.Token);
+        PersonalReady = Personal(PickerId, catalogs.Token);
         try { await Refresh(ct); }
         finally { CatalogReady = AppendCatalog(data, catalogs.Token); }
     }
@@ -248,8 +259,8 @@ sealed partial class App
         if (top)
         {
             if (key == "Back") { if (nav == 0) Exit(); else nav = 0; }
-            if (key == "Left") nav = nav == 0 ? 3 : nav-1;
-            if (key == "Right") nav = (nav+1)%names.Length;
+            if (key == "Left" || key == "Right")
+                nav = navOrder[Bound(Array.IndexOf(navOrder,nav) + (key == "Left" ? -1 : 1),navOrder.Length)];
             if (key != "OK" && key != "Down") return;
             if (nav == 3)
             {
@@ -275,7 +286,7 @@ sealed partial class App
             else { tab = nav; top = Current == null; if (tab != 0) featured = false; }
             return;
         }
-        if (Current == null) { top = true; nav = key == "Right" ? 1 : tab; return; }
+        if (Current == null) { top = true; nav = tab; return; }
         if (tab == 1) { await ResultNavigation(key); return; }
         var shelf = Current;
         if (featured && (key == "Down" || key == "Up" || key == "Back"))

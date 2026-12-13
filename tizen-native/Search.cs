@@ -8,7 +8,9 @@ namespace Krida;
 
 sealed partial class App
 {
-    int suggestion = -1;
+    static readonly string[] SearchKeys = "abcdefghijklmnopqrstuvwxyz1234567890".Select(c => c.ToString())
+        .Concat(new[] { "Space","Delete" }).ToArray();
+    int suggestion = -1, returnColumn;
     string pendingText = "", searchError;
     CancellationTokenSource search;
     public Task SearchReady { get; private set; } = Task.CompletedTask;
@@ -66,7 +68,7 @@ sealed partial class App
             if (tabs[1].Count == 0) searchError = "No matches. Try another title.";
         }
         catch (Exception) when (ct.IsCancellationRequested) { return; }
-        catch (Exception) { searchError = "Search is offline. Press Search to retry."; }
+        catch (Exception) { searchError = "Search is offline. Press Play to retry."; }
         StopSearch();
         Redraw();
     }
@@ -85,7 +87,7 @@ sealed partial class App
 
     async Task<bool> SearchNavigation(string key)
     {
-        if (key == "Back" || (key == "Up" && keyIndex < 6 && suggestion < 0))
+        if (key == "Back" || (key == "Up" && keyIndex >= 36 && suggestion < 0))
         {
             StopSearch();
             entry = pendingText = query;
@@ -93,7 +95,7 @@ sealed partial class App
             top = true;
             return true;
         }
-        if (key == "Right" && (keyIndex % 6 == 5 || suggestion >= 0))
+        if (key == "Right" && (keyIndex % 6 == 5 || keyIndex == 37 || suggestion >= 0))
         {
             await ShowResults();
             return true;
@@ -112,9 +114,23 @@ sealed partial class App
             }
             return true;
         }
-        if (key == "Down" && keyIndex + 6 >= Keys.Length && Terms.Length > 0 && search == null)
+        if (keyIndex >= 36)
         {
-            suggestion = 0;
+            if (key == "Down") keyIndex = (keyIndex-36)*3 + returnColumn%3;
+            else if (key == "Left") keyIndex = 36;
+            else if (key == "Right") keyIndex = 37;
+            else return false;
+            return true;
+        }
+        if (key == "Up" && keyIndex < 6)
+        {
+            returnColumn = keyIndex;
+            keyIndex = 36 + keyIndex/3;
+            return true;
+        }
+        if (key == "Down" && keyIndex >= 30)
+        {
+            if (Terms.Length > 0 && search == null) suggestion = 0;
             return true;
         }
         return false;
@@ -124,7 +140,7 @@ sealed partial class App
     {
         var shelf = Current;
         int n = shelf.Column;
-        if (key == "Back" || (key == "Left" && n % 4 == 0)) { OpenKeyboard(false); return; }
+        if (key == "Back" || (key == "Left" && n % 4 == 0)) { Page = Screen.Keyboard; suggestion = -1; return; }
         if (key == "OK" || key == "Play") { await Run(ct => Details(key == "Play", ct)); return; }
         if (key == "Up" && n < 4) { top = true; return; }
         var delta = key == "Left" ? -1 : key == "Right" ? 1 : key == "Up" ? -4 : key == "Down" ? 4 :

@@ -6,6 +6,19 @@ namespace Krida;
 
 sealed partial class App
 {
+    static readonly int[] hues = { 251,194,35,153 };
+    void Avatar(int index, int x, int y, int size, int radius, float alpha = 1)
+    {
+        var p = profiles[index];
+        string name = ((string)p["name"] ?? "").Trim();
+        string letter = name.Length == 0 ? "?" : System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
+        int hue = (int?)p["hue"] ?? 251;
+        int color = Array.IndexOf(hues,hues.OrderBy(h => Math.Abs((h-hue+540)%360-180)).First());
+        Image("res:avatar"+color,x,y,size,size,radius,alpha,key:"profile"+index);
+        int font = size/2;
+        Text(letter,x,y+(size-font*3/2)/2,size,font,alpha,true,"center");
+    }
+
     void DrawProfiles()
     {
         var pick = PickerItem;
@@ -24,7 +37,7 @@ sealed partial class App
             bool on = i == profile;
             int size = on ? 170 : 124, x = 245-size/2;
             if (on) Box(x-4,y-4,size+8,size+8,1,true,20,"selection");
-            Image("res:avatar"+i%4,x,y,size,size,16,on ? 1 : .79f,key:"profile"+i);
+            Avatar(i,x,y,size,16,on ? 1 : .79f);
             if (profiles[i]["sharedViewer"] == null)
             {
                 Box(x+5,y+size-40,35,35,.78f,false,11);
@@ -39,17 +52,18 @@ sealed partial class App
     void DrawLogin()
     {
         string name = (string)profiles[profile]["name"];
-        Text(pin ? "Enter your PIN" : "Sign in",180,80,1560,52,1,true,"center");
-        Text(name,190,166,1540,32,.78f,false,"center");
+        DrawPairing();
+        Text(pin ? "Enter your PIN" : "Enter your password",830,114,1010,46,1,true,"center");
+        Text(name,830,193,1010,32,.78f,false,"center");
         if (!pin)
         {
-            Text(new string('•',Math.Min(entry.Length,36)),344,238,1232,40,1,true,"center");
-            DrawKeys(360,350,200,88);
+            Text(new string('•',Math.Min(entry.Length,36)),830,259,1010,40,1,true,"center");
+            DrawKeys(834,350,168,82);
             return;
         }
         for (int i = 0; i < 4; i++)
         {
-            int x = 764+i*102;
+            int x = 1139+i*102;
             Box(x,262,86,106,i == entry.Length ? .35f : .17f,true,17);
             if (i < entry.Length) Box(x+32,304,22,22,1,true,11);
         }
@@ -57,29 +71,39 @@ sealed partial class App
         for (int i = 0; i < keys.Length; i++)
         {
             int y = 428+i/3*80;
-            if (i == 12) Pill("Cancel",760,y+18,400,72,keyIndex == i);
-            else KeyCap(keys[i],635+i%3*218,y,212,74,keyIndex == i);
+            if (i == 12) Pill("Cancel",1135,y+18,400,72,keyIndex == i);
+            else KeyCap(keys[i],1010+i%3*218,y,212,74,keyIndex == i);
         }
     }
     void KeyCap(string key,int x,int y,int w,int h,bool active)
     {
         Box(x,y,w,h,active ? 1 : .105f,true,8);
-        if (key == "Search") { Icon("MagnifyingGlass",x+(w-33)/2,y+(h-33)/2,33,active); return; }
+        if (key == "Space" || key == "Delete")
+        {
+            Icon(key == "Space" ? "Space" : "Backspace",x+(w-40)/2,y+(h-40)/2,40,active);
+            return;
+        }
         int size = key.Length == 1 ? 36 : w < 100 ? 21 : 26;
         Text(key,x,y+(h-size*3/2)/2,w,size,1,active,"center",active);
     }
     void DrawKeys(int x,int y,int width,int height)
     {
         var keys = Keys;
-        for (int i = 0; i < keys.Length; i++)
+        if (!signing)
+        {
+            for (int i = 0; i < 2; i++)
+                KeyCap(keys[36+i],x+i*3*width,y,3*width-5,height-5,keyIndex == 36+i && Page == Screen.Keyboard);
+            y += height;
+        }
+        for (int i = 0; i < (signing ? keys.Length : 36); i++)
             KeyCap(keys[i],x+i%6*width,y+i/6*height,width-5,height-5,keyIndex == i && suggestion < 0 && Page == Screen.Keyboard);
     }
 
     void Header()
     {
-        int[] x = { 645, 854, 1070 };
+        int[] x = { 861, 645, 1077 };
         if (top && nav == 3) Box(92,32,66,66,1,true,13);
-        Image("res:avatar"+profile%4,96,36,58,58,10);
+        Avatar(profile,96,36,58,10);
         Icon("CaretDown",170,54,23);
         if (top && nav == 3) Text("Switch profile",210,42,390,30,1,true);
         for (int i = 0; i < 3; i++)
@@ -95,7 +119,12 @@ sealed partial class App
         DrawKeys(96,217,81,66);
         var terms = Terms;
         for (int i = 0; i < terms.Length; i++)
-            Pill(terms[i],96,699+61*i,482,57,!grid && !top && suggestion == i,27,0);
+        {
+            bool active = !grid && !top && suggestion == i;
+            int y = 699+61*i;
+            if (active) Box(96,y,481,57,1,true,10);
+            Text(terms[i],115,y+7,443,29,active ? 1 : .88f,active,ink:active);
+        }
         Text(search != null ? "Searching…" : searchError ?? Current?.Name ?? "Recommended for you",645,131,1180,38,1,true);
         if (Current == null || searchError != null) return;
         int start = Math.Max(0,Current.Column/4-1)*4;

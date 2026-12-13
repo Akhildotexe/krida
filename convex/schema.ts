@@ -465,6 +465,16 @@ export default defineSchema({
   // The newest change forgotten per profile: a copy from before it can't catch up by pulling.
   syncFloors: defineTable({ profileId: v.id("profiles"), at: v.number() }).index("by_profile", ["profileId"]),
 
+  tvLogins: defineTable({
+    profileId: v.id("profiles"),
+    codeHash: v.string(),
+    proofHash: v.string(),
+    expiresAt: v.number(),
+    approvedBy: v.optional(v.id("sessions")),
+  })
+    .index("by_code", ["codeHash"])
+    .index("by_profile", ["profileId", "expiresAt"]),
+
   sessions: defineTable({
     profileId: v.id("profiles"),
     tokenHash: v.string(),

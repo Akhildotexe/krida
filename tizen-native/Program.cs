@@ -107,7 +107,7 @@ sealed class Program : NUIApplication
         var window = Window.Instance;
         window.BackgroundColor = Color.Transparent;
         var api = new Api();
-        app = new App(api, decoder);
+        app = new App(api, decoder) { QrDir = Application.Current.DirectoryInfo.Cache };
         if (Preference.Contains("trusted")) app.Device = Preference.Get<string>("trusted");
         app.Trust = device => Preference.Set("trusted", device);
         app.Recall = key => Preference.Contains(key) ? Preference.Get<string>(key) : null;
@@ -293,6 +293,7 @@ sealed class Program : NUIApplication
     protected override void OnTerminate()
     {
         stopped = true;
+        app?.StopPairing();
         timer?.Stop();
         timer?.Dispose();
         decoder.Stop();

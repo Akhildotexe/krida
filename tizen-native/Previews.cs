@@ -104,7 +104,12 @@ sealed partial class App
         PreviewReady = Rest(item, preview.Token);
     }
 
-    public void ResumeApp() { suspended = false; Redraw(); }
+    public void ResumeApp()
+    {
+        suspended = false;
+        if (Page == Screen.Keyboard && signing) StartPairing();
+        Redraw();
+    }
     public void EndPreview()
     {
         if (Page == Screen.Profiles) { reel++; previewKey = null; }

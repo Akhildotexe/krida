@@ -1622,6 +1622,35 @@
       }
     }
   },
+  "profiles:approveTvLogin": {
+    "kind": "mutation",
+    "args": {
+      "code": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      }
+    }
+  },
+  "profiles:beginTvLogin": {
+    "kind": "mutation",
+    "args": {
+      "profileId": {
+        "fieldType": {
+          "type": "id",
+          "tableName": "profiles"
+        },
+        "optional": false
+      }
+    }
+  },
   "profiles:changePassword": {
     "kind": "mutation",
     "args": {
@@ -1642,6 +1671,35 @@
           "type": "string"
         },
         "optional": false
+      }
+    }
+  },
+  "profiles:finishTvLogin": {
+    "kind": "mutation",
+    "args": {
+      "code": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "proof": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "deviceToken": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
+      },
+      "cancel": {
+        "fieldType": {
+          "type": "boolean"
+        },
+        "optional": true
       }
     }
   },
@@ -1779,6 +1837,23 @@
           "type": "string"
         },
         "optional": false
+      }
+    }
+  },
+  "profiles:tvLoginStatus": {
+    "kind": "query",
+    "args": {
+      "code": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": false
+      },
+      "token": {
+        "fieldType": {
+          "type": "string"
+        },
+        "optional": true
       }
     }
   },

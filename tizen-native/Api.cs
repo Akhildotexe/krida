@@ -22,11 +22,13 @@ sealed class Api
         this.site = site;
     }
 
+    public string PairUrl(string code) => web + "/tv-login?code=" + Uri.EscapeDataString(code);
+
     public async Task<JToken> Call(string path, object args = null, string kind = "query", CancellationToken ct = default)
     {
         var data = args == null ? new JObject() : JObject.FromObject(args);
         foreach (var p in data.Properties().Where(p => p.Value.Type == JTokenType.Null).ToArray()) p.Remove();
-        if (Token != null) data["token"] = Token;
+        if (Token != null && data["token"] == null) data["token"] = Token;
         var body = JsonConvert.SerializeObject(new { path, format = "json", args = data });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         using var response = await Http.PostAsync(cloud + "/api/" + kind, content, ct);

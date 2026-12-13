@@ -32,7 +32,7 @@ import { NotFound } from "./app/NotFound";
 import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav, TvRail } from "./app/nav";
 import { useTvShell } from "./app/tvShell";
 import { TvBackdrop } from "./app/tvBackdrop";
-import { Remote, useTvScreen } from "./features/remote";
+import { ApproveTv, Remote, useTvScreen } from "./features/remote";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
 import { cx, Spinner } from "./ui/ui";
@@ -184,6 +184,7 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/join" element={<JoinTemporary />} />
                 <Route element={<Gate />}>
+                  <Route path="tv-login" element={<ApproveTv />} />
                   <Route path="tv" element={<NotFound />} />
                   <Route
                     path="/watch/:roomId"
