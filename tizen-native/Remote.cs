@@ -165,8 +165,7 @@ sealed partial class App
         }
         ct.ThrowIfCancellationRequested();
         playingIndex = (int?)source?["index"];
-        storyboard = Frames?.Invoke((long?)player.Stream?["size"] ?? 0);
-        framesOff = storyboard == null;
+        OpenFrames(Frames?.Invoke((long?)player.Stream?["size"] ?? 0));
         Page = Screen.Video;
         transport = -1;
         tracks = settings = false;
@@ -181,9 +180,7 @@ sealed partial class App
 
     async Task ClosePlayer()
     {
-        StopSamples();
-        frameAt.Clear();
-        storyboard = null;
+        CloseFrames();
         try { await player.Close(); } catch { Notify("Couldn’t close the room"); }
     }
 
@@ -495,8 +492,9 @@ sealed partial class App
         {
             // Left and Right on the picture always scrub. Nothing has to be selected first.
             transport = -1;
-            var seek = Time.Move(key == "Left" || key == "Rewind" ? -1 : 1, now, key == "Forward" || key == "Rewind");
-            Sample();
+            int sign = key == "Left" || key == "Rewind" ? -1 : 1;
+            var seek = Time.Move(sign, now, key == "Forward" || key == "Rewind");
+            Sample(sign);
             Redraw();
             await seek;
         }
@@ -504,7 +502,7 @@ sealed partial class App
         {
             if (key == "OK" || key == "Play" || key == "Back")
             {
-                StopSamples();
+                ReportFrames();
                 await Time.Finish(key != "Back");
             }
         }
@@ -588,6 +586,12 @@ sealed partial class App
         // Anything showing loading dots steps with the clock.
         if (busy || opening != null || sourcesLoading || titleLoading && Page != Screen.Video || search != null ||
             (Page == Screen.Browse && !home.Loaded)) Redraw();
+        // A picture that failed is asked for again, and the ones ahead of the marker are fetched once it rests.
+        if (Page == Screen.Video && Time.Active)
+        {
+            Sample();
+            if (flying.Count > 0) Redraw();
+        }
         if (Page != Screen.Video || busy || Time.Active) return;
         await Automatic(now);
         if (Page != Screen.Video || busy) return;

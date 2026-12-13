@@ -176,6 +176,130 @@ if (args.Contains("--slow"))
     return;
 }
 
+// ---- Scrubbing a wide film whose pictures arrive slowly: what the strip shows, and how long each picture takes.
+if (args.Contains("--scrub"))
+{
+    var wide = new WideFrames(root + "/cache/wide");
+    // What render.mjs puts behind these screens: a wide film's frame, with its black bars.
+    await TestDecoder.Command("ffmpeg", $"-v error -y -f lavfi -i testsrc2=size=1920x800:rate=1 -frames:v 1 -vf pad=1920:1080:0:140:black {root}/frame-wide.png");
+    decoder.Pretend = 7200;
+    app.Frames = _ => wide;
+    await app.Load();
+    var who = session["profiles"][0];
+    var all = (JArray)await api.Call("profiles:list");
+    int me = all.ToList().FindIndex(p => (string)p["name"] == (string)who["name"]);
+    for (int i = 0; i < me; i++) await app.Key("Down");
+    await app.Key("OK");
+    foreach (char c in (string)who["password"]) await app.Key(c.ToString());
+    await app.Key("OK");
+    await Until(() => app.Page == Screen.Browse && app.Featured && Has("Play"), "Home", 30000);
+    await app.Key("OK");
+    await Until(() => app.Page == Screen.Video, "the picture", 60000);
+    await decoder.Seek(3200, true);
+
+    var failed = new List<string>();
+    void Expect(bool ok, string name)
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+        if (!ok) failed.Add(name);
+    }
+    var rows = new List<(string what, string result)>();
+    List<Layer> Pictures() => app.Draw().Where(l => l.Kind == "frame").ToList();
+    string Stamp(int s) => (s >= 3600 ? s/3600 + ":" : "") + $"{s/60%60:00}:{s%60:00}";
+    var timer = Stopwatch.StartNew();
+    // Waits for the picture under the marker (the one OK would play from) and says how long it took.
+    async Task<long> Middle(long second, int limit = 9000)
+    {
+        while (!app.Draw().Any(l => l.Key == "tile@" + second))
+        {
+            if (timer.ElapsedMilliseconds > limit) return -1;
+            await Task.Delay(10);
+        }
+        return timer.ElapsedMilliseconds;
+    }
+
+    // 1. One press. Every picture takes 600 ms to arrive.
+    wide.Delay = _ => 600;
+    timer.Restart();
+    await app.Key("Right");
+    var waiting = app.Draw();
+    Expect(new[] { 3190, 3200, 3210, 3220, 3230 }.All(s => waiting.Any(l => l.Size > 0 && l.Value == Stamp(s))),
+        "a slot waiting for its picture shows the time it stands for");
+    Snapshot("scrub-waiting");
+    long oneMs = await Middle(3210);
+    rows.Add(("One press: the picture under the marker", oneMs + " ms"));
+    await app.SamplesReady;
+    var shown = Pictures();
+    Expect(shown.Count(l => new[] { 3190, 3200, 3210, 3220, 3230 }.Contains(int.Parse(l.Key[5..]))) == 5, "five pictures around the marker");
+    Expect(shown.All(l => Math.Abs(l.W / (double)l.H - WideFrames.Aspect(l.Value)) < .02),
+        "each picture is drawn in its own shape, so none of it is cut off: " + string.Join(", ", shown.Select(l => $"{l.W}x{l.H}").Distinct()));
+    Snapshot("scrub-wide");
+
+    // 2. The next press, once those have landed.
+    await Task.Delay(500);
+    var sizes = shown.ToDictionary(l => l.Key);
+    timer.Restart();
+    await app.Key("Right");
+    var moved = Pictures();
+    Expect(moved.Count(l => new[] { 3200, 3210, 3220, 3230, 3240 }.Contains(int.Parse(l.Key[5..]))) == 5,
+        "the next press already has all five pictures");
+    Expect(moved.Where(l => sizes.ContainsKey(l.Key)).All(l => l.W == sizes[l.Key].W && l.H == sizes[l.Key].H),
+        "a picture on screen keeps its size when the marker moves (it is scaled, not resized)");
+    rows.Add(("The next press: pictures already there", moved.Count(l => new[] { 3200, 3210, 3220, 3230, 3240 }.Contains(int.Parse(l.Key[5..]))) + " of 5"));
+    await app.SamplesReady;
+    await app.Key("Back");
+
+    // 3. One picture is stuck for five seconds. The presses after it must not wait for it.
+    await decoder.Seek(4200, true);
+    wide.Delay = at => Math.Round(at) == 4230 ? 5000 : 300;
+    await app.Key("Right");
+    for (int i = 0; i < 2; i++) { await Task.Delay(450); await app.Key("Left"); }
+    await Task.Delay(450);
+    timer.Restart();
+    await app.Key("Left");
+    // Now at 4180, which was never on screen, and nor were 4160 and 4170 to its left.
+    long stuckMs = await Middle(4180);
+    while (!new[] { 4160, 4170 }.All(s => app.Draw().Any(l => l.Key == "tile@" + s)) && timer.ElapsedMilliseconds < 9000) await Task.Delay(10);
+    long outerMs = timer.ElapsedMilliseconds;
+    Expect(stuckMs >= 0 && stuckMs < 700, $"a stuck picture doesn't hold up the one under the marker ({stuckMs} ms)");
+    Expect(outerMs < 900, $"or its new neighbours ({outerMs} ms)");
+    rows.Add(("A press while one earlier picture is stuck: the picture under the marker", stuckMs < 0 ? "never" : stuckMs + " ms"));
+    rows.Add(("…and the whole strip", outerMs + " ms"));
+    await app.SamplesReady;
+    await app.Key("Back");
+
+    // 4. Holding Right for two seconds, then letting go.
+    await decoder.Seek(1000, true);
+    wide.Delay = _ => 400;
+    wide.Asked.Clear();
+    for (int i = 0; i < 18; i++) { _ = app.Key("Right"); await Task.Delay(110); }
+    timer.Restart();
+    int asked = wide.Asked.Count;
+    await Task.Delay(200);
+    var ring = app.Draw().Single(l => l.Key == "tilering");
+    long releaseMs = -1;
+    while (timer.ElapsedMilliseconds < 9000)
+    {
+        var mid = Pictures().FirstOrDefault(l => Math.Abs(l.X + l.W*l.Scale/2 - (ring.X + ring.W/2.0)) < 3);
+        if (mid.Key != null) { releaseMs = timer.ElapsedMilliseconds; break; }
+        await Task.Delay(10);
+    }
+    await app.SamplesReady;
+    Expect(releaseMs >= 0 && releaseMs < 800, $"letting go of a held button shows the picture under the marker ({releaseMs} ms)");
+    Expect(asked <= 40, $"holding asks for a bounded number of pictures ({asked} in two seconds)");
+    Expect(Pictures().Count == 5, "and the strip fills in around it");
+    rows.Add(("Holding Right for 2 s: pictures asked for meanwhile", asked.ToString()));
+    rows.Add(("…and after letting go: the picture under the marker", releaseMs < 0 ? "never" : releaseMs + " ms"));
+    await app.Key("Back");
+
+    var lines = new List<string> { "A film in 2.4:1. Pictures take 600 ms each (300 or 400 ms where noted), simulated on this Mac.", "", "| What | Result |", "| --- | --- |" };
+    foreach (var r in rows) lines.Add($"| {r.what} | {r.result} |");
+    File.WriteAllLines(root + "/scrub.md", lines);
+    Console.WriteLine(string.Join("\n", lines));
+    if (failed.Count > 0) throw new Exception(failed.Count + " failed:\n  " + string.Join("\n  ", failed));
+    return;
+}
+
 // ---- First launch: nothing saved on this TV yet.
 await app.Load();
 await app.PicksReady;
@@ -246,6 +370,9 @@ Check(app.Shelves.Count > 2, "catalog rows");
 Check(app.Current.Name == "Continue watching" && !app.Featured, "Down reaches the first row");
 await Task.Delay(700);
 Snapshot("continue");
+var rowCards = app.Draw().Where(l => l.Kind == "poster" && l.Key.StartsWith("card:")).ToList();
+Check(rowCards.Select(l => l.H).Distinct().Count() == 2 && rowCards.All(l => Math.Abs(l.W*3 - l.H*2) <= 2),
+    "a row's cards have a poster's shape in the row in use and the row waiting, so one grows into the other whole");
 await Press("Down", "Right", "Right");
 var chosen = Api.Id(app.Selected);
 await Press("Down", "Up");
@@ -253,6 +380,39 @@ Check(chosen == Api.Id(app.Selected) && app.Current.Column == 2, "remember focus
 await Until(() => app.Draw().Any(l => l.Kind == "backdrop" && l.W*9 == l.H*16), "wide selection");
 await Task.Delay(1500);
 Snapshot("discover");
+var about = app.Draw().Single(l => l.Kind == "para");
+Check(about.Size == T.Body && about.H == T.Body*3, "a row's description has room for two whole lines");
+
+// ---- Nothing appears or disappears in one frame. What a press sends away, and what it brings in, is in the scene
+// on both sides of the press (unseen or off the screen on one of them), so the TV slides and fades it.
+bool Lit(Layer l) => l.Alpha > 0 && l.X < 1920 && l.X + l.W > 0 && l.Y < 1080 && l.Y + l.H > 0;
+List<string> Keyed(bool lit, bool cards)
+{
+    var scene = app.Draw();
+    var keys = scene.Where(l => l.Key != null).Select(l => l.Key).ToHashSet();
+    // The poster's picture kept under a backdrop is covered by it, so it is not something a person sees go.
+    return scene.Where(l => l.Key != null && (l.Kind == "backdrop" || l.Kind == "logo" || cards && l.Kind == "poster") &&
+        !(l.Key.EndsWith(":poster") && keys.Contains(l.Key.Substring(0,l.Key.Length-7))) && (!lit || Lit(l)))
+        .Select(l => l.Kind + " " + l.Key).ToList();
+}
+async Task Glides(string key, bool cards, string name)
+{
+    // Long enough since the last press for the pictures either side to be in, and for the remote not to count as racing.
+    await Task.Delay(900);
+    var seen = Keyed(true,cards);
+    var held = Keyed(false,cards);
+    await Press(key);
+    var holds = Keyed(false,cards);
+    var sees = Keyed(true,cards);
+    foreach (var gone in seen.Except(holds)) Console.WriteLine("  dropped in one frame: " + gone);
+    foreach (var born in sees.Except(held)) Console.WriteLine("  appeared in one frame: " + born);
+    Check(seen.Count > 1 && seen.All(holds.Contains) && sees.All(held.Contains), name);
+}
+await Glides("Right", true, "Right along a row: every card and the wide picture slide, none is dropped or appears");
+await Glides("Left", true, "Left along a row: the same, the other way");
+await Glides("Down", false, "Down a row: the wide picture leaves upwards and the next one was waiting below");
+await Glides("Up", false, "Up a row: the wide picture comes back from above");
+Check(chosen == Api.Id(app.Selected) && app.Current.Column == 2, "and the row is where it was");
 var clock = Stopwatch.StartNew();
 for (int i = 0; i < 200; i++)
 {
@@ -266,6 +426,9 @@ Check(perInput < 4, "a press and its layout cost under 4 ms on the host");
 // ---- The menu follows the remote
 await Press("Back", "Back", "Back");
 Check(app.Featured, "Back returns to the featured title");
+await Glides("Down", false, "Down from the featured title: its picture leaves upwards and the first row's was waiting");
+await Glides("Up", false, "Up to the featured title: its picture comes back from above");
+Check(app.Featured, "and the featured title is under the remote again");
 Begin();
 await Press("Up", "Right");
 Check(Has("Library") && app.Draw().Any(l => l.Value == "Library" && l.Size == T.Display), "moving onto Library opens it without OK");
@@ -284,6 +447,29 @@ Check(app.Draw().Any(l => l.Value == "a" && l.Ink), "return from space to origin
 for (int i = 0; i < 6; i++) await Press("Down");
 Check(app.Draw().Any(l => l.Value == "Comedy" && l.Ink), "Down reaches search suggestions");
 for (int i = 0; i < 6; i++) await Press("Up");
+
+// ---- A grid: the outline goes to the card, and the cards scroll only when it would leave them.
+for (int i = 0; i < 6; i++) await Press("Right");
+Check(app.Page == Screen.Browse && app.Current.Items.Length >= 12, "three rows of recommendations to move through");
+Layer Outline() => app.Draw().Single(l => l.Key == "ring");
+Layer Result(int i) => app.Draw().Single(l => l.Kind == "poster" && l.Key == "result" + Api.Id(app.Current.Items[i]));
+int ringY = Outline().Y, cardY = Result(0).Y;
+Layer Slot(int i) => app.Draw().Single(l => l.Key == "result" + Api.Id(app.Current.Items[i]) + ":slot");
+Check(app.Current.Items.Length > 12 && Slot(12).Y == cardY + 3*408 && Slot(12).Y >= 1080,
+    "the row below the screen is in the scene, so it slides up into view when the cards scroll");
+await Press("Down");
+Check(Outline().Y == ringY + 408 && Result(0).Y == cardY, "Down moves the outline to the next row and the cards stay where they are");
+await Press("Down");
+Check(Outline().Y == ringY + 408 && Result(4).Y == cardY && Result(0).Alpha == 0 && Result(0).Y == cardY - 408,
+    "from the last whole row the cards scroll up one row, and the row that left fades out above");
+await Press("Up");
+Check(Outline().Y == ringY && Result(4).Y == cardY, "Up moves the outline back first");
+await Press("Up");
+Check(Outline().Y == ringY && Result(0).Y == cardY && Result(0).Alpha == 1, "and then the first row scrolls back");
+await Press("Left");
+Check(app.Page == Screen.Keyboard, "Left from the first column returns to the keys");
+while (!app.Draw().Any(l => l.Value == "a" && l.Ink)) await Press("Left");
+
 foreach (var letter in "dune")
 {
     int target = Array.IndexOf(app.Keys, letter.ToString());
@@ -411,6 +597,7 @@ await app.SamplesReady;
 var tiles = app.Draw().Where(l => l.Kind == "frame").ToList();
 Check(tiles.Select(l => l.Value).Distinct().Count() == 5, "five timeline pictures, each its own frame");
 Check(tiles.All(l => { var b = File.ReadAllBytes(l.Value); return b[0] == 0xff && b[1] == 0xd8; }), "timeline pictures are JPEGs made by the server");
+Check(tiles.All(l => Math.Abs(l.W / (double)l.H - WideFrames.Aspect(l.Value)) < .02), "each timeline picture is drawn in the film's own shape");
 Snapshot("seek");
 // Separate presses, as a thumb makes them. Presses closer than 370 ms count as holding and speed up.
 await Task.Delay(400);
@@ -662,19 +849,57 @@ sealed class Lag : DelegatingHandler
     }
 }
 
+// Pictures for a two-hour film in 2.4:1, each arriving after a delay the test chooses. The real ones come from
+// the server (Storyboard); these stand in so a test can make one slow or stuck.
+sealed class WideFrames : IFrames
+{
+    readonly string dir;
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    public Func<double,int> Delay = _ => 0;
+    public readonly List<(long second, long at)> Asked = new List<(long, long)>();
+    public string Unsupported => null;
+    public double Shape => 384/160.0;
+    public Task Warm() => Task.CompletedTask;
+    public WideFrames(string dir) { this.dir = dir; Directory.CreateDirectory(dir); }
+
+    public async Task<string> ReadFrame(double at, CancellationToken ct)
+    {
+        long second = (long)Math.Round(at);
+        Asked.Add((second, clock.ElapsedMilliseconds));
+        string file = Path.Combine(dir, second + ".jpg");
+        if (!File.Exists(file))
+            await TestDecoder.Command("ffmpeg", $"-v error -y -f lavfi -i testsrc2=size=384x160:rate=1 -ss {second % 500} -frames:v 1 -q:v 5 {file}");
+        // The token isn't passed on: a request that has left the TV takes its time whether or not it is still wanted.
+        await Task.Delay(Delay(at));
+        return file;
+    }
+
+    /// A JPEG's width over its height, from its frame header.
+    public static double Aspect(string file)
+    {
+        var b = File.ReadAllBytes(file);
+        for (int i = 2; i + 9 < b.Length; i += 2 + (b[i+2] << 8 | b[i+3]))
+            if (b[i] == 0xff && b[i+1] >= 0xc0 && b[i+1] <= 0xc2) return (b[i+7] << 8 | b[i+8]) / (double)(b[i+5] << 8 | b[i+6]);
+        throw new Exception("Not a JPEG: " + file);
+    }
+}
+
 class TestDecoder : IDecoder, ITracks
 {
     public double Position { get; private set; }
+    /// A length to report instead of the file's own, for tests that need a long film.
+    public double Pretend;
     public async Task<double> Open(string url, CancellationToken ct)
     {
         if (!new Uri(url).IsLoopback) throw new Exception("Local QA video only");
         using var http = new HttpClient();
         var bytes = await http.GetByteArrayAsync(url, ct);
         await File.WriteAllBytesAsync(".artifacts/native/play.mkv", bytes, ct);
+        if (Pretend > 0) return Pretend;
         return double.Parse(await Command("ffprobe", "-v error -show_entries format=duration -of csv=p=0 .artifacts/native/play.mkv"));
     }
 
-    static async Task<string> Command(string file, string args)
+    public static async Task<string> Command(string file, string args)
     {
         using var proc = Process.Start(new ProcessStartInfo(file,args) { RedirectStandardOutput = true });
         string result = await proc.StandardOutput.ReadToEndAsync();

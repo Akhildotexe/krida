@@ -40,7 +40,10 @@ sealed partial class App
         bool ink = false, int lines = 1, string key = null, float scale = 1)
     {
         if (string.IsNullOrEmpty(text)) return;
-        layers.Add(new Layer(align, text, x, y, w, lines == 1 ? size*3/2 : size*lines*5/4, size, alpha, 0, bold, ink, key, scale));
+        // A paragraph ("para") starts at the top of its box and has a line and a half per line: the TV's own
+        // font is taller than a box of 1.25 lines allowed, and it showed a two-line description as one cut line.
+        int tall = lines == 1 ? size*3/2 : align == "para" ? size*lines*3/2 : size*lines*5/4;
+        layers.Add(new Layer(align, text, x, y, w, tall, size, alpha, 0, bold, ink, key, scale));
     }
     void Box(int x, int y, int w, int h, float alpha = 1, bool light = false, int radius = 0, string key = null)
     {
@@ -53,12 +56,12 @@ sealed partial class App
 
     // Remote pictures come from the disk cache, so a card that was seen once appears at once the next time.
     bool Image(string url, int x, int y, int w, int h, int radius = 0, float alpha = 1,
-        string kind = "poster", string key = null)
+        string kind = "poster", string key = null, float scale = 1)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
         string file = kind == "frame" ? url : art.Path(url);
         if (file == null) return false;
-        layers.Add(new Layer(kind,file,x,y,w,h,0,alpha,radius,key:key));
+        layers.Add(new Layer(kind,file,x,y,w,h,0,alpha,radius,key:key,scale:scale));
         return true;
     }
 
@@ -148,13 +151,13 @@ sealed partial class App
     }
     // A title's logo, as large as fits the box and resting on its bottom edge: flush left, or centred.
     // The layer is the logo's own shape, so it sits exactly where the words beside it start.
-    void Logo(JToken item, int x, int y, int w, int h, int size, string key = null, bool center = false)
+    void Logo(JToken item, int x, int y, int w, int h, int size, string key = null, bool center = false, float alpha = 1)
     {
         var logo = racing ? null : ArtUrl(item,"logo");
         string file = logo == null ? null : art.Path(logo);
         if (file == null)
         {
-            Text((string)item["name"],x,y+h-size*5/2,w,size,1,true,center ? "center" : "label",lines:2);
+            if (alpha > 0) Text((string)item["name"],x,y+h-size*5/2,w,size,alpha,true,center ? "center" : "label",lines:2);
             return;
         }
         var (iw,ih) = art.Size(file);
@@ -164,13 +167,18 @@ sealed partial class App
             int fw = Math.Max(1,(int)(iw*k)), fh = Math.Max(1,(int)(ih*k));
             x += center ? (w-fw)/2 : 0; y += h-fh; w = fw; h = fh;
         }
-        layers.Add(new Layer("logo",file,x,y,w,h,key:key));
+        layers.Add(new Layer("logo",file,x,y,w,h,alpha:alpha,key:key));
     }
-    void Backdrop(JToken item, int x, int y, int w, int h, int radius, string key, bool large = false, bool trailer = true)
+    // A title's backdrop, or its poster's picture while the backdrop is on its way or the remote is racing past.
+    // With "under" the poster's picture stays beneath the backdrop, so the backdrop fades in over a picture and
+    // not over an empty box.
+    void Backdrop(JToken item, int x, int y, int w, int h, int radius, string key, bool large = false,
+        bool trailer = true, float alpha = 1, bool under = false)
     {
         string url = racing ? null : ArtUrl(item,"background",large ? "large" : "medium");
-        if (!Image(url,x,y,w,h,radius,1,"backdrop",key))
-            Image(ArtUrl(item,"poster"),x,y,w,h,radius,1,"backdrop",key + ":poster");
+        bool here = !string.IsNullOrWhiteSpace(url) && art.Path(url) != null;
+        if (!here || under) Image(ArtUrl(item,"poster"),x,y,w,h,radius,alpha,"backdrop",key + ":poster");
+        if (here) Image(url,x,y,w,h,radius,alpha,"backdrop",key);
         if (trailer && clip != null && PreviewItem != null)
             layers.Add(new Layer("video",clip,x,y,w,h,radius:radius));
     }
@@ -179,16 +187,16 @@ sealed partial class App
         if (!resumes.TryGetValue(Api.Id(item), out var p) || (bool?)p["finished"] == true || !((double?)p["duration"] > 0)) return;
         Bar(x,y,w,(double)p["position"]/(double)p["duration"]);
     }
-    void Bar(int x, int y, int w, double part)
+    void Bar(int x, int y, int w, double part, string key = null)
     {
-        Box(x,y,w,6,.34f,true,3);
-        Box(x,y,(int)(w*Math.Max(.02,Math.Min(1,part))),6,1,true,3);
+        Box(x,y,w,6,.34f,true,3,key);
+        Box(x,y,(int)(w*Math.Max(.02,Math.Min(1,part))),6,1,true,3,key == null ? null : key + ":done");
     }
     void Poster(JToken item, int x, int y, int w, int h, string key, bool progress = false, float alpha = 1)
     {
         Box(x,y,w,h,.09f*alpha,true,T.Card,key + ":slot");
-        // A card whose picture hasn't arrived carries its name, unless it's the cut-off row at the bottom.
-        if (!Image(ArtUrl(item,"poster"),x,y,w,h,T.Card,alpha,key:key) && y+h/2+50 <= 1080)
+        // A card whose picture hasn't arrived carries its name, unless the card is cut off by the screen's edge.
+        if (!Image(ArtUrl(item,"poster"),x,y,w,h,T.Card,alpha,key:key) && alpha > 0 && y+h/2+50 <= 1080 && y >= 0 && x+w <= 1920)
             Text((string)item["name"],x+14,y+h/2-40,w-28,24,.8f*alpha,true,"center",lines:3);
         if (progress) Progress(item,x+10,y+h-18,w-20);
     }

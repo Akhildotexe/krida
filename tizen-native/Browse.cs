@@ -15,6 +15,8 @@ sealed class Shelf
     public string Name;
     public JToken[] Items;
     public int Column;
+    /// In a grid: the first row of cards on screen.
+    public int Top;
     public Shelf(string name, IEnumerable<JToken> items)
     {
         Name = name;

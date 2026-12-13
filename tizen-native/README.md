@@ -5,6 +5,8 @@ This is a separate Samsung TV app with a native NUI interface and Tizen Multimed
 ## How it is put together
 
 - `App` (one class across `Browse.cs`, `Remote.cs`, `Previews.cs`, `Search.cs`, `Library.cs`, `Pairing.cs`, `Storyboard.cs` and the `*Scene.cs` files) holds the state and turns remote keys into changes. `Draw()` describes the screen as a list of `Layer`s in 1080p coordinates. `Program.cs` is the only Tizen code: it turns layers into NUI views and glides the ones that keep their key between frames.
+- Motion comes from keys. A layer with a key glides to its new place, size and opacity, and a new one fades in. A layer that leaves the scene is removed in that frame, so a screen keeps what a press sends away, and what the next press brings in, as layers at opacity 0 one step off their place (`WideCard`, the grids' row above). Everything that moves on a redraw shares one animation. A press that arrives before it ends stops it where it is and the next one carries on from there.
+- A poster or backdrop is fitted to its view once. Its view never changes size afterwards: it is scaled, and a row's cards have one shape (2:3) in every row for that. Resizing such a view left the picture at its first size on the TV.
 - `Scene.cs` has the type sizes, spacing and helpers every screen uses (`T`, `Button`, `Poster`, `Ring`, `Dots`). Use them before adding a number.
 - Nothing waits for the network before drawing. Profiles, each profile's Home and Library, the public rows and title details are kept on disk (`Disk.cs`) and shown at once, then replaced when the server answers. Pictures are downloaded once into a disk cache (`Art`) and shown from there.
 - A TV stays signed in per profile. Switching profiles keeps the sign-ins; a profile with a PIN asks for it every time and the server checks it. "Sign out of this TV" forgets them all.
@@ -19,6 +21,7 @@ From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
 dotnet build -c Release tizen-native/Krida.csproj
 npm run qa -- up --shared-viewers
 dotnet run -c Release --project tizen-native/qa -- --slow
+dotnet run -c Release --project tizen-native/qa -- --scrub
 dotnet run -c Release --project tizen-native/qa
 dotnet run -c Release --project tizen-native/qa -- --pair
 node tizen-native/qa/render.mjs
@@ -27,14 +30,15 @@ npm run qa -- down
 
 Use a fresh QA session. The test drives the same C# remote and layout code as the TV, on one thread as the TV does, against the disposable local database. It writes progress, a score, a PIN, a profile setting and a Plan to watch entry there, refuses non-local database and playback URLs, and reads public catalogs and episode metadata over the network. It never plays a remote movie; audio and subtitle tracks are simulated.
 
-What the three runs give you, all in `.artifacts/native/`:
+What the four runs give you, all in `.artifacts/native/`:
 
-- The main run checks every screen and writes `journeys.md`: how many presses each everyday task takes and how long the screen takes to show, each against a budget. It fails when a task gets longer or slower. Add a row with `Begin()` and `Journey(…)` when you add a flow.
+- The main run checks every screen and writes `journeys.md`: how many presses each everyday task takes and how long the screen takes to show, each against a budget. It fails when a task gets longer or slower. Add a row with `Begin()` and `Journey(…)` when you add a flow. It also checks that a press on Home drops no picture and brings none in from nowhere (`Glides`).
 - `--slow` delays every request by 700 ms and writes `slow.md`: how long each wait is and what the screen shows meanwhile. It saves those loading screens as `slow-*.json`.
+- `--scrub` seeks through a two-hour film in 2.4:1 whose timeline pictures arrive late, one of them never, and writes `scrub.md`: the pictures' shape, how long the one under the marker takes, and how many are there on the next press.
 - `--pair` scans the TV's code with uv and ZXing, opens the link in a mobile browser and checks that only the matching profile can approve it. Give it its own fresh QA session: the main run leaves a PIN on the first profile, and a locked profile asks for the PIN instead of a sign-in.
 - `render.mjs` draws the saved screens as PNGs (`render.mjs slow-home-empty slow-opening` for named ones). They use this machine's fonts and renderer: they show layout, spacing and focus, not Samsung's type or motion.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.0.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.1.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
 
 ## TV checks
 
@@ -42,9 +46,10 @@ The host test can't show Samsung's renderer, motion, decoder or Wi-Fi. Check the
 
 - The profile picker fills the panel. Moving down makes the next profile bigger and brighter; no box travels. A profile this TV has opened before opens on OK with last time's Home. A profile with a PIN shows the PIN pad and opens on the fourth digit. A new profile asks for its password or a phone scan; check the six characters match before approving.
 - Home opens on a featured title with Play under the remote and More info beside it; its trailer starts muted after a rest. Down goes to the rows: the selected card is wide with its facts under it. Rows remember their card. Left and Right in the top menu open Search, Home and Library as you move, with the pill gliding.
+- Motion, pressing slowly, quickly and holding: along a row the cards slide one place and the wide picture slides with them; between rows the wide picture leaves upwards as the next row rises into its place. Nothing jumps to a place and nothing is cut off inside its card. In the Library and in Search's results the outline moves to the card, and the wall scrolls only when the outline reaches its last whole row.
 - Library: the lists on the left, a wall of posters on the right. OK on To rate opens the score sheet.
 - A title page is there on the press. Rate, Plan to watch and Sources change on the press.
-- During playback, Left or Right previews with five pictures; hold to accelerate. OK plays from the middle picture, Back returns. Down reaches Audio and subtitles, Next episode and Settings. Settings has Source, Subtitle size, Skip intros, Skip recaps, Play next episode, Picture and Start from the beginning. Intros skip themselves when the profile has that on; the credits count down to the next episode and Back stays for them.
+- During playback, Left or Right previews with five pictures in the film's own shape, whole; a picture still on its way shows its time. Hold to accelerate. OK plays from the middle picture, Back returns. Down reaches Audio and subtitles, Next episode and Settings. Settings has Source, Subtitle size, Skip intros, Skip recaps, Play next episode, Picture and Start from the beginning. Intros skip themselves when the profile has that on; the credits count down to the next episode and Back stays for them.
 - Check a known HDR file and its audio on the actual TV, and Picture → Fill the screen. The resolution comes from the decoder. "Original file" indicates the transport path only.
 - Leaving the player is immediate and the position is saved; changing the source resumes there.
 

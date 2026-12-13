@@ -157,13 +157,16 @@ sealed partial class App
         Text(searchError ?? Current?.Name ?? (search != null ? "Searching…" : "Recommended for you"),645,131,1000,T.Heading,1,true);
         if (search != null) Dots(1764,150);
         if (Current == null || searchError != null) return;
-        int start = Math.Max(0,Current.Column/4-1)*4;
-        for (int i = start; i < Math.Min(start+12,Current.Items.Length); i++)
+        int above = GridTop(Current,4,2);
+        // As in the Library: the row above is kept, unseen, so scrolling fades a row out and back in, and the row
+        // below the screen is kept so the next one slides up into view.
+        for (int i = Math.Max(0,above-1)*4; i < Math.Min((above+4)*4,Current.Items.Length); i++)
         {
             var item = Current.Items[i];
-            int x = 646+298*(i%4), y = 217+(i-start)/4*408;
+            int line = i/4-above;
+            int x = 646+298*(i%4), y = 217+line*408;
             if (grid && i == Current.Column) Ring(x,y,278,391,T.Card);
-            Poster(item,x,y,278,391,"result" + Api.Id(item));
+            Poster(item,x,y,278,391,"result" + Api.Id(item),alpha:line < 0 ? 0 : 1);
         }
     }
 
@@ -199,10 +202,44 @@ sealed partial class App
         }
     }
 
+    // The hero: Home's featured title. Off the page it stays in the scene, unseen above the first row, so going
+    // down slides it away and coming back slides it in without loading it again.
+    void HeroArt(int dy, bool seen)
+    {
+        const int x = T.Edge, y = 129, w = 1728, h = 702;
+        Backdrop(hero,x,y+dy,w,h,T.Panel,"hero:" + Api.Id(hero),true,seen,seen ? 1 : 0);
+        if (!seen) return;
+        Shade("left",x,y,1180,h,1,T.Panel);
+        Shade("bottom",x,y+h/2,w,h/2,.92f,T.Panel);
+    }
+
+    // A title's wide card: its backdrop and logo. The cards a press would bring in (the titles either side, the
+    // row above, the row below) are in the scene too, unseen and one step off, so a press slides and fades one
+    // card out as the next comes in and nothing appears or disappears in a single frame.
+    void WideCard(Shelf shelf, int row, int step, int dx, int dy, bool seen)
+    {
+        int i = shelf.Column+step;
+        if (i < 0 || i >= shelf.Items.Length) return;
+        const int x = T.Edge, y = 196, w = 864, h = 486;
+        var item = shelf.Items[i];
+        string id = Api.Id(item);
+        Backdrop(item,x+dx,y+dy,w,h,14,"wide:" + row + ":" + id,trailer:seen,alpha:seen ? 1 : 0,under:seen);
+        if (seen) Shade("bottom",x,y+h/2,w,h/2,.9f,14);
+        Logo(item,x+30+dx,y+h-152+dy,340,118,36,"widelogo:" + row + ":" + id,alpha:seen ? 1 : 0);
+    }
+
     void DrawHome()
     {
-        Header();
         Prefetch();
+        DrawRows();
+        // The menu is drawn last, so a row sliding away passes under it.
+        Header();
+    }
+
+    void DrawRows()
+    {
+        // How far a row travels between waiting below and being in use.
+        const int rise = 734;
         if (featured)
         {
             if (hero == null)
@@ -218,17 +255,16 @@ sealed partial class App
             }
             else
             {
-                const int x = T.Edge, y = 129, w = 1728, h = 702;
-                Backdrop(hero,x,y,w,h,T.Panel,"hero:" + Api.Id(hero),true);
-                Shade("left",x,y,1180,h,1,T.Panel);
-                Shade("bottom",x,y+h/2,w,h/2,.92f,T.Panel);
+                const int y = 129;
+                if (Shelves.Count > 0) WideCard(Shelves[0],0,0,0,rise-13,false);
+                HeroArt(0,true);
                 Text(heroNote,160,y+214,900,T.Small,.86f,true);
                 Logo(hero,160,y+258,540,184,58,"herologo:" + Api.Id(hero));
                 Text(Facts(hero),160,y+462,1100,T.Meta,.95f,true);
-                Text((string)(Info(hero,"description") ?? hero["overview"]),160,y+508,860,T.Meta,.82f,lines:2);
+                Text((string)(Info(hero,"description") ?? hero["overview"]),160,y+506,900,T.Body,.84f,align:"para",lines:2);
                 int next = 160 + Button("Play",160,y+604,66,!top && heroAction == 0,"Play","heroplay",30,shade:T.Raised) + 16;
                 Button("More info",next,y+604,66,!top && heroAction == 1,"Info","heroinfo",30,shade:T.Raised);
-                Scores(hero,x+w-36,y+h-76,true);
+                Scores(hero,T.Edge+1728-36,y+702-76,true);
             }
             Peek(0,859);
             return;
@@ -237,22 +273,39 @@ sealed partial class App
         string id = Api.Id(item);
         bool watching = Current.Name == "Continue watching";
         resumes.TryGetValue(id,out var p);
-        Text(Current.Name,T.Edge,124,1630,T.Heading,1,true,key:"row" + Row);
         int col = Current.Column;
         const int cx = T.Edge, cy = 196, cw = 864, ch = 486;
-        if (col > 0) Poster(Current.Items[col-1],cx-317,cy,299,ch,"card:" + Row + ":" + Api.Id(Current.Items[col-1]),alpha:.5f);
+        // Cards here are the waiting row's posters grown, in the same 2:3 shape, so one becomes the other by scale.
+        const int pw = 324, pitch = pw+18;
+        string Card(int i) => "card:" + Row + ":" + Api.Id(Current.Items[i]);
+        // Unseen above: the row before this one, or the hero before the first row.
+        if (Row > 0)
+        {
+            Text(Shelves[Row-1].Name,T.Edge,124-56,1630,T.Heading,0,true,key:"row" + (Row-1));
+            WideCard(Shelves[Row-1],Row-1,0,0,-rise,false);
+        }
+        else if (hero != null)
+        {
+            HeroArt(-(rise-13),false);
+            Logo(hero,160,129+258-(rise-13),540,184,58,"herologo:" + Api.Id(hero),alpha:0);
+        }
+        Text(Current.Name,T.Edge,124,1630,T.Heading,1,true,key:"row" + Row);
+        // Left of the wide card: the title before it, dimmed at the screen's edge, and the one before that, off
+        // the screen. Under the wide card: this title's own poster, unseen. Each is where the next press needs it.
+        if (col > 1) Poster(Current.Items[col-2],cx-2*pitch,cy,pw,ch,Card(col-2),alpha:0);
+        if (col > 0) Poster(Current.Items[col-1],cx-pitch,cy,pw,ch,Card(col-1),alpha:.5f);
+        Poster(item,cx,cy,pw,ch,Card(col),alpha:0);
         if (!top) Ring(cx,cy,cw,ch,14);
         Box(cx,cy,cw,ch,1,false,14);
-        Backdrop(item,cx,cy,cw,ch,14,"wide:" + Row + ":" + id);
-        Shade("bottom",cx,cy+ch/2,cw,ch/2,.9f,14);
-        Logo(item,cx+30,cy+ch-152,340,118,36,"widelogo:" + id);
+        WideCard(Current,Row,-1,-pitch,0,false);
+        WideCard(Current,Row,1,pitch,0,false);
+        if (Row+1 < Shelves.Count) WideCard(Shelves[Row+1],Row+1,0,0,rise,false);
+        WideCard(Current,Row,0,0,0,true);
         if (watching) Progress(item,cx+30,cy+ch-22,cw-60);
         else Scores(item,cx+cw-24,cy+ch-64,true);
-        for (int i = 1; i <= 3 && col+i < Current.Items.Length; i++)
-        {
-            var next = Current.Items[col+i];
-            Poster(next,978+(i-1)*317,cy,299,ch,"card:" + Row + ":" + Api.Id(next),watching);
-        }
+        // Right of it: three more titles, and a fourth waiting off the screen to slide in.
+        for (int i = 1; i <= 4 && col+i < Current.Items.Length; i++)
+            Poster(Current.Items[col+i],978+(i-1)*pitch,cy,pw,ch,Card(col+i),watching);
         if (watching)
         {
             string left = p == null ? null : (bool?)p["finished"] == true ? "Next episode" :
@@ -262,8 +315,8 @@ sealed partial class App
         }
         else
         {
-            Text(Facts(item),T.Edge,712,1500,T.Meta,.96f,true);
-            Text((string)(Info(item,"description") ?? item["overview"] ?? item["note"]),T.Edge,758,1180,T.Meta,.8f,lines:2);
+            Text(Facts(item),T.Edge,708,1500,T.Meta,.96f,true);
+            Text((string)(Info(item,"description") ?? item["overview"] ?? item["note"]),T.Edge,752,1180,T.Body,.84f,align:"para",lines:2);
         }
         Peek(Row+1,872);
     }

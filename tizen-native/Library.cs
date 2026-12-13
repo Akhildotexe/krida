@@ -60,24 +60,38 @@ sealed partial class App
         Text(Join((string)item["type"] == "series" ? "Series" : "Movie",((string)item["year"])?.TrimEnd('-','–'),note),520,184,1280,T.Meta,T.Dim);
         if (shelf.Name == "To rate") Text("OK to rate",1500,136,324,T.Meta,T.Dim,false,"right");
         const int w = 240, h = 360, pitch = 264, rowPitch = 388;
-        int first = shelf.Column/LibraryColumns*LibraryColumns;
-        for (int i = first; i < Math.Min(first+LibraryColumns*3,shelf.Items.Length); i++)
+        int above = GridTop(shelf,LibraryColumns,2);
+        // The row just above the grid is kept, unseen, so a row that scrolls away fades as it goes and comes
+        // back the same way. The row below the screen is kept too, so the next row slides up into view.
+        for (int i = Math.Max(0,above-1)*LibraryColumns; i < Math.Min((above+4)*LibraryColumns,shelf.Items.Length); i++)
         {
             var card = shelf.Items[i];
-            int x = 520+(i%LibraryColumns)*pitch, y = 248+(i-first)/LibraryColumns*rowPitch;
+            int line = i/LibraryColumns-above;
+            int x = 520+(i%LibraryColumns)*pitch, y = 248+line*rowPitch;
             string key = "lib:" + Row + ":" + Api.Id(card);
             if (grid && i == shelf.Column) Ring(x,y,w,h,T.Card);
-            Poster(card,x,y,w,h,key);
-            if ((double?)card["progress"] > 0) Bar(x+10,y+h-18,w-20,(double)card["progress"]);
+            Poster(card,x,y,w,h,key,alpha:line < 0 ? 0 : 1);
+            if (line < 0) continue;
+            // What sits on a card is keyed to it, so it travels with the card when the grid scrolls.
+            if ((double?)card["progress"] > 0) Bar(x+10,y+h-18,w-20,(double)card["progress"],key + ":bar");
             int? mine = Score(card);
             if (mine != null)
             {
-                Box(x+w-76,y+10,66,38,.82f,false,8);
-                Icon("Star",x+w-70,y+18,22);
-                Text(mine.ToString(),x+w-46,y+12,32,T.Small,1,true,"center");
+                Box(x+w-76,y+10,66,38,.82f,false,8,key + ":badge");
+                Icon("Star",x+w-70,y+18,22,key:key + ":star");
+                if (y < 1080) Text(mine.ToString(),x+w-46,y+12,32,T.Small,1,true,"center",key:key + ":score");
             }
         }
-        for (int i = first; i < Math.Min(first+LibraryColumns*4,shelf.Items.Length); i++) art.Warm(ArtUrl(shelf.Items[i],"poster"));
+        for (int i = above*LibraryColumns; i < Math.Min((above+4)*LibraryColumns,shelf.Items.Length); i++) art.Warm(ArtUrl(shelf.Items[i],"poster"));
+    }
+
+    // A grid shows a few whole rows. The remote moves the outline to the card it chooses, and the cards scroll,
+    // one row at a time, only when the outline would leave them.
+    static int GridTop(Shelf shelf, int columns, int whole)
+    {
+        int row = shelf.Column/columns;
+        shelf.Top = Math.Max(row-(whole-1),Math.Min(shelf.Top,row));
+        return shelf.Top;
     }
 
     void LibraryKey(string key)

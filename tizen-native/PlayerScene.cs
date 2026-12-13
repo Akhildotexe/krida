@@ -123,21 +123,33 @@ sealed partial class App
         const int x0 = T.Edge, wide = 1728, line = 892;
         if (scrub)
         {
-            // The frame you'd land on in the middle, its neighbours ten seconds either side.
+            // The frame you'd land on in the middle, its neighbours ten seconds either side. Every picture has the
+            // film's own shape and one size. The one under the marker is scaled up, never resized: on the TV a
+            // picture whose view changes size keeps its old size inside it.
+            const float big = 1.13f;
+            double shape = FrameShape;
+            int w = shape >= 16/9.0 ? 368 : (int)Math.Round(207*shape), h = shape >= 16/9.0 ? (int)Math.Round(368/shape) : 207;
+            int midW = (int)Math.Round(w*big), midH = (int)Math.Round(h*big);
+            // The marker's picture rests on the time below it, whatever the film's shape.
+            int midX = 960-midW/2, midY = 757-midH;
             for (int slot = -2; slot <= 2; slot++)
             {
                 double at = Time.Target + slot*10;
                 if (at < 0 || at >= Time.Duration) continue;
                 bool mid = slot == 0;
-                int w = mid ? 416 : 368, h = w*9/16;
-                int x = mid ? 752 : slot < 0 ? 752-(16+368)*-slot : 1184+(16+368)*(slot-1), y = mid ? 523 : 536;
-                if (mid) Ring(x,y,w,h,14,"tilering");
+                int bw = mid ? midW : w, bh = mid ? midH : h;
+                int x = mid ? midX : slot < 0 ? midX-(16+w)*-slot : midX+midW+16+(16+w)*(slot-1), y = mid ? midY : midY+(midH-h)/2;
+                if (mid) Ring(x,y,bw,bh,14,"tilering");
                 if (framesOff && !mid) continue;
-                Box(x,y,w,h,.62f,false,14,"tileslot" + slot);
-                Box(x,y,w,h,.07f,true,14);
+                Box(x,y,bw,bh,.62f,false,14,"tileslot" + slot);
+                Box(x,y,bw,bh,.07f,true,14);
                 long second = (long)Math.Round(at);
-                if (frameAt.TryGetValue(second,out var file)) Image(file,x,y,w,h,14,mid ? 1 : .8f,"frame","tile@" + second);
-                else if (mid && framesOff) Text(Stamp(at),x,y+h/2-27,w,T.Heading,1,true,"center");
+                if (frameAt.TryGetValue(second,out var file)) Image(file,x,y,w,h,14,mid ? 1 : .8f,"frame","tile@" + second,mid ? big : 1);
+                else if (framesOff) Text(Stamp(at),x,y+bh/2-27,bw,T.Heading,1,true,"center");
+                // A picture on its way: the slot says which moment it will show.
+                // The outer slots run off the screen's edges; their time sits in the part that shows.
+                else if (!mid) Text(Stamp(at),Math.Max(x,0),y+bh/2-18,Math.Min(x+bw,1920)-Math.Max(x,0),T.Meta,T.Dim,false,"center");
+                else Dots(x+bw/2-30,y+bh/2-6);
             }
             double delta = Time.Target-position;
             Text(Stamp(Time.Target),752,772,416,T.Heading,1,true,"center");

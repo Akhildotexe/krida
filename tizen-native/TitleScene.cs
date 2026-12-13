@@ -54,9 +54,8 @@ sealed partial class App
         {
             // Room for as many lines as it needs, three at most.
             int lines = Bound((int)Math.Ceiling(Wide(about,T.Body,false)*1.1/width)-1,3)+1;
-            int tall = lines == 1 ? 42 : T.Body*lines*5/4;
-            y -= tall;
-            Text(about,T.Edge,y,width,T.Body,.88f,lines:lines);
+            y -= T.Body*lines*3/2;
+            Text(about,T.Edge,y,width,T.Body,.88f,align:"para",lines:lines);
             y -= 22;
         }
         int? mine = Score(title);
@@ -188,7 +187,7 @@ sealed partial class App
             var p = history?.FirstOrDefault(a => (string)a["videoId"] == (string)ep["id"]);
             if ((double?)p?["duration"] > 0) Bar(684,y+236,424,(double)p["position"]/(double)p["duration"]);
             Text((string)(ep["title"] ?? ep["name"]) ?? "Episode "+ep["episode"],1157,y+22,660,T.Title,1,true);
-            Text((string)(ep["overview"] ?? ep["description"]),1157,y+84,661,T.Small,T.Dim,lines:4);
+            Text((string)(ep["overview"] ?? ep["description"]),1157,y+86,661,T.Small,T.Dim,align:"para",lines:3);
             Text(Join((string)ep["runtime"],(bool?)p?["finished"] == true ? "Watched" : null),1157,y+206,650,T.Small,T.Faint);
         }
     }

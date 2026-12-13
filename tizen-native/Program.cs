@@ -81,12 +81,28 @@ sealed class SamsungDecoder : IDecoder, ITracks
 
 sealed class Program : NUIApplication
 {
-    const int Tempo = 190;
+    // A glide takes Tempo. While a button is held the presses come faster than that, so it takes QuickTempo.
+    const int Tempo = 190, QuickTempo = 120;
+    // What a wave changes about a view.
+    const int Place = 1, Extent = 2, Fade = 4, Zoom = 8;
+    sealed class Wave
+    {
+        public Animation Motion;
+        public readonly Dictionary<string,int> Riders = new Dictionary<string,int>();
+    }
     readonly Dictionary<string,(Layer layer, View view)> views = new Dictionary<string,(Layer,View)>();
-    // One animation per moving thing, so a redraw for something else (a poster that just arrived)
-    // never cuts a glide short.
-    readonly Dictionary<string,Animation> gliding = new Dictionary<string,Animation>();
+    // Everything that moves on one redraw rides one animation, a wave. A redraw that changes no place, size or
+    // opacity (a poster that just arrived) starts none and stops none. A view that has to move again before its
+    // wave is over stops that wave where it is, and the new wave carries on from there with everything the old
+    // one was still moving. So quick presses bend a glide towards its new end, and nothing jumps to the old end
+    // first.
+    readonly Dictionary<string,Wave> riding = new Dictionary<string,Wave>();
+    readonly List<Wave> waves = new List<Wave>();
+    readonly Dictionary<string,int> loose = new Dictionary<string,int>();
+    // The size each cropped picture's view was made with.
+    readonly Dictionary<string,(int w,int h)> made = new Dictionary<string,(int,int)>();
     AlphaFunction ease;
+    float unit = 1;
     long lastKey = -1000, keyBefore = -2000;
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     readonly SamsungDecoder decoder = new SamsungDecoder();
@@ -143,7 +159,9 @@ sealed class Program : NUIApplication
                 view = new ImageView(); break;
             case "video": view = new VideoView { Underlay = false, Muted = true }; break;
             case "box": view = new View(); break;
-            default: view = new TextLabel { Ellipsis = true, VerticalAlignment = VerticalAlignment.Center }; break;
+            // A paragraph starts at the top of its box, so a short one sits where a long one starts.
+            default: view = new TextLabel { Ellipsis = true,
+                VerticalAlignment = kind == "para" ? VerticalAlignment.Top : VerticalAlignment.Center }; break;
         }
         view.ParentOrigin = ParentOrigin.TopLeft;
         view.PivotPoint = PivotPoint.TopLeft;
@@ -151,19 +169,43 @@ sealed class Program : NUIApplication
         return view;
     }
 
-    void Settle(string key)
+    int Px(int value) => (int)Math.Round(value * unit);
+
+    // Stops the wave that carries this view, with every view on it left where the wave had brought it. They are
+    // loose until the next wave takes them the rest of the way.
+    void Cut(string key)
     {
-        if (!gliding.TryGetValue(key,out var old)) return;
-        gliding.Remove(key);
-        old.Stop(Animation.EndActions.StopFinal);
-        old.Dispose();
+        if (!riding.TryGetValue(key,out var wave)) return;
+        waves.Remove(wave);
+        foreach (var rider in wave.Riders) { riding.Remove(rider.Key); loose[rider.Key] = rider.Value; }
+        // Cancel keeps every value where the animation had brought it.
+        wave.Motion.Stop(Animation.EndActions.Cancel);
+        wave.Motion.Dispose();
+    }
+
+    static bool Cropped(View view, Layer s) => view is ImageView && s.Kind != "asset" && s.Kind != "frame";
+
+    // A cropped picture (a poster, a backdrop) keeps its first size inside a view that is resized later: row
+    // cards and timeline pictures showed that on a TV. So such a view keeps the size it was made with, and
+    // reaches a new size by being scaled, which glides like any other move.
+    Vector3 Grow(string key, Layer s) => made.TryGetValue(key,out var first) ?
+        new Vector3(s.Scale*s.W/first.w,s.Scale*s.H/first.h,1) : new Vector3(s.Scale,s.Scale,1);
+
+    void Aim(Animation motion, View view, string key, Layer s, int what)
+    {
+        if ((what & Place) != 0) motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
+        if ((what & Extent) != 0) motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
+        if ((what & Fade) != 0) motion.AnimateTo(view,"Opacity",s.Alpha,ease);
+        if ((what & Zoom) != 0) motion.AnimateTo(view,"Scale",Grow(key,s),ease);
     }
 
     void Remove(string key)
     {
-        Settle(key);
+        Cut(key);
+        loose.Remove(key);
         View view = views[key].view;
         views.Remove(key);
+        made.Remove(key);
         if (view is VideoView video) { try { video.Stop(); } catch (Exception) { } }
         Window.Instance.Remove(view);
         view.Dispose();
@@ -174,8 +216,7 @@ sealed class Program : NUIApplication
         if (stopped) return;
         app.SyncPreview();
         var window = Window.Instance;
-        float scale = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
-        int Px(int value) => (int)Math.Round(value * scale);
+        unit = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
         var scene = app.Draw();
         var keys = new string[scene.Count];
         var keep = new HashSet<string>();
@@ -186,15 +227,27 @@ sealed class Program : NUIApplication
             if (!keep.Add(keys[i])) { keys[i] += ":"+i; keep.Add(keys[i]); }
         }
         bool changed = false;
-        foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray()) { Remove(key); changed = true; }
-        foreach (var done in gliding.Where(g => g.Value.State == Animation.States.Stopped).Select(g => g.Key).ToArray())
+        for (int i = waves.Count-1; i >= 0; i--)
         {
-            gliding[done].Dispose();
-            gliding.Remove(done);
+            if (waves[i].Motion.State != Animation.States.Stopped) continue;
+            foreach (var rider in waves[i].Riders.Keys) riding.Remove(rider);
+            waves[i].Motion.Dispose();
+            waves.RemoveAt(i);
         }
-        // A held button repeats faster than a glide can finish. Then things jump, so the screen keeps up.
+        foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray()) { Remove(key); changed = true; }
         long now = clock.ElapsedMilliseconds;
         bool quick = lastKey - keyBefore < 140 && now - lastKey < 260;
+        Wave wave = null;
+        // Puts a view on this redraw's wave, for what changed now and for what a stopped wave still owed it.
+        void Ride(string key, View view, Layer s, int what)
+        {
+            if (loose.TryGetValue(key,out int owed)) { what |= owed; loose.Remove(key); }
+            if (what == 0) return;
+            wave ??= new Wave { Motion = new Animation(quick ? QuickTempo : Tempo) };
+            wave.Riders[key] = what;
+            riding[key] = wave;
+            Aim(wave.Motion,view,key,s,what);
+        }
         int index = 0;
         foreach (var s in scene)
         {
@@ -206,43 +259,45 @@ sealed class Program : NUIApplication
                 if (changed) before.view.SiblingOrder = order;
                 continue;
             }
+            // A picture is fitted to its view once, when the view is made, and scaled from then on. Another
+            // picture of another size, or another shape, gets a view of its own.
+            if (!create && made.TryGetValue(key,out var first) && (before.layer.Value != s.Value &&
+                (first.w != s.W || first.h != s.H) || Math.Abs(s.W*first.h - s.H*first.w) > .02*s.H*first.w))
+            {
+                Remove(key);
+                create = changed = true;
+            }
             var old = before.layer;
             var view = create ? Actor(s.Kind) : before.view;
             bool moved = create || old.X != s.X || old.Y != s.Y, sized = create || old.W != s.W || old.H != s.H;
             bool faded = create || old.Alpha != s.Alpha, scaled = create || old.Scale != s.Scale;
-            bool glide = s.Key != null && !quick && s.Kind != "video" && (moved || sized || faded || scaled);
-            Animation motion = null;
-            if (s.Key != null) Settle(key);
-            if (glide)
-            {
-                motion = new Animation(Tempo);
-                gliding[key] = motion;
-            }
-            bool text = view is TextLabel;
-            if (create || !glide)
+            bool placed = moved || sized || faded || scaled;
+            bool glide = s.Key != null && s.Kind != "video" && placed;
+            bool text = view is TextLabel, cropped = Cropped(view,s);
+            if (create && cropped) made[key] = (s.W,s.H);
+            if (create)
             {
                 view.Position2D = new Position2D(Px(s.X), Px(s.Y));
                 view.Size2D = new Size2D(Px(s.W), Px(s.H));
-                view.Scale = new Vector3(s.Scale,s.Scale,1);
+                view.Scale = Grow(key,s);
+                // New on screen: it fades in where it belongs.
                 view.Opacity = glide ? 0 : s.Alpha;
-                if (glide)
-                {
-                    // New on screen: fade in where it belongs. The wide card also opens out of a poster's width.
-                    motion.AnimateTo(view,"Opacity",s.Alpha,ease);
-                    if (s.Kind == "backdrop" && s.W == 864)
-                    {
-                        view.Size2D = new Size2D(Px(299),Px(s.H));
-                        motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
-                    }
-                }
+                if (glide && s.Alpha > 0) Ride(key,view,s,Fade);
             }
-            else
+            else if (glide)
             {
-                if (moved) motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
-                if (sized && !text) motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
-                else if (sized) view.Size2D = new Size2D(Px(s.W), Px(s.H));
-                if (faded) motion.AnimateTo(view,"Opacity",s.Alpha,ease);
-                if (scaled) motion.AnimateTo(view,"Scale",new Vector3(s.Scale,s.Scale,1),ease);
+                Cut(key);
+                if (sized && text) view.Size2D = new Size2D(Px(s.W), Px(s.H));
+                // A picture changes size by its scale, words change size at once, the rest glide to it.
+                Ride(key,view,s,(moved ? Place : 0) | (sized && !text && !cropped ? Extent : 0) | (faded ? Fade : 0) |
+                    (scaled || sized && cropped ? Zoom : 0));
+            }
+            else if (placed)
+            {
+                view.Position2D = new Position2D(Px(s.X), Px(s.Y));
+                if (!cropped) view.Size2D = new Size2D(Px(s.W), Px(s.H));
+                view.Scale = Grow(key,s);
+                view.Opacity = s.Alpha;
             }
             if (create || old.Radius != s.Radius)
             {
@@ -270,9 +325,15 @@ sealed class Program : NUIApplication
                 if (create || old.Value != s.Value)
                 {
                     bool poster = s.Kind == "poster";
-                    image.DesiredWidth = Px(poster ? Math.Max(s.W,300) : s.W);
-                    image.DesiredHeight = Px(poster ? Math.Max(s.H,450) : s.H);
-                    image.FittingMode = s.Kind == "asset" ? FittingModeType.Fill : s.Kind == "logo" ?
+                    // A timeline picture is drawn in its own shape, so it is stretched over its view like the
+                    // app's own art: nothing is cropped, and it is decoded at the size the server made it.
+                    bool whole = s.Kind == "asset" || s.Kind == "frame";
+                    if (s.Kind != "frame")
+                    {
+                        image.DesiredWidth = Px(poster ? Math.Max(s.W,324) : s.W);
+                        image.DesiredHeight = Px(poster ? Math.Max(s.H,486) : s.H);
+                    }
+                    image.FittingMode = whole ? FittingModeType.Fill : s.Kind == "logo" ?
                         FittingModeType.ShrinkToFit : FittingModeType.ScaleToFill;
                     image.ResourceUrl = s.Kind == "asset" ? System.IO.Path.Combine(Application.Current.DirectoryInfo.Resource,s.Value.Substring(4)+".png") : s.Value;
                 }
@@ -291,8 +352,12 @@ sealed class Program : NUIApplication
             {
                 try { movie.Play(); } catch (Exception) { Remove(key); }
             }
-            motion?.Play();
         }
+        // What a stopped wave left part of the way and this redraw did not move again still has to arrive.
+        foreach (var key in loose.Keys.ToArray()) Ride(key,views[key].view,views[key].layer,0);
+        if (wave == null) return;
+        waves.Add(wave);
+        wave.Motion.Play();
     }
 
     protected override void OnResume() { base.OnResume(); app?.ResumeApp(); }
