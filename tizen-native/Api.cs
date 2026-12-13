@@ -43,6 +43,23 @@ sealed class Api
         return JObject.Parse(await response.Content.ReadAsStringAsync());
     }
 
+    public async Task<byte[]> Read(string route, CancellationToken ct, bool session = true)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, web + "/api/" + route);
+        if (session)
+        {
+            if (Token == null) throw new InvalidOperationException();
+            request.Headers.Add("x-krida-backend", cloud);
+            request.Headers.Add("x-krida-session", Token);
+        }
+        using var response = await Http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<JToken> Data(string route, CancellationToken ct, bool session = true) =>
+        JToken.Parse(Encoding.UTF8.GetString(await Read(route, ct, session)));
+
     public async Task<JObject> Meta(JToken item, CancellationToken ct)
     {
         var id = Id(item);

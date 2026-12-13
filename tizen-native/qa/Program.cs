@@ -25,8 +25,19 @@ var api = new Api(Local("convexUrl"), Local("url"), Local("siteUrl"));
 Directory.CreateDirectory(".artifacts/native");
 var decoder = new TestDecoder();
 var app = new App(api, decoder) { ReportError = ex => throw new InvalidOperationException("Remote input", ex) };
+// The local provider maps its single shared MKV to this size, regardless of the source label.
+app.Frames = _ => new Storyboard(api,1_200_000_000,decoder.DecodeSample);
+app.Redraw = app.SyncPreview;
 await app.Load();
+await app.PicksReady;
+await Task.Delay(850);
 Snapshot("profiles");
+var picked = app.Draw().First(l => l.Kind == "backdrop").Value;
+app.EndPreview();
+Check(app.Draw().First(l => l.Kind == "backdrop").Value != picked, "completed profile trailer advances to the next pick");
+await app.Key("Down");
+Check(app.Draw().Any(l => l.Key == "profile1" && l.W == 170), "vertical profiles");
+await app.Key("Up");
 var profiles = (JArray)await api.Call("profiles:list");
 Check(profiles.Count == 4 && profiles.Count(p => p["sharedViewer"] != null) == 2, "four profiles");
 var user = session["profiles"][0];
@@ -38,12 +49,16 @@ await app.Key("OK");
 Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "password sign-in and device trust");
 void Snapshot(string name)
 {
-    var scene = app.Draw();
+    var scene = app.Draw().Where(l => l.Kind != "video").ToList();
     Check(scene.All(layer => layer.X >= 0 && layer.X + layer.W <= 1920 && layer.Y >= 0
         && (layer.Y + layer.H <= 1080 || layer.Y >= 920)), "bounds " + name);
-    File.WriteAllText(".artifacts/native/" + name + ".json", JArray.FromObject(scene).ToString());
+    File.WriteAllText(".artifacts/native/" + name + ".json", JArray.FromObject(scene).ToString().Replace(".png\"", "-preview.png\""));
 }
-await app.CatalogReady;
+await Task.WhenAll(app.CatalogReady,app.PersonalReady);
+await Task.Delay(1100);
+Snapshot("featured");
+Check(app.Draw().Any(l => l.Kind=="backdrop" && l.W == 1728), "featured landing");
+await app.Key("Down");
 Check(app.Shelves.Count > 2, "catalog rows");
 if (app.Current.Name == "Continue watching") Snapshot("continue");
 if (app.Current.Name == "Continue watching") await app.Key("Down");
@@ -53,7 +68,9 @@ var chosen = Api.Id(app.Selected);
 await app.Key("Down");
 await app.Key("Up");
 Check(chosen == Api.Id(app.Selected) && app.Current.Column == 2, "remember focus");
+await Task.Delay(950);
 Snapshot("discover");
+Check(app.Draw().Any(l => l.Kind == "backdrop" && l.W*9 == l.H*16), "wide selection");
 var clock = Stopwatch.StartNew();
 for (int i = 0; i < 200; i++)
 {
@@ -63,6 +80,7 @@ for (int i = 0; i < 200; i++)
 Console.WriteLine($"200 inputs and layouts on host in {clock.Elapsed.TotalMilliseconds:F1} ms");
 await app.Key("Back");
 await app.Key("Back");
+await app.Key("Up");
 await app.Key("Right");
 await app.Key("OK");
 Check(app.Page == Screen.Keyboard, "search remote");
@@ -77,30 +95,61 @@ foreach (var letter in "dune")
     for (int col = 0; col < target % 6; col++) await app.Key("Left");
     for (int row = 0; row < target / 6; row++) await app.Key("Up");
 }
+await app.SearchReady;
 Check(app.Draw().Any(x => x.Value == "dune"), "D-pad typing");
 await app.Key("OK");
 Check(app.Page == Screen.Browse && app.Shelves[0].Name.Contains("dune"), "search data");
 Snapshot("search");
+Check(app.Draw().Any(l => l.Value == "Space"), "keyboard remains beside results");
+if (app.Shelves[0].Items.Length > 8)
+{
+    await app.Key("Down"); await app.Key("Down");
+    Check(app.Current.Column == 8, "independent search scroll");
+    await app.Key("Up"); await app.Key("Up");
+}
 var match = app.Shelves[0].Items.TakeWhile(i => Api.Id(i) != "tt1160419").Count();
 for (int i = 0; i < match; i++) await app.Key("Right");
 Check(Api.Id(app.Selected) == "tt1160419", "Dune found");
 await app.Key("OK");
 Check(app.Page == Screen.Title, "details");
+await app.PreviewReady;
+Check(app.Draw().Count(l => l.Kind == "video") == 1, "one muted trailer source for Dune");
 Snapshot("details");
 await app.Key("Down");
 await app.Key("OK");
 Check(app.Page == Screen.Sources, "ranked files in UI");
+Check(app.Draw().All(l => l.Kind != "video"),"trailer stops before playing a file");
 Snapshot("sources");
 await app.Key("OK");
 Check(app.Page == Screen.Video, "remote plays source");
-foreach (var key in new[] { "Down", "Down", "OK", "Down", "OK" }) await app.Key(key);
+await decoder.Seek(21,true);
+Snapshot("player");
+await app.Key("Down");
+await app.Key("OK");
+Check(app.Page == Screen.Sources && !decoder.Playing, "source list pauses the movie");
+await app.Key("Back");
+Check(app.Page == Screen.Video && decoder.Position == 21 && decoder.Playing, "back from sources keeps the decoder and position");
+await app.Key("Up");
+await app.Key("Right");
+await app.Key("OK");
+Check(decoder.Position == 0, "restart from upper controls");
+await decoder.Seek(19,true);
+foreach (var key in new[] {"Down","OK","Down","OK"}) await app.Key(key);
+Check(app.Page == Screen.Video && decoder.Playing && decoder.Position == 19, "another file keeps the position");
+foreach (var key in new[] { "Down", "Right", "OK", "Down", "OK" }) await app.Key(key);
 Check(decoder.Audio == 1, "remote audio menu");
 foreach (var key in new[] { "Down", "Down", "Down", "OK", "Down", "OK" }) await app.Key(key);
 Check(decoder.Subtitle == 0, "remote subtitles menu");
 await decoder.Seek(11, true);
 await app.Key("Right");
 Check(decoder.Position == 21 && !decoder.Playing, "full-frame 11 to 21 second preview");
+await app.SamplesReady;
+Check(app.Draw().Where(l => l.Kind == "frame").Select(l => l.Value).Distinct().Count() == 5,"five neighboring frames");
 Snapshot("seek");
+var seekBurst = new[] {app.Key("Left"),app.Key("Right"),app.Key("Left"),app.Key("Right")};
+await Task.WhenAll(seekBurst);
+await app.SamplesReady;
+Check(decoder.Position == 21 && app.Draw().Count(l => l.Kind == "frame") == 5, "rapid movement updates the filmstrip");
 await app.Key("OK");
 Check(decoder.Position == 21 && decoder.Playing, "confirmed preview resumes playback");
 await app.Key("Back");
@@ -110,7 +159,8 @@ await app.Key("Down");
 bool added = app.Draw().Any(x => x.Value.Contains("Plan to watch"));
 if (added) await app.Key("OK");
 await app.Key("Back");
-await app.Key("Left");
+await app.Key("Back");
+await app.Key("Back");
 await app.Key("Right");
 await app.Key("OK");
 Check(app.Shelves.Any(s => s.Name == "Plan to watch" && s.Items.Any(i => Api.Id(i) == "tt1160419")), "library save and read");
@@ -129,16 +179,22 @@ await app.Key("Down");
 await app.Key("Down");
 await app.Key("OK");
 Check(app.Page == Screen.Episodes, "episode list");
-for (int i = 0; i < 5; i++) await app.Key("Left");
+await app.Key("Left");
+for (int i = 0; i < 5; i++) await app.Key("Up");
+await app.Key("Down");
 await app.Key("Right");
-Check(app.Draw().Any(l => l.Y == 207 && l.Value.Contains("S2 E1")), "season jump");
+Check(app.Draw().Any(l => l.Value == "S2 E1") && app.Draw().Any(l => l.Key == "episode-focus"), "season jump");
 Snapshot("episodes");
 await app.Key("OK");
 Check(app.Page == Screen.Video, "play season 2");
 await app.Key("Pause");
+double origin = decoder.Position;
+await app.Key("Right");
+await app.Key("Back");
+Check(!decoder.Playing && decoder.Position == origin,"cancel while paused stays paused");
 await app.Key("Right");
 await app.Key("OK");
-Check(!decoder.Playing, "seek while paused stays paused");
+Check(decoder.Playing && decoder.Position == origin+10, "OK while paused plays from frame");
 await decoder.Seek(5, true);
 Check(app.Draw().Any(l => l.Value.Contains("Skip intro")), "intro prompt");
 await app.Key("OK");
@@ -164,8 +220,10 @@ Check(app.Page == Screen.Profiles && api.Token == null, "sign out");
 await app.Load();
 await app.Key("OK");
 Check(app.Keys.Contains("Password"), "pin enabled");
+Snapshot("pin");
+foreach (char c in "0000") await app.Key(c.ToString());
+Check(app.Page == Screen.Keyboard && api.Token == null, "wrong PIN stays locked");
 foreach (char c in "2345") await app.Key(c.ToString());
-await app.Key("Play");
 await app.CatalogReady;
 Check(app.Page == Screen.Browse && api.Token != null, "trusted device PIN sign-in");
 var movie = JObject.Parse(@"{'imdbId':'tt1160419','videoId':'tt1160419','type':'movie','name':'Dune','year':'2021'}");
@@ -205,6 +263,17 @@ await isolated.Write("profiles:signOut");
 
 class TestDecoder : IDecoder, ITracks
 {
+    int number;
+    public async Task<string> DecodeSample(byte[] mkv,int width,int height)
+    {
+        if (width <= 0 || height <= 0) throw new Exception("Missing video dimensions");
+        var path = $".artifacts/native/decoded-{++number}";
+        await File.WriteAllBytesAsync(path+".mkv",mkv);
+        await Command("ffmpeg", $"-v error -y -i {path}.mkv -frames:v 1 -vf scale=384:216 {path}.png");
+        // Keep a separate copy of the scene's image after the player clears its thumbnail cache.
+        File.Copy(path+".png",path+"-preview.png",true);
+        return path+".png";
+    }
     public double Position { get; private set; }
     public async Task<double> Open(string url, CancellationToken ct)
     {

@@ -14,15 +14,17 @@ node tizen-native/qa/render.mjs
 npm run qa -- down
 ```
 
-Use a fresh QA session. The test writes progress, a PIN and a Plan to watch entry in the disposable local database. It refuses non-local database and playback URLs. It reads public catalogs and episode metadata over the network. It drives the same C# remote and layout code as the TV, decodes local video frames with ffmpeg, and uses simulated audio and subtitle track lists. The layout images in `.artifacts/native` use the host's fonts and renderer.
+Use a fresh QA session. The test writes progress, a PIN and a Plan to watch entry in the disposable local database. It refuses non-local database and playback URLs. It reads public catalogs and episode metadata over the network. It drives the same C# remote and layout code as the TV, checks a real trailer URL, reads five frames through the local frame endpoints, and uses simulated audio and subtitle track lists. FFmpeg decodes the same single-frame Matroska files that the TV passes to Tizen MetadataExtractor. The test never plays a remote movie. The layout images in `.artifacts/native` use the host's fonts and renderer.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.1.0.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. This binary needs a new signed install to update.
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.2.0.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. This binary needs a new signed install to update.
 
 ## TV checks
 
 - Confirm the profile picker fills the panel and Back never exposes the previous profile. Sign in once with a personal password before using shared profiles or the PIN.
-- Move across a shelf, then down and up. The same card should be selected. The two media seek keys page through a shelf. Play opens the file directly. OK resumes Continue watching or opens the title.
-- During playback, press Left or Right to preview. Hold to accelerate, reverse for a short step, press OK to commit or Back to return. Check both while paused. Down leads to sources, audio, subtitles and the next episode.
+- Move down the profile list. The picker rotates public catalog titles until that profile has signed in on the TV and has recommendations. After that it rotates the profile’s recommended titles. It stores only public title IDs, names and media types for that preview. A locked profile with a PIN submits the fourth digit automatically.
+- Home opens on a featured title. Down expands a title in the first row. Pause on a selection for a muted trailer when available. Move across a shelf, then down and up. The same card should be selected. The two media seek keys page through a shelf. Play opens the file directly. OK resumes Continue watching or opens the title.
+- Type a title in Search, then move right from the keyboard into the results. The grid scrolls independently. On a series, select Episodes and press Left for the seasons, then Right to return.
+- During playback, press Left or Right to preview. Hold to accelerate and reverse for a short step. OK plays the selected frame, even from pause. Back restores the original position and pause state. Indexed files can show up to five thumbnails. Other files use the paused movie for the preview. Up opens the back, restart and next controls. Down leads to sources, audio, subtitles and the next episode.
 - Check a known HDR file and its audio track on the actual TV. The resolution comes from the decoder. “Original file” indicates the transport path only. Confirm HDR and surround output on the display and receiver.
 - Verify that leaving the player saves the position and that changing the source resumes there.
 

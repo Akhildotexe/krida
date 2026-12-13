@@ -89,6 +89,7 @@ sealed class Timeline
             await Seek(ticket, accept ? Target : Origin, true);
             if (ticket != revision) return;
             Active = false;
+            if (accept) Playing = true;
             if (Playing) decoder.Play(true);
         }
         finally { Committing = false; }

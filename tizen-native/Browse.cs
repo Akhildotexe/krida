@@ -66,6 +66,7 @@ sealed partial class App
         Page = Screen.Profiles;
         profiles = (JArray)await api.Call("profiles:list");
         profile = Bound(profile, profiles.Count);
+        PicksReady = LoadPicks();
         Redraw();
     }
 
@@ -102,13 +103,15 @@ sealed partial class App
         Page = Screen.Keyboard;
         entry = auth ? "" : query;
         keyboard = keyIndex = 0;
+        suggestion = -1;
+        if (!auth) { tab = nav = 1; top = false; if (entry.Length == 0) Suggestions(); }
     }
 
     public string[] Keys
     {
         get
         {
-            if (pin) return new[] { "1","2","3","4","5","6","7","8","9","0","Delete","Password","Sign in" };
+            if (pin) return new[] { "1","2","3","4","5","6","7","8","9","0","Delete","Password","Cancel" };
             var letters = keyboard == 2 ? "!@#$%^&*()_+-=[]{};':\",.<>/?\\|~\u0060" : "abcdefghijklmnopqrstuvwxyz0123456789";
             if (keyboard == 1) letters = letters.ToUpperInvariant();
             return new[] { signing ? "Sign in" : "Search", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
@@ -118,18 +121,21 @@ sealed partial class App
 
     async Task Type(string key)
     {
+        if (!signing && await SearchNavigation(key)) return;
         var keys = Keys;
         var width = pin ? 3 : 6;
         if (key == "Back")
         {
             entry = "";
             Page = signing ? Screen.Profiles : Screen.Browse;
-            top = !signing && Current == null;
+            top = !signing;
             return;
         }
         if (key == "Left" || key == "Right" || key == "Up" || key == "Down")
         {
             var delta = key == "Up" ? -width : key == "Down" ? width : key == "Left" ? -1 : 1;
+            if ((key == "Left" && keyIndex % width == 0) || (key == "Right" && keyIndex % width == width-1)) return;
+            if (key == "Up" && keyIndex < width) return;
             keyIndex = Bound(keyIndex + delta, keys.Length);
             return;
         }
@@ -137,13 +143,17 @@ sealed partial class App
         if (value == "Search" || value == "Sign in" || value == "Play")
         {
             if (signing) await Run(Login);
-            else if (entry.Trim().Length > 0) await Run(Search);
+            else await ShowResults();
         }
+        else if (value == "Cancel") { entry = ""; Page = Screen.Profiles; }
         else if (value == "Password") { pin = false; entry = ""; keyIndex = 0; }
         else if (value == "Clear") entry = "";
         else if (value == "Delete") { if (entry.Length > 0) entry = entry.Substring(0, entry.Length - 1); }
         else if (value == "ABC" || value == "abc" || value == "#+=") keyboard = value == "ABC" ? 1 : value == "abc" ? 0 : 2;
-        else if (entry.Length < 128 && (value == "Space" || value.Length == 1)) entry += value == "Space" ? " " : value;
+        else if (entry.Length < 128 && (value == "Space" || value.Length == 1) && (!pin || char.IsDigit(value[0])))
+            entry += value == "Space" ? " " : value;
+        if (pin && entry.Length == 4) await Run(Login);
+        if (!signing && Page == Screen.Keyboard && entry.Trim() != pendingText) QueueSearch();
     }
 
     async Task Login(CancellationToken ct)
@@ -161,8 +171,10 @@ sealed partial class App
         Page = Screen.Browse;
         tab = nav = 0;
         top = false;
+        featured = true;
         catalogs = new CancellationTokenSource();
         var data = api.Catalog("rows", catalogs.Token);
+        PersonalReady = Personal(profileId, catalogs.Token);
         try { await Refresh(ct); }
         finally { CatalogReady = AppendCatalog(data, catalogs.Token); }
     }
@@ -175,6 +187,7 @@ sealed partial class App
             var data = await pending;
             if (ct.IsCancellationRequested) return;
             foreach (var row in ArrayOf(data["rows"])) Add(0, (string)row["title"], row["items"]);
+            if (tab == 1 && query == "" && entry == "") Suggestions();
             Redraw();
         }
         catch (Exception) when (ct.IsCancellationRequested) {}
@@ -217,22 +230,7 @@ sealed partial class App
         if (index >= 0) Row = index;
     }
 
-    async Task Search(CancellationToken ct)
-    {
-        var text = entry.Trim();
-        var data = await api.Catalog("search?q=" + Uri.EscapeDataString(text), ct);
-        ct.ThrowIfCancellationRequested();
-        query = text;
-        tabs[1].Clear();
-        Add(1, "Results for “" + query + "”", data["results"]);
-        Add(1, "Anime", data["anime"]);
-        if (data["genre"] is JObject genre) Add(1, (string)genre["title"], genre["results"]);
-        if (tabs[1].Count == 0) { Notify("No matches. Try another title."); return; }
-        tab = nav = 1;
-        Row = 0;
-        top = false;
-        Page = Screen.Browse;
-    }
+
 
     async Task Browse(string key)
     {
@@ -242,7 +240,7 @@ sealed partial class App
             presses = now - lastHome <= 650 ? presses + 1 : 1;
             lastHome = now;
             if (presses == 3) { presses = 0; Notify("nigga"); }
-            tab = nav = 0; Row = 0;
+            tab = nav = 0; Row = 0; featured = true;
             top = true;
             return;
         }
@@ -250,40 +248,51 @@ sealed partial class App
         if (top)
         {
             if (key == "Back") { if (nav == 0) Exit(); else nav = 0; }
-            if (key == "Right" || key == "Left") nav = Bound(nav + (key == "Right" ? 1 : -1), names.Length);
+            if (key == "Left") nav = nav == 0 ? 3 : nav-1;
+            if (key == "Right") nav = (nav+1)%names.Length;
             if (key != "OK" && key != "Down") return;
             if (nav == 3)
             {
                 if (key != "OK") return;
                 Cancel();
+                StopSearch();
                 catalogs?.Cancel();
                 catalogs?.Dispose();
                 var signOut = api.Write("profiles:signOut");
                 api.Token = null;
+                message = null;
                 media = title = null;
                 sources = episodes = Array.Empty<JToken>();
                 history = null;
                 foreach (var t in tabs) t.Clear();
                 Array.Clear(rows, 0, rows.Length);
-                saved.Clear(); resumes.Clear(); query = "";
+                saved.Clear(); resumes.Clear(); query = entry = pendingText = ""; reel = 0;
                 Page = Screen.Profiles;
                 await signOut;
+                await Load();
             }
-            else if (nav == 1 && (key == "OK" || tabs[1].Count == 0)) OpenKeyboard(false);
-            else { tab = nav; top = Current == null; }
+            else if (nav == 1) OpenKeyboard(false);
+            else { tab = nav; top = Current == null; if (tab != 0) featured = false; }
             return;
         }
         if (Current == null) { top = true; nav = key == "Right" ? 1 : tab; return; }
+        if (tab == 1) { await ResultNavigation(key); return; }
         var shelf = Current;
+        if (featured && (key == "Down" || key == "Up" || key == "Back"))
+        {
+            if (key == "Down") featured = false;
+            else top = true;
+            return;
+        }
         switch (key)
         {
             case "Left": if (shelf.Column == 0) top = true; else shelf.Column--; break;
             case "Right": shelf.Column = Bound(shelf.Column + 1, shelf.Items.Length); break;
             case "Forward": shelf.Column = Bound(shelf.Column + 6, shelf.Items.Length); break;
             case "Rewind": shelf.Column = Bound(shelf.Column - 6, shelf.Items.Length); break;
-            case "Up": if (Row == 0) top = true; else Row--; break;
+            case "Up": if (Row > 0) Row--; else if (tab == 0) featured = true; else top = true; break;
             case "Down": Row = Bound(Row + 1, Shelves.Count); break;
-            case "Back": if (shelf.Column != 0) shelf.Column = 0; else top = true; break;
+            case "Back": if (shelf.Column != 0) shelf.Column = 0; else if (tab == 0) { Row = 0; featured = true; } else top = true; break;
             case "OK": case "Play": await Run(ct => Details(key == "Play" || shelf.Name == "Continue watching", ct)); break;
         }
     }

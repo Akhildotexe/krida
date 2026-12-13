@@ -12,6 +12,8 @@ sealed partial class App
     JToken[] episodes = Array.Empty<JToken>(), sources = Array.Empty<JToken>();
     JToken history;
     int action, episodeIndex, sourceIndex, transport;
+    bool seasons, options, sourcePlaying;
+    int[] Seasons => episodes.Select(ep => (int)ep["season"]).Distinct().ToArray();
     double resume;
     long controlsUntil, lastSave;
     bool saving, subtitle;
@@ -29,6 +31,7 @@ sealed partial class App
         var item = Selected;
         var imdbId = Api.Id(item);
         title = (JObject)item.DeepClone();
+        seasons = false;
         var progress = api.Call("progress:forTitle", new { imdbId }, "query", ct);
         if ((string)item["type"] == "series")
         {
@@ -36,7 +39,8 @@ sealed partial class App
             ct.ThrowIfCancellationRequested();
             if (meta?["videos"] == null) throw new InvalidOperationException();
             title["videos"] = meta["videos"];
-            title["description"] = meta["description"] ?? item["description"];
+            foreach (var k in new[] { "description", "genres", "cast", "director", "imdbRating", "runtime", "logo", "background" })
+                if (meta[k] != null) title[k] = meta[k];
         }
         var read = await progress;
         ct.ThrowIfCancellationRequested();
@@ -76,8 +80,10 @@ sealed partial class App
 
     async Task Start(JToken source, CancellationToken ct)
     {
+        options = false;
         await player.Start(media, resume, source, ct);
         ct.ThrowIfCancellationRequested();
+        storyboard = Frames?.Invoke((long?)player.Stream?["size"] ?? 0);
         Page = Screen.Video;
         transport = -1;
         trackList = null;
@@ -87,6 +93,9 @@ sealed partial class App
 
     async Task ClosePlayer()
     {
+        StopSamples();
+        storyboard?.Clear();
+        storyboard = null;
         try { await player.Close(); } catch { Notify("Couldn’t close the room"); }
     }
 
@@ -105,6 +114,12 @@ sealed partial class App
     {
         if (key == "Back")
         {
+            if (Page == Screen.Sources && player.Room != null)
+            {
+                ReturnToPicture();
+                return;
+            }
+            if (seasons && Page == Screen.Episodes) { seasons = false; return; }
             Page = Page == Screen.Title ? Screen.Browse : Screen.Title;
             return;
         }
@@ -113,17 +128,33 @@ sealed partial class App
         if (Page == Screen.Sources)
         {
             sourceIndex = Bound(sourceIndex + dir, sources.Length);
-            if (select) await Run(ct => Start(sources[sourceIndex], ct));
+            if (select) await Run(async ct => {
+                if (player.Room != null)
+                {
+                    try { await player.Save(true); } catch { Notify("Progress didn’t sync"); }
+                    await ClosePlayer();
+                    ct.ThrowIfCancellationRequested();
+                }
+                await Start(sources[sourceIndex],ct);
+            });
             return;
         }
         if (Page == Screen.Episodes)
         {
+            if (key == "Left") { seasons = true; return; }
+            var season = (int)episodes[episodeIndex]["season"];
             int next = Bound(episodeIndex + dir, episodes.Length);
-            if (key == "Right" || key == "Left")
+            if (seasons)
             {
-                int season = (int)episodes[episodeIndex]["season"] + (key == "Right" ? 1 : -1);
-                int match = Array.FindIndex(episodes, ep => (int)ep["season"] == season);
-                if (match >= 0) next = match;
+                if (key == "Right" || key == "OK") { seasons = false; return; }
+                var list = Seasons;
+                int target = list[Bound(Array.IndexOf(list,season)+dir,list.Length)];
+                next = Array.FindIndex(episodes, ep => (int)ep["season"] == target);
+            }
+            else if (key == "Right")
+            {
+                int first = Array.FindIndex(episodes, ep => (int)ep["season"] > season);
+                if (first >= 0) next = first;
             }
             if (next != episodeIndex) ChooseEpisode(next);
             if (select) { Page = Screen.Title; action = 0; await Run(ct => Start(null, ct)); }
@@ -156,10 +187,29 @@ sealed partial class App
         if (HasNext) { ChooseEpisode(episodeIndex + 1); await Start(null, ct); }
     });
 
+    void ReturnToPicture()
+    {
+        Page = Screen.Video;
+        if (sourcePlaying && !Time.Playing && !suspended) Time.Toggle();
+        transport = -1;
+        controlsUntil = clock.ElapsedMilliseconds + 2700;
+    }
+
+    async Task OpenSources(CancellationToken ct)
+    {
+        sourcePlaying = Time.Playing;
+        if (sourcePlaying) Time.Toggle();
+        resume = Time.Position;
+        transport = -1;
+        try { await SourceList(ct); }
+        catch (Exception) { Notify("Couldn’t load sources"); }
+        if (Page != Screen.Sources) ReturnToPicture();
+    }
+
     async Task Video(string key)
     {
         long now = clock.ElapsedMilliseconds;
-        controlsUntil = now + 3200;
+        controlsUntil = now + 2700;
         if (Time.Committing) return;
         if (trackList != null)
         {
@@ -168,22 +218,44 @@ sealed partial class App
             if (key == "Back" || key == "OK") { trackList = null; transport = -1; }
             return;
         }
+        if (!Time.Active && transport >= 0 && (key == "Left" || key == "Right"))
+        {
+            int first = options ? 4 : 0;
+            int count = options ? HasNext ? 3 : 2 : Transport.Length;
+            transport = first + Bound(transport-first+(key == "Left" ? -1 : 1),count);
+            return;
+        }
         if (key == "Left" || key == "Right" || key == "Forward" || key == "Rewind")
         {
             transport = -1;
             var seek = Time.Move(key == "Left" || key == "Rewind" ? -1 : 1, now, key == "Forward" || key == "Rewind");
+            Sample();
             Redraw();
             await seek;
         }
         else if (Time.Active)
         {
-            if (key == "OK" || key == "Play" || key == "Back") await Time.Finish(key != "Back");
+            if (key == "OK" || key == "Play" || key == "Back")
+            {
+                StopSamples();
+                await Time.Finish(key != "Back");
+            }
         }
         else if (key == "Back" && transport != -1) transport = -1;
         else if (key == "Back") await Run(ct => Stop(ct));
-        else if (key == "Down") transport = Math.Min(Transport.Length - 1, transport + 1);
-        else if (key == "Up") transport = Math.Max(-1, transport - 1);
-        else if (key == "OK" && transport == 0) await Run(async ct => { await Stop(ct); await SourceList(ct); });
+        else if (key == "Down")
+        {
+            transport = transport >= 4 ? -1 : Math.Min(Transport.Length-1,transport+1);
+            options = false;
+        }
+        else if (key == "Up")
+        {
+            options = transport < 0 || transport >= 4;
+            transport = options ? 4 : transport-1;
+        }
+        else if (key == "OK" && transport == 4) await Run(ct => Stop(ct));
+        else if (key == "OK" && transport == 5) { transport = -1; await Time.Jump(0); }
+        else if (key == "OK" && transport == 0) await Run(OpenSources);
         else if (key == "OK" && (transport == 1 || transport == 2))
         {
             subtitle = transport == 2;
@@ -193,7 +265,7 @@ sealed partial class App
             trackList = subtitle ? new[] { "Off" }.Concat(languages).ToArray() : languages;
             track = Bound(index + (subtitle ? 1 : 0), trackList.Length);
         }
-        else if (key == "OK" && (transport == 3 || NextPrompt)) await Run(async ct => {
+        else if (key == "OK" && (transport == 3 || transport == 6 || NextPrompt)) await Run(async ct => {
             await Stop(ct); ChooseEpisode(episodeIndex + 1); await Start(null, ct);
         });
         else if (key == "OK" && Skip != null)
@@ -227,7 +299,11 @@ sealed partial class App
             {
                 case Screen.Profiles:
                     if (key == "Back") Exit();
-                    if (key == "Left" || key == "Right") profile = Bound(profile + (key == "Right" ? 1 : -1), profiles.Count);
+                    if (key == "Left" || key == "Right" || key == "Up" || key == "Down")
+                    {
+                        profile = Bound(profile + (key == "Right" || key == "Down" ? 1 : -1), profiles.Count);
+                        reel = 0;
+                    }
                     if (key != "OK") break;
                     if (profiles.Count == 0) await Run(ct => Load());
                     else if (profiles[profile]["sharedViewer"] == null) OpenKeyboard(true);
@@ -265,7 +341,7 @@ sealed partial class App
 
     public async Task DecoderError()
     {
-        if (Page != Screen.Video) return;
+        if (Page != Screen.Video && !(Page == Screen.Sources && player.Room != null)) return;
         await ClosePlayer();
         Page = Screen.Title;
         action = 1;
@@ -274,6 +350,8 @@ sealed partial class App
 
     public async Task Suspend()
     {
+        suspended = true;
+        Redraw();
         if (Page == Screen.Video && Time.Active) await Key("Back");
         if (Page == Screen.Video && Time.Playing) await Key("Pause");
     }

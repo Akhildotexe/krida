@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Linq;
+using Tizen.Multimedia.Util;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -81,7 +84,10 @@ sealed class SamsungDecoder : IDecoder, ITracks
 
 sealed class Program : NUIApplication
 {
-    readonly List<(Layer layer, View view)> views = new List<(Layer,View)>();
+    readonly Dictionary<string,(Layer layer, View view)> views = new Dictionary<string,(Layer,View)>();
+    Animation motion;
+    AlphaFunction ease;
+    long lastInput;
     readonly SamsungDecoder decoder = new SamsungDecoder();
     readonly Dictionary<string,string> keys = new Dictionary<string,string> {
         ["Return"]="OK", ["Enter"]="OK", ["Select"]="OK", ["XF86Back"]="Back", ["BackSpace"]="Back",
@@ -97,11 +103,16 @@ sealed class Program : NUIApplication
     protected override async void OnCreate()
     {
         base.OnCreate();
+        ease = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseOut);
         var window = Window.Instance;
         window.BackgroundColor = Color.Transparent;
-        app = new App(new Api(), decoder);
+        var api = new Api();
+        app = new App(api, decoder);
         if (Preference.Contains("trusted")) app.Device = Preference.Get<string>("trusted");
         app.Trust = device => Preference.Set("trusted", device);
+        app.Recall = key => Preference.Contains(key) ? Preference.Get<string>(key) : null;
+        app.Remember = (key,data) => Preference.Set(key,data);
+        app.Frames = size => new Storyboard(api,size,DecodeFrame);
         app.Redraw = Render;
         app.Exit = Exit;
         decoder.Completed = async () => await app.FinishVideo();
@@ -117,72 +128,167 @@ sealed class Program : NUIApplication
         await app.Initialize();
     }
 
+    static Task<string> DecodeFrame(byte[] mkv,int width,int height) => Task.Run(async () =>
+    {
+        if (width <= 0 || height <= 0 || width > 4096 || height > 2304) return null;
+        using var metadata = new MetadataExtractor(mkv);
+        byte[] rgb = metadata.GetFrameAt(0,false);
+        if (rgb == null || rgb.Length != width*height*3) return null;
+        // Only a thumbnail crosses into the image cache. Never retain full-resolution frames.
+        int w = 384, h = 216;
+        var pixels = new byte[w*h*3];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int a = ((y*height/h)*width+x*width/w)*3, b = (y*w+x)*3;
+                pixels[b] = rgb[a]; pixels[b+1] = rgb[a+1]; pixels[b+2] = rgb[a+2];
+            }
+        using var encoder = new JpegEncoder(85);
+        encoder.SetColorSpace(ColorSpace.Rgb888);
+        encoder.SetResolution(new Tizen.Multimedia.Size(w,h));
+        string path = System.IO.Path.Combine(Application.Current.DirectoryInfo.Cache, "seek-"+Guid.NewGuid()+".jpg");
+        using var buffer = new MemoryStream();
+        await encoder.EncodeAsync(pixels,buffer);
+        File.WriteAllBytes(path,buffer.ToArray());
+        return path;
+    });
+
+    static View Actor(string kind)
+    {
+        View view;
+        switch (kind)
+        {
+            case "poster": case "backdrop": case "asset": case "frame": case "logo":
+                view = new ImageView(); break;
+            case "video": view = new VideoView { Underlay = false, Muted = true }; break;
+            case "box": view = new View(); break;
+            default: view = new TextLabel { Ellipsis = true, VerticalAlignment = VerticalAlignment.Center }; break;
+        }
+        view.ParentOrigin = ParentOrigin.TopLeft;
+        view.PivotPoint = PivotPoint.TopLeft;
+        view.PositionUsesPivotPoint = true;
+        return view;
+    }
+
+    void Remove(string key)
+    {
+        View view = views[key].view;
+        views.Remove(key);
+        if (view is VideoView video) { try { video.Stop(); } catch (Exception) { } }
+        Window.Instance.Remove(view);
+        view.Dispose();
+    }
+
     void Render()
     {
         if (stopped) return;
+        app.SyncPreview();
         var window = Window.Instance;
         float scale = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
         int Px(int value) => (int)Math.Round(value * scale);
         var scene = app.Draw();
-        // Keep native image actors alive across focus moves. Repopulate only a changed page.
-        int i = 0;
+        var keys = new string[scene.Count];
+        var keep = new HashSet<string>();
+        for (int i = 0; i < scene.Count; i++)
+        {
+            var s = scene[i];
+            keys[i] = s.Kind+":"+(s.Key ?? i.ToString());
+            if (!keep.Add(keys[i])) { keys[i] += ":"+i; keep.Add(keys[i]); }
+        }
+        bool changed = false;
+        foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray()) { Remove(key); changed = true; }
+        bool animate = app.Page != Screen.Video && scene.Any(s => s.Key != null &&
+            (!views.TryGetValue(s.Kind+":"+s.Key,out var before) || before.layer.X != s.X || before.layer.Y != s.Y));
+        if (animate)
+        {
+            motion?.Stop(Animation.EndActions.StopFinal);
+            motion?.Dispose();
+            var now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            motion = now-lastInput < 95 ? null : new Animation(155);
+            lastInput = now;
+        }
+        int index = 0;
         foreach (var s in scene)
         {
-            if (i < views.Count && views[i].layer.Kind != s.Kind) Trim(i);
-            bool create = i == views.Count;
-            if (!create && views[i].layer.Equals(s)) { i++; continue; }
-            var old = create ? default : views[i].layer;
-            View view = create ? s.Kind == "poster" ? new ImageView() : s.Kind == "label" || s.Kind == "caption" || s.Kind == "center" ?
-                new TextLabel { Ellipsis = true, VerticalAlignment = VerticalAlignment.Center } : new View() : views[i].view;
-            if (create)
+            int order = index++;
+            string key = keys[order];
+            bool create = !views.TryGetValue(key,out var before);
+            if (!create && before.layer.Equals(s))
             {
-                view.ParentOrigin = ParentOrigin.TopLeft;
-                view.PivotPoint = PivotPoint.TopLeft;
-                view.PositionUsesPivotPoint = true;
+                if (changed) before.view.SiblingOrder = order;
+                continue;
             }
+            var old = before.layer;
+            var view = create ? Actor(s.Kind) : before.view;
             view.Position2D = new Position2D(Px(s.X), Px(s.Y));
             view.Size2D = new Size2D(Px(s.W), Px(s.H));
             view.Opacity = s.Alpha;
+            if (create || old.Radius != s.Radius)
+            {
+                float r = Px(s.Radius);
+                view.CornerRadius = new Vector4(r,r,r,r);
+            }
             if (view is TextLabel text)
             {
-                if (s.Kind == "center") text.HorizontalAlignment = HorizontalAlignment.Center;
-                if (s.Kind == "caption")
-                {
-                    text.MultiLine = true;
-                    text.HorizontalAlignment = HorizontalAlignment.Center;
-                }
+                text.HorizontalAlignment = s.Kind == "center" ? HorizontalAlignment.Center :
+                    s.Kind == "right" ? HorizontalAlignment.End : HorizontalAlignment.Begin;
+                text.MultiLine = s.H > s.Size*2;
                 text.PixelSize = Px(s.Size);
-                text.TextColor = Color.White;
+                text.TextColor = s.Ink ? Color.Black : Color.White;
+                if (create || s.Bold != old.Bold)
+                {
+                    var font = new PropertyMap();
+                    font.Add("weight",new PropertyValue(s.Bold ? "bold" : "normal"));
+                    text.FontStyle = font;
+                }
                 if (create || old.Value != s.Value) text.Text = s.Value;
             }
             else if (view is ImageView image)
             {
-                if (create || old.Value != s.Value)
+                if (create || old.Value != s.Value || old.W != s.W || old.H != s.H)
                 {
-                    image.DesiredWidth = Px(320);
-                    image.DesiredHeight = Px(480);
-                    image.ResourceUrl = s.Value;
+                    image.DesiredWidth = Px(s.W);
+                    image.DesiredHeight = Px(s.H);
+                    image.FittingMode = s.Kind == "asset" ? FittingModeType.Fill : s.Kind == "logo" ?
+                        FittingModeType.ShrinkToFit : FittingModeType.ScaleToFill;
+                    image.ResourceUrl = s.Kind == "asset" ? System.IO.Path.Combine(Application.Current.DirectoryInfo.Resource,s.Value.Substring(4)+".png") : s.Value;
                 }
             }
+            else if (view is VideoView video)
+            {
+                if (create) video.Finished += (_,__) => { if (!stopped && views.TryGetValue(key,out var a) && a.view == video) app.EndPreview(); };
+                video.ResourceUrl = s.Value;
+                video.Muted = true;
+            }
             else view.BackgroundColor = s.Value == "white" ? Color.White : new Color(.039f,.039f,.045f,1);
-            if (create) { window.Add(view); views.Add((s,view)); }
-            else views[i] = (s,view);
-            i++;
+            if (create) { window.Add(view); changed = true; }
+            views[key] = (s,view);
+            if (changed || s.Key != null) view.SiblingOrder = order;
+            if (view is VideoView movie)
+            {
+                try { movie.Play(); } catch (Exception) { Remove(key); }
+            }
+            if (!animate || motion == null || s.Key == null) continue;
+            if (!create && (s.X != old.X || s.Y != old.Y))
+            {
+                view.Position2D = new Position2D(Px(old.X),Px(old.Y));
+                motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
+            }
+            if (create && s.Kind == "backdrop")
+            {
+                view.Opacity = .22f;
+                motion.AnimateTo(view,"Opacity",1f,ease);
+                if (s.W == 864)
+                {
+                    view.Size2D = new Size2D(Px(299),Px(s.H));
+                    motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
+                }
+            }
         }
-        Trim(i);
+        if (animate) motion?.Play();
     }
 
-    void Trim(int count)
-    {
-        while (views.Count > count)
-        {
-            var view = views[views.Count-1].view;
-            Window.Instance.Remove(view);
-            view.Dispose();
-            views.RemoveAt(views.Count-1);
-        }
-    }
-
+    protected override void OnResume() { base.OnResume(); app?.ResumeApp(); }
     protected override void OnPause() { base.OnPause(); if (app != null) _ = app.Suspend(); }
     protected override void OnTerminate()
     {
@@ -190,7 +296,9 @@ sealed class Program : NUIApplication
         timer?.Stop();
         timer?.Dispose();
         decoder.Stop();
-        Trim(0);
+        motion?.Dispose();
+        ease.Dispose();
+        foreach (var key in views.Keys.ToArray()) Remove(key);
         base.OnTerminate();
     }
 }
