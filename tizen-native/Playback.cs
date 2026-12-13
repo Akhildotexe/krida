@@ -113,6 +113,7 @@ sealed class Playback
     public readonly Timeline Time;
     public ITracks Tracks => decoder as ITracks;
     public string Room, Mode;
+    public Action Opened;
     public JObject Media;
     public JToken Stream;
     public Playback(Api api, IDecoder decoder)
@@ -178,6 +179,8 @@ sealed class Playback
             }
             ct.ThrowIfCancellationRequested();
             if (Time.Duration <= 0) Time.Duration = (double?)Stream["duration"] ?? 0;
+            // The file is open and nothing has played yet: the moment to choose its audio and subtitles.
+            Opened?.Invoke();
             if (startAt > 0 && startAt < Time.Duration) await decoder.Seek(startAt, true);
             ct.ThrowIfCancellationRequested();
             Time.Toggle();

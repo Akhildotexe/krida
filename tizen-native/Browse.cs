@@ -98,7 +98,7 @@ sealed partial class App
     public App(Api api, IDecoder decoder, string dataDir, string cacheDir)
     {
         this.api = api;
-        player = new Playback(api, decoder);
+        player = new Playback(api, decoder) { Opened = ChooseTracks };
         picture = decoder;
         disk = new Disk(dataDir);
         art = new Art(System.IO.Path.Combine(cacheDir, "art")) { Changed = () => Redraw() };

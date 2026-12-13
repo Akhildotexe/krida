@@ -11,6 +11,7 @@ This is a separate Samsung TV app with a native NUI interface and Tizen Multimed
 - Nothing waits for the network before drawing. Profiles, each profile's Home and Library, the public rows and title details are kept on disk (`Disk.cs`) and shown at once, then replaced when the server answers. Pictures are downloaded once into a disk cache (`Art`) and shown from there.
 - A TV stays signed in per profile. Switching profiles keeps the sign-ins; a profile with a PIN asks for it every time and the server checks it. "Sign out of this TV" forgets them all.
 - The timeline's pictures come from `/api/frame?…&jpeg=384`: the same keyframe the site decodes in the browser, decoded on the server (`server/thumb.ts`) because the TV's one video decoder is playing the film. Against a server without that mode the app shows the time instead of pictures.
+- A film starts in the profile's languages from Settings on the site (`prefs.audioLang`, `prefs.subLang`), chosen when the file opens and before anything plays (`ChooseTracks`). A choice made in Audio and subtitles is kept on the TV per profile and title, and wins the next time that title plays. The "Play" log line names the audio and subtitles the TV ended up with.
 - The app reports failures and a few timings (profiles, Home data, time to the picture, timeline pictures) to `logs:report` with platform `tizen-native`. Read them with `node scripts/logs.mjs --prod`.
 
 ## Build and test
@@ -50,6 +51,7 @@ The host test can't show Samsung's renderer, motion, decoder or Wi-Fi. Check the
 - Library: the lists on the left, a wall of posters on the right. OK on To rate opens the score sheet.
 - A title page is there on the press. Rate, Plan to watch and Sources change on the press.
 - During playback, Left or Right previews with five pictures in the film's own shape, whole; a picture still on its way shows its time. Hold to accelerate. OK plays from the middle picture, Back returns. Down reaches Audio and subtitles, Next episode and Settings. Settings has Source, Subtitle size, Skip intros, Skip recaps, Play next episode, Picture and Start from the beginning. Intros skip themselves when the profile has that on; the credits count down to the next episode and Back stays for them.
+- A file with several audio tracks starts in the profile's audio language, with subtitles on when the profile has a subtitle language. Pick another in Audio and subtitles, leave, and play the title again: it starts with what you picked.
 - Check a known HDR file and its audio on the actual TV, and Picture → Fill the screen. The resolution comes from the decoder. "Original file" indicates the transport path only.
 - Leaving the player is immediate and the position is saved; changing the source resumes there.
 

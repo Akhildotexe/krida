@@ -175,7 +175,7 @@ sealed partial class App
         if (FillOn) try { picture.Fill(true); } catch (Exception ex) { Fail(ex); }
         lastSave = clock.ElapsedMilliseconds;
         controlsUntil = lastSave + 3000;
-        Log("native-perf", "Play", $"{lastSave-began} ms, {player.Mode}, {player.Tracks?.Format}");
+        Log("native-perf", "Play", $"{lastSave-began} ms, {player.Mode}, {player.Tracks?.Format}{Heard()}");
     }
 
     async Task ClosePlayer()
@@ -399,6 +399,70 @@ sealed partial class App
         controlsUntil = clock.ElapsedMilliseconds + 3000;
     }
 
+    // ---- Languages. A film starts in the profile's languages from Settings on the site, as the site's player
+    // does: the audio track in that language, and subtitles on when the profile asks for them and the file carries
+    // them. What is chosen on this TV for a title is kept for that title, so its next episode starts the same way.
+    JObject keptTracks;
+    string keptFor;
+    JObject KeptTracks()
+    {
+        if (keptFor != activeId) { keptFor = activeId; keptTracks = disk.Read("tracks-" + activeId) as JObject ?? new JObject(); }
+        return keptTracks;
+    }
+    static string Tongue(string code) =>
+        code != null && Tongues.TryGetValue(code.Trim().ToLowerInvariant(),out var name) && name != "Unknown" ? name : null;
+    static int TrackIn(string[] codes, string tongue) => tongue == null ? -1 : Array.FindIndex(codes, c => Tongue(c) == tongue);
+    string Spoken(bool subtitle)
+    {
+        var codes = player.Tracks.Languages(subtitle);
+        int now = player.Tracks.Selected(subtitle);
+        return now < 0 || now >= codes.Length ? null : Tongue(codes[now]);
+    }
+
+    void ChooseTracks()
+    {
+        try
+        {
+            var t = player.Tracks;
+            if (t == null || title == null) return;
+            var kept = KeptTracks()[Api.Id(title)] as JObject;
+            string[] audio = t.Languages(false), subs = t.Languages(true);
+            int a = TrackIn(audio, (string)kept?["audio"] ?? Tongue((string)home.Prefs["audioLang"]));
+            if (a >= 0 && a != t.Selected(false)) t.Select(false,a);
+            int s = TrackIn(subs, kept != null ? (string)kept["subs"] : Tongue((string)home.Prefs["subLang"]));
+            if (subs.Length > 0 && s != t.Selected(true)) t.Select(true,s);
+        }
+        // A film in the file's own language is better than no film.
+        catch (Exception ex) { Fail(ex); }
+    }
+
+    void KeepTracks()
+    {
+        try
+        {
+            string id = Api.Id(title);
+            var all = KeptTracks();
+            all.Remove(id);
+            all[id] = new JObject { ["audio"] = Spoken(false), ["subs"] = Spoken(true) };
+            // The titles chosen for most recently are the ones kept.
+            while (all.Count > 60) all.Remove(all.Properties().First().Name);
+            if (activeId != null) disk.Write("tracks-" + activeId, all);
+        }
+        catch (Exception ex) { Fail(ex); }
+    }
+
+    // For the log: which track a TV picked can't be seen from anywhere else.
+    string Heard()
+    {
+        try
+        {
+            if (player.Tracks == null) return null;
+            return $", audio {Spoken(false) ?? "the file’s own"} of {player.Tracks.Languages(false).Length}, " +
+                $"subtitles {Spoken(true) ?? "off"} of {player.Tracks.Languages(true).Length}";
+        }
+        catch (Exception) { return null; }
+    }
+
     void OpenTracks()
     {
         var audio = player.Tracks?.Languages(false) ?? Array.Empty<string>();
@@ -424,6 +488,7 @@ sealed partial class App
             // Applied straight away, with the panel left open to hear or read the change.
             player.Tracks.Select(c == 1, trackIndex[c] - c);
             trackActive[c] = trackIndex[c];
+            KeepTracks();
         }
     }
 

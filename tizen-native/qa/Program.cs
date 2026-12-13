@@ -627,6 +627,9 @@ await app.SyncReady;
 await Press("Play");
 await Until(() => app.Page == Screen.Video || Shows("That didn’t work"), "the film again", 60000);
 Check(app.Page == Screen.Video && decoder.LateCancels == 0, "Play works on the first press after a film has played");
+Check(decoder.Audio == 1 && decoder.Subtitle == 0, "a title keeps the audio and subtitles chosen for it on this TV");
+// The profile's languages, as Settings on the site saves them. The TV reads them when it next syncs.
+await api.Write("profiles:update", new JObject { ["prefsPatch"] = new JObject { ["audioLang"] = "jpn", ["subLang"] = "eng" } });
 await Press("Back");
 Check(app.Page == Screen.Title, "and leaves again");
 await app.Closed;
@@ -663,6 +666,8 @@ for (int i = 0; i < show; i++) await app.Key("Right");
 await Press("OK");
 Check(app.Page == Screen.Video, "series resume");
 Journey("Home to carrying on with a show", 2);
+Check(decoder.Audio == 1 && decoder.Subtitle == 0, "a title new to this TV starts in the profile's audio and subtitle languages");
+await api.Write("profiles:update", new JObject { ["prefsPatch"] = new JObject { ["audioLang"] = "eng", ["subLang"] = JValue.CreateNull() } });
 await app.TitleReady;
 await Press("Back");
 await app.Closed;
@@ -912,6 +917,9 @@ class TestDecoder : IDecoder, ITracks
             throw new InvalidOperationException("The player is not in a valid state. Current State : Paused, Valid State : Preparing.");
         });
         opening = true;
+        // A file starts on its own first audio track with subtitles off, whatever the one before it was left on.
+        Audio = 0;
+        Subtitle = -1;
         try
         {
             using var http = new HttpClient();
