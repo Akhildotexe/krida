@@ -1,5 +1,5 @@
 // The controls along the bottom: the title, the timeline, and two capsules of glass with their menus.
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Glass } from "bubli";
 import {
   ClockClockwiseIcon,
@@ -25,7 +25,7 @@ import { cx, IconButton, Kbd, Toggle } from "../../ui/ui";
 import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party";
 import { AUTO_ROWS, type AutoKey } from "./automatic";
 import { CAP, CAPSULE, capOpen, capsuleBubble, fade } from "./chrome";
-import { MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
+import { MenuRow, Popover, SubtitleMenu, Timeline, Volume, type RemoteSeek } from "./controls";
 import type { BarsState } from "./desktop";
 import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
@@ -45,6 +45,7 @@ const BARS_HINTS: Record<BarsState, string> = {
 };
 
 export function PlayerControls(props: {
+  remoteSeek: Ref<RemoteSeek>;
   tvMode: string | null;
   convert: (() => void) | null;
   retryOriginal: (() => void) | null;
@@ -220,6 +221,7 @@ export function PlayerControls(props: {
         </div>
       )}
       <Timeline
+        remoteSeek={props.remoteSeek}
         video={video}
         shown={visible}
         duration={duration}

@@ -407,10 +407,25 @@ try {
   const position = () => page.locator("video").first().evaluate(v => (v as HTMLVideoElement).currentTime);
   const start = await position();
   const seek = page.locator('[role="slider"][aria-label=Seek]:focus');
+  const preview = page.locator("[data-tv-scrubbing]");
   await press("ArrowRight");
-  await seek.waitFor();
+  await preview.waitFor();
+  assert.equal(await seek.count(), 0);
   await page.locator("[data-tv-preview] canvas").waitFor();
+  assert.equal(Number(await preview.getAttribute("aria-valuenow")), Math.round(start + 10));
+  assert.equal(await preview.getByText("+0:10", { exact: true }).count(), 1);
+  assert.equal(await preview.locator(":scope > div.rounded-full.absolute").evaluate(el => getComputedStyle(el).boxShadow), "none");
+  await capture("direct-preview");
   assert.equal(await position(), start);
+  await back();
+  await preview.waitFor({ state: "detached" });
+  assert.equal(await position(), start);
+  await press("ArrowLeft");
+  await preview.waitFor();
+  assert.equal(await seek.count(), 0);
+  assert.equal(Number(await preview.getAttribute("aria-valuenow")), Math.round(start - 10));
+  await press("ArrowRight");
+  assert.equal(Number(await preview.getAttribute("aria-valuenow")), Math.round(start));
   await back();
   assert.equal(await position(), start);
   await press("ArrowUp");
@@ -430,6 +445,16 @@ try {
   await press("ArrowRight");
   await press("Enter");
   await player.waitForFunction(at => document.querySelector("video")!.currentTime > at + 8, start);
+  await press("ArrowLeft");
+  await preview.waitFor();
+  await press("Enter");
+  await player.waitForFunction(at => Math.abs(document.querySelector("video")!.currentTime - at) < 0.1, start);
+  assert.equal(await seek.count(), 0);
+  // Leave the intro before testing source changes and re-entering the skip window.
+  await press("ArrowRight");
+  await press("Enter");
+  await player.waitForFunction(at => Math.abs(document.querySelector("video")!.currentTime - at - 10) < 0.1, start);
+  assert.equal(await seek.count(), 0);
   await press("ArrowDown");
   await page.locator("[data-player-play]:focus").waitFor();
   await press("ArrowRight");
@@ -497,7 +522,12 @@ try {
   const jump = (time: number) => player.evaluate(t => { document.querySelector("video")!.currentTime = t; }, time);
   await jump(3);
   await media(415);
-  await page.locator("[data-tv-skip]:focus").waitFor();
+  await page.locator("[data-tv-skip]:focus").waitFor().catch(async error => {
+    await capture("skip-failed");
+    console.log(await player.evaluate(() => [document.activeElement?.tagName, document.activeElement?.getAttribute("aria-label"),
+      document.querySelector("video")?.currentTime, document.querySelector("video")?.paused, !!document.querySelector("[data-tv-scrubbing]")]));
+    throw error;
+  });
   await capture("skip-intro");
   await press("Enter");
   await player.waitForFunction(() => document.querySelector("video")!.currentTime >= 12);

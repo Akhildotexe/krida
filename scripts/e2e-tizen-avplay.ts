@@ -116,6 +116,17 @@ try {
     throw error;
   });
   await tv.waitForFunction(() => (window as any).test.position > 0 && (window as any).test.audio === 7);
+  // Start with just the picture. A single arrow must work even after auto-hide.
+  const livePreview = page.locator("[data-tv-scrubbing] [data-tv-preview]");
+  await page.locator("[data-tv-hint]").waitFor({ state: "hidden" });
+  await tv.keyboard.press("ArrowRight");
+  await livePreview.waitFor();
+  assert.equal(await page.locator('[role="slider"]:focus').count(), 0);
+  await tv.waitForTimeout(3000);
+  assert.equal(await livePreview.isVisible(), true);
+  await media(10009);
+  await livePreview.waitFor({ state: "detached" });
+  assert.equal(await tv.evaluate(() => (window as any).test.playing), true);
   await media(19);
   await tv.waitForFunction(() => !(window as any).test.playing);
   await page.getByText("Original file · 3840 × 2160").waitFor();
@@ -142,15 +153,15 @@ try {
   await tv.evaluate(() => { document.body.style.backgroundColor = "black"; });
   await tv.screenshot({ path: out + "/native-controls.png" });
   const start = await tv.evaluate(() => ({ at: (window as any).test.position, seeks: (window as any).test.seeks }));
-  const slider = page.locator('[role="slider"][aria-label=Seek]:focus');
+  const slider = page.locator('[role="slider"][aria-label=Seek]');
   await tv.keyboard.press("ArrowRight");
-  await slider.waitFor();
   await page.locator("[data-tv-preview]").waitFor();
+  assert.equal(await slider.evaluate(el => el.matches(":focus")), false, "Preview must not select the timeline");
   assert.equal(Number(await slider.getAttribute("aria-valuenow")), Math.round(start.at / 1000 + 10));
   await media(10009);
   assert.equal(await tv.evaluate(() => (window as any).test.seeks), start.seeks);
   await tv.keyboard.press("ArrowUp");
-  await slider.waitFor();
+  await page.locator('[role="slider"][aria-label=Seek]:focus').waitFor();
   const at = Number(await slider.getAttribute("aria-valuenow"));
   for (let i = 0; i < 6; i++) await tv.keyboard.press("ArrowRight");
   const forward = Number(await slider.getAttribute("aria-valuenow")) - at;

@@ -13,6 +13,7 @@ import { ReactionLayer, SITE, type Member, type RoomData, type UpNext } from "..
 import { useAndroidPlayer, useAndroidVolumeKeys } from "./androidPlayer";
 import { AUTO_SKIPS, joinNames, MIN_AUTO_SKIP, useAutomatic, type SkipPart } from "./automatic";
 import { fade } from "./chrome";
+import type { RemoteSeek } from "./controls";
 import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
@@ -278,7 +279,17 @@ export function Player({
 
   const { active, wake, rest } = useAutoHide();
   const [navigating, setNavigating] = useState(false);
-  const visible = active || paused || menu !== null || blocked || !!fatal || navigating || (samsung && panelOpen);
+  const remoteSeek = useRef<RemoteSeek>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const previewKey = useCallback((key: 1 | -1 | "commit" | "cancel") => {
+    const seek = remoteSeek.current;
+    if (!seek) return false;
+    const moving = typeof key === "number";
+    const handled = moving ? seek.move(key) : seek.finish(key === "commit");
+    if (handled) setPreviewing(moving);
+    return handled;
+  }, []);
+  const visible = active || paused || menu !== null || blocked || !!fatal || navigating || previewing || (samsung && panelOpen);
   useEffect(() => {
     if (!samsung) return;
     const follow = () => setNavigating(!!document.activeElement?.closest("[data-tv-controls], dialog[open], [data-tv-panel]"));
@@ -290,6 +301,8 @@ export function Player({
         setMenu(null);
       } else if (panelOpen) {
         onClosePanel();
+      } else if (previewing && previewKey("cancel")) {
+        rest();
       } else if (at instanceof HTMLElement && at.closest("[data-tv-controls], [data-tv-skip], [data-tv-next]")) {
         at.blur();
         rest();
@@ -304,7 +317,7 @@ export function Player({
       document.removeEventListener("focusout", leave);
       window.removeEventListener("krida-player-back", back);
     };
-  }, [menu, panelOpen, onClosePanel, rest]);
+  }, [menu, panelOpen, onClosePanel, rest, previewing, previewKey]);
   // The file's own subtitles, which mpv draws, rise above the controls with them, as the page's own do below.
   useEffect(() => {
     if (mpv && mpvLiftsSubtitles()) mpv.liftSubtitles(visible ? SUBTITLE_LIFT_PX : 0);
@@ -360,6 +373,7 @@ export function Player({
   };
 
   usePlayerKeys({
+    previewKey,
     video, menu, setMenu: openMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen,
     toggleSubtitles: subtitles.toggle,
     skip: skip ? skipIntro : null,
@@ -383,13 +397,13 @@ export function Player({
   const shortcut = skip ? (autoParts.some(p => p.part === skip.part) ? null : "[data-tv-skip]")
     : next.showUpNext && next.atCredits ? "[data-tv-play-next]" : null;
   useEffect(() => {
-    if (!samsung || !shortcut || paused || panelOpen || menu) return;
+    if (!samsung || !shortcut || paused || panelOpen || menu || previewing) return;
     // The previous prompt can still own focus during its exit animation.
     const at = document.activeElement;
     if (at !== document.body && !at?.matches("[data-tv-skip], [data-tv-play-next]")) return;
     const button = document.querySelector<HTMLElement>(shortcut);
     if (button && !document.querySelector("dialog[open]")) button.focus({ preventScroll: true });
-  }, [shortcut, paused, panelOpen, menu]);
+  }, [shortcut, paused, panelOpen, menu, previewing]);
 
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
   const keepers = skipSetting && mine(skipSetting) ? others.filter((x) => !x.auto[skipSetting]) : [];
@@ -638,6 +652,7 @@ export function Player({
       )}
 
       <PlayerControls
+        remoteSeek={samsung ? remoteSeek : null}
         tvMode={tv.mode}
         convert={tv.convert}
         retryOriginal={tv.retry}

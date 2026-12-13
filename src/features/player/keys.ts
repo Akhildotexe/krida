@@ -27,6 +27,7 @@ export function useAutoHide() {
 export type PlayerMenu = "audio" | "subs" | "auto" | "picture" | "react" | null;
 
 type Keys = {
+  previewKey: (key: 1 | -1 | "commit" | "cancel") => boolean;
   video: HTMLVideoElement | null;
   menu: PlayerMenu;
   setMenu: (menu: PlayerMenu | ((menu: PlayerMenu) => PlayerMenu)) => void;
@@ -56,6 +57,7 @@ type Keys = {
 };
 
 export function usePlayerKeys(keys: Keys) {
+  const { previewKey } = keys;
   const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,20 +92,21 @@ export function usePlayerKeys(keys: Keys) {
       // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
       if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
       if (samsung && target.closest('[role="slider"]') && (key.startsWith("arrow") || key === "enter")) return;
-      // Start a preview directly from the picture. The remote's dedicated
-      // rewind/fast-forward buttons still jump without a confirmation.
-      if (samsung && (key === "arrowleft" || key === "arrowright")
-          && (target === document.body || target.closest("[data-tv-skip]"))) {
-        e.preventDefault();
-        wake();
-        requestAnimationFrame(() => {
-          const slider = document.querySelector<HTMLElement>('[data-tv-controls] [role=slider]');
-          if (!slider || document.querySelector("dialog[open]") ||
-              (document.activeElement !== target && document.activeElement !== slider)) return;
-          slider.focus({ preventScroll: true });
-          slider.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true, cancelable: true }));
-        });
-        return;
+      // Keep focus on the picture. Explicitly opening the controls still lets the
+      // viewer move between buttons without changing the preview.
+      if (samsung && !menu && (target === document.body || target.matches("video, [data-watch-surface], [data-tv-skip]"))) {
+        if (key === "arrowleft" || key === "arrowright") {
+          e.preventDefault();
+          if (previewKey(key === "arrowright" ? 1 : -1) && target.matches("[data-tv-skip]")) target.blur();
+          wake();
+          return;
+        }
+        if (key === "enter" && previewKey("commit")) {
+          e.preventDefault();
+          wake();
+          return;
+        }
+        if (key === "arrowup" || key === "arrowdown" || key === "j" || key === "l") previewKey("cancel");
       }
       // A remote's OK on the picture plays or pauses, and up or down brings the controls with Play focused, where
       // the arrows move between them (tv.ts). A TV has its own volume keys.
@@ -160,5 +163,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars]);
+  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars, previewKey]);
 }

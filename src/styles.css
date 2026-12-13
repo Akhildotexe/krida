@@ -1595,7 +1595,7 @@ html[data-tv="samsung"] {
     }
     & [data-tv-seek-hint] { display: none; }
     &:has([data-tv-transport] button:focus) [data-tv-hint] > span:first-child { visibility: hidden; }
-    &:has([role="slider"]:focus) {
+    &:has([role="slider"]:focus, [data-tv-scrubbing]) {
       & > div:first-child, & [data-tv-transport] { visibility: hidden; }
       & [data-tv-hint] { position: absolute; bottom: 4.5vw; left: 0; right: 0; justify-content: center; font-size: 1.45vw; }
       & [data-tv-hint] span:not([data-tv-seek-hint]) { display: none; }
@@ -1618,7 +1618,12 @@ html[data-tv="samsung"] {
       &[aria-label^="Play next:"]::after { content: "Play next"; }
     }
     & [role="slider"]:focus { outline: none; box-shadow: none; transform: none; }
-    & [role="slider"]:focus > div.rounded-full.absolute { box-shadow: var(--tv-ring); }
+    & [data-tv-scrubbing] > div.rounded-full.absolute {
+      width: 0.85vw;
+      height: 0.85vw;
+      box-shadow: none;
+    }
+    & > div:has([data-tv-scrubbing]) { transition: none; }
     & [role="dialog"] { max-height: 65dvh !important; overflow-y: auto; }
     & kbd { display: none; }
   }
@@ -1631,7 +1636,7 @@ html[data-tv="samsung"] {
   &:has([data-tv-panel], dialog[open]) :is([data-tv-next], [data-tv-hint], [data-tv-skip]) { visibility: hidden; }
   &:has(dialog[open] .tv-sources) [data-tv-controls] { visibility: hidden; }
   &:has([data-tv-next]:focus-within, [data-tv-skip]:focus) [data-tv-hint] { visibility: hidden; }
-  &:has([data-tv-controls] [role="slider"]:focus) :is([data-tv-next], [data-tv-skip]) { visibility: hidden; }
+  &:has([data-tv-controls] :is([role="slider"]:focus, [data-tv-scrubbing])) :is([data-tv-next], [data-tv-skip]) { visibility: hidden; }
 }
 
 /* The focused card's backdrop behind a TV's rows (TvBackdrop, tvShell.tsx): faint, fading toward the rows' side. */
