@@ -43,11 +43,14 @@ function connectAVPlay(port, player) {
     const send = (type, data) => {
       if (active()) port.postMessage({ type, id, ...data });
     };
-    const fail = () => {
+    // Only send fixed categories. Error messages from the decoder can contain a signed URL.
+    const fail = reason => {
       if (!active()) return;
-      send("failed");
+      send("failed", { reason });
       close();
     };
+    const decoderError = code => fail(code === "PLAYER_ERROR_CONNECTION_FAILED" ? "connection"
+      : code === "PLAYER_ERROR_NOT_SUPPORTED_AUDIO_CODEC" ? "audio" : "decoder");
     let ready = false, playing = false, wanted = false, seeking = false;
     let target = null, selected = null;
     let retries = 0, retryTimer;
@@ -55,7 +58,7 @@ function connectAVPlay(port, player) {
     function waitForTracks() {
       // Some TVs report an empty or partial list just after play. Re-enter
       // through apply so a retry can never touch AVPlay mid-seek or paused.
-      if (++retries > 4) return fail();
+      if (++retries > 12) return fail("tracks");
       retryTimer = setTimeout(() => {
         retryTimer = undefined;
         apply();
@@ -66,18 +69,33 @@ function connectAVPlay(port, player) {
       // With prepareAsync Samsung only allows total track enumeration after play.
       let tracks;
       try { tracks = player.getTotalTrackInfo(); } catch { return waitForTracks(); }
-      if (!tracks.some(t => t.type === "VIDEO")) return waitForTracks();
+      const video = tracks.find(t => t.type === "VIDEO");
+      if (video) dimensions(video);
       const language = languages[audio];
       const available = tracks.filter(t => t.type === "AUDIO");
-      const matches = available.filter(t => language && trackInfo(t).language === language);
+      const matches = available.filter(t => language && language !== "und" && trackInfo(t).language === language);
       const track = matches.length === 1 ? matches[0] : available[audio];
       // A filtered track list can shift every index. Don't silently play a different dub.
       if (!track || (matches.length !== 1 && available.length !== languages.length && languages.length)) return waitForTracks();
-      if (/truehd|dts|mlp/i.test(trackInfo(track).fourCC || codecs[audio] || "")) return fail();
-      const now = player.getCurrentStreamInfo().find(t => t.type === "AUDIO");
-      if (now?.index !== track.index) player.setSelectTrack("AUDIO", track.index);
+      if (/truehd|dts|mlp/i.test(trackInfo(track).fourCC || codecs[audio] || "")) return fail("audio");
+      let now;
+      try { now = player.getCurrentStreamInfo().find(t => t.type === "AUDIO"); } catch { /* Optional during startup. */ }
+      if (now?.index !== track.index) {
+        try { player.setSelectTrack("AUDIO", track.index); }
+        catch {
+          // Some TVs reject switching to the sole, already active track.
+          if (available.length !== 1 || now) return waitForTracks();
+        }
+      }
       selected = audio;
       retries = 0;
+    }
+
+    function dimensions(video) {
+      const info = trackInfo(video);
+      const width = Number(info.Width ?? info.width);
+      const height = Number(info.Height ?? info.height);
+      if (width > 0 && height > 0) send("dimensions", { width, height });
     }
 
     // seekTo excludes other AVPlay calls until its callback. Keep only the
@@ -94,7 +112,7 @@ function connectAVPlay(port, player) {
             seeking = false;
             if (target === null) send("seeked", { ms: at });
             apply();
-          }, fail);
+          }, () => fail("seek"));
           return;
         }
         if (wanted !== playing) {
@@ -104,7 +122,7 @@ function connectAVPlay(port, player) {
           playing = wanted;
         }
         if (playing) selectAudio();
-      } catch { fail(); }
+      } catch { fail("decoder"); }
     }
 
     request.control = data => {
@@ -127,7 +145,7 @@ function connectAVPlay(port, player) {
       // Krida renders the selected external captions over the film.
       try { player.setSilentSubtitle(true); } catch { /* No built-in text track. */ }
       player.setListener({
-        onerror: fail,
+        onerror: decoderError,
         onbufferingstart: () => { if (ready && !seeking) send("waiting"); },
         onbufferingcomplete: () => { if (ready && !seeking) send("buffered"); },
         oncurrentplaytime: ms => { if (ready && !seeking && playing) send("time", { ms }); },
@@ -140,16 +158,17 @@ function connectAVPlay(port, player) {
       player.prepareAsync(() => {
         if (!active()) return;
         try {
-          const video = player.getCurrentStreamInfo().find(t => t.type === "VIDEO");
           const duration = player.getDuration();
-          if (!(duration > 0)) return fail();
-          const info = trackInfo(video);
+          if (!(duration > 0)) return fail("decoder");
+          // Keep 1.1.0 page compatibility. Track details may arrive only after play.
+          let info = {};
+          try { info = trackInfo(player.getCurrentStreamInfo().find(t => t.type === "VIDEO")); } catch { /* Read again during play. */ }
           ready = true;
           send("ready", { duration, width: Number(info.Width) || 0, height: Number(info.Height) || 0 });
           apply();
-        } catch { fail(); }
-      }, fail);
-    }).catch(fail);
+        } catch { fail("decoder"); }
+      }, decoderError);
+    }).catch(() => fail(request.opened ? "decoder" : "open"));
   }
 
   port.onmessage = ({ data }) => {

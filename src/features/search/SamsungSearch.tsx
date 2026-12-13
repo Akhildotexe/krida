@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { BackspaceIcon, MagnifyingGlassIcon, ArrowRightIcon } from "@phosphor-icons/react";
 import { useReadyTiming } from "../../data/telemetry";
@@ -45,22 +45,23 @@ export function SamsungSearch() {
   }
   useEffect(() => {
     if (current) return;
-    const timer = setTimeout(() => setParams(input.trim() ? { q: input.trim() } : {}, { replace: true }), 260);
+    const timer = setTimeout(() => setParams(input.trim() ? { q: input.trim() } : {}, { replace: true }), 180);
     return () => clearTimeout(timer);
   }, [input, current, setParams]);
 
   const focusKey = (at: number) => {
-    const key = keyboard.current?.querySelectorAll("button")[at];
-    if (!key) return;
+    const key = keyboard.current?.children[at];
+    if (!(key instanceof HTMLButtonElement)) return;
     lastKey.current = at;
     key.focus({ preventScroll: true });
   };
   const focusResult = (at: number) => {
-    const options = results.current?.querySelectorAll<HTMLElement>("a,button");
+    const options = results.current?.children;
     if (!options?.length) return;
     const choice = options[Math.min(at, options.length - 1)];
-    choice?.focus({ preventScroll: true });
-    choice?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    if (!(choice instanceof HTMLElement) || !choice.matches("a,button")) return;
+    choice.focus({ preventScroll: true });
+    choice.scrollIntoView({ block: "nearest", behavior: "instant" });
   };
 
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ export function SamsungSearch() {
     opened = undefined;
     const links = [...(results.current?.querySelectorAll("a") ?? [])];
     const at = returning ? links.findIndex(link => link.getAttribute("href") === restore) : 0;
-    if (at >= 0 && (fromPhone || document.activeElement === document.body)) focusResult(at);
+    if (at >= 0 && (fromPhone || document.activeElement === document.body || document.activeElement === keyboard.current?.firstElementChild)) focusResult(at);
   }, [restore, data, entry, fromPhone, current]);
 
   useLayoutEffect(() => {
@@ -114,7 +115,7 @@ export function SamsungSearch() {
       return;
     }
     if (results.current?.contains(target)) {
-      const at = Array.from(results.current.querySelectorAll<HTMLElement>("a,button")).indexOf(target);
+      const at = Array.prototype.indexOf.call(results.current.children, target);
       if (key === "ArrowLeft" && at % columns === 0) focusKey(lastKey.current);
       else if (key === "ArrowUp" && at < columns) toRail();
       else if (key === "ArrowRight" && at % columns === columns - 1) return;
@@ -135,11 +136,27 @@ export function SamsungSearch() {
     else focusKey(at - 1);
   };
 
-  const best = data && pickTopResult(query, data.results, data.person);
-  const matches = [...new Map([
-    ...(best ? [best] : []), ...(data?.results ?? []), ...(data?.genre?.results ?? []),
-    ...(data?.anime ?? []), ...(data?.person?.titles ?? []),
-  ].map(item => [item.type + item.id, item])).values()];
+  const matches = useMemo(() => {
+    if (!data) return [];
+    const best = pickTopResult(query, data.results, data.person);
+    return [...new Map([
+      ...(best ? [best] : []), ...data.results, ...(data.genre?.results ?? []),
+      ...(data.anime ?? []), ...(data.person?.titles ?? []),
+    ].map(item => [item.type + item.id, item])).values()];
+  }, [query, data]);
+  // Keep the keyboard mounted with identical props while results and the input change.
+  const letters = useMemo(() => (
+    <div ref={keyboard} className="tv-keys" onFocus={e => {
+      lastKey.current = Array.prototype.indexOf.call(e.currentTarget.children, e.target);
+    }}>
+      {keys.map((key, index) => (
+        <button key={key} data-tv-start={index === 0 || undefined} onClick={() => setInput(value => value + key.toLowerCase())}>{key}</button>
+      ))}
+      <button onClick={() => setInput(value => value + " ")}>Space</button>
+      <button aria-label="Delete letter" onClick={() => setInput(value => value.slice(0, -1))}><BackspaceIcon /></button>
+      <button onClick={() => setInput("")}>Clear</button>
+    </div>
+  ), []);
   const person = data?.person;
   return (
     <main data-tv-search onKeyDown={onKey}>
@@ -149,16 +166,7 @@ export function SamsungSearch() {
           <input ref={field} data-search-field value={input} onChange={e => setInput(e.target.value)}
             aria-label="Search titles, people, genres and languages" placeholder="Search Krida" autoComplete="off" />
         </form>
-        <div ref={keyboard} className="tv-keys" onFocus={e => {
-          lastKey.current = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("button")).indexOf(e.target);
-        }}>
-          {keys.map((key, index) => (
-            <button key={key} data-tv-start={index === 0 || undefined} onClick={() => setInput(value => value + key.toLowerCase())}>{key}</button>
-          ))}
-          <button onClick={() => setInput(value => value + " ")}>Space</button>
-          <button aria-label="Delete letter" onClick={() => setInput(value => value.slice(0, -1))}><BackspaceIcon /></button>
-          <button onClick={() => setInput("")}>Clear</button>
-        </div>
+        {letters}
         <p>Type on your phone with Control TV.</p>
       </section>
       <section>
@@ -169,9 +177,9 @@ export function SamsungSearch() {
         }}>
           {browsing ? suggestions.map(name => (
             <button key={name} onClick={() => { setInput(name); focusKey(0); }}>{name}<ArrowRightIcon /></button>
-          )) : !current || found.loading ? <p>Searching…</p> : found.error ? <>
-            <p>Search couldn’t connect.</p><button onClick={() => { focusKey(0); found.retry(); }}>Try again</button>
-          </> : <>
+          )) : !current || found.loading ? <p>Searching…</p> : found.error ? (
+            <button className="col-span-full" onClick={() => { focusKey(0); found.retry(); }}>Search couldn’t connect. Try again</button>
+          ) : <>
             {person && <Link to={"/person/" + person.id}>
               <Art src={person.photo} alt="" className="aspect-2/3 rounded-card" />
               <strong>{person.name}</strong><span>{person.role}</span>

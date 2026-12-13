@@ -116,6 +116,15 @@ describe("the screen it plays on", () => {
 
 describe("Samsung AVPlay", () => {
   const movie = { type: "movie" as const, screen: "samsung" as const };
+  test("a compatible HD original beats a 4K file likely to force conversion", () => {
+    const file = (tags: string) => ({ name: "⚡Addon", description: "📦 12 GB (16 Mbps)", filename: `Film.${tags}.mkv` });
+    const hd = file("1080p.WEB-DL.H264.AAC");
+    for (const tag of ["DV.DDP.Atmos", "HDR10.TrueHD.Atmos", "HDR.DTS-HD"]) {
+      const disc = file("2160p.BluRay.REMUX." + tag);
+      expect(rankSources([disc, hd], movie).pick?.filename).toBe(hd.filename);
+      expect(rankSources([disc], movie).pick?.filename).toBe(disc.filename);
+    }
+  });
   const pick = (...tags: string[]) => rankSources(tags.map(tag => ({
     name: "⚡Addon 2160p", description: "📦 16 GB (18 Mbps)", filename: `Movie.2160p.WEB-DL.${tag}.mkv`,
   })), movie).pick?.filename;

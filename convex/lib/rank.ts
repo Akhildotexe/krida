@@ -247,8 +247,10 @@ function scoreOf(o: Omit<SourceOption, "score">, position: number, total: number
   if (o.upscale) score -= 10;
   if (ctx.screen === "samsung") {
     const { hdr, atmos, plus, unsupported } = samsungFormats(o);
-    score += o.dvOnly ? -18 : hdr === "HDR10+" ? 7 : hdr ? 5 : 0;
-    score += unsupported ? -12 : atmos ? 5 : plus ? 2 : 0;
+    // A playable HD original beats a UHD remux that would need conversion.
+    // Keep these files available when a title has no better copy.
+    score += o.dvOnly ? -32 : hdr === "HDR10+" ? 7 : hdr ? 5 : 0;
+    score += unsupported ? -32 : atmos ? 5 : plus ? 2 : 0;
   } else if (app) {
     // mpv reads Dolby Vision's own color data and maps HDR to whatever screen it's on, so more of it is better.
     if (o.hdr.length > 0) score += 4;

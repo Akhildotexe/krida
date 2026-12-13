@@ -228,10 +228,12 @@ export function SourceRow({
   canGet: boolean;
 }) {
   const formats = samsungPlayer() ? samsungFormats(o) : null;
-  const codec = formats?.atmos ? "DD+ Atmos" : o.audio[0];
-  const audio = samsung ? [audioLabel(o), codec, widestChannels(o)].filter(Boolean).join(" · ") || undefined : audioLabel(o);
+  const codec = formats?.atmos ? "DD+ Atmos" : formats?.plus ? "DD+" : o.audio[0];
+  const audio = samsung ? [codec, audioLabel(o), widestChannels(o)].filter(Boolean).join(" · ") || undefined : audioLabel(o);
   const subs = subsLabel(o);
-  const kind = [formats?.hdr ?? hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
+  const kind = samsung ? [o.upscale && "AI upscale", o.quality, o.codec].filter(Boolean).join(" · ")
+    : [hdrTag(o), o.upscale && "AI upscale", o.quality ?? o.codec].filter(Boolean).join(" · ");
+  const range = o.dvOnly ? "DV only" : formats?.hdr || hdrTag(o) || "No HDR tag";
   const detailsId = `source-${o.index}`;
 
   // Two lines, each column the same thing on every row: the picture, what it sounds like, how it plays, its size.
@@ -255,8 +257,9 @@ export function SourceRow({
                   <span className="sr-only">Resolution not listed</span>
                 </span>
               )}
+              {samsung && <span className="ml-2 text-caption font-medium">{range}</span>}
             </span>
-            {kind && <span className="truncate text-caption text-fg-faint">{kind}</span>}
+            {kind && <span className="truncate text-caption text-fg-muted">{kind}</span>}
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-body text-fg" title={o.languages.join(", ")}>
@@ -271,6 +274,10 @@ export function SourceRow({
               </span>
             ) : o.mismatch ? (
               <span className="truncate text-caption font-medium text-danger">{mismatchLabel(o.mismatch)}</span>
+            ) : samsung ? (
+              <span className="truncate text-caption text-fg-muted">
+                {formats?.unsupported ? "May need conversion" : subs ? `Subs · ${subs}` : o.bitrate ? mbps(o.bitrate) : null}
+              </span>
             ) : (
               <span className="flex min-w-0 items-center gap-1 text-caption text-fg-faint" title={o.subtitles.join(", ")}>
                 <SubtitlesIcon className="shrink-0" aria-label="Subtitles" />
@@ -292,6 +299,7 @@ export function SourceRow({
         </button>
         <button
           onClick={onToggle}
+          tabIndex={samsung ? -1 : undefined}
           aria-expanded={open}
           aria-controls={detailsId}
           aria-label="Details"
@@ -364,6 +372,7 @@ function SourceDetails({
     samsungPlayer()
       ? ["On Samsung TV", o.dvOnly
           ? "Dolby Vision only. Choose a file with HDR10 or SDR for accurate colors."
+          : samsungFormats(o).unsupported ? "This audio may force conversion. Try a file with DD+ or AAC."
           : "Krida tries the original file first. For Atmos, look for Dolby Digital Plus with Atmos."]
       : currentScreen() === "app"
       ? ["In the app", <>The original file, picture and sound as they are. {SPEED_IN_APP[o.speed]}</>]

@@ -640,6 +640,8 @@ export function Player({
       <PlayerControls
         tvMode={tv.mode}
         convert={tv.convert}
+        retryOriginal={tv.retry}
+        conversionReason={tv.reason}
         room={room}
         video={video}
         visible={visible}

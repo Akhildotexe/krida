@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { samsung } from "../../../ui/tizen";
 import { MagnifyingGlassIcon, PauseCircleIcon, PlayCircleIcon, XCircleIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
 import type { Overview } from "../libraryData";
 import { shortDate, sortBy, titleLink, type Sort } from "../filters";
@@ -33,11 +34,13 @@ export function UpNext({ data, status, sort = "recent", show, noMatch }: { data:
   };
   const card = (e: Entry, near: boolean) => (
     <li key={e.id} className="min-w-0">
-      <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
+      {samsung ? <WideCard to={titleLink(e)} id={e.id} imdb={e.imdb} poster={e.poster} title={e.name}
+        left={near ? e.left : undefined} progress={e.progress} subtitle={subtitle(e, near)} />
+      : <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
         <WideCard to={titleLink(e)} id={e.id} imdb={e.imdb} poster={e.poster} title={e.name}
           left={near ? e.left : undefined} progress={e.progress} subtitle={subtitle(e, near)}
           actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} />} />
-      </CardMenu>
+      </CardMenu>}
     </li>
   );
   const unfiltered = data[status].length;

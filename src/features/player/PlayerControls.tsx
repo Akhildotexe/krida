@@ -47,6 +47,8 @@ const BARS_HINTS: Record<BarsState, string> = {
 export function PlayerControls(props: {
   tvMode: string | null;
   convert: (() => void) | null;
+  retryOriginal: (() => void) | null;
+  conversionReason: string | null;
   room: RoomData;
   video: HTMLVideoElement | null;
   visible: boolean;
@@ -115,6 +117,15 @@ export function PlayerControls(props: {
   // picture in picture, and the keys for the first two.
   const pictureRows = (
     <>
+      {props.retryOriginal && <>
+        <p className="px-3 py-2 text-caption text-fg-muted">{props.conversionReason} Conversion can change color and sound.</p>
+        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); props.retryOriginal?.(); }}>
+          Retry original file
+        </button>
+        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); onSources(); }}>
+          Change source
+        </button>
+      </>}
       {props.convert && (
         <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); props.convert?.(); }}>
           Use converted stream
@@ -201,8 +212,8 @@ export function PlayerControls(props: {
       </div>
       {samsung && visible && (
         <div data-tv-hint className="flex items-center justify-between gap-4 px-1 text-body text-fg">
-          <span>OK to play or pause   ·   ↑ Timeline   ·   ↓ Controls</span>
-          <span data-tv-seek-hint>← → Preview    ·    OK to seek    ·    Back to cancel</span>
+          <span>← → Preview   ·   OK to {paused ? "play" : "pause"}   ·   ↓ Controls</span>
+          <span data-tv-seek-hint>Hold to speed up    ·    OK to seek    ·    Back to cancel</span>
           {(props.tvMode || !!video?.videoHeight) && <span className="tabular-nums">
             {[props.tvMode, video?.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : null].filter(Boolean).join(" · ")}
           </span>}
@@ -290,7 +301,7 @@ export function PlayerControls(props: {
                 <ListNumbersIcon weight={episodesOpen ? "fill" : "regular"} />
               </IconButton>
             )}
-            {(fit || pip || props.convert) && (
+            {(fit || pip || props.convert || props.retryOriginal) && (
               <IconButton
                 label={samsung ? "Picture" : "Picture (V)"}
                 aria-haspopup="dialog"

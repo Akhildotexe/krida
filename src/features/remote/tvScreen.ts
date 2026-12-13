@@ -103,6 +103,10 @@ function run(command: ScreenCommand, navigate: ReturnType<typeof useNavigate>) {
       playerKey("k");
       return;
     case "seek":
+      if (samsung) {
+        window.dispatchEvent(new CustomEvent("krida-tv-seek", { detail: command.by }));
+        return;
+      }
       for (let i = 0; i < Math.min(12, Math.round(Math.abs(command.by) / 10)); i++) playerKey(command.by < 0 ? "j" : "l");
       return;
     case "open":

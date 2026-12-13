@@ -32,7 +32,8 @@ html[data-tv="samsung"] [data-tv-search] {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: 0.53vw;
-    & button { height: 4.15vw; font-size: 1.74vw; }
+    & button { height: 4.15vw; font-size: 1.74vw; border-radius: 0.6vw; transition: none; }
+    & button:focus { box-shadow: none; transform: none; }
     & button:nth-last-child(-n+3) { grid-column: span 2; font-size: 1.45vw; }
     & svg { font-size: 2vw; }
   }
@@ -56,7 +57,7 @@ html[data-tv="samsung"] [data-tv-search] {
       display: flex;
       flex-direction: column;
       border-radius: var(--radius-card);
-      & > div { transition: transform 100ms var(--ease-snappy); }
+      &, & > div, & img { transition: none; }
       & strong { font-size: 1.4vw; margin-top: 1.05vw; }
       & span { font-size: 1.25vw; color: var(--color-fg-muted); }
       & strong, & span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -90,6 +90,21 @@ export function usePlayerKeys(keys: Keys) {
       // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
       if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
       if (samsung && target.closest('[role="slider"]') && (key.startsWith("arrow") || key === "enter")) return;
+      // Start a preview directly from the picture. The remote's dedicated
+      // rewind/fast-forward buttons still jump without a confirmation.
+      if (samsung && (key === "arrowleft" || key === "arrowright")
+          && (target === document.body || target.closest("[data-tv-skip]"))) {
+        e.preventDefault();
+        wake();
+        requestAnimationFrame(() => {
+          const slider = document.querySelector<HTMLElement>('[data-tv-controls] [role=slider]');
+          if (!slider || document.querySelector("dialog[open]") ||
+              (document.activeElement !== target && document.activeElement !== slider)) return;
+          slider.focus({ preventScroll: true });
+          slider.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, bubbles: true, cancelable: true }));
+        });
+        return;
+      }
       // A remote's OK on the picture plays or pauses, and up or down brings the controls with Play focused, where
       // the arrows move between them (tv.ts). A TV has its own volume keys.
       if (tv && !target.closest('button, a[href], [role="button"], [role="switch"]')) {

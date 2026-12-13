@@ -407,6 +407,12 @@ try {
   const position = () => page.locator("video").first().evaluate(v => (v as HTMLVideoElement).currentTime);
   const start = await position();
   const seek = page.locator('[role="slider"][aria-label=Seek]:focus');
+  await press("ArrowRight");
+  await seek.waitFor();
+  await page.locator("[data-tv-preview] canvas").waitFor();
+  assert.equal(await position(), start);
+  await back();
+  assert.equal(await position(), start);
   await press("ArrowUp");
   await seek.waitFor();
   await press("ArrowRight");

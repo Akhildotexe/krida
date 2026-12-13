@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://krida-tv.vercel.app/tv" version="1.1.0" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://krida-tv.vercel.app/tv" version="1.1.1" viewmodes="maximized">
   <tizen:application id="KridaTV001.Krida" package="KridaTV001" required_version="7.0"/>
   <name>Krida</name>
   <icon src="icon.png"/>

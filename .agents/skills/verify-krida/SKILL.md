@@ -89,6 +89,7 @@ unzip -t .artifacts/tizen/Krida.wgt
 VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers
 npm run qa -- status
 node scripts/e2e-remote.ts
+node scripts/e2e-tizen-navigation.ts
 npm run qa -- down
 VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers
 node scripts/e2e-tizen.ts --shared-viewers

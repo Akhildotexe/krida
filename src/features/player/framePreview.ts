@@ -11,6 +11,7 @@
 // file are kept on this device (previewCache.ts), so a title watched before has them at once. Pointing at the bar
 // shows the nearest picture at once, then the exact one.
 import { useEffect, useMemo } from "react";
+import { samsung } from "../../ui/tizen";
 import { FileError, frameTicket, keyframe, keyframeIndex, SlowDown } from "../../data/api";
 import { codecFromRecord, DecodeError, decodeKeyframe, fetchKeyframe } from "./keyframes";
 import { keepPicture, keptPictures, toJpeg } from "./previewCache";
@@ -138,6 +139,8 @@ export class FramePreview {
   /** Finds the pictures as the player opens, starts the storyboard at Play, and keeps the main video's frames. */
   watch(main: HTMLVideoElement) {
     this.main = main;
+    // Keep the TV's decoder and network free for the film until the viewer asks for a preview.
+    if (samsung) return () => { this.main = null; };
     void this.loadSource();
     const playing = () => void this.start();
     const paused = () => this.fillLanes();
@@ -188,7 +191,7 @@ export class FramePreview {
 
   private async start() {
     await this.loadSource();
-    if (this.source && !this.boardQueue) {
+    if (!samsung && this.source && !this.boardQueue) {
       const { starts } = this.source;
       this.boardQueue = storyboardOrder(starts.length, boardSize(starts.at(-1) ?? 0, this.source.density)).map((index, rank) => ({ index, rank }));
       this.fillLanes();
@@ -201,7 +204,7 @@ export class FramePreview {
   private loadSource() {
     const generation = this.generation;
     // No file to read frames from (a YouTube film): the timeline shows just the time.
-    if (!this.src) return Promise.resolve();
+    if (!this.src || (samsung && typeof VideoDecoder === "undefined")) return Promise.resolve();
     this.loadingSource ??= (async () => {
       const source = (this.size ? await fileSource(this.size).catch(() => null) : null) ?? (await hlsSource(this.src));
       if (generation !== this.generation) return;
@@ -229,7 +232,7 @@ export class FramePreview {
     const cheap = source.density === DENSE;
     if (!cheap && this.sparsePointers >= SPARSE.most) return;
     // After TorBox's slow-down it tries again by itself, so a pointer resting there gets its picture.
-    const wait = Math.max(this.quietUntil, (cheap ? this.hoverSince : this.pointedAt.since) + REST_MS) - performance.now();
+    const wait = Math.max(this.quietUntil, (cheap && !samsung ? this.hoverSince : this.pointedAt.since) + REST_MS) - performance.now();
     if (wait > 0) {
       this.restTimer ||= window.setTimeout(() => {
         this.restTimer = 0;

@@ -1470,11 +1470,55 @@ html[data-tv="samsung"] {
     box-shadow: var(--tv-ring);
   }
   & :is([data-tv-row], .grid:focus-within) > [data-card]:not(:focus-within) img.opacity-100 { opacity: 0.76; }
-  & nav[aria-label="Library"] :is(a, button):focus {
-    background: var(--color-surface);
-    box-shadow: inset 0.26vw 0 var(--color-accent);
-    color: var(--color-fg);
-    transform: none;
+  & [data-tv-library] {
+    padding: 8vw 4.5vw 4vw;
+    & > div:has(> aside) { gap: 3vw; }
+    & aside { width: 17.5vw; top: 8vw; }
+    & nav[aria-label="Library"] {
+      gap: 0.3vw;
+      & > div { margin: 0; gap: 0.3vw; }
+      & h2 { display: none; }
+      & :is(a, button) {
+        height: 4.15vw; min-height: 0; gap: 0.8vw; padding: 0 1vw; font-size: 1.42vw;
+        border-radius: 0.68vw; transition: none; scroll-margin-top: 7vw;
+        & svg { width: 1.55vw; height: 1.55vw; }
+        &[aria-current] { background: var(--color-surface); color: var(--color-fg); }
+        &:not(:focus, [aria-current]) { background: transparent; }
+        &:focus { background: var(--color-accent); color: var(--color-on-accent); box-shadow: none; transform: none; }
+        &:focus * { color: inherit; }
+      }
+    }
+    & header {
+      gap: 1vw;
+      & h1 { font-size: 2.2vw; letter-spacing: -0.03em; }
+      & > div:first-of-type { width: auto; gap: 0.6vw; }
+      & > div:first-of-type > div:first-child { width: 14vw; flex: none; }
+      & :is(input, select, button) { font-size: 1.25vw; min-height: 3vw; height: 3vw; }
+      & input { padding-inline: 2.8vw 1vw; }
+    }
+    & header + div { margin-top: 1.8vw; }
+    & ul.sm\:grid-posters { --tv-columns: 5; position: relative; }
+    & ul.sm\:grid-wide { --tv-columns: 3; }
+    & :is(ul.sm\:grid-posters, ul.sm\:grid-wide) {
+      grid-template-columns: repeat(var(--tv-columns), minmax(0, 1fr));
+      gap: 1.9vw 1.25vw;
+      & a { scroll-margin-block: 7.6vw 2.8vw; transition: none; }
+      & a:focus { transform: none; box-shadow: none; }
+      & a:focus > div:first-child { box-shadow: var(--tv-ring); transform: var(--tv-lift); }
+      & img { transition: none; }
+    }
+    & .tv-saved {
+      display: block; min-width: 0; position: static; padding-bottom: 3.25vw;
+      & > div:first-child { border-radius: 0.72vw; }
+      & .tv-saved-caption {
+        position: absolute; left: 0; right: 0; margin-top: 0.96vw; display: none;
+        align-items: baseline; gap: 1.2vw; pointer-events: none; white-space: nowrap;
+        & strong { font-size: 1.72vw; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+        & span { color: var(--color-fg-muted); font-size: 1.32vw; flex: none; }
+      }
+      &:focus .tv-saved-caption { display: flex; }
+    }
+    & ul:not(:focus-within) > li:first-child .tv-saved-caption { display: flex; }
   }
   & .rise-in { animation: none; }
   & .bubble-bar button svg { width: 1.95vw; height: 1.95vw; }
@@ -1519,9 +1563,19 @@ html[data-tv="samsung"] {
   & dialog[data-sheet] button[aria-label="Close"] { font-size: 1.8vw; }
   & .tv-sources {
     & .scroll-fade-y { mask-image: none; }
-    & .source-columns { grid-template-columns: 9vw minmax(0, 1fr) 6vw 7vw; }
+    & .source-columns { grid-template-columns: 14vw minmax(0, 1fr) 5.5vw 6.3vw; column-gap: 0.75vw; }
+    &.tv-picture-only .source-columns {
+      grid-template-columns: minmax(0, 1fr) 7vw 7vw;
+      & > :nth-child(2) { display: none; }
+    }
+    & .source-list { gap: 0.46vw; }
+    & .source-list .source-columns { min-height: 5.5vw; }
+    & .source-list .source-columns > span:first-child > span:first-child { font-size: 1.54vw; white-space: nowrap; }
+    & .source-list li > div:first-child { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
+    & .source-list li > div:first-child > button[aria-expanded] svg { transform: rotate(-90deg); }
+    & .source-list li > div:first-child > button[aria-expanded=true] svg { transform: rotate(0); }
     & [aria-haspopup="menu"] { max-width: none; }
-    & .source-list button { border-radius: var(--radius-control); scroll-margin-block: 0.5vw; }
+    & .source-list button { border-radius: var(--radius-control); scroll-margin-block: 0.5vw; transition: none; }
     & .source-list li > div:first-child:has(> button:first-child:focus) {
       background: var(--color-accent);
       color: var(--color-on-accent);
@@ -1535,8 +1589,9 @@ html[data-tv="samsung"] {
     & > div:has([role="slider"]) > span { font-size: 1.6vw; width: 7.6vw; color: var(--color-fg); }
     & [data-tv-preview] {
       bottom: calc(100% + 1vw);
-      & canvas { width: 24vw !important; }
-      & div { font-size: 1.75vw; font-weight: 600; }
+      & canvas { width: 29vw !important; border-radius: 0.8vw; }
+      & div { font-size: 2vw; font-weight: 600; padding: 0.2vw 1.1vw; }
+      & > span { font-size: 1.3vw; }
     }
     & [data-tv-seek-hint] { display: none; }
     &:has([data-tv-transport] button:focus) [data-tv-hint] > span:first-child { visibility: hidden; }
@@ -1562,7 +1617,8 @@ html[data-tv="samsung"] {
       }
       &[aria-label^="Play next:"]::after { content: "Play next"; }
     }
-    & [role="slider"]:focus { outline: 0.17vw solid var(--color-fg); outline-offset: 0.3vw; border-radius: 0.5vw; }
+    & [role="slider"]:focus { outline: none; box-shadow: none; transform: none; }
+    & [role="slider"]:focus > div.rounded-full.absolute { box-shadow: var(--tv-ring); }
     & [role="dialog"] { max-height: 65dvh !important; overflow-y: auto; }
     & kbd { display: none; }
   }
@@ -1573,6 +1629,7 @@ html[data-tv="samsung"] {
     outline-offset: 0.25vw;
   }
   &:has([data-tv-panel], dialog[open]) :is([data-tv-next], [data-tv-hint], [data-tv-skip]) { visibility: hidden; }
+  &:has(dialog[open] .tv-sources) [data-tv-controls] { visibility: hidden; }
   &:has([data-tv-next]:focus-within, [data-tv-skip]:focus) [data-tv-hint] { visibility: hidden; }
   &:has([data-tv-controls] [role="slider"]:focus) :is([data-tv-next], [data-tv-skip]) { visibility: hidden; }
 }

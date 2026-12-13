@@ -50,9 +50,13 @@ export function SourcesSheet({
   const list = useAction(api.sources.listRanked);
   const [state, setState] = useState<SourcesState>({ loading: false });
   const key = media ? `${media.type}:${media.videoId}` : undefined;
+  const request = useRef(0);
+  const recent = useRef<{ key: string; token: string; until: number } | null>(null);
 
   const load = (refresh = false) => {
     if (!media || !key) return;
+    const id = ++request.current;
+    recent.current = null;
     setState({ key, loading: true });
     list({
       token,
@@ -64,15 +68,22 @@ export function SourcesSheet({
       refresh,
       ...playbackScreen(),
     }).then(
-      (data) => setState({ key, data, loading: false }),
-      (error) => setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false }),
+      (data) => {
+        if (request.current !== id) return;
+        if (samsung && data.options.length) recent.current = { key, token, until: Date.now() + 30_000 };
+        setState({ key, data, loading: false });
+      },
+      (error) => {
+        if (request.current === id) setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false });
+      },
     );
   };
 
   useEffect(() => {
-    if (key) load();
+    const last = recent.current;
+    if (key && !(last?.key === key && last.token === token && last.until > Date.now())) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, token]);
 
   const subtitle = media?.episodeTitle ? `${media.name} · ${episodeLabel(media.season, media.episode)}` : media?.name;
 
@@ -96,7 +107,7 @@ export function SourcesSheet({
     >
       <SourcesPanel
         key={state.key}
-        state={state}
+        state={key && key !== state.key ? { loading: true } : state}
         art={media?.background}
         currentIndex={currentIndex}
         currentKey={currentKey}
@@ -225,6 +236,8 @@ function SourceList({
   // Copies TorBox doesn't have yet come after the ones that play now, as their own list.
   const ready = likely.filter((o) => !o.uncached);
   const toGet = likely.filter((o) => o.uncached);
+  const pictureOnly = samsung && !options.some(o => o.audio.length || o.languages.length || o.channels.length ||
+    o.subtitles.length || o.bitrate || o.uncached || o.unavailable || o.mismatch);
 
   const row = (o: SourceOption) => (
     <SourceRow
@@ -241,7 +254,7 @@ function SourceList({
   return (
     // The pick, the tabs and the column headers stay put; only the rows under them scroll. A sheet as short as a
     // phone held sideways has no room under them for a row, so there it all scrolls together.
-    <div ref={list} className={cx("flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y", samsung && "tv-sources")}>
+    <div ref={list} className={cx("flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y", samsung && "tv-sources", pictureOnly && "tv-picture-only")}>
       {data.olderFrom !== undefined && (
         <p className="flex shrink-0 items-center gap-2 pb-3 text-caption text-fg-muted">
           <WarningCircleIcon className="shrink-0" size={16} />
@@ -249,8 +262,8 @@ function SourceList({
         </p>
       )}
       {samsung && <p className="text-caption text-fg-muted">{samsungPlayer()
-        ? "These are file formats. Check the player for the active stream."
-        : "Quality and audio describe the file. The stream may differ."}</p>}
+        ? "For original quality, try HDR10 or HDR10+ with DD+."
+        : "File quality can differ from the stream."}    → Details</p>}
       {pick && !samsung && (
         <PickCard
           option={pick}

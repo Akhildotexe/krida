@@ -8,9 +8,9 @@ Run `VITE_KRIDA_COMMIT=local npm run qa -- up --shared-viewers`, then `node scri
 
 ## Original picture and sound
 
-Widget 1.1.0 needs the matching site and backend release. Install it once with the same signing certificate. A page refresh alone cannot add Samsung's [AVPlay player](https://developer.samsung.com/smarttv/develop/guides/multimedia/media-playback/using-avplay.html) to 1.0.1.
+Widget 1.1.1 updates Samsung's [AVPlay player integration](https://developer.samsung.com/smarttv/develop/guides/multimedia/media-playback/using-avplay.html). Sign it with the same author certificate and install it over the existing app. Hosted updates can change the menus, but the TV needs the new widget to handle late track information and report why the original file failed.
 
-During playback, pause to see **Original file** or **Converted stream** and the dimensions the player reports. If the original fails, Krida tries the converted stream at the same position. For a silent file or incorrect colors, open **Picture → Use converted stream**. The next file tries the original again.
+During playback, pause to see **Original file** or **Converted stream** and the dimensions the player reports. If the original fails, Krida tries the converted stream at the same position. Open **Picture** to see why it switched. Choose **Retry original file** to try the same file again, or **Change source** for a different copy. If colors still look wrong, try a copy without an HDR tag. An absent tag does not guarantee SDR. For a silent original, try **Picture → Use converted stream**.
 
 On the QN90C, choose HDR10 or HDR10+ and a Dolby Digital Plus Atmos soundtrack when available. A Dolby Vision-only file may show incorrect colors. Source labels describe what the file advertises. Verify HDR on the TV and Atmos on the connected sound system. The app cannot confirm either from the filename or resolution.
 
@@ -28,7 +28,7 @@ On Android, connect to the TV's Wi-Fi. Choose the TV in Apps2Samsung and select 
 - Selecting a profile opens Krida Home. The large preview follows the highlighted card. Play/Pause starts it directly. OK resumes a title in Continue watching or opens details for other titles. Up from the first row reaches Resume or Play and More info.
 - Left at the first card opens the top menu. Move across to Search or Library and press OK. Down returns to the page. In Search, use the letter grid or send a query from your phone. Right from the last letter in a row goes to results. Back from a title returns to the same result.
 - Back returns to the start of the row, then the top of Home, then the profiles. You can also switch profiles in Settings.
-- During playback, OK toggles pause. Left and Right jump ten seconds. Up opens the timeline. Hold an arrow to move further, then OK to seek or Back to cancel. Down opens controls. Right from Play selects Change source. In the source list, Right expands details, Left closes them and OK picks a file.
+- During playback, OK toggles pause. Left and Right preview a new position. Hold or tap repeatedly to speed up. Reverse direction to return to ten-second steps. Press OK to seek or Back to cancel. The dedicated rewind and fast-forward keys jump directly. Down opens controls. Right from Play selects Change source. In the source list, Right expands details, Left closes them and OK picks a file.
 - The source sheet describes the original file. The player displays the dimensions of the stream the TV actually receives. Conversion can change picture and sound formats.
 - From the same profile on a phone, tap the TV name on Home. Send a search and open a title. Test Play on TV, pause and seeking.
 - Hosted updates apply automatically when the profile picker or Home has been idle for a minute and a new build is available. The TV checks at most every ten minutes while idle. A fresh launch also loads the current site. Signed widget changes still require installing the new package.

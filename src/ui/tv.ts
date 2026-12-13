@@ -46,6 +46,7 @@ const directions: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down"
 
 /** Where focus was on the page before it went into the rail, so Right goes back to it. */
 let lastOnPage: HTMLElement | null = null;
+let libraryReturn: HTMLElement | null = null;
 
 export function startTv() {
   if (!tv) return;
@@ -142,6 +143,7 @@ function onKey(e: KeyboardEvent) {
   }
   const direction = directions[e.key];
   if (!direction) return;
+  if (samsung && from?.matches("[data-tv-skip]") && (direction === "left" || direction === "right")) return;
   if (from && (from.closest("[data-tv-home], [data-tv-search]") || keepsArrow(from, direction))) return;
   // In the player with nothing focused, the arrows are the player's: they seek, and up or down shows its controls.
   if (!from && document.documentElement.hasAttribute("data-player") && document.querySelector("[data-player-play]")) return;
@@ -157,6 +159,12 @@ function onKey(e: KeyboardEvent) {
  * Where an arrow goes. On the page, only Left reaches the rail; in the rail, up and down stay in it and Right goes
  * back to where you were on the page.
  */
+function adjacent(root: Element, from: HTMLElement, direction: Direction) {
+  const stops = root.querySelectorAll<HTMLElement>("a[href],button:enabled");
+  const index = Array.prototype.indexOf.call(stops, from);
+  return stops[index + (direction === "right" ? 1 : -1)] ?? null;
+}
+
 function target(from: HTMLElement, direction: Direction) {
   const rail = from.closest<HTMLElement>(RAIL);
   if (rail?.classList.contains("tv-tabs")) {
@@ -164,14 +172,54 @@ function target(from: HTMLElement, direction: Direction) {
       if (lastOnPage?.isConnected && shown(lastOnPage)) return lastOnPage;
       return first();
     }
-    return direction === "up" ? null : nearest(from, direction, undefined, rail);
+    return direction === "up" ? null : adjacent(rail, from, direction);
   }
   if (!rail) {
     if (samsung) {
+      // A source list has one stop per row. Walking siblings also skips
+      // disabled files without asking for the layout of the entire sheet.
+      if (from.matches(".tv-sources .source-list li > div:first-child > button:first-child")
+          && (direction === "down" || direction === "up")) {
+        const side = direction === "down" ? "nextElementSibling" : "previousElementSibling";
+        for (let row = from.closest("li")?.[side]; row; row = row[side]) {
+          const button = row.querySelector<HTMLElement>(":scope > div:first-child > button:first-child:enabled");
+          if (button) return button;
+        }
+      }
+      const grid = from.closest<HTMLElement>("[data-tv-library] ul.grid");
+      if (grid && from.matches('a[href^="/title/"]')) {
+        const columns = Number(getComputedStyle(grid).getPropertyValue("--tv-columns"));
+        const cell = from.closest("li");
+        if (columns && cell?.parentElement === grid) {
+          const index = Array.prototype.indexOf.call(grid.children, cell);
+          const column = index % columns;
+          if (direction === "left" && !column) {
+            libraryReturn = from;
+            return grid.closest("main")?.querySelector<HTMLElement>('nav [aria-current="page"]') ?? null;
+          }
+          if (direction === "right" && column === columns - 1) return null;
+          const step = { up: -columns, down: columns, left: -1, right: 1 }[direction];
+          const dest = direction === "down" && index - column + columns < grid.childElementCount
+            ? Math.min(index + step, grid.childElementCount - 1) : index + step;
+          const link = grid.children[dest]?.querySelector<HTMLElement>('a[href^="/title/"]');
+          if (link) return link;
+          if (direction === "right") return null;
+        }
+      }
       const layer = from.closest("dialog, [role=dialog], [role=menu], [data-tv-panel]");
       if (layer) return nearest(from, direction, undefined, layer);
       const library = from.closest('nav[aria-label="Library"]');
+      if (library && (direction === "up" || direction === "down")) {
+        const items = library.querySelectorAll<HTMLElement>("a,button");
+        const index = Array.prototype.indexOf.call(items, from);
+        const item = items[index + (direction === "down" ? 1 : -1)];
+        if (item) return item;
+        if (direction === "down") return null;
+        lastOnPage = from;
+        return document.querySelector<HTMLElement>(`${RAIL} [aria-current="page"]`);
+      }
       if (library && direction === "right") {
+        if (libraryReturn?.isConnected && libraryReturn.closest("main") === library.closest("main")) return libraryReturn;
         const poster = library.closest("main")?.querySelector<HTMLElement>('a[href^="/title/"]');
         if (poster) return poster;
       }
@@ -183,7 +231,7 @@ function target(from: HTMLElement, direction: Direction) {
       if (controls) {
         if (direction === "up") return from.matches('[role=slider]') ? null : controls.querySelector<HTMLElement>('[role=slider]');
         if (direction === "down") return controls.querySelector<HTMLElement>("[data-player-play]");
-        return nearest(from, direction, undefined, controls.querySelector("[data-tv-transport]") ?? controls);
+        return adjacent(controls.querySelector("[data-tv-transport]") ?? controls, from, direction);
       }
       if (from.closest("[data-tv-next], [data-tv-skip]")) {
         if (direction === "down") return document.querySelector<HTMLElement>("[data-player-play]");
@@ -191,6 +239,11 @@ function target(from: HTMLElement, direction: Direction) {
         return nearest(from, direction, undefined, from.closest("[data-tv-next], [data-tv-skip]")!);
       }
       const seasons = from.closest('section[aria-labelledby="episodes-heading"]');
+      if (seasons && from.matches("ol li > button") && (direction === "up" || direction === "down")) {
+        const sibling = from.closest("li")?.[direction === "up" ? "previousElementSibling" : "nextElementSibling"];
+        const episode = sibling?.querySelector<HTMLElement>(":scope > button:enabled");
+        if (episode) return episode;
+      }
       if (seasons && from.closest('[aria-label="Seasons"]') && direction === "down") {
         return seasons.querySelector<HTMLElement>("ol li > button:enabled");
       }
@@ -233,6 +286,10 @@ function target(from: HTMLElement, direction: Direction) {
 function move(to: HTMLElement, direction: Direction) {
   to.focus({ preventScroll: true });
   if (to.closest("[data-tv-home], .tv-tabs, [data-tv-search]")) return;
+  if (samsung && to.closest("[data-tv-library] :is(ul.grid,nav)")) {
+    to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    return;
+  }
   if (samsung && to.closest('dialog, [role=dialog], [role=menu], [data-tv-panel], [data-tv-controls]')) {
     to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     return;
@@ -323,7 +380,7 @@ function shown(el: HTMLElement) {
   const b = box(el);
   // A field may be see-through until focused.
   const checkOpacity = !(el instanceof HTMLInputElement);
-  return b.width > 0 && b.height > 0 && el.checkVisibility({ checkOpacity, checkVisibilityCSS: true }) && !el.closest("[inert], [aria-hidden=true]");
+  return b.width > 0 && b.height > 0 && (el.checkVisibility?.({ checkOpacity, checkVisibilityCSS: true }) ?? getComputedStyle(el).visibility === "visible") && !el.closest("[inert], [aria-hidden=true]");
 }
 
 /** Where a control sits. A collapsed Search field has no width of its own, so it takes its bubble's. */
@@ -338,6 +395,10 @@ function first() {
   // A toast's buttons stay in reach of the arrows (an invite waits to be answered), but never take a new page's focus.
   const ok = (el: HTMLElement) => !el.closest(RAIL) && !el.closest("[data-sonner-toaster]") && shown(el);
   const layer = scope();
+  if (samsung && location.pathname === "/library" && layer === document) {
+    const selected = document.querySelector<HTMLElement>('[data-tv-library] nav [aria-current="page"]');
+    if (selected && ok(selected)) return selected;
+  }
   const start = [...layer.querySelectorAll<HTMLElement>("[data-tv-start]")].find(ok);
   if (start) return start;
   const main = [...layer.querySelectorAll<HTMLElement>('main [data-variant="primary"]')].find(ok);

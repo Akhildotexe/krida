@@ -11,7 +11,7 @@ import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
 import { isFinger } from "../../ui/pointer";
 import { samsung } from "../../ui/tizen";
-import { clampTime } from "./skipping";
+import { clampTime, remoteSteps } from "./skipping";
 
 // ---------------------------------------------------------------------------------------------
 // Controls
@@ -68,7 +68,7 @@ export function Timeline({
     <div className={cx("flex items-center gap-3", className)}>
       <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>
       <div className="min-w-0 flex-1">
-        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} onSkip={onSkip} />
+        <Seekbar time={time} clock={samsung ? video : null} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} onSkip={onSkip} />
       </div>
       <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
     </div>
@@ -77,6 +77,7 @@ export function Timeline({
 
 export function Seekbar({
   time,
+  clock,
   duration,
   buffered,
   marks = [],
@@ -85,6 +86,7 @@ export function Seekbar({
   onSkip,
 }: {
   time: number;
+  clock?: Pick<HTMLVideoElement, "currentTime"> | null;
   duration: number;
   buffered: number;
   /** Skippable parts (intro, recap, credits), drawn lighter on the track. */
@@ -101,7 +103,8 @@ export function Seekbar({
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
   const [target, setTarget] = useState<number | null>(null);
-  const repeats = useRef(0);
+  const [steps] = useState(remoteSteps);
+  const scrub = useRef<{ origin: number; at: number; step: number } | null>(null);
   const shown = target ?? drag ?? time;
   const thumb = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLCanvasElement>(null);
@@ -192,6 +195,8 @@ export function Seekbar({
       aria-valuetext={`${formatTime(shown)} of ${formatTime(duration)}`}
       onBlur={() => {
         if (!samsung) return;
+        steps.reset();
+        scrub.current = null;
         setTarget(null);
         away();
       }}
@@ -200,15 +205,15 @@ export function Seekbar({
           e.preventDefault();
           e.stopPropagation();
           if (e.key === "Enter") {
-            if (target !== null) onSeek(target);
+            if (scrub.current) onSeek(scrub.current.at);
             e.currentTarget.blur();
           } else if (duration > 0) {
-            repeats.current = e.repeat ? repeats.current + 1 : 0;
-            const step = repeats.current >= 6 ? 60 : repeats.current >= 3 ? 30 : 10;
-            const t = clampTime((target ?? time) + (e.key === "ArrowRight" ? step : -step), duration);
+            const step = steps.next(e.key === "ArrowRight" ? 1 : -1, duration);
+            const origin = scrub.current?.origin ?? clock?.currentTime ?? time;
+            const t = clampTime((scrub.current?.at ?? origin) + step, duration);
+            scrub.current = { origin, at: t, step };
             setTarget(t);
-            const margin = Math.min(width / 2, window.innerWidth * 0.09);
-            point({ t, x: Math.max(margin, Math.min(width - margin, t / duration * width)) });
+            point({ t, x: width / 2 });
           }
           return;
         }
@@ -264,6 +269,7 @@ export function Seekbar({
         {/* What the shader draws once the bubble's up; until then, and without WebGL, this is the line. */}
         {mode.glass !== "bubble" && <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${fraction * 100}%` }} />}
       </div>
+      {samsung && scrub.current && <span className="absolute h-5 w-1 rounded-full bg-fg-muted" style={{ left: `${pct(scrub.current.origin)}%` }} />}
       {/* It sits exactly at the time, never chasing it on a spring, and swells while it's dragged. */}
       <div
         ref={thumb}
@@ -293,10 +299,11 @@ export function Seekbar({
           )}
           <div className="rounded-full bg-black/75 px-2.5 py-1 text-caption text-fg tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
             {formatTime(hover.t)}
-            {samsung && target !== null && (
-              <span className="ml-3 text-fg-muted">{target >= time ? "+" : "−"}{formatTime(Math.abs(target - time))}</span>
+            {samsung && target !== null && scrub.current && (
+              <span className="ml-3 text-fg-muted">{target >= scrub.current.origin ? "+" : "−"}{formatTime(Math.abs(target - scrub.current.origin))}</span>
             )}
           </div>
+          {samsung && scrub.current && <span className="text-fg-muted">{Math.abs(scrub.current.step)}s steps</span>}
         </div>
       )}
     </div>

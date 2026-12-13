@@ -87,6 +87,10 @@ export function useTvShell() {
     }
     if (back?.isConnected) {
       // A kept page shows again at once, with the card you left it from.
+      if (samsung) {
+        back.focus({ preventScroll: true });
+        if (document.activeElement === back) return;
+      }
       const timer = setTimeout(() => back.focus({ preventScroll: true }), 50);
       return () => clearTimeout(timer);
     }
@@ -95,6 +99,7 @@ export function useTvShell() {
     // observing once the user takes over, even if more metadata arrives.
     const poster = pathname === "/library" && library.current?.href;
     const entry = samsung && (pathname === "/" ? "[data-tv-home] [data-tv-start]"
+      : pathname === "/search" ? "[data-tv-search] [data-tv-start]"
       : pathname === "/library" && poster ? `main a[href="${CSS.escape(poster)}"]`
       : pathname === "/library" ? 'nav[aria-label="Library"] [aria-current="page"]'
       : pathname.startsWith("/title/") ? '[data-tv-actions] [data-variant="primary"]:enabled' : "");

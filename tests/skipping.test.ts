@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { GATHER_MS, skipper } from "../src/features/player/skipping";
+import { GATHER_MS, remoteSteps, skipper } from "../src/features/player/skipping";
 
 let seeks: number[];
 let aims: (number | null)[];
@@ -12,6 +12,27 @@ beforeEach(() => {
   aims = [];
 });
 afterEach(() => vi.useRealTimers());
+
+test("TV acceleration resets on reversal, a pause, or leaving the timeline", () => {
+  const steps = remoteSteps();
+  expect(Array.from({ length: 10 }, (_, i) => steps.next(1, 7200, i * 120))).toEqual([10, 10, 20, 30, 30, 60, 60, 60, 60, 120]);
+  expect(steps.next(-1, 7200, 1200)).toBe(-10);
+  expect(steps.next(-1, 7200, 1300)).toBe(-10);
+  expect(steps.next(-1, 7200, 1600)).toBe(-10);
+  steps.next(-1, 7200, 1700);
+  steps.reset();
+  expect(steps.next(-1, 7200, 1800)).toBe(-10);
+});
+
+test("the TV moves the target immediately and asks the decoder to seek only once", () => {
+  const skips = skipper(t => aims.push(t), true);
+  for (let i = 0; i < 6; i++) skips.by(10, 7100, 7200, land);
+  skips.by(-10, 7100, 7200, land);
+  expect(aims).toEqual([7110, 7120, 7140, 7170, 7199, 7199, 7189]);
+  expect(seeks).toEqual([]);
+  vi.advanceTimersByTime(GATHER_MS);
+  expect(seeks).toEqual([7189]);
+});
 
 test("one press lands at once, and nothing follows", () => {
   const skips = make();

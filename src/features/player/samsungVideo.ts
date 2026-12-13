@@ -8,6 +8,17 @@ import type { RoomData } from "../party";
 let session = 0;
 type Stream = NonNullable<RoomData["stream"]>;
 
+const reasons: Record<string, string> = {
+  open: "The original file couldn’t open.",
+  connection: "The TV lost its connection to the file.",
+  decoder: "Samsung couldn’t play the original file.",
+  tracks: "The selected audio track wasn’t available.",
+  audio: "The TV couldn’t decode this audio track.",
+  seek: "The original file couldn’t seek to that point.",
+  timeout: "The original stopped responding.",
+  manual: "You chose the converted stream.",
+};
+
 // Preserve the viewer's language. A disc can put TrueHD first and the
 // compatible surround mix several tracks later. Never auto-pick commentary.
 export function samsungAudio(tracks: Stream["audios"], preferred: number) {
@@ -63,14 +74,20 @@ class SamsungVideo extends EventTarget {
     this.timer = window.setTimeout(() => this.emit("error"), 15_000);
   }
 
-  attach(token: string, stream: Stream, fallback: () => void) {
+  attach(token: string, stream: Stream, fallback: (reason: string) => void) {
     this.id = ++session;
-    this.addEventListener("error", fallback);
+    const timeout = () => fallback("timeout");
+    this.addEventListener("error", timeout);
     this.port.onmessage = ({ data }) => {
       if (data.id !== this.id) return;
       switch (data.type) {
         case "failed":
-          fallback();
+          fallback(Object.hasOwn(reasons, data.reason) ? data.reason : "decoder");
+          break;
+        case "dimensions":
+          this.videoWidth = data.width;
+          this.videoHeight = data.height;
+          this.emit("resize");
           break;
         case "ready":
           window.clearTimeout(this.timer);
@@ -132,7 +149,7 @@ class SamsungVideo extends EventTarget {
     this.expectProgress();
     return () => {
       window.clearTimeout(this.timer);
-      this.removeEventListener("error", fallback);
+      this.removeEventListener("error", timeout);
       this.port.onmessage = null;
       this.send("close");
       this.id = 0;
@@ -181,14 +198,14 @@ class SamsungVideo extends EventTarget {
 // Player remounts for each file. A failed file falls back only for this play,
 // so the next source or episode gets a fresh chance at native playback.
 export function useSamsungVideo(token: string, stream: Stream | null | undefined, audio: number) {
-  const [native] = useState(() => {
+  const [native, setNative] = useState(() => {
     const port = samsungPlayer();
     return stream && port ? new SamsungVideo(port) : null;
   });
-  const [converted, setConverted] = useState(false);
+  const [converted, setConverted] = useState<string | null>(null);
   const video = converted ? null : native;
   useEffect(() => {
-    if (video && stream) return video.attach(token, stream, () => setConverted(true));
+    if (video && stream) return video.attach(token, stream, setConverted);
     // The room refreshes its copy of the stream on a heartbeat. Only its ID identifies a new file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video, token, stream?._id]);
@@ -196,6 +213,13 @@ export function useSamsungVideo(token: string, stream: Stream | null | undefined
   return {
     video: video as unknown as HTMLVideoElement | null,
     mode: native ? converted ? "Converted stream" : "Original file" : null,
-    convert: video ? () => setConverted(true) : null,
+    reason: converted ? reasons[converted] : null,
+    convert: video ? () => setConverted("manual") : null,
+    retry: native && converted ? () => {
+      const port = samsungPlayer();
+      if (!port) return;
+      setNative(new SamsungVideo(port));
+      setConverted(null);
+    } : null,
   };
 }

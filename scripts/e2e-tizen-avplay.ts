@@ -30,6 +30,8 @@ try {
   tv.on("pageerror", e => errors.push(e.name + " " + e.message.slice(0, 80)));
   tv.setDefaultTimeout(13000);
   let links = 0;
+  let playlists = 0;
+  tv.on("request", req => { if (new URL(req.url()).pathname === "/hls/playlist.m3u8") playlists++; });
   let rejectHost = false;
   await tv.route(convexUrl + "/api/action", async route => {
     const request = route.request();
@@ -70,8 +72,11 @@ try {
         if (!audioReady) { audioReady = true; return tracks.slice(0, 1); }
         return tracks;
       },
-      getCurrentStreamInfo: () => tracks.slice(0, 1),
-      getDuration: () => 60000,
+      getCurrentStreamInfo() {
+        if (!test.playing) throw new Error("Track details not available until play");
+        return tracks.slice(0, 1);
+      },
+      getDuration: () => 7200000,
       setSilentSubtitle() {},
       setSelectTrack(type: string, index: number) {
         if (!test.playing || type !== "AUDIO") throw new Error("Incorrect track state");
@@ -136,6 +141,32 @@ try {
   assert.equal(green > 90, true, "The iframe must not cover the TV picture");
   await tv.evaluate(() => { document.body.style.backgroundColor = "black"; });
   await tv.screenshot({ path: out + "/native-controls.png" });
+  const start = await tv.evaluate(() => ({ at: (window as any).test.position, seeks: (window as any).test.seeks }));
+  const slider = page.locator('[role="slider"][aria-label=Seek]:focus');
+  await tv.keyboard.press("ArrowRight");
+  await slider.waitFor();
+  await page.locator("[data-tv-preview]").waitFor();
+  assert.equal(Number(await slider.getAttribute("aria-valuenow")), Math.round(start.at / 1000 + 10));
+  await media(10009);
+  assert.equal(await tv.evaluate(() => (window as any).test.seeks), start.seeks);
+  await tv.keyboard.press("ArrowUp");
+  await slider.waitFor();
+  const at = Number(await slider.getAttribute("aria-valuenow"));
+  for (let i = 0; i < 6; i++) await tv.keyboard.press("ArrowRight");
+  const forward = Number(await slider.getAttribute("aria-valuenow")) - at;
+  await tv.keyboard.press("ArrowLeft");
+  const correction = Number(await slider.getAttribute("aria-valuenow")) - at - forward;
+  console.log({ playlists, forward, correction });
+  assert.deepEqual({ playlists, forward, correction }, { playlists: 0, forward: 160, correction: -10 });
+  await media(10009);
+  assert.equal(await tv.evaluate(() => (window as any).test.seeks), start.seeks);
+  for (let i = 0; i < 6; i++) await media(417);
+  await tv.waitForFunction(at => (window as any).test.position === at + 160000, start.at);
+  assert.equal(await tv.evaluate(() => (window as any).test.seeks), start.seeks + 1);
+  for (let i = 0; i < 6; i++) await media(412);
+  await tv.waitForFunction(at => (window as any).test.position === at, start.at);
+  assert.equal(await tv.evaluate(() => (window as any).test.seeks), start.seeks + 2);
+  console.log("PASS no converted playlist at startup, precise reversal and one decoder seek per burst");
   await media(417);
   await media(415);
   await tv.waitForFunction(() => (window as any).test.position > 10000 && (window as any).test.playing);
@@ -195,6 +226,24 @@ try {
   assert.equal(await tv.evaluate(() => (window as any).test.closes), 2);
   assert.deepEqual(errors, []);
   console.log("PASS Picture switches to the converted stream without losing pause or seek position");
+  await tv.keyboard.press("ArrowDown");
+  await page.locator("[data-player-play]:focus").waitFor();
+  await tv.keyboard.press("ArrowRight");
+  await tv.keyboard.press("ArrowRight");
+  await page.locator('[aria-label="Picture"]:focus').waitFor();
+  await tv.keyboard.press("Enter");
+  await page.getByText(/You chose the converted stream/).waitFor();
+  await page.getByRole("button", { name: "Retry original file" }).and(page.locator(":focus")).waitFor();
+  await page.getByRole("dialog", { name: "Picture" }).evaluate(el =>
+    Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))));
+  await tv.screenshot({ path: out + "/retry.png" });
+  await tv.keyboard.press("Enter");
+  await tv.waitForFunction(at => {
+    const t = (window as any).test;
+    return t.opens === 3 && !t.playing && !t.busy && Math.abs(t.position / 1000 - at) < 1;
+  }, pausedAt);
+  assert.deepEqual(errors, []);
+  console.log("PASS retry uses a fresh original while paused at the same position");
 } finally {
   await browser.close();
 }
