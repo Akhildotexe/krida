@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 
 /**
  * Krida for Android keeps itself up to date. As it comes to the front, at most every 6 hours, it reads android.json
- * from the public krida-releases repo (scripts/release.ts writes it); a newer version's APK downloads in the background
+ * from the public krida repo (scripts/release.ts writes it); a newer version's APK downloads in the background
  * and is checked against the checksum there. Then the page offers "Install update" (src/ui/android.ts): Android asks
  * once to allow installs from Krida, then shows its own confirm. It can't install without asking, and only takes an
  * APK signed with the same key as the one installed.

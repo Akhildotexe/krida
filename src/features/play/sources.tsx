@@ -8,8 +8,7 @@ import {
   WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
-import { currentScreen, playbackScreen } from "../../ui/screen";
-import { samsung, samsungPlayer } from "../../ui/tizen";
+import { currentScreen } from "../../ui/screen";
 import { useAuthed } from "../../data/session";
 import { ago, episodeLabel, plural } from "../../ui/format";
 import { errorMessage, type Media } from "./play";
@@ -50,13 +49,9 @@ export function SourcesSheet({
   const list = useAction(api.sources.listRanked);
   const [state, setState] = useState<SourcesState>({ loading: false });
   const key = media ? `${media.type}:${media.videoId}` : undefined;
-  const request = useRef(0);
-  const recent = useRef<{ key: string; token: string; until: number } | null>(null);
 
   const load = (refresh = false) => {
     if (!media || !key) return;
-    const id = ++request.current;
-    recent.current = null;
     setState({ key, loading: true });
     list({
       token,
@@ -66,24 +61,17 @@ export function SourcesSheet({
       season: media.season,
       episode: media.episode,
       refresh,
-      ...playbackScreen(),
+      screen: currentScreen(),
     }).then(
-      (data) => {
-        if (request.current !== id) return;
-        if (samsung && data.options.length) recent.current = { key, token, until: Date.now() + 30_000 };
-        setState({ key, data, loading: false });
-      },
-      (error) => {
-        if (request.current === id) setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false });
-      },
+      (data) => setState({ key, data, loading: false }),
+      (error) => setState({ key, error: errorMessage(error, "Couldn't load sources. Try again."), loading: false }),
     );
   };
 
   useEffect(() => {
-    const last = recent.current;
-    if (key && !(last?.key === key && last.token === token && last.until > Date.now())) load();
+    if (key) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, token]);
+  }, [key]);
 
   const subtitle = media?.episodeTitle ? `${media.name} · ${episodeLabel(media.season, media.episode)}` : media?.name;
 
@@ -107,7 +95,7 @@ export function SourcesSheet({
     >
       <SourcesPanel
         key={state.key}
-        state={key && key !== state.key ? { loading: true } : state}
+        state={state}
         art={media?.background}
         currentIndex={currentIndex}
         currentKey={currentKey}
@@ -180,19 +168,6 @@ function SourceList({
   const [sort, setSort] = useState<Sort>(BEST);
   const [open, setOpen] = useState<number | null>(null);
   const [showOdd, setShowOdd] = useState(false);
-  const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!samsung) return;
-    const frame = requestAnimationFrame(() => {
-      const root = list.current;
-      if (!root || !root.closest("dialog[open]")) return;
-      const current = root.querySelector<HTMLElement>(".source-list button[aria-current]:enabled");
-      const target = current ?? root.querySelector<HTMLElement>(".source-list button:enabled");
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest", behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
   // A tab picked at the clipped edge scrolls fully into view.
   const resTabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -236,8 +211,6 @@ function SourceList({
   // Copies TorBox doesn't have yet come after the ones that play now, as their own list.
   const ready = likely.filter((o) => !o.uncached);
   const toGet = likely.filter((o) => o.uncached);
-  const pictureOnly = samsung && !options.some(o => o.audio.length || o.languages.length || o.channels.length ||
-    o.subtitles.length || o.bitrate || o.uncached || o.unavailable || o.mismatch);
 
   const row = (o: SourceOption) => (
     <SourceRow
@@ -254,17 +227,14 @@ function SourceList({
   return (
     // The pick, the tabs and the column headers stay put; only the rows under them scroll. A sheet as short as a
     // phone held sideways has no room under them for a row, so there it all scrolls together.
-    <div ref={list} className={cx("flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y", samsung && "tv-sources", pictureOnly && "tv-picture-only")}>
+    <div className="flex min-h-0 flex-1 flex-col low-sheet:-mx-6 low-sheet:overflow-y-auto low-sheet:overscroll-contain low-sheet:px-6 low-sheet:scroll-fade-y">
       {data.olderFrom !== undefined && (
         <p className="flex shrink-0 items-center gap-2 pb-3 text-caption text-fg-muted">
           <WarningCircleIcon className="shrink-0" size={16} />
           AIOStreams isn’t answering. Sources from {ago(data.olderFrom)}.
         </p>
       )}
-      {samsung && <p className="text-caption text-fg-muted">{samsungPlayer()
-        ? "For original quality, try HDR10 or HDR10+ with DD+."
-        : "File quality can differ from the stream."}    → Details</p>}
-      {pick && !samsung && (
+      {pick && (
         <PickCard
           option={pick}
           art={art}

@@ -7,22 +7,8 @@
     <!-- Updates (Updates.kt): Android's own install screen for a newer Krida, which it asks about each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- The same app runs on Google TV, driven by a remote. Neither is needed, so phones still install it. -->
-    <uses-feature android:name="android.software.leanback" android:required="false" />
-    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-
-    <!-- The TV's dock opens SmartTube (or YouTube's own TV app) by name (Bridge.openTvApp). -->
-    <queries>
-        <package android:name="org.smarttube.stable" />
-        <package android:name="org.smarttube.beta" />
-        <package android:name="com.teamsmart.videomanager.tv" />
-        <package android:name="com.liskovsoft.smarttubetv.beta" />
-        <package android:name="com.google.android.youtube.tv" />
-    </queries>
-
     <application
         android:allowBackup="true"
-        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="Krida"
@@ -43,7 +29,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
 
             <!-- Krida's links (a party invite, a title) open here instead of the browser. -->
@@ -56,32 +41,6 @@
 
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
-
-        <!-- Krida as a TV's home screen: the Home button and switching on open it. Off until the app finds itself on
-             a TV (MainActivity.onCreate), so a phone never asks which home screen to use. -->
-        <activity-alias
-            android:name=".TvHome"
-            android:targetActivity=".MainActivity"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- The TV's screensaver: the time and date, nothing else (Clock.kt). -->
-        <service
-            android:name=".Clock"
-            android:exported="true"
-            android:label="@string/clock"
-            android:permission="android.permission.BIND_DREAM_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.dreams.DreamService" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
 
         <!-- Hands Android's installer the downloaded update. -->
         <provider

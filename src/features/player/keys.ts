@@ -1,7 +1,5 @@
 // The player's keyboard, and the controls hiding when nobody's moving.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { tv } from "../../ui/tv";
-import { samsung } from "../../ui/tizen";
 
 /** Controls show while the pointer moves, and hide 2.8 seconds after it stops. */
 export function useAutoHide() {
@@ -27,7 +25,6 @@ export function useAutoHide() {
 export type PlayerMenu = "audio" | "subs" | "auto" | "picture" | "react" | null;
 
 type Keys = {
-  previewKey: (key: 1 | -1 | "commit" | "cancel") => boolean;
   video: HTMLVideoElement | null;
   menu: PlayerMenu;
   setMenu: (menu: PlayerMenu | ((menu: PlayerMenu) => PlayerMenu)) => void;
@@ -57,7 +54,6 @@ type Keys = {
 };
 
 export function usePlayerKeys(keys: Keys) {
-  const { previewKey } = keys;
   const { video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars } = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -91,44 +87,6 @@ export function usePlayerKeys(keys: Keys) {
       }
       // Space presses a focused button ("Switch now", "Keep watching"); it only plays or pauses from elsewhere.
       if (key === " " && target.closest('button, a[href], [role="button"], [role="switch"]')) return;
-      if (samsung && target.closest('[role="slider"]') && (key.startsWith("arrow") || key === "enter")) return;
-      // Keep focus on the picture. Explicitly opening the controls still lets the
-      // viewer move between buttons without changing the preview.
-      if (samsung && !menu && (target === document.body || target.matches("video, [data-watch-surface], [data-tv-skip]"))) {
-        if (key === "arrowleft" || key === "arrowright") {
-          e.preventDefault();
-          if (previewKey(key === "arrowright" ? 1 : -1) && target.matches("[data-tv-skip]")) target.blur();
-          wake();
-          return;
-        }
-        if (key === "enter" && previewKey("commit")) {
-          e.preventDefault();
-          wake();
-          return;
-        }
-        if (key === "arrowup" || key === "arrowdown" || key === "j" || key === "l") previewKey("cancel");
-      }
-      // A remote's OK on the picture plays or pauses, and up or down brings the controls with Play focused, where
-      // the arrows move between them (tv.ts). A TV has its own volume keys.
-      if (tv && !target.closest('button, a[href], [role="button"], [role="switch"]')) {
-        if (key === "enter") {
-          e.preventDefault();
-          togglePlay();
-          wake();
-          return;
-        }
-        if (key === "arrowup" || key === "arrowdown") {
-          e.preventDefault();
-          wake();
-          requestAnimationFrame(() => {
-            const shortcut = samsung && key === "arrowup"
-              ? document.querySelector<HTMLElement>('[data-tv-controls] [role=slider]')
-              : null;
-            (shortcut ?? document.querySelector<HTMLElement>("[data-player-play]"))?.focus();
-          });
-          return;
-        }
-      }
       if (key === " " || key === "k") {
         e.preventDefault();
         togglePlay();
@@ -163,5 +121,5 @@ export function usePlayerKeys(keys: Keys) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars, previewKey]);
+  }, [video, menu, setMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen, toggleSubtitles, skip, playNext, episodes, reactions, speed, pictureInPicture, cycleFit, toggleBars]);
 }

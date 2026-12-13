@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { syncedProfile } from "./syncedProfile";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -89,10 +90,10 @@ describe("didn't watch it", () => {
     });
     await t.mutation(api.library.markUnwatched, { token, item: movie });
     expect((await t.query(api.ratings.details, { token, id: movie.id })).watchStatus).toBeNull();
-    const mine = (await t.query(api.library.mine, { token })).find((r) => r.id === movie.id);
+    const mine = ((await syncedProfile(t, token)).mine).find((r) => r.id === movie.id);
     expect(mine?.local).toBeUndefined();
     expect(mine?.tracked).toBeUndefined();
-    expect(await t.query(api.progress.started, { token })).toEqual([]);
+    expect((await syncedProfile(t, token)).started).toEqual([]);
     expect(await t.query(api.progress.forTitle, { token, imdbId: movie.id })).toEqual([]);
     expect(await t.query(api.simkl.forTitle, { token, id: movie.id })).toBeNull();
     await t.mutation(api.library.restoreWatched, { token, id: movie.id });
@@ -109,10 +110,10 @@ describe("didn't watch it", () => {
     });
     await t.mutation(api.library.markUnwatched, { token, item: movie });
     expect((await t.query(api.library.statusFor, { token, id: movie.id })).state).toBeNull();
-    const badge = (await t.query(api.library.mine, { token })).find((r) => r.id === movie.id);
+    const badge = ((await syncedProfile(t, token)).mine).find((r) => r.id === movie.id);
     expect(badge?.local).toBeUndefined();
     expect(badge?.tracked).toBeUndefined();
-    expect(await t.query(api.progress.started, { token })).toHaveLength(0);
+    expect((await syncedProfile(t, token)).started).toHaveLength(0);
     expect(await t.query(api.progress.continueWatching, { token })).toHaveLength(0);
     expect((await t.query(api.library.overview, { token })).watched).toHaveLength(0);
     vi.setSystemTime(now + 1000);

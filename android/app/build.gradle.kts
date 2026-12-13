@@ -9,7 +9,7 @@ plugins {
 val kridaUrl = (findProperty("kridaUrl") as String?) ?: "https://krida-tv.vercel.app"
 // Where the app looks for a newer version (Updates.kt), and what's new in this one (scripts/release.ts sets it).
 val kridaUpdateUrl = (findProperty("kridaUpdateUrl") as String?)
-    ?: "https://raw.githubusercontent.com/kausthubh-coder/krida-releases/main/android.json"
+    ?: "https://raw.githubusercontent.com/kausthubh-coder/krida/main/android.json"
 val kridaNotes = (findProperty("kridaNotes") as String?) ?: ""
 // Tests build an older and a newer copy to update between (scripts/e2e-android-update.ts); releases use the lines below.
 val kridaVersionCode = (findProperty("kridaVersionCode") as String?)?.toInt()

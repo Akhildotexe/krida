@@ -27,7 +27,7 @@ const NO_ROWS: ShownRow[] = [];
 const DEFAULT_GENRES = ["Drama", "Comedy", "Action"];
 
 /** From Simkl: shows you're partway through elsewhere, and your plan-to-watch list. */
-function simklRows(t: Pick<Tables, "tracked" | "progress" | "viewing">): HomeRow[] {
+export function simklRows(t: Pick<Tables, "tracked" | "progress" | "viewing">): HomeRow[] {
   const item = (row: Doc<"tracked">, reason?: string): RecItem => ({
     id: row.id, type: row.type, name: row.name,
     // IMDb titles use the same artwork as every other row; anime brings Simkl's.

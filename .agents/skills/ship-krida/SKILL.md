@@ -1,6 +1,6 @@
 ---
 name: ship-krida
-description: "Ship verified Krida changes to the site, phone and desktop apps, and Samsung Tizen TV. Check the deployment, widget download and any requested hardware install. Use only when the owner asks for a release or deployment."
+description: "Ship verified Krida changes to the site, phone and desktop apps, and Samsung Tizen TV. Check the deployment, native package and any requested hardware install. Use only when the owner asks for a release or deployment."
 ---
 
 # Ship Krida
@@ -19,8 +19,7 @@ Push only `main`. Every other branch pushed to GitHub gets a Vercel preview, and
 
 ## 1. Ready
 
-For Samsung changes, run the [TV and phone checks](../verify-krida/SKILL.md#samsung-tv-and-the-phone-remote)
-before the release. Check the diff for `tizen/`, `scripts/tizen.mjs`, the hosted `/tv` page and shared remote code.
+For Samsung changes, run the [native TV checks](../verify-krida/SKILL.md#samsung-tv) before release.
 The Android and desktop dry run does not cover Samsung. Keep signing keys and device identifiers off the site and out of Git.
 
 Run these in the worktree, in Git Bash:
@@ -36,7 +35,7 @@ git diff --stat origin/main..HEAD -- convex
 - Every commit going out is authored by me: `git log --format=%ae origin/main..HEAD` prints only `kvnandim@ncsu.edu`. Vercel's Hobby plan doesn't deploy a commit by anyone else, so it would land on `main` and never go live. Cloud sessions commit as Claude unless `scripts/cloud.mjs` set the repo's git author; fix authors before pushing (`git rebase origin/main --exec 'git commit --amend --no-edit --reset-author'` on unpushed commits).
 - Every changed feature was driven in the app and has evidence in this thread (screenshots, script output). Use `verify-krida`, and run `npm run regress` when the change should look the same.
 - `npm run release -- "notes" --dry-run` says which apps this change will need released after landing (step 5). A change to `desktop/` or `android/` must have run in that app first (`verify-krida`, "The apps"); for updates themselves, `scripts/e2e-android-update.ts` and `scripts/e2e-desktop-mac-update.ts`.
-- If `convex/` changed, the change must work with the live frontend (optional fields, old signatures kept; `docs/ops.md`). Real people may be watching during the deploy.
+- If `convex/` changed, check the live callers before deploying. Remove a public signature only when its clients are explicitly retired. See `docs/ops.md`.
 - Write the rollback down before going on:
   - `PREV=$(git rev-parse origin/main)`, the commit production runs now.
   - Rolling back means `git revert --no-edit $PREV..origin/main`, `npm run check`, then `git push origin HEAD:main`. That redeploys both Convex and the frontend.
@@ -90,23 +89,13 @@ The bundle name must differ from the one before the push. Don't sign in on produ
 
 ### Samsung Tizen TV
 
-The widget loads `https://krida-tv.vercel.app/tv`. Hosted UI and remote changes apply on a fresh launch or automatically while idle on the picker or Home. Check the packaged stylesheet and idle update test before shipping. A change to a widget file needs a new signed install.
-The site build packages the public widget files with `node scripts/tizen.mjs --site`. After a TV release, verify
-the real download against a clean local build. An HTTP success alone can be the site's HTML fallback.
-
-```sh
-npm run build:tizen
-curl -fsS https://krida-tv.vercel.app/tv -o /dev/null
-curl -fsS https://krida-tv.vercel.app/Krida.wgt -o .artifacts/tizen/live.wgt
-unzip -t .artifacts/tizen/live.wgt
-cmp .artifacts/tizen/Krida.wgt .artifacts/tizen/live.wgt
-```
-
-For a first install or a changed widget, follow [Samsung setup](../../../tizen/README.md) on the requested TV.
-Keep the package ID and signing author stable. Bump the widget version in `tizen/config.xml` for a native update.
-Have the owner complete Samsung authentication on their own device if required. Leave existing apps and their data intact.
-Verify the installed version and launch, then check the screen, remote and video on hardware. Report the download,
-signing, install and hardware results separately. A site rollback leaves the installed widget in place.
+Follow [Samsung setup](../../../tizen-native/README.md). Bump the version in `tizen-native/tizen-manifest.xml`,
+keep the package ID and signing author stable and run `npm run build:tizen`.
+Publish only the generic SDK package from a build that reports default certificates. Check the manifest
+version and upload the TPK to `kausthubh-coder/krida` as `samsung-v<version>` against the source commit
+with `--latest=false`. Explain that installation requires Samsung TV signing. Keep device-specific packages
+private. Verify launch, pairing, remote input and video on the requested TV.
+Keep the desktop release marked latest on GitHub so installed desktop apps can fetch their manifest.
 
 ### Desktop and Android
 
@@ -118,18 +107,16 @@ git fetch origin && git reset --hard origin/main   # the worktree's branch has n
 npm run release -- "What's new, one line people will read"
 ```
 
-- It bumps the versions, builds and signs each app, publishes them to `kausthubh-coder/krida-releases`, then
-  commits the versions, tags them and pushes `main` (which deploys again; that build changes nothing people see).
-  Watch that deploy as in step 3.
+- It builds and signs the apps, commits the versions and Android feed, pushes the tags and publishes
+  installers to `kausthubh-coder/krida`. It pushes main once the files are available. Watch that deploy as in step 3.
 - The notes show in each app once it updates ("What's new"). Write them for the people using it, like a button
   label: what they'll notice, not what changed in the code.
 - It prints what `latest.json` and `android.json` say afterwards: each must name the new version. Installed apps take
   it within 6 hours or at their next start; nothing else to do.
 - Needs `~/.krida/krida-updater.key`, and for Android `krida-release.jks` and `android-signing.properties`. If one
   is missing, it stops before changing anything: tell me which.
-- If it fails after publishing, the release exists but the version commit doesn't. Fix forward: push the version
-  files and tags it left in the worktree (`git status`, `git tag --points-at HEAD`), or delete the release
-  (`gh release delete <tag> --repo kausthubh-coder/krida-releases --cleanup-tag`) and run it again.
+- If publishing stops, inspect the version commit, tags and release assets. Finish any missing uploads
+  for those tags before pushing main. Check that both feeds point at the signed files.
 - Cloud: skip this step and list it in the report; it needs the Mac mini.
 
 ## 6. Update the main checkout

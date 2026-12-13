@@ -71,21 +71,4 @@ class Bridge(private val app: MainActivity) {
 
     @JavascriptInterface
     fun enterPictureInPicture() = onUi { app.enterPictureInPicture() }
-
-    /** A TV, driven by a remote: the page moves focus with the arrows (src/ui/tv.ts). */
-    @JavascriptInterface
-    fun isTv(): Boolean = app.isTv
-
-    /** JSON list of the TV's other apps the dock can open, of "youtube" and "settings"; empty on a phone. */
-    @JavascriptInterface
-    fun tvApps(): String = app.tvApps().toString()
-
-    @JavascriptInterface
-    fun openTvApp(name: String) = onUi { app.openTvApp(name) }
-
-    /** The page moves focus with the remote itself (`window.kridaRemote`): the app hands it the arrows and OK. */
-    @JavascriptInterface
-    fun takeRemote() {
-        app.pageTakesRemote = true
-    }
 }

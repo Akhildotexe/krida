@@ -81,7 +81,7 @@ describe("who can act on a room", () => {
       () => t.mutation(api.rooms.requestSwitch, { token, roomId, media: dune }),
       () => t.mutation(api.rooms.suggest, { token, roomId, media: dune }),
       () => t.mutation(api.rooms.setNext, { token, roomId, media: dune }),
-      () => t.mutation(api.rooms.queueAdd, { token, roomId, media: dune }),
+      () => t.mutation(api.rooms.clearNext, { token, roomId }),
       () => t.mutation(api.rooms.cancelSwitch, { token, roomId }),
       () => t.mutation(api.messages.send, { token, roomId, kind: "chat", body: "hi" }),
       () => t.mutation(api.invites.send, { token, roomId, toId: friend }),
@@ -437,7 +437,7 @@ describe("back to picking", () => {
     const r = await t.query(api.rooms.get, { token: "friend", roomId });
     expect(r?.media?.videoId).toBe(arrival.videoId);
     expect(r?.next).toBeUndefined();
-    expect(r?.queue).toEqual([]);
+    expect(r).not.toHaveProperty("queue");
   });
 });
 

@@ -14,7 +14,7 @@ export function useUpdateProfile() {
       {
         ...me,
         ...(args.hue !== undefined ? { hue: args.hue } : {}),
-        prefs: args.prefsPatch ? mergePrefs(args.prefs ?? me.prefs, args.prefsPatch) : (args.prefs ?? me.prefs),
+        prefs: args.prefsPatch ? mergePrefs(me.prefs, args.prefsPatch) : me.prefs,
       },
     );
   });

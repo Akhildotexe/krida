@@ -71,11 +71,11 @@ const call = (fn, ctx, args = {}) => fn._handler(ctx, { token: "controlled", roo
 await check("automatic advance increments the streak and consumes Next", async () => {
   const c = context();
   await call(rooms.setNext, c, { media: media(2) });
-  assert.equal(c.data.get("room").queue.length, 1);
+  assert.equal(c.data.get("room").next.media.videoId, media(2).videoId);
   assert.equal(await call(rooms.advance, c, { fromVideoId: media(1).videoId, media: media(2), auto: true }), true);
   assert.equal(c.data.get("room").autoStreak, 3);
   assert.equal(c.data.get("room").next, undefined);
-  assert.deepEqual(c.data.get("room").queue, []);
+  assert.equal(c.data.get("room").queue, undefined);
   assert.equal(await call(rooms.advance, c, { fromVideoId: media(1).videoId, media: media(2), auto: true }), false);
 });
 await check("manual advance resets the still-watching streak", async () => {
@@ -91,26 +91,22 @@ await check("Stop here blocks automatic advance and lining up Next resumes it", 
   assert.equal(c.data.get("room").stopAfter, undefined);
   await call(rooms.clearNext, c);
   assert.equal(c.data.get("room").next, undefined);
-  assert.deepEqual(c.data.get("room").queue, []);
+  assert.equal(c.data.get("room").queue, undefined);
 });
-await check("legacy queues remain usable and visible as Next", async () => {
+await check("a new Next replaces the previous choice and clearing it leaves nothing queued", async () => {
   const c = context();
-  await call(rooms.queueAdd, c, { media: media(2) });
-  await call(rooms.queueAdd, c, { media: media(3) });
-  const first = c.data.get("room").queue[0];
-  await call(rooms.queueRemove, c, { itemId: first.id });
-  assert.equal(c.data.get("room").next.media.videoId, media(3).videoId);
-  await call(rooms.queueRestore, c, { item: first, index: 0 });
-  assert.equal(c.data.get("room").next.media.videoId, media(2).videoId);
-  await call(rooms.queueMove, c, { itemId: first.id, to: 1 });
-  assert.equal(c.data.get("room").next.media.videoId, media(3).videoId);
+  await call(rooms.setNext, c, { media: media(2) });
+  await call(rooms.setNext, c, { media: media(3) });
+  assert.equal((await call(rooms.get, c)).next.media.videoId, media(3).videoId);
+  await call(rooms.clearNext, c);
+  assert.equal((await call(rooms.get, c)).next, undefined);
 });
 await check("party members expose automatic playback preferences", async () => {
   const c = context();
   const room = await call(rooms.get, c);
   assert.equal(room.members.find((m) => m.isMe).auto.skipIntro, true);
   assert.equal(room.members.find((m) => !m.isMe).auto.skipIntro, false);
-  assert.deepEqual(room.queue, []);
+  assert.equal(room.queue, undefined);
 });
 await check("both votes schedule a start; cancellation defeats the pending job", async () => {
   const c = context(); c.data.get("room").status = "idle";
@@ -180,7 +176,7 @@ await check("a party waits 30 idle minutes to close, and invites expire after 10
   await rooms.sweep._handler(c, {});
   assert.ok(c.data.get("room").closedAt);
 });
-await check("source APIs keep the legacy array and offer ranked results without credentials", async () => {
+await check("the source picker offers ranked results without credentials", async () => {
   const items = [{ url: "https://private.invalid/secret", name: "Addon 1080p", description: "", filename: "Example.S01E02.1080p.mkv", size: 2e9 }];
   const ctx = {
     runQuery: async (fn) => {
@@ -196,11 +192,9 @@ await check("source APIs keep the legacy array and offer ranked results without 
       throw Error(name);
     },
   };
-  const legacy = await sources.list._handler(ctx, { token: "controlled", type: "series", videoId: "tt123:1:2" });
   const ranked = await sources.listRanked._handler(ctx, { token: "controlled", type: "series", videoId: "tt123:1:2" });
-  assert.ok(Array.isArray(legacy)); assert.equal(legacy.length, 1);
   assert.equal(ranked.options.length, 1);
-  assert.ok(!JSON.stringify([legacy, ranked]).includes("secret"));
+  assert.ok(!JSON.stringify(ranked).includes("secret"));
 });
 await check("ranking recognizes the wrong episode and excessive 4K bitrate", async () => {
   assert.equal(rank.mismatchOf("Example.S01E03.mkv", { type: "series", season: 1, episode: 2 }), "Episode 3");

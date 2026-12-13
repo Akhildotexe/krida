@@ -13,11 +13,9 @@ import { ReactionLayer, SITE, type Member, type RoomData, type UpNext } from "..
 import { useAndroidPlayer, useAndroidVolumeKeys } from "./androidPlayer";
 import { AUTO_SKIPS, joinNames, MIN_AUTO_SKIP, useAutomatic, type SkipPart } from "./automatic";
 import { fade } from "./chrome";
-import type { RemoteSeek } from "./controls";
 import { useFramePreview } from "./framePreview";
 import { FilmEnded, NextCards, StillWatching } from "./endCards";
 import { useAutoHide, usePlayerKeys, type PlayerMenu } from "./keys";
-import { samsung, samsungPlayer } from "../../ui/tizen";
 import { useFloatingChat, useRoomNotes } from "./notes";
 import { ChatOverlay, GesturePill, LevelMeter, ScrubCard, SeekRipple, SkipStack, StatusPills, TouchTransport } from "./overlays";
 import { speedLabel, usePictureInPicture, useSpeed } from "./playback";
@@ -32,9 +30,8 @@ import { useSubtitles } from "./useSubtitles";
 import { streamOf, useYouTubeVideo } from "./youtubeVideo";
 import { brightnessFilter, FITS, useAutoRotate, useFitScale, useMediaSession, useTouchGestures } from "./touch";
 import { useAutoStart, useHlsStream, useLasting, useVideoState } from "./useVideo";
-import { mpvDebands, mpvFits, mpvLiftsSubtitles, mpvTrims, useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
+import { useBarsState, useDeband, useDesktopStream, useMpvVideo, useTrimBars } from "./desktop";
 import { useMpvReports } from "./mpvReport";
-import { samsungAudio, useSamsungVideo } from "./samsungVideo";
 import { usePlaybackHealth } from "./playTiming";
 import { episodeLabel } from "../../ui/format";
 import { isFinger } from "../../ui/pointer";
@@ -90,6 +87,8 @@ export function Player({
   // In the app, mpv plays the picture under the page and stands in for the element (desktop.ts). Not YouTube's.
   const desktopMpv = useMpvVideo();
   const mpv = room.youtube ? null : desktopMpv;
+  const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null) : mpv ? (mpv as unknown as HTMLVideoElement) : element;
+  usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
   useMpvReports(mpv, stream);
   const heartbeat = useMutation(api.rooms.heartbeat);
   const saveProgress = useMutation(api.progress.save);
@@ -108,14 +107,9 @@ export function Player({
   // The room keeps the selected language while a source switch unmounts this player.
   const preferredAudio = useMemo(() => {
     const i = stream.audios.findIndex((a) => a.language === (audioLanguage ?? me.prefs.audioLang));
-    const preferred = i === -1 ? 0 : i;
-    return samsungPlayer() ? samsungAudio(stream.audios, preferred) : preferred;
+    return i === -1 ? 0 : i;
   }, [stream.audios, audioLanguage, me.prefs.audioLang]);
   const [audio, setAudio] = useState(preferredAudio);
-  const tv = useSamsungVideo(token, room.youtube || mpv ? null : room.stream, audio);
-  const video = room.youtube ? (youtube as unknown as HTMLVideoElement | null)
-    : mpv ? (mpv as unknown as HTMLVideoElement) : tv.video ?? element;
-  usePlaybackHealth(room.youtube ? null : video, stream, !!mpv);
   const src = `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=${audio}&t=${token}`;
   // The timeline's preview has no sound, so it keeps the first track and its frames through an audio switch.
   const preview = useFramePreview(room.youtube ? "" : `${SITE}/hls/playlist.m3u8?s=${stream._id}&a=0&t=${token}`, stream.size, video);
@@ -140,7 +134,7 @@ export function Player({
   }
 
   // ----- speed: yours alone in the room; a party shares one clock, so it plays at 1×. Holding the picture is 2×.
-  const speed = useSpeed(room.kind === "party" || !!tv.video);
+  const speed = useSpeed(room.kind === "party");
   const [held, setHeld] = useState(false);
   const rate = !speed ? 1 : held ? 2 : speed.speed;
   const browserPip = usePictureInPicture(video);
@@ -157,23 +151,8 @@ export function Player({
     onAutoplayBlocked: useCallback(() => setBlocked(true), []),
   });
 
-  // Freeze a solo session when the TV leaves Krida. A party keeps its own
-  // clock and the returning viewer catches up with everyone else.
-  const nativeVideo = tv.video;
-  const sendControl = sync.send;
-  useEffect(() => {
-    if (!nativeVideo) return;
-    const hide = () => {
-      if (!document.hidden || nativeVideo.paused) return;
-      nativeVideo.pause();
-      if (room.kind === "solo") sendControl("pause", false, nativeVideo.currentTime);
-    };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, [nativeVideo, room.kind, sendControl]);
-
   // ----- the stream, the element's state, and starting once ready
-  useHlsStream(mpv || tv.video || room.youtube ? null : video, src, sync, setFatal);
+  useHlsStream(mpv || room.youtube ? null : video, src, sync, setFatal);
   useEffect(() => {
     if (!youtube) return;
     const refused = () => setFatal(youtube.refusal ?? "YouTube couldn’t play it.");
@@ -278,49 +257,10 @@ export function Player({
   const { overlayOn, floating } = useFloatingChat(room, me, token);
 
   const { active, wake, rest } = useAutoHide();
-  const [navigating, setNavigating] = useState(false);
-  const remoteSeek = useRef<RemoteSeek>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const previewKey = useCallback((key: 1 | -1 | "commit" | "cancel") => {
-    const seek = remoteSeek.current;
-    if (!seek) return false;
-    const moving = typeof key === "number";
-    const handled = moving ? seek.move(key) : seek.finish(key === "commit");
-    if (handled) setPreviewing(moving);
-    return handled;
-  }, []);
-  const visible = active || paused || menu !== null || blocked || !!fatal || navigating || previewing || (samsung && panelOpen);
-  useEffect(() => {
-    if (!samsung) return;
-    const follow = () => setNavigating(!!document.activeElement?.closest("[data-tv-controls], dialog[open], [data-tv-panel]"));
-    const leave = () => queueMicrotask(follow);
-    const back = (event: Event) => {
-      const at = document.activeElement;
-      if (menu) {
-        document.querySelector<HTMLElement>('[data-tv-transport] button[aria-expanded="true"]')?.focus();
-        setMenu(null);
-      } else if (panelOpen) {
-        onClosePanel();
-      } else if (previewing && previewKey("cancel")) {
-        rest();
-      } else if (at instanceof HTMLElement && at.closest("[data-tv-controls], [data-tv-skip], [data-tv-next]")) {
-        at.blur();
-        rest();
-      } else return;
-      event.preventDefault();
-    };
-    document.addEventListener("focusin", follow);
-    document.addEventListener("focusout", leave);
-    window.addEventListener("krida-player-back", back);
-    return () => {
-      document.removeEventListener("focusin", follow);
-      document.removeEventListener("focusout", leave);
-      window.removeEventListener("krida-player-back", back);
-    };
-  }, [menu, panelOpen, onClosePanel, rest, previewing, previewKey]);
+  const visible = active || paused || menu !== null || blocked || !!fatal;
   // The file's own subtitles, which mpv draws, rise above the controls with them, as the page's own do below.
   useEffect(() => {
-    if (mpv && mpvLiftsSubtitles()) mpv.liftSubtitles(visible ? SUBTITLE_LIFT_PX : 0);
+    if (mpv) mpv.liftSubtitles(visible ? SUBTITLE_LIFT_PX : 0);
   }, [mpv, visible]);
   const touch = useTouchGestures({
     video, visible, duration, preview, seekTo, skipBy, volume, setVolume, fullscreen, toggleFullscreen,
@@ -334,13 +274,13 @@ export function Player({
   useAndroidVolumeKeys(touch.showLevel);
   // Measured on the page's own element. In the app it has no picture: mpv draws it, and sets the fit itself.
   const fitScale = useFitScale(element, touch.fit);
-  const fit = !tv.video && (!mpv || mpvFits()) ? { fit: touch.fit, setFit: touch.setFit } : null;
+  const fit = { fit: touch.fit, setFit: touch.setFit };
   useEffect(() => {
-    if (mpv && mpvFits()) mpv.setFit(touch.fit);
+    if (mpv) mpv.setFit(touch.fit);
   }, [mpv, touch.fit]);
   // In the app, mpv trims black bars built into the film too, unless they're switched off in the Picture menu.
   const [trimBars, setTrimBars] = useTrimBars();
-  const trims = !!mpv && mpvTrims();
+  const trims = !!mpv;
   useEffect(() => {
     if (mpv && trims) mpv.setTrim(trimBars);
   }, [mpv, trims, trimBars]);
@@ -354,7 +294,7 @@ export function Player({
     : null;
   // And evens out colour banding, unless that's switched off.
   const [deband, setDeband] = useDeband();
-  const debands = !!mpv && mpvDebands();
+  const debands = !!mpv;
   useEffect(() => {
     if (mpv && debands) mpv.setDeband(deband);
   }, [mpv, debands, deband]);
@@ -373,7 +313,6 @@ export function Player({
   };
 
   usePlayerKeys({
-    previewKey,
     video, menu, setMenu: openMenu, wake, togglePlay, skipBy, setVolume, toggleFullscreen,
     toggleSubtitles: subtitles.toggle,
     skip: skip ? skipIntro : null,
@@ -393,18 +332,6 @@ export function Player({
   const skipped = useAutoSkip({ video, room, iLead, waitingForOthers, autoParts, declined, seekTo, serverNow: sync.serverNow });
 
   // In a party, say why a skip didn't happen on its own: you'd have skipped, someone else keeps it.
-  // Offer one-press actions only while watching. Never take focus out of the timeline, a menu or a sheet.
-  const shortcut = skip ? (autoParts.some(p => p.part === skip.part) ? null : "[data-tv-skip]")
-    : next.showUpNext && next.atCredits ? "[data-tv-play-next]" : null;
-  useEffect(() => {
-    if (!samsung || !shortcut || paused || panelOpen || menu || previewing) return;
-    // The previous prompt can still own focus during its exit animation.
-    const at = document.activeElement;
-    if (at !== document.body && !at?.matches("[data-tv-skip], [data-tv-play-next]")) return;
-    const button = document.querySelector<HTMLElement>(shortcut);
-    if (button && !document.querySelector("dialog[open]")) button.focus({ preventScroll: true });
-  }, [shortcut, paused, panelOpen, menu, previewing]);
-
   const skipSetting = skip && skip.part !== "outro" ? AUTO_SKIPS.find((x) => x.part === skip.part)!.setting : null;
   const keepers = skipSetting && mine(skipSetting) ? others.filter((x) => !x.auto[skipSetting]) : [];
   const keepersNote =
@@ -452,7 +379,7 @@ export function Player({
         // clear, over mpv's picture, and still takes the clicks.
         className={cx(
           "absolute inset-0 h-full w-full touch-none object-contain transition-[scale] duration-300 ease-spring",
-          mpv || tv.video || room.youtube ? "bg-transparent" : "bg-black",
+          mpv || room.youtube ? "bg-transparent" : "bg-black",
         )}
         style={{ filter: brightnessFilter(touch.brightness), scale: fitScale }}
         {...touch.handlers}
@@ -535,7 +462,7 @@ export function Player({
           end (its cards decide what's next), or while the party waits for someone: pressing it there would start
           everyone. Pausing is frequent, so it's quick and doesn't bounce. */}
       <AnimatePresence>
-        {paused && !(samsung && navigating) && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
+        {paused && canPlay && !ended && !waitingForOthers && !blocked && !fatal && (
           <motion.div
             key="paused"
             initial={{ opacity: 0 }}
@@ -652,11 +579,6 @@ export function Player({
       )}
 
       <PlayerControls
-        remoteSeek={samsung ? remoteSeek : null}
-        tvMode={tv.mode}
-        convert={tv.convert}
-        retryOriginal={tv.retry}
-        conversionReason={tv.reason}
         room={room}
         video={video}
         visible={visible}

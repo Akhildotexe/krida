@@ -9,11 +9,7 @@ import { android } from "./android";
  */
 export const canFullscreen = () => !android && (appWindow()?.platform === "macos" || document.fullscreenEnabled === true);
 
-/**
- * Krida for Windows and Mac from 0.1.8, whose window can be full screen while the page isn't: it opens that way when
- * Settings says so. Undefined in a browser and an older app.
- */
-const appWindow = () => (window.kridaDesktop?.setFullscreen ? window.kridaDesktop : undefined);
+const appWindow = () => window.kridaDesktop;
 
 const subscribe = (l: () => void) => {
   document.addEventListener("fullscreenchange", l);
@@ -24,7 +20,7 @@ const subscribe = (l: () => void) => {
   };
 };
 
-const isFullscreen = () => appWindow()?.isFullscreen?.() ?? !!document.fullscreenElement;
+const isFullscreen = () => appWindow()?.isFullscreen() ?? !!document.fullscreenElement;
 
 export function useFullscreen() {
   return useSyncExternalStore(subscribe, isFullscreen);
@@ -61,11 +57,11 @@ export function toggleFullscreen({ landscape = false } = {}) {
   // Refused without a click or key (or by the browser's own settings): nothing to tell anyone, it just stays as it was.
   if (isFullscreen()) {
     unlockOrientation();
-    if (app) app.setFullscreen?.(false);
+    if (app) app.setFullscreen(false);
     else void document.exitFullscreen().catch(() => {});
   } else if (app?.platform === "macos") {
     // WebKit's element fullscreen moves the page away from the window holding mpv's picture.
-    app.setFullscreen?.(true);
+    app.setFullscreen(true);
   } else {
     void document.documentElement
       .requestFullscreen({ navigationUI: "hide" })

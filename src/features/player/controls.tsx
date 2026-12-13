@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Slider, useBubble } from "bubli";
 import type { Bubble } from "bubli/engine";
 import { CheckIcon, SpeakerHighIcon, SpeakerLowIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
@@ -10,18 +10,9 @@ import { pointIn } from "../../ui/sideways";
 import { cx, IconButton, Spinner } from "../../ui/ui";
 import type { FramePreview, PreviewState } from "./framePreview";
 import { isFinger } from "../../ui/pointer";
-import { samsung } from "../../ui/tizen";
-import { clampTime, remoteSteps } from "./skipping";
 
 // ---------------------------------------------------------------------------------------------
 // Controls
-
-// Remote input can preview from the picture even when the timeline is hidden.
-// Keep the moving target local so holding an arrow doesn't redraw the whole player.
-export type RemoteSeek = {
-  move: (direction: 1 | -1) => boolean;
-  finish: (commit: boolean) => boolean;
-};
 
 /**
  * The time at each end and the timeline between them. It follows the video on its own, so the player around it
@@ -29,7 +20,6 @@ export type RemoteSeek = {
  * redraw four times a second for no one. It catches up as it shows.
  */
 export function Timeline({
-  remoteSeek,
   video,
   shown,
   duration,
@@ -40,7 +30,6 @@ export function Timeline({
   onSkip,
   className,
 }: {
-  remoteSeek: Ref<RemoteSeek>;
   video: HTMLVideoElement | null;
   shown: boolean;
   duration: number;
@@ -77,7 +66,7 @@ export function Timeline({
     <div className={cx("flex items-center gap-3", className)}>
       <span className="w-16 text-caption text-fg-muted tabular-nums">{formatTime(time)}</span>
       <div className="min-w-0 flex-1">
-        <Seekbar remoteSeek={remoteSeek} time={time} clock={samsung ? video : null} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} onSkip={onSkip} />
+        <Seekbar time={time} duration={duration} buffered={buffered} marks={marks} preview={preview} onSeek={onSeek} onSkip={onSkip} />
       </div>
       <span className="w-16 text-right text-caption text-fg-muted tabular-nums">−{formatTime(Math.max(0, duration - time))}</span>
     </div>
@@ -85,9 +74,7 @@ export function Timeline({
 }
 
 export function Seekbar({
-  remoteSeek,
   time,
-  clock,
   duration,
   buffered,
   marks = [],
@@ -95,9 +82,7 @@ export function Seekbar({
   onSeek,
   onSkip,
 }: {
-  remoteSeek: Ref<RemoteSeek>;
   time: number;
-  clock?: Pick<HTMLVideoElement, "currentTime"> | null;
   duration: number;
   buffered: number;
   /** Skippable parts (intro, recap, credits), drawn lighter on the track. */
@@ -113,10 +98,7 @@ export function Seekbar({
   const [hover, setHover] = useState<{ t: number; x: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [frame, setFrame] = useState<PreviewState>({ shown: false, stale: false });
-  const [target, setTarget] = useState<number | null>(null);
-  const [steps] = useState(remoteSteps);
-  const scrub = useRef<{ origin: number; at: number; step: number } | null>(null);
-  const shown = target ?? drag ?? time;
+  const shown = drag ?? time;
   const thumb = useRef<HTMLDivElement>(null);
   const film = useRef<HTMLCanvasElement>(null);
   const bubble = useRef<Bubble | null>(null);
@@ -187,26 +169,6 @@ export function Seekbar({
     setHover(null);
     preview?.hide();
   };
-  const move = (direction: 1 | -1) => {
-    if (!(duration > 0)) return false;
-    const step = steps.next(direction, duration);
-    const origin = scrub.current?.origin ?? clock?.currentTime ?? time;
-    const t = clampTime((scrub.current?.at ?? origin) + step, duration);
-    scrub.current = { origin, at: t, step };
-    setTarget(t);
-    point({ t, x: width / 2 });
-    return true;
-  };
-  const finish = (commit: boolean) => {
-    if (!scrub.current) return false;
-    if (commit) onSeek(scrub.current.at);
-    steps.reset();
-    scrub.current = null;
-    setTarget(null);
-    away();
-    return true;
-  };
-  useImperativeHandle(remoteSeek, () => ({ move, finish }));
   const canvas = useCallback(
     (c: HTMLCanvasElement | null) => {
       preview?.attach(c, setFrame);
@@ -218,24 +180,13 @@ export function Seekbar({
     <div
       ref={bar}
       role="slider"
-      data-tv-scrubbing={target !== null || undefined}
       tabIndex={0}
       aria-label="Seek"
       aria-valuemin={0}
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(shown)}
       aria-valuetext={`${formatTime(shown)} of ${formatTime(duration)}`}
-      onBlur={() => { if (samsung) finish(false); }}
       onKeyDown={(e) => {
-        if (samsung && ["ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) {
-          e.preventDefault();
-          e.stopPropagation();
-          if (e.key === "Enter") {
-            finish(true);
-            e.currentTarget.blur();
-          } else move(e.key === "ArrowRight" ? 1 : -1);
-          return;
-        }
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation();
         if (e.key === "ArrowLeft") onSkip(-5);
         if (e.key === "ArrowRight") onSkip(5);
@@ -288,7 +239,6 @@ export function Seekbar({
         {/* What the shader draws once the bubble's up; until then, and without WebGL, this is the line. */}
         {mode.glass !== "bubble" && <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${fraction * 100}%` }} />}
       </div>
-      {samsung && scrub.current && <span className="absolute h-5 w-1 rounded-full bg-fg-muted" style={{ left: `${pct(scrub.current.origin)}%` }} />}
       {/* It sits exactly at the time, never chasing it on a spring, and swells while it's dragged. */}
       <div
         ref={thumb}
@@ -300,7 +250,6 @@ export function Seekbar({
           the right one loads. Before the first frame there's only the time. */}
       {hover !== null && (
         <div
-          data-tv-preview={samsung || undefined}
           className="pointer-events-none absolute bottom-full left-0 mb-2 flex flex-col items-center gap-1.5"
           style={{ transform: `translateX(${hover.x}px) translateX(-50%)` }}
         >
@@ -318,11 +267,7 @@ export function Seekbar({
           )}
           <div className="rounded-full bg-black/75 px-2.5 py-1 text-caption text-fg tabular-nums shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
             {formatTime(hover.t)}
-            {samsung && target !== null && scrub.current && (
-              <span className="ml-3 text-fg-muted">{target >= scrub.current.origin ? "+" : "−"}{formatTime(Math.round(Math.abs(target - scrub.current.origin)))}</span>
-            )}
           </div>
-          {samsung && scrub.current && <span className="text-fg-muted">{Math.abs(scrub.current.step)}s steps</span>}
         </div>
       )}
     </div>
@@ -407,7 +352,7 @@ export function Popover({
   }, [onClose, open]);
   // Opened from the keyboard, focus goes into the menu; a click leaves it on the button.
   const focusIn = () => {
-    if (samsung || document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button:enabled, input:enabled, [role=switch]")?.focus();
+    if (document.activeElement?.matches(":focus-visible")) ref.current?.querySelector<HTMLElement>("button, input")?.focus();
   };
   return (
     <Grow

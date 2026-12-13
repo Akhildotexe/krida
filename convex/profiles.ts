@@ -1,7 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internalQuery, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
-import { prefsValidator } from "./schema";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { assertSafeTarget } from "./lib/deployment";
@@ -314,15 +313,11 @@ export const update = mutation({
     token: v.string(),
     name: v.optional(v.string()),
     hue: v.optional(v.number()),
-    // The whole object, replaced: what tabs opened before `prefsPatch` send.
-    prefs: v.optional(
-      prefsValidator,
-    ),
     // Only the settings that changed, merged into the stored ones, so two quick changes can't undo each other.
     // `subLang: null` turns subtitles off.
     prefsPatch: v.optional(prefsPatchValidator),
   },
-  handler: async (ctx, { token, name, hue, prefs, prefsPatch }) => {
+  handler: async (ctx, { token, name, hue, prefsPatch }) => {
     const profile = await requireProfile(ctx, token);
     const patch: Record<string, unknown> = {};
     if (profile.sharedViewer && name !== undefined)
@@ -334,8 +329,7 @@ export const update = mutation({
       patch.name = trimmed;
     }
     if (hue !== undefined) patch.hue = ((Math.round(hue) % 360) + 360) % 360;
-    if (prefs) patch.prefs = prefs;
-    if (prefsPatch) patch.prefs = mergePrefs(prefs ?? profile.prefs, prefsPatch);
+    if (prefsPatch) patch.prefs = mergePrefs(profile.prefs, prefsPatch);
     await ctx.db.patch(profile._id, patch);
   },
 });

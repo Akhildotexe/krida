@@ -1,7 +1,11 @@
 /// <reference types="vite/client" />
+import { syncedProfile } from "./syncedProfile";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import { simklRows } from "../src/features/home/useHome";
+import { starterBatch } from "../src/features/home/starter";
+import { bandOf } from "../convex/lib/ratings";
 import { historyOf } from "../src/data/rows";
 import { tasteOf } from "../shared/taste";
 import schema from "../convex/schema";
@@ -220,12 +224,12 @@ describe("ratings", () => {
     expect(JSON.stringify(result)).not.toContain("fake-token");
   });
 
-  test("paged local ratings retain clears and override imported thumbs", async () => {
+  test("synced local ratings retain clears and override imported thumbs", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
-    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000002" }, value: "up" });
-    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000003" }, value: "down" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, id: "tt0000002" }, rating: 7 });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, id: "tt0000003" }, rating: 3 });
     await t.run(async (ctx) => {
       const otherId = await ctx.db.insert("profiles", {
         name: "Other", hue: 200, passwordHash: "unused", salt: "unused", order: 1,
@@ -234,49 +238,31 @@ describe("ratings", () => {
       await ctx.db.insert("feedback", { profileId: otherId, ...movie, id: "tt0000004", value: "love", at: now });
       expect(otherId).not.toBe(profileId);
     });
-    const first = await t.query(api.feedback.mine, {
-      token, source: "krida", paginationOpts: { cursor: null, numItems: 1 },
-    });
-    expect(first.page).toEqual([{ id: movie.id, value: null }]);
-    expect(first.isDone).toBe(false);
-    const rest = await t.query(api.feedback.mine, {
-      token, source: "krida", paginationOpts: { cursor: first.continueCursor, numItems: 10 },
-    });
-    expect(rest.page).toEqual([{ id: "tt0000002", value: "up" }, { id: "tt0000003", value: "down" }]);
-    expect(rest.isDone).toBe(true);
-    const imported = await t.query(api.feedback.mine, {
-      token, source: "simkl", paginationOpts: { cursor: null, numItems: 10 },
-    });
-    expect(imported.page).toEqual([{ id: movie.id, value: "love" }]);
-    const ratings = new Map([...imported.page, ...first.page, ...rest.page].map((r) => [r.id, r.value]));
-    expect(ratings.get(movie.id)).toBeNull();
-    expect(ratings.has("tt0000004")).toBe(false);
-    await expect(t.query(api.feedback.mine, {
-      token: "invalid", source: "krida", paginationOpts: { cursor: null, numItems: 10 },
-    })).rejects.toThrow("Sign in to continue");
+    const { tables, mine } = await syncedProfile(t, token);
+    expect(tables.feedback.map(({ id, value }) => ({ id, value }))).toEqual([
+      { id: movie.id, value: null }, { id: "tt0000002", value: "up" }, { id: "tt0000003", value: "down" },
+    ]);
+    expect(tables.tracked.map(r => bandOf(r.rating ?? null))).toEqual(["love"]);
+    expect(mine.find(r => r.id === movie.id)?.rating).toBeUndefined();
+    expect(mine.some(r => r.id === "tt0000004")).toBe(false);
+    await expect(t.query(api.sync.snapshot, { token: "invalid", table: "feedback", cursor: null })).rejects.toThrow("Sign in to continue");
   });
 
-  test("paged imported ratings omit neutral and unrated titles without losing the cursor", async () => {
+  test("the synced history keeps neutral and unrated titles distinct", async () => {
     const { t, tracked } = await fixture();
     await tracked({ rating: 5 });
     await tracked({ id: "tt0000002" });
     await tracked({ id: "tt0000003", rating: 7 });
-    const first = await t.query(api.feedback.mine, {
-      token, source: "simkl", paginationOpts: { cursor: null, numItems: 2 },
-    });
-    expect(first.page).toEqual([]);
-    expect(first.isDone).toBe(false);
-    const next = await t.query(api.feedback.mine, {
-      token, source: "simkl", paginationOpts: { cursor: first.continueCursor, numItems: 2 },
-    });
-    expect(next.page).toEqual([{ id: "tt0000003", value: "up" }]);
-    expect(next.isDone).toBe(true);
+    const { simkl } = await syncedProfile(t, token);
+    expect(simkl.map(r => [r.id, r.rating, bandOf(r.rating ?? null)])).toEqual([
+      [movie.id, 5, null], ["tt0000002", undefined, null], ["tt0000003", 7, "up"],
+    ]);
   });
 
   test("rating several titles books no server work, and notes each score once for the browser's copy", async () => {
     const { t, profileId } = await fixture();
     for (let i = 0; i < 10; i++) {
-      await t.mutation(api.feedback.set, { token, item: { ...movie, id: `tt${i + 1000000}` }, value: "up" });
+      await t.mutation(api.ratings.save, { token, item: { ...movie, id: `tt${i + 1000000}` }, rating: 7 });
     }
     // Picks are worked out from the browser's copy (lib/recsRefresh.ts), so nothing is scheduled for them here.
     const jobs = await t.run(async (ctx) => await ctx.db.system.query("_scheduled_functions").collect());
@@ -285,17 +271,16 @@ describe("ratings", () => {
     expect(changes.filter((c) => c.table === "feedback" && c.profileId === profileId)).toHaveLength(10);
   });
 
-  test("Like on a new movie goes to Simkl; Not for me on a new title stays local", async () => {
+  test("both high and low scores on a movie go to Simkl as exact ratings", async () => {
     const { t, rows } = await fixture();
-    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
-    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 7 } }]);
-    await t.mutation(api.feedback.set, { token, item: { ...movie, id: "tt0000002" }, value: "down" });
-    expect(await rows()).toHaveLength(1);
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 7 });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, id: "tt0000002" }, rating: 3 });
+    expect((await rows()).filter(r => r.op === "rate").map(r => r.item.rating).sort()).toEqual([3, 7]);
   });
 
   test("a new series is rated without inventing watched episodes", async () => {
     const { t, rows } = await fixture();
-    await t.mutation(api.feedback.set, { token, item: { ...movie, type: "series" }, value: "love" });
+    await t.mutation(api.ratings.save, { token, item: { ...movie, type: "series" }, rating: 9 });
     const pending = await rows();
     expect(pending).toMatchObject([{ op: "rate", item: { type: "series", rating: 9 } }]);
     expect(pending[0].item.episode).toBeUndefined();
@@ -304,37 +289,38 @@ describe("ratings", () => {
   test("clearing an imported rating stays cleared while removal is pending", async () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBeNull();
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBeNull();
     expect(await rows()).toMatchObject([{ item: { rating: 0 } }]);
-    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 10 });
     expect(await rows()).toMatchObject([{ item: { rating: 10 } }]);
   });
 
   test("Like then clear before sending cannot leave a Like queued", async () => {
     const { t, tracked, rows } = await fixture();
     await tracked();
-    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 7 });
     expect((await rows()).map((r) => r.item.rating)).toEqual([7]);
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
     expect((await rows()).map((r) => r.item.rating ?? 0)).toEqual([0]);
   });
 
   test("an exact Simkl rating in the selected band is kept", async () => {
     const { t, tracked, rows } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 10 });
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBe("love");
     expect(await rows()).toEqual([]);
   });
 
   test("a newer rating in the first import replaces an older local thumb", async () => {
-    const { t, profileId } = await fixture();
-    await t.mutation(api.feedback.set, { token, item: movie, value: "down" });
+    const { t, profileId, connectionId } = await fixture();
+    await t.run(ctx => ctx.db.patch(connectionId, { writeBack: false }));
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 3 });
     await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
       { ...movie, externalId: 123, status: "completed", rating: 10, ratedAt: now + 1000 },
     ] });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBe("love");
   });
 
   test("a ratings-only delta preserves episode counts, next episode and watch dates", async () => {
@@ -352,11 +338,11 @@ describe("ratings", () => {
   test("old provider data cannot restore a freshly cleared rating", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
     await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
       { ...movie, externalId: 123, status: "completed", rating: 10, ratedAt: now - 1000 },
     ] });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBeNull();
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBeNull();
   });
 
   test("a ratings-only HTTP pull cannot change the watchlist or tracked status", async () => {
@@ -382,35 +368,35 @@ describe("ratings", () => {
 
   test("ratings require a valid profile session", async () => {
     const { t, rows } = await fixture();
-    await expect(t.mutation(api.feedback.set, { token: "invalid", item: movie, value: "up" })).rejects.toThrow("Sign in to continue");
+    await expect(t.mutation(api.ratings.save, { token: "invalid", item: movie, rating: 7 })).rejects.toThrow("Sign in to continue");
     expect(await rows()).toEqual([]);
   });
 
   test("an unrated first import does not erase an unsynced local preference", async () => {
     const { t, profileId, connectionId } = await fixture();
     await t.run(async (ctx) => await ctx.db.patch(connectionId, { writeBack: false }));
-    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 9 });
     await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
       { ...movie, externalId: 123, status: "completed" },
     ] });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("love");
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBe("love");
   });
 
   test("a later external rating restores a freshly cleared thumb", async () => {
     const { t, profileId, tracked, rows } = await fixture();
     await tracked({ rating: 10, ratedAt: now - 1000 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
     await t.mutation(internal.simkl.settle, { profileId, sent: (await rows()).map((r) => r._id), retry: [] });
     await t.mutation(internal.simkl.applyEntries, { profileId, entries: [
       { ...movie, externalId: 123, status: "completed", rating: 7, ratedAt: now + 1000 },
     ] });
-    expect(await t.query(api.feedback.forTitle, { token, id: movie.id })).toBe("up");
+    expect(bandOf((await t.query(api.ratings.details, { token, id: movie.id })).rating)).toBe("up");
   });
 
   test("cleared ratings are not counted as positive recommendation signals", async () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ rating: 10 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
     // The browser's taste (shared/taste.ts) reads the same rows its synced copy holds.
     const tables = await t.run(async (ctx) => {
       const all = async <T extends "tracked" | "viewing" | "library" | "feedback" | "partRatings" | "unwatched" | "progress">(table: T) =>
@@ -421,10 +407,9 @@ describe("ratings", () => {
     const history = historyOf(tables);
     expect(history.feedback).toMatchObject([{ id: movie.id, score: null }]);
     expect(tasteOf(history, now).seeds.find((s) => s.id === movie.id)?.loved).toBe(false);
-    expect(await t.query(api.feedback.summary, { token })).toMatchObject({ love: 0, up: 0, down: 0 });
-    expect(await t.query(api.feedback.starter, { token })).toMatchObject({ rated: 0, fromHistory: 1 });
-    expect(await t.query(api.feedback.mine, { token, source: "krida", paginationOpts: { cursor: null, numItems: 200 } }))
-      .toMatchObject({ page: [{ id: movie.id, value: null }] });
+    const { simkl, own } = await syncedProfile(t, token);
+    expect(own.feedback.map(r => [r.id, r.value, r.rating])).toEqual([[movie.id, null, null]]);
+    expect(starterBatch(simkl, own, [])).toMatchObject({ fromHistory: 1, items: [{ id: movie.id, rating: null }] });
   });
 });
 
@@ -497,10 +482,10 @@ describe("exact and scoped ratings", () => {
     expect(await t.query(api.ratings.details, { token, id: item.id })).toMatchObject({ rating: null });
   });
 
-  test("legacy clients can queue a poster-bearing rating", async () => {
+  test("a poster-bearing rating keeps the poster out of the outbox", async () => {
     const { t, rows } = await fixture();
-    await t.mutation(api.feedback.set, { token, item: { ...movie, poster: "https://example.com/movie.webp" }, value: "love" });
-    expect(await rows()).toMatchObject([{ op: "rate", item: { rating: 9 } }]);
+    await t.mutation(api.ratings.save, { token, item: { ...movie, poster: "https://example.com/movie.webp" }, rating: 9 });
+    expect((await rows()).filter(r => r.op === "rate")).toMatchObject([{ op: "rate", item: { rating: 9 } }]);
     expect((await rows())[0].item).not.toHaveProperty("poster");
   });
 
@@ -522,12 +507,10 @@ describe("exact and scoped ratings", () => {
     expect(await t.run(async (ctx) => await ctx.db.query("feedback").collect())).toEqual([]);
   });
 
-  test("5/10 is a real score in pagination and rating counts", async () => {
+  test("5/10 is a real score in the synced Library", async () => {
     const { t } = await fixture();
     await t.mutation(api.ratings.save, { token, item: movie, rating: 5 });
-    expect(await t.query(api.ratings.mine, { token, source: "krida", paginationOpts: { cursor: null, numItems: 200 } }))
-      .toMatchObject({ page: [{ id: movie.id, rating: 5 }] });
-    expect(await t.query(api.feedback.summary, { token })).toMatchObject({ rated: 1 });
+    expect((await syncedProfile(t, token)).own.feedback).toMatchObject([{ id: movie.id, rating: 5 }]);
   });
 
   test("an exact re-rating within the same thumb band sends the new score", async () => {
@@ -637,8 +620,9 @@ describe("exact and scoped ratings", () => {
 
 describe("outbox", () => {
   test("the HTTP sender delivers the old batch and then the newer rating", async () => {
-    const { t, profileId, rows } = await fixture();
-    await t.mutation(api.feedback.set, { token, item: movie, value: "up" });
+    const { t, profileId, rows, tracked } = await fixture();
+    await tracked({ status: "completed" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 7 });
     vi.setSystemTime(now + 50_000);
     const sentBodies: unknown[] = [];
     let started!: () => void;
@@ -653,7 +637,7 @@ describe("outbox", () => {
     vi.stubGlobal("fetch", fetchMock);
     const firstFlush = t.action(internal.simkl.flush, { profileId });
     await sending;
-    await t.mutation(api.feedback.set, { token, item: movie, value: "love" });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: 9 });
     release();
     await firstFlush;
     expect(await rows()).toMatchObject([{ item: { rating: 9 } }]);
@@ -840,7 +824,7 @@ describe("saving watched titles", () => {
     await t.mutation(api.ratings.save, { token, item: movie, rating: 9 });
     await t.mutation(api.library.toggle, { token, item: { type: "movie", imdbId: movie.id, name: movie.name }, saved: true });
     expect((await rows()).map((r) => r.op).sort()).toEqual(["rate", "watched"]);
-    expect(await t.query(api.library.has, { token, imdbId: movie.id })).toBe(true);
+    expect((await syncedProfile(t, token)).tables.library.some(r => r.imdbId === movie.id)).toBe(true);
   });
 
   test("saving a movie finished in Krida does not plan it; an untouched one still does", async () => {
@@ -862,7 +846,7 @@ describe("Still watching", () => {
     { id: "tt1475582", name: "Sherlock" },
   ].map((s) => ({ ...s, type: "series" as const }));
   const still = async (t: Awaited<ReturnType<typeof fixture>>["t"]) =>
-    (await t.query(api.catalogs.home, { token })).rows.find((r) => r.key === "simkl:watching")?.items.map((i) => i.id) ?? [];
+    simklRows((await syncedProfile(t, token)).tables).find((r) => r.key === "simkl:watching")?.items.map((i) => i.id) ?? [];
 
   test.each(["completed", "hold", "dropped"] as const)("a %s status set in Krida leaves the row before Simkl answers", async (state) => {
     const f = await fixture();

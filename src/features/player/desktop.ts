@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { useAction } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { desktopApp, desktopAtLeast, type DesktopApp } from "../../data/desktop";
+import { desktopApp, type DesktopApp } from "../../data/desktop";
 import { cropOf, LIT_LEVEL, look, NOTHING_SEEN, type Finding, type FrameLight } from "./bars";
 import type { Fit } from "./touch";
 
@@ -281,7 +281,6 @@ export class MpvVideo extends EventTarget {
       position: Math.round(this.currentTime),
       duration: this.duration,
     };
-    if (!mpvReports()) return Promise.resolve(here);
     return this.app.core.invoke<Record<string, unknown>>("mpv_report").then(
       (app) => ({ ...here, ...app }),
       (error: unknown) => ({ ...here, reportError: String(error) }),
@@ -472,19 +471,6 @@ export class MpvVideo extends EventTarget {
   }
 }
 
-/** The app lets the page set the picture's fit from 0.1.1; an older one would refuse it, so it gets no Picture menu. */
-export const mpvFits = () => desktopAtLeast("0.1.1");
-/** The app can look at the picture and crop it from 0.1.2, so trimming black bars starts there. */
-export const mpvTrims = () => desktopAtLeast("0.1.2");
-/** The app lifts the file's own subtitles above the controls from 0.1.6. */
-export const mpvLiftsSubtitles = () => desktopAtLeast("0.1.6");
-/** The app debands from 0.1.3; an older one would refuse the switch. */
-export const mpvDebands = () => desktopAtLeast("0.1.3");
-/** The app can start mpv before the file's link is known from 0.1.5. */
-export const mpvWarms = () => desktopAtLeast("0.1.5");
-/** The app reports mpv, its window and its log (mpv_report). */
-export const mpvReports = () => desktopAtLeast("0.1.10");
-
 /** A switch for the picture, on unless switched off, remembered on this computer. */
 function useDeviceSwitch(key: string) {
   const [on, setOn] = useState(() => localStorage.getItem(key) !== "off");
@@ -574,7 +560,7 @@ export function useDesktopStream({
     };
     const fail = () => alive && setFatal("The stream stopped loading.");
     // mpv takes a moment to start; it starts while the link is fetched rather than after.
-    if (mpvWarms()) video.warm();
+    video.warm();
     play(startAtRef.current()).catch(fail);
     const onError = () => {
       if (Date.now() - lastLoad < RELOAD_GAP_MS) return fail();

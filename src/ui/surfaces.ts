@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { tv } from "./tv";
 
 /**
  * Settings → Bubble glass, a beta you turn on, kept per device because it's about the screen and the machine, not the
@@ -9,8 +8,6 @@ const KEY = "krida.bubbles";
 const listeners = new Set<() => void>();
 
 const read = () => {
-  // A TV's chip is a fraction of a laptop's GPU: it keeps the plain look.
-  if (tv) return false;
   try {
     return localStorage.getItem(KEY) === "on";
   } catch {

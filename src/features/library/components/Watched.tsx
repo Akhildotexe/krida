@@ -5,8 +5,6 @@ import { art } from "../../../data/cinemeta";
 import { factsOf, monthName, sortBy, titleLink, type Sort } from "../filters";
 import { plural } from "../../../ui/format";
 import { Art } from "../../../ui/artwork";
-import { Link } from "react-router";
-import { samsung } from "../../../ui/tizen";
 import { PosterCard } from "../../../ui/posterCard";
 import { CardActions, CardMenu } from "../../title";
 import { Button, ButtonLink, EmptyState } from "../../../ui/ui";
@@ -17,17 +15,11 @@ type ListEntry = Overview["list"][number];
 
 const card = (e: Entry | ListEntry, undo?: boolean) => (
   <li key={e.id} className="min-w-0">
-    {samsung ? <Link to={titleLink(e)} className="tv-saved" aria-label={e.name}>
-      <Art src={e.poster ?? art.poster(e.id)} alt="" fallbackTitle={e.name} className="aspect-2/3 rounded-card" />
-      <div className="tv-saved-caption">
-        <strong>{e.name}</strong>
-        <span>{factsOf(e)}{"rating" in e && e.rating ? " · ★ " + e.rating : ""}</span>
-      </div>
-    </Link> : <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
+    <CardMenu item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} to={titleLink(e)}>
       <PosterCard to={titleLink(e)} poster={e.poster ?? art.poster(e.id)} title={e.name} subtitle={factsOf(e)}
         badge={"rating" in e && e.rating ? <ScoreBadge score={e.rating} /> : undefined}
         actions={<CardActions item={{ id: e.id, type: e.type, name: e.name, poster: e.poster, year: e.year }} undo={undo} />} />
-    </CardMenu>}
+    </CardMenu>
   </li>
 );
 

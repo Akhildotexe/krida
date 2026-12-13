@@ -16,7 +16,6 @@ import {
   NumpadIcon,
   SignOutIcon,
   UserIcon,
-  TelevisionSimpleIcon,
 } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import { useAuthed, useSession } from "../../data/session";
@@ -37,7 +36,6 @@ import { HomeRows } from "./homeRowsSettings";
 import { AppSettings } from "./appSettings";
 import { Downloads } from "./downloadsSettings";
 import { useDownloadCount } from "../downloads";
-import { useScreens } from "../remote";
 
 const HUES: { hue: number; name: string }[] = [
   { hue: 28, name: "Orange" },
@@ -318,8 +316,6 @@ export function SettingsPage() {
   const { section } = useParams();
   const wide = useMedia(DESKTOP);
   const groups = useSections().map(group => group.filter(s => !me.sharedViewer || (s.id !== "pin" && s.id !== "account")));
-  // A TV signed in to this profile is on: the phone can drive it.
-  const tvOn = (useScreens()?.length ?? 0) > 0;
   const all = groups.flat();
   // Simkl sends people back to #connections, from before Settings had sections.
   if (!section && location.hash === "#connections") return <Navigate to="/settings/taste" replace />;
@@ -341,14 +337,6 @@ export function SettingsPage() {
       <main className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pt-20 pb-32">
         <h1 className="sr-only">Settings</h1>
         {who}
-        {tvOn && (
-          <Link to="/remote" className={cx(row, "flex min-h-14 items-center gap-4 rounded-sheet bg-surface px-5 text-subhead shadow-raised")}>
-            <TelevisionSimpleIcon aria-hidden className="text-[20px] text-fg-muted" />
-            <span className="flex-1 font-medium">TV remote</span>
-            <span className="text-body text-fg-faint">Your TV is on</span>
-            <CaretRightIcon aria-hidden className="text-fg-faint" />
-          </Link>
-        )}
         {groups.map((g, i) => (
           <nav key={i} aria-label={i === 0 ? "Your settings" : "This device and account"} className="flex flex-col divide-y divide-line rounded-sheet bg-surface shadow-raised">
             {g.map((s) => (

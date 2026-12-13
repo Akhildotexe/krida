@@ -16,11 +16,7 @@ import {
   MagnifyingGlassIcon,
   SignOutIcon,
   UserSwitchIcon,
-  YoutubeLogoIcon,
 } from "@phosphor-icons/react";
-import { openTvApp, type TvApp, tvApps } from "../ui/tv";
-import { samsung } from "../ui/tizen";
-import { RemoteShortcut } from "../features/remote";
 import { useSession } from "../data/session";
 import { useUpdateProfile } from "../data/profile";
 import { PartyNavButton, usePartyEntry } from "../features/party";
@@ -121,7 +117,6 @@ export function TopNav() {
         >
           <Wordmark className="drop-shadow-[0_1px_12px_oklch(0_0_0/0.5)]" />
         </Link>
-        {top && !scrolled && <RemoteShortcut />}
         {/* A branch preview running on your real account says so, so it's never mistaken for Krida itself. */}
         {onProduction && (
           <span className="glass ml-auto flex h-8 items-center gap-2 rounded-full px-3 text-caption font-medium text-fg-muted">
@@ -280,74 +275,6 @@ export function NavDock() {
       <Glass {...barBubble()} ref={search} onBubble={(b: Bubble) => (searchBubble.current = b)} className="bubble-bar relative flex h-16 items-center rounded-full p-1.5">
         <NavSearch anchor={search} bubble={searchBubble} />
       </Glass>
-    </nav>
-  );
-}
-
-const tvAppLabels = {
-  youtube: { label: "YouTube", icon: YoutubeLogoIcon },
-  settings: { label: "TV settings", icon: GearSixIcon },
-} satisfies Record<TvApp, { label: string; icon: typeof GearSixIcon }>;
-
-const tvItem = "dock-item press relative grid size-13 place-items-center rounded-full";
-
-function SamsungNav() {
-  const { me } = useSession();
-  const { pathname } = useLocation();
-  if (!links.some(link => link.to === pathname)) return null;
-  // One button for you: Settings holds Switch profile, so the menu doesn't repeat it.
-  return (
-    <nav aria-label="Main" className="tv-tabs">
-      <NavLink to="/settings" aria-label={me?.name ?? "You"}>
-        <YouAvatar size={40} /><span className="truncate">{me?.name}</span>
-      </NavLink>
-      <div>
-        {[links[1], links[0], links[2]].map(({ to, end, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={end} aria-label={label}>
-            {to === "/search" ? <Icon aria-hidden /> : label}
-          </NavLink>
-        ))}
-        <PartyNavButton />
-      </div>
-      <Wordmark />
-    </nav>
-  );
-}
-
-/**
- * The nav on a TV: a rail at the left edge, as Google's TV guidelines and YouTube, Disney+ and Apple TV have it. Icons
- * while you browse; moving into it with Left or Back shows each one's name and dims the page behind (styles.css,
- * `.tv-rail`). You at the top, then Search and the places, and at the bottom the TV's other apps: YouTube and its
- * settings. A bottom dock covered the rows you were browsing and caught every other Down.
- */
-export function TvRail() {
-  const [apps] = useState(tvApps);
-  if (samsung) return <SamsungNav />;
-  return <AndroidRail apps={apps} />;
-}
-
-function AndroidRail({ apps }: { apps: TvApp[] }) {
-  const { me } = useSession();
-  return (
-    <nav aria-label="Main" className="tv-rail fixed inset-y-0 left-0 z-40 flex flex-col gap-2 py-[27px] pl-2">
-      <NavLink to="/settings" aria-label={me?.name ?? "You"} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10" : "fill-hover")}>
-        <YouAvatar size={32} />
-      </NavLink>
-      {[links[1], links[0], links[2]].map(({ to, id, end, label, icon: Icon }) => (
-        <NavLink key={id} to={to} end={end} aria-label={label} className={({ isActive }) => cx(tvItem, isActive ? "bg-white/10 text-fg" : "fill-hover text-fg-muted")}>
-          {({ isActive }) => <Icon aria-hidden size={24} weight={isActive ? "fill" : "regular"} />}
-        </NavLink>
-      ))}
-      <PartyNavButton />
-      <span className="flex-1" />
-      {apps.map((app) => {
-        const { label, icon: Icon } = tvAppLabels[app];
-        return (
-          <button key={app} type="button" aria-label={label} onClick={() => openTvApp(app)} className={cx(tvItem, "fill-hover text-fg-muted")}>
-            <Icon aria-hidden size={24} />
-          </button>
-        );
-      })}
     </nav>
   );
 }

@@ -14,16 +14,14 @@ export type DesktopApp = {
 declare global {
   interface Window {
     /**
-     * platform from the Mac build on; an app without it is Krida for Windows. From 0.1.8 the window can be full screen
-     * while the page isn't (it opened that way): isFullscreen says whether either is, setFullscreen sets both, and a
-     * `kridafullscreenchange` event on window says when they change.
+     * The app window can open full screen before the page does. Both send kridafullscreenchange.
      */
     kridaDesktop?: {
       version: string;
-      platform?: string;
-      notes?: string;
-      isFullscreen?: () => boolean;
-      setFullscreen?: (on: boolean) => void;
+      platform: string;
+      notes: string;
+      isFullscreen: () => boolean;
+      setFullscreen: (on: boolean) => void;
     };
     __TAURI__?: DesktopApp;
   }
@@ -36,11 +34,10 @@ export const desktopApp = (): DesktopApp | null => (window.kridaDesktop && windo
 export const desktopName = () => (window.kridaDesktop?.platform === "macos" ? "Krida for Mac" : "Krida for Windows");
 
 /**
- * Settings' Open in full screen: the app keeps it and opens its window that way (desktop/src-tauri/src/main.rs). Null
- * in a browser and in an app older than 0.1.8.
+ * Settings' Open in full screen: the app keeps it and opens its window that way (desktop/src-tauri/src/main.rs). Null in a browser.
  */
 export function useOpenFullscreen(): [boolean, (on: boolean) => void] | null {
-  const app = window.kridaDesktop?.setFullscreen ? desktopApp() : null;
+  const app = desktopApp();
   const [on, setOn] = useState(false);
   useEffect(() => {
     let live = true;
@@ -62,44 +59,16 @@ export function useOpenFullscreen(): [boolean, (on: boolean) => void] | null {
   return app ? [on, set] : null;
 }
 
-/** Whether the app's version, as "major.minor.patch", is `version` or later. False in a browser. */
-export function desktopAtLeast(version: string) {
-  const have = window.kridaDesktop?.version.split(".").map(Number);
-  if (!have) return false;
-  const want = version.split(".").map(Number);
-  for (let i = 0; i < want.length; i++) {
-    const a = have[i] ?? 0;
-    if (a !== want[i]) return a > want[i]!;
-  }
-  return true;
-}
-
-/**
- * Where the app's own updates stand (desktop/src-tauri/src/update.rs): from 0.1.3 it finds, downloads and installs
- * new versions itself; `ready` waits for a restart. An older app can't, so it's `manual`: a new installer from the
- * releases page, once.
- */
-export type UpdateState = "off" | "idle" | "checking" | "current" | "downloading" | "ready" | "failed" | "manual";
+export type UpdateState = "off" | "idle" | "checking" | "current" | "downloading" | "ready" | "failed";
 export type UpdateStatus = { state: UpdateState; version?: string | null };
-/** The public repo the app's installers are released to; the code's repo is private. */
-export const RELEASES_PAGE = "https://github.com/kausthubh-coder/krida-releases/releases/latest";
-const UPDATES_FROM = "0.1.3";
-/** The first version that looks for an update when asked (`update_check`). */
-const CHECKS_FROM = "0.1.7";
-
 /** Looks for an update now; where it gets to arrives as `update` events. */
 const checkNow = () => void desktopApp()?.core.invoke("update_check").catch(() => {});
 
-/**
- * The app's updates as they change, the restart that installs one, and a look for one now (null in an app too old to
- * be asked); null in a browser.
- */
-export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promise<void>; check: (() => void) | null } | null {
+export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promise<void>; check: () => void } | null {
   const app = desktopApp();
-  const updates = !!app && desktopAtLeast(UPDATES_FROM);
-  const [status, setStatus] = useState<UpdateStatus>({ state: updates ? "idle" : "manual" });
+  const [status, setStatus] = useState<UpdateStatus>({ state: "idle" });
   useEffect(() => {
-    if (!app || !updates) return;
+    if (!app) return;
     let live = true;
     let unlisten: (() => void) | null = null;
     void app.event.listen<UpdateStatus>("update", (e) => live && setStatus(e.payload)).then((off) => {
@@ -111,11 +80,11 @@ export function useDesktopUpdate(): { status: UpdateStatus; restart: () => Promi
       live = false;
       unlisten?.();
     };
-  }, [app, updates]);
+  }, [app]);
   // A restart that worked closes the app; one that didn't keeps the update for closing Krida or the next try.
   const restart = useCallback(
     () => app?.core.invoke("update_restart").catch(() => void toast.error("Couldn't install the update. It installs when you close Krida.")) ?? Promise.resolve(),
     [app],
   );
-  return app ? { status, restart, check: desktopAtLeast(CHECKS_FROM) ? checkNow : null } : null;
+  return app ? { status, restart, check: checkNow } : null;
 }

@@ -24,18 +24,12 @@ import { alsoMatching, pickTopResult } from "./components/topResult";
 import { keepLoading } from "./components/paging";
 import { paramsFor, useSearch, type SearchState } from "./components/useSearch";
 import { useSearchDraft } from "./components/draft";
-import { samsung } from "../../ui/tizen";
-import { SamsungSearch } from "./SamsungSearch";
 
 type Filter = "all" | "movie" | "series";
 // Messages about the search sit under the field, centred on it rather than on the page.
 const UNDER_FIELD = "max-w-3xl";
 
 export function SearchPage() {
-  return samsung ? <SamsungSearch /> : <StandardSearch />;
-}
-
-function StandardSearch() {
   const [params, setParams] = useSearchParams();
   // Genre links from before tags (?genre=Comedy) read as the same tag.
   const urlQuery = params.get("q") ?? params.get("genre")?.toLowerCase() ?? "";

@@ -41,15 +41,13 @@ measures both.
   is in the app.
 
 - **Updates** (`desktop/src-tauri/src/update.rs`, Windows from 0.1.3, Mac from 0.1.4): the app looks for a newer version as it opens and every
-  6 hours, in the public `kausthubh-coder/krida-releases` repo (`latest.json` of its latest release; the code's repo is
-  private, so the app couldn't read its releases). It downloads it in the background and checks it against the
+  6 hours, in the public `kausthubh-coder/krida` repo (`latest.json` of its latest release). It downloads it in the background and checks it against the
   public key in `tauri.conf.json`. Then it installs when that can't stop a film: at once if it was found as the app
   opened, before anything played, or when the site's Restart is pressed (a toast outside the player, and Settings),
   or as the app closes, without opening it again. From 0.1.7, Check for updates (Settings and the profile menu) looks
   at once (`update_check`); a version it finds waits for Restart. Windows gets the installer; a Mac a new `Krida.app`, after which
   the app opens itself again. The site hears where it stands through `update_status` and the `update` event
-  (`useDesktopUpdate` in `src/data/desktop.ts`, shared with Android's in `src/ui/appUpdate.ts`). An app older than
-  0.1.3 can't update itself, so the site offers its users the releases page, once. After an update, the site shows
+  (`useDesktopUpdate` in `src/data/desktop.ts`, shared with Android's in `src/ui/appUpdate.ts`). After an update, the site shows
   the release's notes once ("What's new", `useWhatsNew`), which the build carries (`KRIDA_RELEASE_NOTES`).
 
 A change to the site reaches the app with the next deploy. A change under `desktop/` needs a release (below), which
@@ -73,8 +71,7 @@ the app, OpenSubtitles on the web.
 
 Picture (fit, crop, stretch, original): the web scales its `<video>`, which can't reach mpv's picture, so in the app
 `MpvVideo.setFit` sets mpv's own `panscan` (crop), `keepaspect` (stretch) and `video-unscaled` (original), as Nuvio
-and Stremio Kai do. The app allows those from 0.1.1; an older install gets no Picture menu (`mpvFits`), since its
-mpv would refuse them. V steps through them in the player, and the one chosen is kept on the device (`krida.fit`).
+and Stremio Kai do. V steps through them in the player, and the one chosen is kept on the device (`krida.fit`).
 
 Picture quality: mpv scales with spline36 (sharper than its default for a 1080p film on a 1440p screen) and debands,
 evening out the stepped colour compression leaves in skies and dark scenes, as Nuvio's Windows app does on a
@@ -136,7 +133,7 @@ Updates don't ask. The site calls it Krida for Mac (`platform` in the bridge, `d
   returns mpv's answers about its output, both windows (attached, frames, order, Space, visibility), the screen
   (scale, EDR headroom), the Mac's model and macOS, and the log's errors, warnings and output lines. The site sends it
   to PostHog as `mpv_report` (`src/features/player/mpvReport.ts`): 8 seconds after the first picture, on an error,
-  and when the player closes. Older apps send what mpv told the page (decoder, film's colours, its last 40 reports).
+  and when the player closes.
 - **See-through page**: WKWebView draws no background only with Tauri's `macos-private-api` (`Cargo.toml`,
   `app.macOSPrivateApi` in `tauri.conf.json`), and even then it paints white under a see-through page until the
   window's background colour is cleared as well (`main.rs`). The Mac window's shadow is off because AppKit
@@ -164,9 +161,9 @@ npm run release -- "What changed, one line"     # from the repo, on main as it i
 
 `scripts/release.ts` releases every app whose own folder changed since its last release tag: `desktop/` for Krida for
 Windows and Mac, `android/` for Krida for Android (`android/README.md`). It bumps the version, builds each signed,
-and publishes them to `kausthubh-coder/krida-releases`: for the desktop, the Windows installer, the Mac app packed for
+and publishes them to `kausthubh-coder/krida`: for the desktop, the Windows installer, the Mac app packed for
 the updater, a `.dmg` to install it from, their signatures and `latest.json`, as the `desktop-v<version>` release,
-the repo's latest. Then it commits the versions, tags them in this repo and pushes main. `--dry-run` says what would
+the repo's latest. It pushes version tags before uploading the files and pushes main once both feeds have their downloads. `--dry-run` says what would
 go out; `--only desktop` releases one app regardless. Installed apps take it within 6 hours or at their next start.
 
 It runs on the Mac mini: it builds the Mac app there and cross-builds the Windows one with tauri's cargo-xwin

@@ -1,6 +1,6 @@
 # Krida for Tizen .NET
 
-This is a separate Samsung TV app with a native NUI interface and Tizen Multimedia playback. It targets the 2023 TV platform (Tizen 7.0, .NET API level 10). Installing it leaves the web widget in place.
+Krida for Samsung TV is an app with a native NUI interface and Tizen Multimedia playback. It targets the 2023 TV platform (Tizen 7.0, .NET API level 10).
 
 ## How it is put together
 
@@ -20,7 +20,7 @@ This is a separate Samsung TV app with a native NUI interface and Tizen Multimed
 From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
 
 ```sh
-dotnet build -c Release tizen-native/Krida.csproj
+npm run build:tizen
 npm run qa -- up --shared-viewers
 dotnet run -c Release --project tizen-native/qa -- --slow
 dotnet run -c Release --project tizen-native/qa -- --previews
@@ -64,4 +64,10 @@ The host test can't show Samsung's renderer, motion, decoder or Wi-Fi. Check the
 - Check a known HDR file and its audio on the actual TV, and Picture → Fill the screen. The resolution comes from the decoder. "Original file" indicates the transport path only.
 - Leaving the player is immediate and the position is saved; changing the source resumes there.
 
-The native app covers solo playback. Parties, phone remote controls and the hosted widget updater remain in the existing app.
+## Updates
+
+The native TV app supports solo playback. For a sideloaded update, increase the manifest version, rebuild,
+sign with the same Samsung author and install the package over the previous version. Keep the signing
+profile and packages tied to individual TVs private. The TV’s Auto Update setting applies to apps distributed
+through [Samsung Apps](https://developer.samsung.com/tv-seller-office/guides/applications/tv-app-publication-process.html).
+A GitHub download alone cannot install an update on the TV.

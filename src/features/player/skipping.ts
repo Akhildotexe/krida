@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import type { useRoomSync } from "./playbackSync";
-import { samsung } from "../../ui/tizen";
 
 /**
  * Skips pressed in quick succession gather into one seek, as in Stremio. The first press lands at once: a skip into
@@ -10,22 +9,6 @@ import { samsung } from "../../ui/tizen";
  * party sees two moves rather than five.
  */
 export const GATHER_MS = 300;
-
-// Samsung remotes can deliver a hold as individual presses with repeat=false.
-export function remoteSteps() {
-  let last = -Infinity, previous = 0, count = 0;
-  return {
-    reset() { count = 0; },
-    next(direction: number, duration: number, now = performance.now()) {
-      if (previous !== direction || now - last >= GATHER_MS) count = 0;
-      previous = direction;
-      last = now;
-      count++;
-      const step = count <= 2 ? 10 : count === 3 ? 20 : count <= 5 ? 30 : count <= 9 ? 60 : 120;
-      return direction * Math.min(step, duration < 300 ? 10 : duration < 1200 ? 30 : 120);
-    },
-  };
-}
 
 export const clampTime = (t: number, duration: number) => Math.max(0, Math.min(t, (duration || Infinity) - 1));
 
@@ -39,23 +22,20 @@ export type Skipper = {
   cancel: () => void;
 };
 
-/** TV holds gather from the first press so they interrupt the decoder only once. */
-export function skipper(aim: (t: number | null) => void, tv = false): Skipper {
-  const steps = remoteSteps();
+/** `aim` gets where the presses are headed while the picture hasn't gone there yet, then null. */
+export function skipper(aim: (t: number | null) => void): Skipper {
   let presses: { to: number; landed: number; timer: ReturnType<typeof setTimeout> } | null = null;
   return {
     by(seconds, from, duration, land) {
-      const delta = tv && Math.abs(seconds) === 10 ? steps.next(Math.sign(seconds), duration) : seconds;
-      const to = clampTime((presses?.to ?? from) + delta, duration);
+      const to = clampTime((presses?.to ?? from) + seconds, duration);
       if (presses) clearTimeout(presses.timer);
-      else if (!tv) land(to);
-      const landed = presses?.landed ?? (tv ? from : to);
+      else land(to);
+      const landed = presses?.landed ?? to;
       presses = {
         to,
         landed,
         timer: setTimeout(() => {
           presses = null;
-          steps.reset();
           aim(null);
           if (to !== landed) land(to);
         }, GATHER_MS),
@@ -63,7 +43,6 @@ export function skipper(aim: (t: number | null) => void, tv = false): Skipper {
       aim(to === landed ? null : to);
     },
     cancel() {
-      steps.reset();
       if (!presses) return;
       clearTimeout(presses.timer);
       presses = null;
@@ -92,8 +71,8 @@ export function useSeek({ video, duration, sync, setTime }: {
   );
   const [aim, setAim] = useState<number | null>(null);
   // One for the player's life: what `land` depends on changes between presses, and the presses carry on across it.
-  const [skips] = useState(() => skipper(setAim, samsung));
-  useEffect(() => () => skips.cancel(), [skips, video]);
+  const [skips] = useState(() => skipper(setAim));
+  useEffect(() => () => skips.cancel(), [skips]);
   const seekTo = useCallback(
     (t: number, action: "seek" | "skip" = "seek") => {
       skips.cancel();
@@ -107,14 +86,5 @@ export function useSeek({ video, duration, sync, setTime }: {
     },
     [skips, video, duration, land],
   );
-  useEffect(() => {
-    if (!samsung || !video) return;
-    const phoneSeek = (e: Event) => {
-      const seconds = (e as CustomEvent<number>).detail;
-      if (Number.isFinite(seconds)) seekTo(video.currentTime + seconds);
-    };
-    window.addEventListener("krida-tv-seek", phoneSeek);
-    return () => window.removeEventListener("krida-tv-seek", phoneSeek);
-  }, [video, seekTo]);
   return { seekTo, skipBy, aim };
 }

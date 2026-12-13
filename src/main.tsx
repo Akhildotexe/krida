@@ -1,6 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Outlet, Route, Routes, useLocation } from "react-router";
 import { ConvexProvider, ConvexReactClient, useConvex, useMutation } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { MotionConfig } from "motion/react";
@@ -19,8 +19,6 @@ import { KridaBubbles } from "./ui/bubbles";
 import { startKeyboardRepair } from "./ui/keyboard";
 import { startInstallPrompt } from "./ui/install";
 import { startAndroid } from "./ui/android";
-import { startTv, tv } from "./ui/tv";
-import { samsung } from "./ui/tizen";
 import { useAppUpdateNotice, useNewBuildNotice, useOfflineNotice, useOnline, useWhatsNew } from "./ui/appStatus";
 import { ProfileGate, Settings, ConnectSimkl } from "./features/settings";
 import { JoinTemporary, InviteListener, PartyUIProvider, PartyProvider, PartyDock } from "./features/party";
@@ -29,10 +27,8 @@ import { FilePlayer, MyFiles } from "./features/files";
 import { Title } from "./features/title";
 import { Person } from "./features/person";
 import { NotFound } from "./app/NotFound";
-import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav, TvRail } from "./app/nav";
-import { useTvShell } from "./app/tvShell";
-import { TvBackdrop } from "./app/tvBackdrop";
-import { ApproveTv, Remote, useTvScreen } from "./features/remote";
+import { BottomEdge, BottomNav, EdgeBack, NavDock, TopNav } from "./app/nav";
+import { ApproveTv } from "./features/remote";
 import { useFullscreenShortcut } from "./ui/fullscreen";
 import { SHORT, useMedia } from "./ui/media";
 import { cx, Spinner } from "./ui/ui";
@@ -55,7 +51,6 @@ applySurfaces();
 startKeyboardRepair();
 startInstallPrompt();
 startAndroid();
-startTv();
 // Installable, and opening at once like an app (public/sw.js). Not in dev, where Vite's files change under one name.
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 
@@ -66,9 +61,6 @@ function Gate() {
   const { pathname } = useLocation();
   const watching = pathname.startsWith("/watch/");
   useNewBuildNotice(watching);
-  // Around the player too: the remote's Home button leaves it, and the phone's remote reaches it.
-  useTvShell();
-  useTvScreen();
   useAppUpdateNotice(watching);
   useWhatsNew(watching);
   // Opening on Home or the Library, its first queries go out with the session check rather than after it.
@@ -111,7 +103,6 @@ function Gate() {
     };
   }, [token, signedIn, touchSimkl]);
 
-  if (!token && samsung && pathname !== "/tv") return <Navigate replace to="/tv" />;
   if (!token) return <ProfileGate />;
   if (me === undefined)
     return (
@@ -125,7 +116,6 @@ function Gate() {
       </div>
     );
   if (me === null) return <ProfileGate />;
-  if (samsung && pathname === "/tv") return <Navigate replace to="/" />;
   return (
     <PartyProvider>
       <PartyUIProvider>
@@ -161,13 +151,12 @@ function Shell() {
       {/* The bottom keeps clear of the floating dock (the tab bar on phones); a sideways phone's rail is at the left
           instead. The top starts below the status bar; artwork at the top of a page pulls back up under it
           (-mt-(--inset-top)). The page is the scene the nav's bubbles bend in Firefox. */}
-      <BubliScene className={cx("pt-(--inset-top) pl-(--rail-pad,0px)", tv ? "pb-[27px]" : "pb-[calc(84px+var(--dock-bottom))] md:pb-24 short:pb-8")}>
+      <BubliScene className={cx("pt-(--inset-top) pl-(--rail-pad,0px)", "pb-[calc(84px+var(--dock-bottom))] md:pb-24 short:pb-8")}>
         <Pages />
       </BubliScene>
       <PartyDock />
-      <TvBackdrop />
-      {!tv && <BottomEdge />}
-      {tv ? <TvRail /> : wide && !short ? <NavDock /> : <BottomNav rail={short} />}
+      <BottomEdge />
+      {wide && !short ? <NavDock /> : <BottomNav rail={short} />}
     </SearchDraftProvider>
   );
 }
@@ -185,7 +174,6 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/join" element={<JoinTemporary />} />
                 <Route element={<Gate />}>
                   <Route path="tv-login" element={<ApproveTv />} />
-                  <Route path="tv" element={<NotFound />} />
                   <Route
                     path="/watch/:roomId"
                     element={
@@ -211,7 +199,6 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="library" element={null} />
                     <Route path="files" element={<MyFiles />} />
                     <Route path="settings/:section?" element={<Settings />} />
-                    <Route path="remote" element={<Remote />} />
                     <Route path="connect/simkl" element={<ConnectSimkl />} />
                     <Route path="*" element={<NotFound />} />
                   </Route>

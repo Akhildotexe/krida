@@ -4,9 +4,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { sha256 } from "../convex/lib/auth";
-import { desktopAtLeast, desktopName, type DesktopApp } from "../src/data/desktop";
+import { desktopName, type DesktopApp } from "../src/data/desktop";
 import type { FrameLight } from "../src/features/player/bars";
-import { MpvVideo, mpvDebands, mpvFits, mpvLiftsSubtitles, mpvReports, mpvTrims, mpvWarms, type MpvMessage } from "../src/features/player/desktop";
+import { MpvVideo, type MpvMessage } from "../src/features/player/desktop";
 import type { Fit } from "../src/features/player/touch";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/**/*.js", "!../convex/**/*.d.ts"]);
@@ -350,12 +350,6 @@ describe("mpv as a <video>", () => {
       duration: Number.NaN,
     };
 
-    test("is what mpv said about the picture, without asking an app older than 0.1.10", async () => {
-      const p = await reported("0.1.9", () => ({ window: { attached: true } }));
-      expect(await p.video.report()).toEqual(here);
-      expect(p.calls).toEqual([]);
-    });
-
     test("adds the app's own report from 0.1.10: mpv's answers, its window and its log", async () => {
       const app = { running: true, properties: { "current-vo": "gpu-next" }, window: { attached: false }, log: ["[e][vo] failed"] };
       const p = await reported("0.1.10", () => app);
@@ -515,67 +509,7 @@ describe("mpv as a <video>", () => {
   });
 });
 
-describe("the app's version", () => {
-  const at = (version: string | null) => vi.stubGlobal("window", version ? { kridaDesktop: { version } } : {});
-
-  test("gives the Picture menu to 0.1.1 and later, whose mpv takes the fit", () => {
-    const fits = (version: string | null) => {
-      at(version);
-      return mpvFits();
-    };
-    expect([fits("0.1.0"), fits("0.1.1"), fits("0.1.10"), fits("0.2.0"), fits("1.0.0"), fits(null)]).toEqual([false, true, true, true, true, false]);
-  });
-
-  test("trims black bars from 0.1.2, whose mpv reads the picture and takes the crop", () => {
-    const trims = (version: string | null) => {
-      at(version);
-      return mpvTrims();
-    };
-    expect([trims("0.1.1"), trims("0.1.2"), trims("0.2.0"), trims(null)]).toEqual([false, true, true, false]);
-  });
-
-  test("debands from 0.1.3, whose mpv takes the switch", () => {
-    const debands = (version: string | null) => {
-      at(version);
-      return mpvDebands();
-    };
-    expect([debands("0.1.2"), debands("0.1.3"), debands("0.2.0"), debands(null)]).toEqual([false, true, true, false]);
-  });
-
-  test("is Krida for Mac on a Mac, and Krida for Windows otherwise, older apps that don't say included", () => {
-    const named = (platform?: string) => {
-      vi.stubGlobal("window", { kridaDesktop: { version: "0.1.3", platform } });
-      return desktopName();
-    };
-    expect([named("macos"), named("windows"), named(undefined)]).toEqual(["Krida for Mac", "Krida for Windows", "Krida for Windows"]);
-  });
-
-  test("starts mpv as the player opens from 0.1.5, the first app with the call for it", () => {
-    const warms = (version: string | null) => {
-      at(version);
-      return mpvWarms();
-    };
-    expect([warms("0.1.4"), warms("0.1.5"), warms("0.2.0"), warms(null)]).toEqual([false, true, true, false]);
-  });
-
-  test("lifts the file's own subtitles from 0.1.6, which lets the page set their margin", () => {
-    const lifts = (version: string | null) => {
-      at(version);
-      return mpvLiftsSubtitles();
-    };
-    expect([lifts("0.1.5"), lifts("0.1.6"), lifts("0.2.0"), lifts(null)]).toEqual([false, true, true, false]);
-  });
-
-  test("reports mpv, its window and its log from 0.1.10, the first app with the call for it", () => {
-    const reports = (version: string | null) => {
-      at(version);
-      return mpvReports();
-    };
-    expect([reports("0.1.9"), reports("0.1.10"), reports("0.2.0"), reports(null)]).toEqual([false, true, true, false]);
-  });
-
-  test("compares part by part, so 0.10 is after 0.9", () => {
-    at("0.10.0");
-    expect([desktopAtLeast("0.9.9"), desktopAtLeast("0.10.0"), desktopAtLeast("0.10.1")]).toEqual([true, true, false]);
-  });
+test.each([["macos", "Krida for Mac"], ["windows", "Krida for Windows"]])("names the %s app", (platform, name) => {
+  vi.stubGlobal("window", { kridaDesktop: { platform } });
+  expect(desktopName()).toBe(name);
 });

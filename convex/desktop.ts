@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { fileLink as torboxFileLink } from "./lib/providers";
 
 /**
- * The Windows app (mpv) and packaged Samsung widget (AVPlay) request the original file here.
+ * The desktop app (mpv) and native Samsung app request the original file here.
  * Its link carries the account's TorBox key. Keep it in the shell and out of logs and the hosted page.
  * Returns null when the stream is gone.
  */

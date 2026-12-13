@@ -14,6 +14,20 @@ import {
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
+test("both updaters use Krida and the Android feed matches the app version", () => {
+  const gradle = read("android/app/build.gradle.kts");
+  const { code, name } = readAndroidVersion(gradle);
+  const desktop = JSON.parse(read("desktop/src-tauri/tauri.conf.json"));
+  expect(desktop.plugins.updater.endpoints).toEqual(["https://github.com/kausthubh-coder/krida/releases/latest/download/latest.json"]);
+  expect(gradle).toContain("https://raw.githubusercontent.com/kausthubh-coder/krida/main/android.json");
+  expect(JSON.parse(read("android.json"))).toMatchObject({
+    versionCode: code,
+    versionName: name,
+    url: `https://github.com/kausthubh-coder/krida/releases/download/${tagOf("android", name)}/Krida-${name}.apk`,
+    sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+});
+
 describe("what needs a release", () => {
   test("a change under an app's folder releases that app only", () => {
     const changed = ["desktop/src-tauri/src/update.rs", "src/features/player/Player.tsx"];
@@ -102,8 +116,8 @@ describe("manifests", () => {
       notes: "Faster",
       pub_date: "2026-10-24T12:00:00.000Z",
       platforms: {
-        "windows-x86_64": { signature: "w-sig", url: "https://github.com/kausthubh-coder/krida-releases/releases/download/desktop-v0.1.4/Krida_0.1.4_x64-setup.exe" },
-        "darwin-aarch64": { signature: "m-sig", url: "https://github.com/kausthubh-coder/krida-releases/releases/download/desktop-v0.1.4/Krida.app.tar.gz" },
+        "windows-x86_64": { signature: "w-sig", url: "https://github.com/kausthubh-coder/krida/releases/download/desktop-v0.1.4/Krida_0.1.4_x64-setup.exe" },
+        "darwin-aarch64": { signature: "m-sig", url: "https://github.com/kausthubh-coder/krida/releases/download/desktop-v0.1.4/Krida.app.tar.gz" },
       },
     });
   });
@@ -113,7 +127,7 @@ describe("manifests", () => {
       versionCode: 3,
       versionName: "1.2",
       notes: "Updates itself",
-      url: "https://github.com/kausthubh-coder/krida-releases/releases/download/android-v1.2.0/Krida-1.2.apk",
+      url: "https://github.com/kausthubh-coder/krida/releases/download/android-v1.2.0/Krida-1.2.apk",
       sha256: "abc",
     });
   });

@@ -31,8 +31,6 @@ const SWEEP_EVERY_MS = 2 * 60 * 1000;
 
 export const SUGGESTION_LIMIT = 20;
 
-export const QUEUE_LIMIT = 50;
-
 /** The binge group someone picked earlier in this room, if `media` is an episode of the same show. */
 export const bingeFor = (room: Pick<Doc<"rooms">, "binge">, media: Media) =>
   media.type === "series" && room.binge?.show === media.imdbId ? room.binge.group : undefined;
@@ -276,10 +274,7 @@ export async function startJob(
           suggestions: (room.suggestions ?? []).filter((s) => s.media.videoId !== media.videoId),
         }
       : {}),
-    queue: (room.queue ?? []).filter((q) => q.media.videoId !== media.videoId),
-    next: room.next?.media.videoId === media.videoId
-      ? (room.queue ?? []).find((q) => q.media.videoId !== media.videoId)
-      : room.next,
+    next: room.next?.media.videoId === media.videoId ? undefined : room.next,
     starting: undefined,
     switchRequest: undefined,
     status: "preparing",
@@ -333,8 +328,7 @@ export async function startYouTube(
     ...(switching
       ? { stopAfter: undefined, credits: undefined, suggestions: (room.suggestions ?? []).filter((s) => s.media.videoId !== args.media.videoId) }
       : {}),
-    queue: (room.queue ?? []).filter((q) => q.media.videoId !== args.media.videoId),
-    next: room.next?.media.videoId === args.media.videoId ? (room.queue ?? []).find((q) => q.media.videoId !== args.media.videoId) : room.next,
+    next: room.next?.media.videoId === args.media.videoId ? undefined : room.next,
     starting: undefined,
     switchRequest: undefined,
     status: "ready",

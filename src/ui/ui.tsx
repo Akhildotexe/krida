@@ -121,7 +121,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const props = {
     ...rest,
     type,
-    // The TV focuses a page's main action first (tv.ts).
     "data-variant": variant,
     "aria-busy": loading || undefined,
     onClick: loading ? undefined : onClick,

@@ -4,7 +4,6 @@ import Hls from "hls.js";
 import type { Me } from "../../data/session";
 import { logProblem } from "../../data/log";
 import { android } from "../../ui/android";
-import { samsung } from "../../ui/tizen";
 import type { Member, RoomData } from "../party";
 import type { useRoomSync } from "./playbackSync";
 import { stageOf } from "./together";
@@ -22,7 +21,7 @@ export function useHlsStream(video: HTMLVideoElement | null, src: string, sync: 
       const hls = new Hls({
         startPosition: startAt > 1 ? startAt : -1,
         // Let web playback start and seek as chunks arrive, before the whole segment downloads.
-        progressive: !android && !samsung,
+        progressive: !android,
         maxBufferLength: 30,
         maxMaxBufferLength: 90,
         backBufferLength: 30,
@@ -114,7 +113,7 @@ export function useVideoState(
   /** The first frames are in: until then a paused video has nothing to play yet. */
   const [canPlay, setCanPlay] = useState(false);
   // In the Android app the phone's own volume is the one that moves (touch.ts), so the film plays at full.
-  const [volume, setVolume] = useState(() => (android || samsung ? 1 : Number(localStorage.getItem("krida.volume") ?? 1)));
+  const [volume, setVolume] = useState(() => (android ? 1 : Number(localStorage.getItem("krida.volume") ?? 1)));
   const [muted, setMuted] = useState(false);
   const [ended, setEnded] = useState(false);
   const marks = marksAt(duration);

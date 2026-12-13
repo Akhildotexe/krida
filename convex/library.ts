@@ -1,5 +1,4 @@
 import { v } from "convex/values";
-import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
@@ -10,8 +9,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { Infer } from "convex/values";
 import { unwatchedFor } from "./lib/unwatched";
 import { invalidateStats } from "./lib/statsCache";
-import { feedbackRowOf, listRowOf, mineFrom, overviewFrom, progressRowOf, simklRowOf, toRateFrom, viewingRowOf, type OwnRows } from "./lib/libraryViews";
-import { trackedStatusValidator, viewingStateValidator } from "./schema";
+import { overviewFrom, toRateFrom } from "./lib/libraryViews";
+import { viewingStateValidator } from "./schema";
 import { simklListFor, syncableStatus, titleStatus, type WatchStatus } from "./lib/watchStatus";
 import { canonicalTitle, titleIds } from "./lib/titleIds";
 import { mergeTitle } from "./lib/mergeTitle";
@@ -78,101 +77,6 @@ export const statusFor = query({
     const connection = await ctx.db.query("connections").withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("provider", "simkl")).first();
     return { state: status, saved: !!saved, syncError: local?.syncError, simkl: tracked?.status,
       sync: !connection ? "disconnected" as const : connection.needsReconnect ? "reconnect" as const : connection.writeBack && connection.scope.includes("media:write") ? "on" as const : "off" as const };
-  },
-});
-
-/**
- * What every poster needs about this profile, in one subscription without episode lists: the inputs
- * to its status (playback comes from progress.started), whether it's in Plan to watch, and its score.
- */
-export const mine = query({
-  args: { token: v.string() },
-  returns: v.array(v.object({ id: v.string(), local: v.optional(viewingStateValidator), tracked: v.optional(trackedStatusValidator),
-    saved: v.optional(v.boolean()), rating: v.optional(v.number()) })),
-  handler: async (ctx, { token }) => {
-    const me = await requireProfile(ctx, token);
-    return mineFrom(await simklOf(ctx, me._id), await ownOf(ctx, me._id));
-  },
-});
-
-/** Older clients page through these. */
-export const statuses = query({
-  args: { token: v.string(), source: v.union(v.literal("krida"), v.literal("simkl")), paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(v.object({ id: v.string(), state: viewingStateValidator })),
-  handler: async (ctx, { token, source, paginationOpts }) => {
-    const me = await requireProfile(ctx, token);
-    if (source === "krida") {
-      const page = await ctx.db.query("viewing").withIndex("by_profile", (q) => q.eq("profileId", me._id)).paginate(paginationOpts);
-      return { ...page, page: page.page.map((r) => ({ id: r.id, state: r.state })) };
-    }
-    const page = await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", me._id)).paginate(paginationOpts);
-    return { ...page, page: page.page.map((r) => ({ id: r.id, state: r.status })) };
-  },
-});
-
-export const list = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
-    const profile = await requireProfile(ctx, token);
-    return await ctx.db
-      .query("library")
-      .withIndex("by_profile", (q) => q.eq("profileId", profile._id))
-      .order("desc")
-      .collect();
-  },
-});
-
-/** Titles on my list that someone else saved too: the easy picks when choosing together. */
-export const shared = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
-    const me = await requireProfile(ctx, token);
-    const others = (await ctx.db.query("profiles").collect()).filter((p) => p._id !== me._id);
-    const mine = await ctx.db
-      .query("library")
-      .withIndex("by_profile", (q) => q.eq("profileId", me._id))
-      .order("desc")
-      .collect();
-    const out = [];
-    for (const row of mine) {
-      for (const other of others) {
-        const theirs = await ctx.db
-          .query("library")
-          .withIndex("by_profile_imdb", (q) => q.eq("profileId", other._id).eq("imdbId", row.imdbId))
-          .first();
-        if (theirs) {
-          out.push(row);
-          break;
-        }
-      }
-    }
-    return out;
-  },
-});
-
-export const has = query({
-  args: { token: v.string(), imdbId: v.string() },
-  handler: async (ctx, { token, imdbId }) => {
-    const profile = await requireProfile(ctx, token);
-    const row = await ctx.db
-      .query("library")
-      .withIndex("by_profile_imdb", (q) => q.eq("profileId", profile._id).eq("imdbId", imdbId))
-      .first();
-    return row !== null;
-  },
-});
-
-/** Every id in Plan to watch, so each poster can show whether it's saved. */
-export const savedIds = query({
-  args: { token: v.string(), paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(v.string()),
-  handler: async (ctx, { token, paginationOpts }) => {
-    const profile = await requireProfile(ctx, token);
-    const rows = await ctx.db
-      .query("library")
-      .withIndex("by_profile", (q) => q.eq("profileId", profile._id))
-      .paginate(paginationOpts);
-    return { ...rows, page: rows.page.map((r) => r.imdbId) };
   },
 });
 
@@ -367,31 +271,7 @@ async function progressOf(ctx: QueryCtx, profileId: Id<"profiles">) {
   return await ctx.db.query("progress").withIndex("by_profile_updated", (q) => q.eq("profileId", profileId)).order("desc").take(400);
 }
 
-/*
- * The Library's inputs, one table each. The browser builds the collections, To rate and every poster's status
- * from these (lib/libraryViews.ts), so a rating re-reads the ratings and a Simkl send doesn't re-read the whole
- * history. The Simkl history is the big one, and it changes only when a sync brings something new.
- */
-
-export const simklRows = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => (await simklOf(ctx, (await requireProfile(ctx, token))._id)).map(simklRowOf),
-});
-
-export const ownRows = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }): Promise<OwnRows> => {
-    const own = await ownOf(ctx, (await requireProfile(ctx, token))._id);
-    return { viewing: own.viewing.map(viewingRowOf), list: own.list.map(listRowOf), feedback: own.feedback.map(feedbackRowOf), unwatched: own.unwatched };
-  },
-});
-
-export const progressRows = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => (await progressOf(ctx, (await requireProfile(ctx, token))._id)).map(progressRowOf),
-});
-
-/** The Library in one query, for tabs on an older build. */
+/** The native Samsung app reads the collections in one request. */
 export const overview = query({
   args: { token: v.string(), separateStatuses: v.optional(v.boolean()) },
   handler: async (ctx, { token, separateStatuses }) => {

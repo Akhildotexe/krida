@@ -1,6 +1,6 @@
 // What a release of Krida's apps needs, worked out from git: which apps changed since their last release, their next
 // versions, and the manifests installed apps read to update themselves. scripts/release.ts does the building and
-// publishing. The web needs no release: every push to main deploys it, and every app shows the live site.
+// publishing. The web needs no release: every push to main deploys it, and the phone and desktop apps show the live site.
 
 export type App = "desktop" | "android";
 export const APPS: App[] = ["desktop", "android"];
@@ -9,10 +9,10 @@ export const APPS: App[] = ["desktop", "android"];
 const FOLDERS: Record<App, string> = { desktop: "desktop/", android: "android/" };
 
 /** The public repo installers are released to, and the raw link to its main branch. */
-export const RELEASES_REPO = "kausthubh-coder/krida-releases";
+export const RELEASES_REPO = "kausthubh-coder/krida";
 export const RELEASES_RAW = `https://raw.githubusercontent.com/${RELEASES_REPO}/main`;
 
-/** An app's release tag, in both repos: desktop-v0.1.4, and android-v1.2.0 for Android's 1.2, as its tags have been. */
+/** An app's release tag, for example: desktop-v0.1.4, and android-v1.2.0 for Android's 1.2, as its tags have been. */
 export const tagOf = (app: App, version: string) => `${app}-v${app === "android" && version.split(".").length === 2 ? `${version}.0` : version}`;
 
 /**

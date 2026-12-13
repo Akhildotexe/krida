@@ -1,8 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "./toast";
 import { useAppUpdate } from "./appUpdate";
-import { tv } from "./tv";
-import { samsung, startSamsungUpdates } from "./tizen";
 
 // What an installed app tells you that a tab leaves to the browser: that the connection is gone, and that a newer
 // Krida is out.
@@ -39,12 +37,10 @@ const CHECK_EVERY_MS = 10 * 60_000;
  * while it's in front, it asks which build is live, and offers a reload when that's newer. Never in the player
  * (`paused`): the question waits until you're out of it.
  */
-let newBuildOnTv = false;
 
 export function useNewBuildNotice(paused: boolean) {
   useEffect(() => {
     if (!BUILT || paused) return;
-    if (samsung) return startSamsungUpdates(BUILT, CHECK_EVERY_MS);
     let last = 0;
     const check = async () => {
       if (document.visibilityState !== "visible" || Date.now() - last < CHECK_EVERY_MS) return;
@@ -53,12 +49,6 @@ export function useNewBuildNotice(paused: boolean) {
         .then((r) => (r.ok ? (r.json() as Promise<{ commit?: string }>) : null))
         .catch(() => null);
       if (!live?.commit || live.commit === BUILT) return;
-      // A TV has no pointer for a Reload button, and the toast sat over the rows all evening. It picks up the new
-      // Krida the next time it comes back on, before anyone's looking.
-      if (tv) {
-        newBuildOnTv = true;
-        return;
-      }
       toast("Krida has been updated", {
         id: "new-build",
         duration: Infinity,
@@ -66,25 +56,18 @@ export function useNewBuildNotice(paused: boolean) {
       });
     };
     void check();
-    // A TV takes a new build as it comes back from the screensaver or standby, never while it's being browsed.
-    const wake = () => newBuildOnTv && document.visibilityState === "visible" && location.reload();
-    document.addEventListener("visibilitychange", wake);
     document.addEventListener("visibilitychange", check);
     const timer = setInterval(check, CHECK_EVERY_MS);
     return () => {
-      document.removeEventListener("visibilitychange", wake);
       document.removeEventListener("visibilitychange", check);
       clearInterval(timer);
     };
   }, [paused]);
 }
 
-const MANUAL_SEEN = "krida.appUpdateSeen";
-
 /**
  * Krida's apps update themselves (appUpdate.ts): once a new version has downloaded, a toast offers to install it, a
- * restart in the desktop app and Android's own prompt on a phone. An app too old to update itself is told, once, where
- * the new one is. Never in the player (`paused`).
+ * restart in the desktop app and Android's own prompt on a phone. Never in the player (`paused`).
  */
 export function useAppUpdateNotice(paused: boolean) {
   const update = useAppUpdate();
@@ -94,7 +77,6 @@ export function useAppUpdateNotice(paused: boolean) {
   const install = update?.install;
   const installShort = update?.installShort;
   const installHint = update?.installHint;
-  const manualUrl = update?.manualUrl;
   useEffect(() => {
     if (paused || !name || !install) return;
     if (state === "ready") {
@@ -104,24 +86,9 @@ export function useAppUpdateNotice(paused: boolean) {
         duration: Infinity,
         action: { label: installShort ?? "Install", onClick: install },
       });
-    } else if (state === "manual" && manualUrl && !localStorage.getItem(MANUAL_SEEN)) {
-      const seen = () => localStorage.setItem(MANUAL_SEEN, "1");
-      toast(`A new ${name} is out`, {
-        id: "app-update",
-        description: "It keeps itself up to date from now on. Install it once.",
-        duration: Infinity,
-        onDismiss: seen,
-        action: {
-          label: "Download",
-          onClick: () => {
-            seen();
-            window.open(manualUrl, "_blank");
-          },
-        },
-      });
     } else return;
     return () => void toast.dismiss("app-update");
-  }, [paused, state, version, name, install, installShort, installHint, manualUrl]);
+  }, [paused, state, version, name, install, installShort, installHint]);
 }
 
 const VERSION_SEEN = "krida.appVersionSeen";

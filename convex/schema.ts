@@ -22,24 +22,6 @@ export const mediaValidator = v.object({
   ref: v.optional(v.object({ imdbId: v.string(), season: v.optional(v.number()), episode: v.optional(v.number()) })),
 });
 
-/** What a phone can ask a TV to do (convex/screens.ts). */
-export const screenCommandValidator = v.union(
-  v.object({ kind: v.literal("key"), key: v.union(v.literal("up"), v.literal("down"), v.literal("left"), v.literal("right"), v.literal("ok"), v.literal("back"), v.literal("home")) }),
-  v.object({ kind: v.literal("playPause") }),
-  v.object({ kind: v.literal("seek"), by: v.number() }),
-  v.object({ kind: v.literal("open"), path: v.string(), play: v.boolean() }),
-);
-
-/** What a TV is showing, for the phone's remote. */
-export const screenStateValidator = v.object({
-  path: v.string(),
-  title: v.string(),
-  watching: v.boolean(),
-  paused: v.optional(v.boolean()),
-  position: v.optional(v.number()),
-  duration: v.optional(v.number()),
-});
-
 export const prefsValidator = v.object({
   audioLang: v.string(),
   subLang: v.optional(v.string()),
@@ -118,17 +100,6 @@ export const tasteValidator = v.object({
   seenFranchises: v.array(v.string()),
 });
 
-export const ratingsValidator = v.object({
-  score: v.optional(v.number()),
-  imdb: v.optional(v.number()),
-  tomatoes: v.optional(v.number()),
-  popcorn: v.optional(v.number()),
-  metacritic: v.optional(v.number()),
-  letterboxd: v.optional(v.number()),
-  mal: v.optional(v.number()),
-  tmdb: v.optional(v.number()),
-});
-
 export const trackedStatusValidator = v.union(
   v.literal("watching"),
   v.literal("plantowatch"),
@@ -180,8 +151,7 @@ export const viewingStateValidator = v.union(trackedStatusValidator, v.literal("
 
 /** Whether a device's screen is showing HDR right now (CSS `dynamic-range`), or it's Krida for Windows (`Screen`). */
 export const screenValidator = v.union(v.literal("sdr"), v.literal("hdr"), v.literal("app"));
-// Keep the public screen argument compatible with installed clients. Only a
-// signed widget with AVPlay can also request Samsung's original-file ranking.
+// Native Samsung requests original-file ranking with the avplay flag.
 export const playbackScreenValidator = v.union(screenValidator, v.literal("samsung"));
 
 export const sourceSummaryValidator = v.object({
@@ -230,36 +200,7 @@ export default defineSchema({
     profileId: v.optional(v.id("profiles")),
   }).index("by_tokenHash", ["tokenHash"]).index("by_room", ["roomId"]),
 
-  // Catalog rows (AIOStreams catalogs, Cinemeta popular and genre rows), refreshed on a schedule so
-  // the home screen reads them instantly.
-  catalogCache: defineTable({
-    key: v.string(),
-    title: v.string(),
-    type: v.union(v.literal("movie"), v.literal("series")),
-    source: v.string(),
-    items: v.array(catalogItemValidator),
-    fetchedAt: v.number(),
-  }).index("by_key", ["key"]),
-
-  // What Home shows of each catalog row: display fields only and only as many as a row shows, so
-  // the home query reads a few kilobytes per row instead of every title's cast and crew.
-  catalogRows: defineTable({
-    key: v.string(),
-    title: v.string(),
-    type: v.union(v.literal("movie"), v.literal("series")),
-    source: v.string(),
-    items: v.array(recItemValidator),
-    fetchedAt: v.number(),
-    // The full row in catalogCache, and a digest of its items, so a refresh can skip unchanged rows
-    // without reading the big document.
-    cacheId: v.optional(v.id("catalogCache")),
-    digest: v.optional(v.string()),
-  }).index("by_key", ["key"]).index("by_source", ["source"]),
-
-  // "More like this" per title, shared by everyone for a week: computing it reads every catalog row.
-  moreLike: defineTable({ id: v.string(), items: v.array(recItemValidator), at: v.number() }).index("by_title", ["id"]),
-
-  // Singletons for background work, e.g. the one pending recommendation refresh.
+  // Locks for background jobs such as TorBox downloads.
   jobs: defineTable({
     name: v.string(),
     jobId: v.optional(v.id("_scheduled_functions")),
@@ -304,31 +245,6 @@ export default defineSchema({
   // Each profile's taste from its last recompute, for the "For you and…" rows of the others.
   tastes: defineTable({ profileId: v.id("profiles"), taste: tasteValidator, digest: v.string(), at: v.number() })
     .index("by_profile", ["profileId"]),
-
-  // Ratings and ids for a title from MDBList and TMDB, and the titles TMDB says its fans also liked.
-  titleInfo: defineTable({
-    imdbId: v.string(),
-    tmdbId: v.optional(v.number()),
-    tmdbType: v.optional(v.union(v.literal("movie"), v.literal("tv"))),
-    ratings: v.optional(ratingsValidator),
-    certification: v.optional(v.string()),
-    trailer: v.optional(v.string()),
-    // Original language (ISO 639-1), from TMDB.
-    lang: v.optional(v.string()),
-    // TMDB artwork, for titles the usual artwork service doesn't have; "" means TMDB has none either.
-    poster: v.optional(v.string()),
-    background: v.optional(v.string()),
-    artAt: v.optional(v.number()),
-    ratedAt: v.optional(v.number()),
-    // IMDb ids, best first.
-    similar: v.optional(v.array(v.object({ id: v.string(), type: v.union(v.literal("movie"), v.literal("series")),
-      lang: v.optional(v.string()), votes: v.optional(v.number()), vote: v.optional(v.number()) }))),
-    similarAt: v.optional(v.number()),
-    // TMDB had no IMDb id for this TMDB id when last asked (imdbId is ""), so searches don't keep asking.
-    noImdbAt: v.optional(v.number()),
-  })
-    .index("by_imdb", ["imdbId"])
-    .index("by_tmdb", ["tmdbType", "tmdbId"]),
 
   // What a profile told Krida about a title: not for me, I like this, love this.
   feedback: defineTable({
@@ -490,16 +406,6 @@ export default defineSchema({
     createdAt: v.number(),
     lastUsedAt: v.number(),
   }).index("by_tokenHash", ["tokenHash"]),
-
-  // A TV running Krida, which a phone signed in to the same profile can drive (convex/screens.ts). It reports what
-  // it shows; a phone's presses wait in `commands`, the last few kept so quick presses aren't lost between updates.
-  screens: defineTable({
-    profileId: v.id("profiles"),
-    name: v.string(),
-    lastSeen: v.number(),
-    state: screenStateValidator,
-    commands: v.array(v.object({ seq: v.number(), command: screenCommandValidator })),
-  }).index("by_profile", ["profileId"]),
 
   library: defineTable({
     profileId: v.id("profiles"),

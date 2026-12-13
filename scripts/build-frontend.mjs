@@ -19,7 +19,6 @@ const env = {
 for (const [file, args] of [
   ["node_modules/typescript/bin/tsc", ["-b"]],
   ["node_modules/vite/bin/vite.js", ["build"]],
-  ["scripts/tizen.mjs", ["--site"]],
 ]) {
   const result = spawnSync(process.execPath, [file, ...args], { stdio: "inherit", env });
   if (result.error) throw result.error;

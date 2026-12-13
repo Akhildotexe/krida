@@ -9,15 +9,15 @@ type Insets = { top: number; right: number; bottom: number; left: number };
 
 type Bridge = {
   /** The app's version name, such as 1.2. */
-  version?(): string;
-  /** What's new in this version. Missing before 1.2, as are updates. */
-  notes?(): string;
+  version(): string;
+  /** What's new in this version. */
+  notes(): string;
   /** JSON `{state, version, notes}`: where the app's own updates stand (appUpdate.ts). */
-  updateStatus?(): string;
+  updateStatus(): string;
   /** Android's install screen for the version that has downloaded. */
-  installUpdate?(): void;
-  /** JSON Insets, in CSS pixels. Missing in app 1.0, which kept the page clear of the bars with margins instead. */
-  insets?(): string;
+  installUpdate(): void;
+  /** JSON Insets, in CSS pixels. */
+  insets(): string;
   haptic(kind: Haptic): void;
   getBrightness(): number;
   setBrightness(level: number): void;
@@ -31,13 +31,6 @@ type Bridge = {
   setOrientation(kind: "landscape" | "any"): void;
   canPictureInPicture(): boolean;
   enterPictureInPicture(): void;
-  /** A TV (Google TV, Android TV), driven by a remote (tv.ts). Missing before the TV app. */
-  isTv?(): boolean;
-  /** JSON list of the other apps the TV's dock can open, of "youtube" and "settings". */
-  tvApps?(): string;
-  openTvApp?(app: string): void;
-  /** From app 1.7: the app hands the remote's arrows and OK to `window.kridaRemote` instead of WebView (tv.ts). */
-  takeRemote?(): void;
 };
 
 export const android: Bridge | null = (window as { KridaAndroid?: Bridge }).KridaAndroid ?? null;
@@ -48,8 +41,6 @@ export type AndroidEvent =
   | { type: "volume"; value: number }
   | { type: "pip"; on: boolean }
   | { type: "media"; action: "toggle" | "pause" }
-  /** The TV remote's Home button, while Krida is the TV's home screen. */
-  | { type: "home" }
   | { type: "update"; state: "idle" | "checking" | "current" | "downloading" | "ready" | "failed"; version: string | null };
 
 export function onAndroid(listener: (event: AndroidEvent) => void) {
@@ -64,7 +55,7 @@ export function onAndroid(listener: (event: AndroidEvent) => void) {
  */
 export function startAndroid() {
   if (!android) return;
-  if (android.insets) setInsets(JSON.parse(android.insets()) as Insets);
+  setInsets(JSON.parse(android.insets()) as Insets);
   onAndroid((e) => e.type === "insets" && setInsets(e));
   (window as { kridaBack?: () => boolean }).kridaBack = back;
 }

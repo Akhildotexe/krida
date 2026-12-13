@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { syncedProfile } from "./syncedProfile";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -247,7 +248,7 @@ describe("reading status", () => {
   test("Settings gets raw sync times rather than answers from a cached clock", async () => {
     const { t, connectionId } = await fixture();
     await t.run(async (ctx) => await ctx.db.patch(connectionId, { syncing: now - 1000, usage: { day: "2026-10-06", count: 250 } }));
-    expect(await t.query(api.simkl.status, { token })).toMatchObject({
+    expect(await t.query(api.simkl.syncState, { token })).toMatchObject({
       syncingSince: now - 1000, syncLease: 600_000, usage: { day: "2026-10-06", count: 250 }, budget: 250,
     });
   });
@@ -267,8 +268,8 @@ describe("reading status", () => {
       { id: "tt0000005", setup: () => t.mutation(api.library.setStatus, { token, item: { ...show, id: "tt0000005" }, state: "rewatching" }), status: "rewatching" },
     ];
     for (const c of cases) await c.setup();
-    const mine = await t.query(api.library.mine, { token });
-    const started = await t.query(api.progress.started, { token });
+    const mine = (await syncedProfile(t, token)).mine;
+    const started = (await syncedProfile(t, token)).started;
     const overview = await t.query(api.library.overview, { token, separateStatuses: true });
     const section = { watching: "watching", completed: "watched", rewatching: "rewatching", hold: "hold", dropped: "dropped" } as const;
     for (const c of cases) {
@@ -284,9 +285,9 @@ describe("reading status", () => {
     const { t, profileId, tracked } = await fixture();
     await tracked({ type: "series", status: "watching", rating: 9, watched: "1:1-100" });
     await t.mutation(api.ratings.save, { token, item: { ...movie, id: "tt0000002" }, rating: 6 });
-    await t.mutation(api.feedback.set, { token, item: movie, value: null });
+    await t.mutation(api.ratings.save, { token, item: movie, rating: null });
     await t.run(async (ctx) => { await ctx.db.insert("library", { profileId, ...listItem, imdbId: "tt0000003", addedAt: now }); });
-    const rows = await t.query(api.library.mine, { token });
+    const rows = (await syncedProfile(t, token)).mine;
     expect(rows).toEqual(expect.arrayContaining([
       { id: movie.id, tracked: "watching" },
       { id: "tt0000002", local: "completed", rating: 6 },
@@ -298,9 +299,9 @@ describe("reading status", () => {
   test("playback ticks don't change the started list", async () => {
     const { t } = await fixture();
     await t.mutation(api.progress.save, { token, media: episode(1), position: 10, duration: 100 });
-    const first = await t.query(api.progress.started, { token });
+    const first = (await syncedProfile(t, token)).started;
     await t.mutation(api.progress.save, { token, media: episode(1), position: 40, duration: 100 });
-    expect(await t.query(api.progress.started, { token })).toEqual(first);
+    expect((await syncedProfile(t, token)).started).toEqual(first);
     expect(first).toEqual([{ id: movie.id, type: "series", finished: false }]);
   });
 });

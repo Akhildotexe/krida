@@ -5,10 +5,6 @@ import { Unauthorized } from "./http.js";
 declare const process: { env: Record<string, string | undefined> };
 
 const PRODUCTION = "https://marvelous-hare-564.convex.cloud";
-// Sessions this instance has checked lately, so a page asking for several titles checks once.
-const CHECKED_MS = 10 * 60_000;
-const checked = new Map<string, number>();
-
 /**
  * Checks a Krida session against the Convex deployment the browser uses, for endpoints that cost something (the
  * recommender). Production only trusts production; a preview trusts its own Convex preview.
@@ -31,9 +27,5 @@ export async function requireSession(backend: unknown, token: unknown) {
 export async function requireSessionHeaders(request: Request) {
   const backend = request.headers.get("x-krida-backend");
   const token = request.headers.get("x-krida-session");
-  const key = `${backend} ${token}`;
-  if ((checked.get(key) ?? 0) > Date.now()) return;
   await requireSession(backend, token);
-  checked.set(key, Date.now() + CHECKED_MS);
-  if (checked.size > 1000) checked.clear();
 }

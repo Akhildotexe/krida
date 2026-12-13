@@ -330,7 +330,6 @@ export function SkipStack({ visible, panelOpen, menuOpen, receipt, held, onHold,
               </motion.span>
             )}
             <MotionButton
-              data-tv-skip=""
               variant="overlay"
               size="lg"
               icon={<SkipForwardIcon weight="fill" />}

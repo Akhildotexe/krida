@@ -35,15 +35,14 @@ key's fingerprint is in `public/.well-known/assetlinks.json`, which lets Android
 `npm run release -- "What changed"` (`scripts/release.ts`, on the Mac mini) releases the app when `android/` changed
 since its last `android-v*` tag: it raises `versionCode` and `versionName`, builds the release APK signed with the key
 above (so both must be in the Mac's `~/.krida`, with `storeFile` naming the Mac's path), publishes it as the
-`android-v<name>` release of `kausthubh-coder/krida-releases` (never the repo's latest, which the desktop apps read),
+`android-v<name>` release of `kausthubh-coder/krida` (never the repo's latest, which the desktop apps read),
 and writes `android.json` on that repo's main branch.
 
 From 1.2 the app updates itself (`Updates.kt`): as it comes to the front, at most every 6 hours, it reads
 `android.json`, downloads a newer APK in the background and checks its checksum. The page then offers it (a toast,
 and Settings, `src/ui/appUpdate.ts`); Install sends the phone once to "allow installs from Krida", then Android's own
 installer asks. Android won't install over the app without asking, and only takes an APK signed with the same key.
-After the update, the page shows the release's notes once. An APK from before 1.2 is pointed at the newest one by
-hand, once. `scripts/e2e-android-update.ts` walks all of it on the emulator.
+After the update, the page shows the release's notes once. `scripts/e2e-android-update.ts` walks all of it on the emulator.
 
 ## Testing on the emulator
 
@@ -79,32 +78,3 @@ cd .. && node scripts/e2e-android.ts emulator-5584
 `adb reverse`, wipes the app's data, and drives the WebView through Playwright's `_android`. Plain
 `connectOverCDP` to the WebView fails ("Browser context management is not supported"). Other agents' emulators may
 be running on the same Mac (`adb devices`): pass the serial, and leave theirs alone.
-
-## Krida on a TV
-
-The same APK runs on Google TV. There (`MainActivity.isTv`, the TV's UI mode) it shows in the TV's app row
-(`LEANBACK_LAUNCHER` and `drawable-xhdpi/tv_banner.png`) and turns on `.TvHome`, the manifest's home-screen alias, so
-Home and switching on open Krida. The alias ships off, so a phone never offers Krida as its home screen.
-
-The page hears it's on a TV from `KridaAndroid.isTv()` (`src/ui/tv.ts`): the places move to a rail at the left
-(`TvRail`), the remote's arrows move focus to the nearest control, OK presses it (or plays and pauses in the player),
-Left from a row's first card or Back on Home, Search or Library goes to the rail, and the remote's Home button goes
-to Home from anywhere (the `home` event, `src/app/tvShell.ts`). The rail ends with YouTube (SmartTube first, then
-YouTube's TV app) and the TV's settings (`tvApps`, `openTvApp`). In a browser, `?tv` on a dev server shows the same.
-
-Google TV keeps its own home screen until it's disabled over adb. Check the names on the TV first, then disable, never
-uninstall; `pm enable` brings each back:
-
-```sh
-adb shell pm list packages | grep -i -E "launcher|setupwraith"
-adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
-adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
-```
-
-The app also brings a screensaver, `Clock.kt`: the time and date on Krida's page colour, dimmed, drifting to a new
-spot inside the safe area each minute. Google TV's settings only offer its own Ambient mode, so pick it over adb; the TV's own screensaver stays installed:
-
-```sh
-adb shell settings put secure screensaver_components tv.krida.app/tv.krida.app.Clock
-adb shell settings put secure screensaver_enabled 1
-```

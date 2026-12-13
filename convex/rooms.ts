@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import { publicProfile, randomHex, requireProfile } from "./lib/auth";
 import { mediaValidator, screenValidator, sourceFallbackValidator, sourceSummaryValidator, suggestionValidator, youtubeUploadValidator } from "./schema";
 import { INVITE_TTL_MS } from "./invites";
-import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, QUEUE_LIMIT, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, bingeFor, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, startYouTube, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
+import { AWAY_LEAVE_MS, CLOSE_GRACE_MS, IDLE_CLOSE_MS, PARTY_TTL_MS, SUGGESTION_LIMIT, SWITCH_TTL_MS, backToSoloIfAlone, bookSweep, closeRoom, currentPosition, event, getRoomOrThrow, bingeFor, guestOnly, isGuest, leaveOtherParties, maybeStart, mediaTitle, newRoom, passHost, startYouTube, pauseIfNobodyWatching, presentMembers, requireGuestRoom, requireMember, screenFor, startJob, upsertMember } from "./lib/rooms";
 
 /** Press Play outside a party: a room just for you, which a friend can still join. */
 export const create = mutation({
@@ -69,14 +69,13 @@ export const createParty = mutation({
     startAt: v.optional(v.number()),
     inviteIds: v.array(v.id("profiles")),
     screen: v.optional(screenValidator),
-    avplay: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, media, startAt = 0, inviteIds, screen, avplay }) => {
+  handler: async (ctx, { token, media, startAt = 0, inviteIds, screen }) => {
     const profile = await requireProfile(ctx, token);
     if (isGuest(profile)) throw guestOnly();
     const roomId = await newRoom(ctx, profile._id, "party", media);
     await leaveOtherParties(ctx, profile._id, roomId);
-    await upsertMember(ctx, roomId, profile._id, true, avplay ? "samsung" : screen);
+    await upsertMember(ctx, roomId, profile._id, true, screen);
     await event(ctx, roomId, profile._id, "started the party");
     if (media) await startJob(ctx, (await ctx.db.get(roomId))!, { startAt, by: profile._id });
     const now = Date.now();
@@ -124,8 +123,7 @@ export const get = query({
       kind: room.kind ?? "solo",
       hostId: room.hostId,
       media: room.media,
-      queue: room.queue ?? [],
-      next: room.next ?? room.queue?.[0],
+      next: room.next,
       suggestions: room.suggestions ?? [],
       starting: room.starting,
       switchRequest: room.switchRequest,
@@ -300,7 +298,6 @@ export const heartbeat = mutation({
     roomId: v.id("rooms"),
     position: v.optional(v.number()),
     buffering: v.optional(v.boolean()),
-    // Optional so tabs still running the previous version keep their presence.
     watching: v.optional(v.boolean()),
     screen: v.optional(screenValidator),
     avplay: v.optional(v.boolean()),
@@ -386,8 +383,7 @@ export const clock = mutation({
 });
 
 export const chooseSource = mutation({
-  // `key` names the file; `index` alone is from tabs opened before keys, and can point elsewhere after a refetch.
-  args: { token: v.string(), roomId: v.id("rooms"), index: v.number(), key: v.optional(v.string()) },
+  args: { token: v.string(), roomId: v.id("rooms"), index: v.number(), key: v.string() },
   handler: async (ctx, { token, roomId, index, key }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
@@ -426,17 +422,6 @@ export const playNow = mutation({
   },
 });
 
-/** Kept for tabs still running the previous version (their "next episode" button). */
-export const changeMedia = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), media: mediaValidator, startAt: v.optional(v.number()) },
-  handler: async (ctx, { token, roomId, media, startAt = 0 }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    await startJob(ctx, room, { media, startAt, by: profile._id });
-  },
-});
-
 /** Auto-advance when something ends. Every client may ask; only the first request for this title wins. */
 export const advance = mutation({
   args: {
@@ -444,19 +429,16 @@ export const advance = mutation({
     roomId: v.id("rooms"),
     fromVideoId: v.string(),
     media: mediaValidator,
-    // The old multi-item Up next, for tabs opened before the single Next slot.
-    queueItemId: v.optional(v.string()),
     // Started by the Up next countdown rather than a press.
     auto: v.optional(v.boolean()),
   },
-  handler: async (ctx, { token, roomId, fromVideoId, media, queueItemId, auto }) => {
+  handler: async (ctx, { token, roomId, fromVideoId, media, auto }) => {
     const profile = await requireProfile(ctx, token);
     const room = await getRoomOrThrow(ctx, roomId);
     await requireMember(ctx, roomId, profile._id);
     if (room.media?.videoId !== fromVideoId || room.status !== "ready") return false;
     if (room.stopAfter?.videoId === fromVideoId) return false;
-    if (queueItemId) await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== queueItemId) });
-    await startJob(ctx, (await ctx.db.get(roomId))!, {
+    await startJob(ctx, room, {
       media,
       startAt: 0,
       by: profile._id,
@@ -483,9 +465,7 @@ export const stop = mutation({
       step: undefined,
       stepNote: undefined,
       error: undefined,
-      // Both: readers fall back to the legacy queue, which would bring "after this" back on the next title.
       next: undefined,
-      queue: [],
       starting: undefined,
       switchRequest: undefined,
       stopAfter: undefined,
@@ -515,7 +495,6 @@ export const setNext = mutation({
     const next = { id: randomHex(6), media, addedBy: profile._id, addedAt: now };
     await ctx.db.patch(roomId, {
       next,
-      queue: [next],
       // Picking what comes next means you want something to come next.
       stopAfter: undefined,
       lastActiveAt: now,
@@ -537,7 +516,7 @@ export const clearNext = mutation({
     const profile = await requireProfile(ctx, token);
     await getRoomOrThrow(ctx, roomId);
     await requireMember(ctx, roomId, profile._id);
-    await ctx.db.patch(roomId, { next: undefined, queue: [] });
+    await ctx.db.patch(roomId, { next: undefined });
   },
 });
 
@@ -788,16 +767,15 @@ export const warm = mutation({
     token: v.string(),
     media: mediaValidator,
     screen: v.optional(screenValidator),
-    avplay: v.optional(v.boolean()),
     roomId: v.optional(v.id("rooms")),
   },
-  handler: async (ctx, { token, media, screen, roomId, avplay }) => {
+  handler: async (ctx, { token, media, screen, roomId }) => {
     const profile = await requireProfile(ctx, token);
     const room = roomId ? await ctx.db.get(roomId) : null;
     await ctx.scheduler.runAfter(0, internal.engine.warm, {
       media,
       profileId: profile._id,
-      screen: roomId ? await screenFor(ctx, roomId, profile._id) : avplay ? "samsung" : screen,
+      screen: roomId ? await screenFor(ctx, roomId, profile._id) : screen,
       binge: room ? bingeFor(room, media) : undefined,
     });
   },
@@ -833,8 +811,7 @@ export const mine = query({
         media: room.media,
         status: room.status,
         playing: room.playback.playing,
-        queueLength: (room.queue ?? []).length,
-        next: room.next ?? room.queue?.[0],
+        next: room.next,
         members,
       };
     }
@@ -952,86 +929,5 @@ export const setError = internalMutation({
     await ctx.db.patch(roomId, {
       status: "error", step: undefined, stepNote: undefined, error, errorDetail: detail, sourceFallback: fallback, fetchable,
     });
-  },
-});
-
-// Compatibility for older tabs with multi-item Up next.
-export const queueAdd = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), media: mediaValidator },
-  handler: async (ctx, { token, roomId, media }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    const queue = room.queue ?? [];
-    if (queue.some((q) => q.media.videoId === media.videoId)) return false;
-    if (queue.length >= QUEUE_LIMIT) throw new ConvexError({ code: "INVALID", message: "Up next is full" });
-    const item = { id: randomHex(6), media, addedBy: profile._id, addedAt: Date.now() };
-    await ctx.db.patch(roomId, { queue: [...queue, item], next: room.next ?? queue[0] ?? item, lastActiveAt: Date.now() });
-    // Get it ready now, so playing it later starts at once.
-    await ctx.scheduler.runAfter(0, internal.engine.warm, {
-      media,
-      profileId: profile._id,
-      screen: await screenFor(ctx, roomId, profile._id),
-      binge: bingeFor(room, media),
-    });
-    await event(ctx, roomId, profile._id, `added ${mediaTitle(media)} to Up next`);
-    return true;
-  },
-});
-
-export const queueRemove = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), itemId: v.string() },
-  handler: async (ctx, { token, roomId, itemId }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    const queue = (room.queue ?? []).filter((q) => q.id !== itemId);
-    await ctx.db.patch(roomId, { queue, next: queue[0] });
-  },
-});
-
-export const queueRestore = mutation({
-  args: {
-    token: v.string(),
-    roomId: v.id("rooms"),
-    item: v.object({ id: v.string(), media: mediaValidator, addedBy: v.id("profiles"), addedAt: v.number() }),
-    index: v.number(),
-  },
-  handler: async (ctx, { token, roomId, item, index }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    const queue = (room.queue ?? []).filter((q) => q.id !== item.id);
-    queue.splice(Math.min(index, queue.length), 0, item);
-    await ctx.db.patch(roomId, { queue, next: queue[0] });
-  },
-});
-
-export const queueMove = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), itemId: v.string(), to: v.number() },
-  handler: async (ctx, { token, roomId, itemId, to }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    const queue = [...(room.queue ?? [])];
-    const from = queue.findIndex((q) => q.id === itemId);
-    if (from === -1) return;
-    const [item] = queue.splice(from, 1);
-    queue.splice(Math.max(0, Math.min(to, queue.length)), 0, item);
-    await ctx.db.patch(roomId, { queue, next: queue[0] });
-  },
-});
-
-export const queuePlay = mutation({
-  args: { token: v.string(), roomId: v.id("rooms"), itemId: v.string() },
-  handler: async (ctx, { token, roomId, itemId }) => {
-    const profile = await requireProfile(ctx, token);
-    const room = await getRoomOrThrow(ctx, roomId);
-    await requireMember(ctx, roomId, profile._id);
-    const item = (room.queue ?? []).find((q) => q.id === itemId);
-    if (!item) return;
-    await ctx.db.patch(roomId, { queue: (room.queue ?? []).filter((q) => q.id !== itemId) });
-    await startJob(ctx, (await ctx.db.get(roomId))!, { media: item.media, startAt: 0, by: profile._id });
-    await event(ctx, roomId, profile._id, `put on ${mediaTitle(item.media)}`);
   },
 });

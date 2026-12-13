@@ -1,5 +1,5 @@
 // Krida for Windows and for Mac keep themselves up to date. It looks for a newer version as it opens and every 6 hours after, in the
-// public krida-releases repo (the code's own repo is private, so the app couldn't read its releases), downloads it in
+// public krida repo, downloads it in
 // the background, and installs it when that can't stop a film: at once if it turned up as the app opened, before
 // anything played; otherwise when the site's Restart asks, or as the app closes. The site's Check for updates looks at
 // once (from 0.1.7). Windows gets the installer, a Mac a new Krida.app. Each is signed with the key in ~/.krida, and

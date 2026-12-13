@@ -181,27 +181,6 @@ export const syncState = query({
   handler: async (ctx, { token }) => await connectionStatus(ctx, (await requireProfile(ctx, token))._id),
 });
 
-/** The same, with what the imported library holds, for Settings. */
-export const status = query({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
-    const me = await requireProfile(ctx, token);
-    const c = await connectionStatus(ctx, me._id);
-    if (!c) return null;
-    const rows = await ctx.db
-      .query("tracked")
-      .withIndex("by_profile", (q) => q.eq("profileId", me._id).eq("source", "simkl"))
-      .collect();
-    return {
-      ...c,
-      titles: rows.length,
-      watched: rows.filter((r) => r.status === "completed" || r.status === "watching").length,
-      rated: rows.filter((r) => r.rating !== undefined).length,
-      planned: rows.filter((r) => r.status === "plantowatch").length,
-    };
-  },
-});
-
 /** Called when the app opens or comes back to the front: catch up with Simkl if it's been a while. */
 export const touch = mutation({
   args: { token: v.string() },
@@ -421,9 +400,6 @@ function sameFields(existing: Record<string, unknown>, doc: Record<string, unkno
 export const thumbFor = (rating: number | undefined) =>
   rating === undefined ? null : rating >= 9 ? "love" : rating >= 6 ? "up" : rating <= 4 ? "down" : null;
 
-/** A thumb as a Simkl rating, when one has to be sent. */
-const RATING_FOR = { love: 9, up: 7, down: 3 } as const;
-
 /** Rated (or un-rated) on Simkl after the Krida thumb was set: the thumb follows. */
 async function thumbFromSimkl(
   ctx: MutationCtx,
@@ -454,35 +430,6 @@ async function thumbFromSimkl(
       poster: e.poster,
       at: e.ratedAt ?? Date.now(),
     });
-}
-
-/**
- * Love/Like can introduce a title to Simkl: movies become watched, new shows become watching.
- * Not for me on an unseen title stays local. Preserve exact ratings within the selected band.
- */
-export async function rateOnSimkl(
-  ctx: MutationCtx,
-  profileId: Id<"profiles">,
-  item: { id: string; type: "movie" | "series"; name: string },
-  value: "down" | "up" | "love" | null,
-) {
-  const tracked = await ctx.db
-    .query("tracked")
-    .withIndex("by_profile_id", (q) => q.eq("profileId", profileId).eq("id", item.id))
-    .first();
-  const queued = await pending(ctx, profileId, `rate:${item.id}`);
-  const seen = (tracked && tracked.status !== "plantowatch") ||
-    (queued?.inFlight && (queued.item.rating ?? 0) > 0);
-  if (value === null) {
-    if (tracked?.rating !== undefined || queued) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
-    return;
-  }
-  if (value === "down" && !seen) {
-    if (queued) await enqueue(ctx, profileId, "rate", { ...item, rating: 0 });
-    return;
-  }
-  const rating = thumbFor(tracked?.rating) === value ? tracked!.rating! : RATING_FOR[value];
-  if (queued || thumbFor(tracked?.rating) !== value) await enqueue(ctx, profileId, "rate", { ...item, rating });
 }
 
 /**

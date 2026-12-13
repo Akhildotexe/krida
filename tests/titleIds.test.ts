@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { syncedProfile } from "./syncedProfile";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -138,7 +139,7 @@ describe("edges", () => {
     // Plays waiting under the IMDb id would put it back on Simkl right after the removal.
     expect((await table("syncOutbox")).map((o) => `${o.op} ${o.item.id}`)).toEqual([`unwatch ${kitsu}`]);
     await t.mutation(internal.simkl.removeMissing, { profileId, keep: [] });
-    expect(await t.query(api.progress.started, { token })).toEqual([]);
+    expect((await syncedProfile(t, token)).started).toEqual([]);
     expect(await t.query(api.library.statusFor, { token, id: imdb })).toMatchObject({ state: null });
   });
 
@@ -184,7 +185,7 @@ describe("copies saved before titles were merged", () => {
     expect(library.list.map((e) => e.id)).toEqual([kitsu]);
     expect(library.hold).toMatchObject([{ id: kitsu, rating: 8 }]);
     expect(library.watched).toEqual([]);
-    expect(await t.query(api.library.mine, { token })).toEqual([{ id: kitsu, tracked: "completed", local: "hold", saved: true, rating: 8 }]);
+    expect((await syncedProfile(t, token)).mine).toEqual([{ id: kitsu, tracked: "completed", local: "hold", saved: true, rating: 8 }]);
   });
 
   test("the cleanup lists them on a dry run, then merges them", async () => {

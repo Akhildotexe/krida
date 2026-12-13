@@ -28,7 +28,7 @@ Preconditions: QA app up; signed out (a fresh browser context is signed out).
   `getByRole("button", { name: "Sign in", exact: true })`. The text "Wrong password. Check it and try again." shows.
 - **Sign in.** Fill the real password and sign in. `getByRole("link", { name: "Krida home" })` shows.
 - **Proof.** Screenshot and aria snapshot of the gate with the password filled and of Home after.
-- **PIN, as a TV remote.** `node scripts/e2e-tv-pin.ts` drives all of it at 960×540 with `?tv`, keys only.
+- **PIN.** `node scripts/e2e-pin.ts` checks keyboard sign-in, the phone keypad and recovery after revocation.
 
 ## Gotchas
 

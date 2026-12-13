@@ -1,5 +1,4 @@
 import { ConvexError, v } from "convex/values";
-import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { requireProfile } from "./lib/auth";
@@ -81,19 +80,5 @@ export const details = query({
       state: status ?? "watching", watchStatus: status,
       parts: parts.map(({ season, episode, rating }) => ({ season, episode, rating })),
       sync };
-  },
-});
-
-export const mine = query({
-  args: { token: v.string(), source: v.union(v.literal("krida"), v.literal("simkl")), paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(v.object({ id: v.string(), rating: v.union(v.number(), v.null()) })),
-  handler: async (ctx, { token, source, paginationOpts }) => {
-    const me = await requireProfile(ctx, token);
-    if (source === "simkl") {
-      const result = await ctx.db.query("tracked").withIndex("by_profile", (q) => q.eq("profileId", me._id)).paginate(paginationOpts);
-      return { ...result, page: result.page.filter((r) => r.rating !== undefined).map((r) => ({ id: r.id, rating: r.rating ?? null })) };
-    }
-    const result = await ctx.db.query("feedback").withIndex("by_profile", (q) => q.eq("profileId", me._id)).paginate(paginationOpts);
-    return { ...result, page: result.page.map((r) => ({ id: r.id, rating: scoreOf(r) })) };
   },
 });

@@ -9,11 +9,7 @@ written rows, so:
   (this profile's picks; it reads the Simkl connection only for a profile with no picks yet) and `catalogs.friends`.
 - A profile's own tables are pulled by what changed (`sync.pull`), so a rating reads a row or two and a play saving
   its position reads one. A browser starting fresh reads them once, page by page (`sync.snapshot`).
-- `catalogs.rows`, `mine` and `home`, `library.simklRows`, `ownRows`, `progressRows`, `mine`, `overview` and `toRate`,
-  `progress.started` and `continueWatching`, `simkl.status`, `feedback.starter` and `summary` remain only for tabs on
-  an older build, with the `catalogCache`, `catalogRows` and `metaCache` rows they read; the old actions
-  (`titles.*`, `trailers.imdb`, `recs.moreLikeThis`) forward to `/api` (`convex/legacy.ts`). Remove them once those
-  tabs have reloaded, with the tables nothing uses any more (`titleInfo`, `moreLike`, and `jobs`' recs row).
+- The Samsung app reads `library.overview`, `library.toRate` and `progress.continueWatching` directly.
 - `simkl.syncState` is the connection and its sync without the library.
 - Stats rebuild (about 1 MB read) only while Stats was opened in the last 15 minutes; otherwise a change hides them
   and they rebuild when Stats is next opened, or overnight (`convex/lib/statsCache.ts`, `wrapped.viewedAt`).
@@ -31,9 +27,6 @@ written rows, so:
 - Playback writes progress at most once a minute and sends it every 30 s (`final` saves on pause, hide and exit keep
   the exact spot).
 - Simkl syncs skip unchanged entries and unchanged picks aren't rewritten.
-- A TV running Krida reports to its `screens` row when what it shows changes, every 30 s while a film plays and once a
-  minute otherwise; each phone-remote press writes that row. Both re-run only two one-row queries (`screens.commands`
-  on the TV, `screens.mine` on a phone with Settings or the Remote open).
 - Every `useQuery` goes through convex-helpers' query cache (kept 3 minutes after unmount); cards prefetch their
   title page on hover, and the dock's places their first queries (`src/data/prefetch.ts`).
 - Home's queries and catalog rows keep their last result in localStorage (`useStoredQuery`, `useStored`,

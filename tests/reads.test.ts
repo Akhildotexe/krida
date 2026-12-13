@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { syncedProfile } from "./syncedProfile";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
@@ -33,8 +34,8 @@ async function fixture() {
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); vi.stubEnv("SIMKL_CLIENT_ID", "fake-client"); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllEnvs(); });
 
-describe("the Library, built in the browser from one query per table", () => {
-  test("gives the same collections, backlog and poster rows as the one-query versions", async () => {
+describe("the Library, built in the browser from the synced tables", () => {
+  test("gives the same collections, backlog and poster rows as the Samsung app", async () => {
     const { t, profileId } = await fixture();
     await t.run(async (ctx) => {
       let externalId = 1;
@@ -61,11 +62,10 @@ describe("the Library, built in the browser from one query per table", () => {
       await ctx.db.insert("unwatched", { profileId, id: "tt1000000", type: "movie", name: "tt1000000", at: now - DAY });
     });
 
-    const [simkl, own, progress] = await Promise.all([
-      t.query(api.library.simklRows, { token }), t.query(api.library.ownRows, { token }), t.query(api.library.progressRows, { token })]);
+    const { simkl, own, progress } = await syncedProfile(t, token);
     expect(overviewFrom(own, progress, simkl, true)).toEqual(await t.query(api.library.overview, { token, separateStatuses: true }));
     expect(toRateFrom(own, progress, simkl)).toEqual(await t.query(api.library.toRate, { token }));
-    expect(mineFrom(simkl, own)).toEqual(await t.query(api.library.mine, { token }));
+    expect(mineFrom(simkl, own).find(r => r.id === "tt2000005")).toEqual({ id: "tt2000005", saved: true });
     // The fixture reaches every collection, so the comparison means something.
     const overview = overviewFrom(own, progress, simkl, true);
     expect(overview.list.map((l) => l.id)).toEqual(["tt2000005", "tt2000003"]);
@@ -81,7 +81,7 @@ describe("the Library, built in the browser from one query per table", () => {
     const { t, profileId } = await fixture();
     await t.run(async (ctx) => ctx.db.insert("tracked", { profileId, source: "simkl", externalId: 7, id: "tt3000001", type: "movie", name: "Film",
       status: "completed", watchedAt: "1@2026-01-01", ratedAt: now, runtime: 120 }));
-    expect(await t.query(api.library.simklRows, { token })).toEqual([{ id: "tt3000001", type: "movie", name: "Film", status: "completed" }]);
+    expect((await syncedProfile(t, token)).simkl).toEqual([{ id: "tt3000001", type: "movie", name: "Film", status: "completed" }]);
   });
 });
 
@@ -92,7 +92,7 @@ describe("Simkl status", () => {
     const state = await t.query(api.simkl.syncState, { token });
     expect(state).toMatchObject({ writeBack: true, canWrite: true, waiting: 0 });
     expect(state).not.toHaveProperty("titles");
-    expect(await t.query(api.simkl.status, { token })).toMatchObject({ ...state, titles: 1, watched: 1, rated: 1, planned: 0 });
+    expect((await syncedProfile(t, token)).simkl).toEqual([{ id: "tt3000001", type: "movie", name: "Film", status: "completed", rating: 7 }]);
   });
 });
 

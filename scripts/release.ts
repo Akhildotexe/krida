@@ -1,7 +1,7 @@
 // Releases Krida's apps from the Mac mini: Krida for Windows and Mac when desktop/ changed since their last release,
-// Krida for Android when android/ did. It bumps their versions, builds each signed, publishes them to the public
-// krida-releases repo where installed apps look for updates, then commits the versions, tags them and pushes main.
-// The web needs none of this: pushing main deploys it, and every app shows the live site.
+// Krida for Android when android/ did. It builds and signs each app, pushes its version tag, publishes the files
+// to GitHub Releases and pushes main with the matching version and Android feed.
+// The web needs none of this: pushing main deploys it, and the phone and desktop apps show the live site.
 // Usage: node scripts/release.ts "What's new, one line" [--dry-run] [--only desktop|android]
 // Release from main as it is on GitHub, after the change itself has shipped (ship-krida). It needs gh signed in, the
 // keys in ~/.krida (krida-updater.key; krida-release.jks and android-signing.properties for Android), and for the
@@ -87,7 +87,7 @@ for (const key of ["krida-updater.key", ...(plan.includes("android") ? ["krida-r
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const tags: string[] = [];
+const releases: { tag: string; assets: string[]; title: string; latest: boolean }[] = [];
 const titles: string[] = [];
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
@@ -150,8 +150,7 @@ if (plan.includes("desktop")) {
   writeFileSync(join(out, "latest.json"), JSON.stringify(manifest, null, 2));
   // The newest desktop release is the repo's latest: installed apps read releases/latest/download/latest.json.
   const assets = [exe, `${exe}.sig`, tarball, `${tarball}.sig`, dmg, "latest.json"].map((f) => join(out, f));
-  run("gh", ["release", "create", tagOf("desktop", to), ...assets, "--repo", RELEASES_REPO, "--title", `Krida for Windows and Mac ${to}`, "--notes", notes, "--latest"]);
-  tags.push(tagOf("desktop", to));
+  releases.push({ tag: tagOf("desktop", to), assets, title: `Krida for Windows and Mac ${to}`, latest: true });
   titles.push(`Krida for Windows and Mac ${to}`);
 }
 
@@ -168,30 +167,24 @@ if (plan.includes("android")) {
   const signer = text(join(sdk, "build-tools/36.0.0/apksigner"), ["verify", "--print-certs", join(out, apk)], repo, java);
   if (!signer.includes("Signer #1 certificate SHA-256 digest")) throw new Error(`The APK isn't signed:\n${signer}`);
   // Not the repo's latest: that stays the desktop release installed desktop apps read.
-  run("gh", ["release", "create", tagOf("android", next.name), join(out, apk), "--repo", RELEASES_REPO, "--title", `Krida for Android ${next.name}`, "--notes", notes, "--latest=false"]);
+  releases.push({ tag: tagOf("android", next.name), assets: [join(out, apk)], title: `Krida for Android ${next.name}`, latest: false });
   // Installed phones read android.json from the repo's main branch.
   const manifest = androidManifest({ code: next.code, name: next.name, notes, file: apk, sha256: sha256(join(out, apk)) });
-  let current: string | null = null;
-  try {
-    current = text("gh", ["api", `repos/${RELEASES_REPO}/contents/android.json`, "-q", ".sha"]);
-  } catch {
-    // The first Android release writes it.
-  }
-  run("gh", [
-    "api", "--silent", "-X", "PUT", `repos/${RELEASES_REPO}/contents/android.json`,
-    "-f", `message=Krida for Android ${next.name}`,
-    "-f", `content=${Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`).toString("base64")}`,
-    ...(current ? ["-f", `sha=${current}`] : []),
-  ]);
-  tags.push(tagOf("android", next.name));
+  writeFileSync(join(repo, "android.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   titles.push(`Krida for Android ${next.name}`);
 }
 
 // ----- the versions, back in main
 
 run("git", ["commit", "--quiet", "-am", `Release ${titles.join(", ")}\n\n${notes}`]);
-for (const tag of tags) run("git", ["tag", tag]);
-run("git", ["push", "--quiet", "origin", "HEAD:main", ...tags]);
+// A GitHub release created without a tag would tag the previous main. Publish the version tags first.
+for (const { tag } of releases) run("git", ["tag", tag]);
+run("git", ["push", "--atomic", "origin", ...releases.map(r => r.tag)]);
+for (const { tag, assets, title, latest } of releases) {
+  run("gh", ["release", "create", tag, ...assets, "--repo", RELEASES_REPO, "--verify-tag", "--title", title, "--notes", notes, latest ? "--latest" : "--latest=false"]);
+}
+// Only advertise the Android manifest once the matching installer exists.
+run("git", ["push", "--quiet", "origin", "HEAD:main"]);
 
 // What installed apps read now.
 const live = async (url: string) => (await fetch(url, { cache: "no-store" })).json() as Promise<{ version?: string; versionName?: string }>;

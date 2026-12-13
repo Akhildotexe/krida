@@ -12,7 +12,6 @@ import { Art, TitleArt } from "../../ui/artwork";
 import { cardScores, scoreSource } from "../../ui/scores";
 import { Button, cx, IconButton } from "../../ui/ui";
 import { useMedia } from "../../ui/media";
-import { tv } from "../../ui/tv";
 import type { ProgressRow, RowItem } from "./Home";
 import { type Slide, resumeTarget, useResume } from "./slides";
 
@@ -52,7 +51,6 @@ export function Hero({ slides }: { slides: Slide[] }) {
   const previewOpen = usePreviewOpen();
   const section = useRef<HTMLElement>(null);
   const inView = useInView(section);
-  useQuietOnTv(section, trailer);
 
   return (
     <section
@@ -182,33 +180,6 @@ function useInView(ref: React.RefObject<HTMLElement | null>) {
 }
 
 const slideName = (s: Slide) => (s.kind === "resume" ? s.row.media.name : s.item.name);
-
-/**
- * On a TV the banner's words cover most of a 1080p screen, so while its trailer plays they step back after a few
- * seconds without a press (`data-quiet`, styles.css), and any press of the remote brings them back. Set on the
- * element directly: nothing else on the page re-renders for it.
- */
-function useQuietOnTv(section: React.RefObject<HTMLElement | null>, playing: boolean) {
-  useEffect(() => {
-    const el = section.current;
-    if (!tv || !el || !playing) return;
-    let timer = 0;
-    const wake = () => {
-      el.removeAttribute("data-quiet");
-      clearTimeout(timer);
-      timer = window.setTimeout(() => el.setAttribute("data-quiet", ""), QUIET_AFTER_MS);
-    };
-    wake();
-    window.addEventListener("keydown", wake, { capture: true });
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", wake, { capture: true });
-      el.removeAttribute("data-quiet");
-    };
-  }, [section, playing]);
-}
-
-const QUIET_AFTER_MS = 4_000;
 
 function backdropFor(s: Slide) {
   const id = s.kind === "resume" ? s.row.media.imdbId : s.item.id;

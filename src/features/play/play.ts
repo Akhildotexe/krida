@@ -12,7 +12,7 @@ import type { YouTubeUpload } from "./youtube";
 import type { Meta, Video } from "../../data/cinemeta";
 import { episodeTitle, nextEpisode } from "../../data/cinemeta";
 import { playAdd } from "../../ui/sound";
-import { playbackScreen } from "../../ui/screen";
+import { currentScreen } from "../../ui/screen";
 import { startTimer } from "../../data/telemetry";
 import { enterPlayerLandscape } from "../../ui/fullscreen";
 
@@ -81,7 +81,7 @@ export function usePlay() {
           else await requestSwitch({ token, roomId: party._id, media, startAt });
           navigate(`/watch/${party._id}`);
         } else {
-          const roomId = await create({ token, media, startAt, sourceIndex, sourceKey, ...playbackScreen() });
+          const roomId = await create({ token, media, startAt, sourceIndex, sourceKey, screen: currentScreen() });
           navigate(`/watch/${roomId}`);
         }
       } catch (error) {
@@ -117,7 +117,7 @@ export function useWarmOnHover(media: Media | (() => Promise<Media | undefined>)
         const target = typeof media === "function" ? await media().catch(() => undefined) : media;
         if (!target || Date.now() - (warmedAt.get(target.videoId) ?? -Infinity) < WARMED_FOR_MS) return;
         warmedAt.set(target.videoId, Date.now());
-        await warm({ token, media: target, ...playbackScreen() }).catch(() => warmedAt.delete(target.videoId));
+        await warm({ token, media: target, screen: currentScreen() }).catch(() => warmedAt.delete(target.videoId));
       }, PLAY_INTENT_MS);
     },
     onPointerLeave: () => clearTimeout(timer.current),
@@ -152,7 +152,7 @@ export function useStartParty() {
           inviteIds,
           media,
           startAt: startAt && startAt > 5 ? startAt : 0,
-          ...playbackScreen(),
+          screen: currentScreen(),
         });
         if (media) navigate(`/watch/${roomId}`);
         return roomId;

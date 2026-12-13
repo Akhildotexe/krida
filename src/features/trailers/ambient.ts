@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useAuthed } from "../../data/session";
-import { samsung } from "../../ui/tizen";
 
 /**
  * What the muted trailers on Home share: whether sound is on (for the visit, so turning it on once
@@ -47,12 +46,11 @@ export function useMarkPreview(open: boolean) {
  * reduced, the browser isn't saving data, and the media query fits (a wide screen for the banner, a
  * mouse for posters).
  */
-export function useAmbientTrailers(query: string, singlePreview = false) {
+export function useAmbientTrailers(query: string) {
   const { me } = useAuthed();
   const fits = useMedia(`${query} and (prefers-reduced-motion: no-preference)`);
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-  // Keep Samsung's video decoder free while moving through Home and Search.
-  return (!samsung || singlePreview) && me.prefs.trailers !== false && fits && !saveData;
+  return me.prefs.trailers !== false && fits && !saveData;
 }
 
 // Every poster asks the same question; one store per query answers them all.

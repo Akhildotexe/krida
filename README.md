@@ -10,6 +10,12 @@ playback, a shared queue, chat and reactions.
 - **Sources and data:** AIOStreams and TorBox for streams, Cinemeta and Kitsu for metadata, TMDB and MDBList for
   discovery and ratings, Simkl for watch history.
 
+## Downloads
+
+[Krida Releases](https://github.com/kausthubh-coder/krida/releases) has the Android phone APK, Windows installer,
+Mac disk image and native Samsung TV package. Install the current phone or desktop build once to switch to
+this update feed. The [Samsung TV package](tizen-native/README.md#updates) needs Samsung signing for your TV.
+
 ## Run it locally
 
 ```sh

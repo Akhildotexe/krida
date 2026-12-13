@@ -65,6 +65,15 @@ test("public functions stay compatible with the live frontend", async () => {
   if (process.env.UPDATE_API_SNAPSHOT) await expect(`${JSON.stringify(api, null, 2)}\n`).toMatchFileSnapshot("./api-snapshot.json");
 });
 
+test("retired TV remotes and old clients have no public entry points", async () => {
+  const api = await publicApi();
+  expect(Object.keys(api).filter(name =>
+    /^(screens:|titles:|trailers:|feedback:|rooms:queue|rooms:changeMedia$|sources:list$|recs:moreLikeThis$)/.test(name)
+  )).toEqual([]);
+  expect(api["profiles:update"].args).not.toHaveProperty("prefs");
+  expect(api["rooms:advance"].args).not.toHaveProperty("queueItemId");
+});
+
 test("no cron calls Simkl", async () => {
   const { default: crons } = (await import("../convex/crons")) as { default: { crons: Record<string, { name: string }> } };
   const targets = Object.values(crons.crons).map((c) => c.name);

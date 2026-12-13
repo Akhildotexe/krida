@@ -20,7 +20,6 @@ import { useParty, useOpenStartParty, AfterThisButton, SuggestIcon, usePartyRoom
 import { parseRating, publicScores } from "../../ui/scoreValues";
 import { playAdd } from "../../ui/sound";
 import { Art, TitleArt } from "../../ui/artwork";
-import { isTvPlayKey, samsung } from "../../ui/tizen";
 import { Avatar, Button, ButtonLink, cx, EmptyState, IconButton } from "../../ui/ui";
 import { RateButton } from "./taste";
 import { ListButton, toolbarItem } from "./watchStatus";
@@ -32,7 +31,6 @@ import { Episodes } from "./titleEpisodes";
 import { MoreLikeThis } from "./moreLikeThis";
 import { lookupOf } from "./lookup";
 import { useArtTint } from "../../ui/artTint";
-import { PlayOnTvButton } from "../remote";
 import { useGetIt, useTitleDownload } from "../downloads";
 
 export function TitlePage() {
@@ -229,7 +227,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
   return (
     <main className="pb-16">
       {/* The artwork runs on under a sideways phone's rail, so its glass has a picture behind it. */}
-      <section className="tv-title relative isolate -mt-(--inset-top) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pl-(--rail-pad,0px) max-md:min-h-[90dvh]">
+      <section className="relative isolate -mt-(--inset-top) -ml-(--rail-pad,0px) flex min-h-[78dvh] items-end overflow-hidden pl-(--rail-pad,0px) max-md:min-h-[90dvh]">
         {/* What the glass actions bend in Safari and Firefox: a copy of the artwork, not of the whole page. */}
         <div className="absolute inset-0 -z-10">
           <Backdrop meta={meta} filling={filling} />
@@ -276,12 +274,7 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               </span>
             </div>
           )}
-          <div data-tv-actions={samsung || undefined} className="flex flex-col gap-3 self-stretch md:mt-1 md:flex-row md:flex-wrap md:items-center md:self-auto"
-            onKeyDown={samsung && !picking && !download.main ? e => {
-              if (!isTvPlayKey(e) || !e.currentTarget.contains(e.target as Node)) return;
-              e.preventDefault();
-              if (!e.repeat && !starting) e.currentTarget.querySelector<HTMLButtonElement>('button[data-variant="primary"]')?.click();
-            } : undefined}>
+          <div className="flex flex-col gap-3 self-stretch md:mt-1 md:flex-row md:flex-wrap md:items-center md:self-auto">
             <div className="flex gap-3 *:flex-1 md:*:flex-none">
               {picking && pickingWith.length ? (
                 <>
@@ -296,16 +289,10 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
               ) : (
                 <>
                   {download.main ?? playButton()}
-                  <PlayOnTvButton />
                 </>
               )}
             </div>
             <Glass {...barBubble("toolbar")} role="group" aria-label={`${meta.name} actions`} className="bubble-bar flex h-13 items-center gap-1 self-stretch rounded-full p-1 max-md:justify-between md:self-auto">
-              {samsung && (
-                <button type="button" className={toolbarItem} onClick={() => setSourcesFor(targetMedia)}>
-                  <FilmStripIcon aria-hidden /> Sources
-                </button>
-              )}
               {trailers.length > 0 && (
                 <button type="button" onClick={() => setTrailerOpen(true)} className={cx(toolbarItem, "pl-3.5 max-sm:w-10 max-sm:px-0")}>
                   <MonitorPlayIcon aria-hidden className="shrink-0 text-[20px]" />
@@ -326,13 +313,13 @@ function TitleView({ meta, filling }: { meta: Meta; filling: boolean }) {
                   <UsersThreeIcon />
                 </IconButton>
               )}
-              {!samsung && <IconButton
+              <IconButton
                 label={target.video ? `Choose a source for ${episodeLabel(target.video.season, target.video.episode)}` : "Choose a source"}
                 className={toolbarIcon}
                 onClick={() => setSourcesFor(targetMedia)}
               >
                 <FilmStripIcon />
-              </IconButton>}
+              </IconButton>
             </Glass>
           </div>
           {download.note}

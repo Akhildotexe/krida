@@ -4,13 +4,10 @@ import { api } from "../../convex/_generated/api";
 import { prefetchCatalogRows } from "./api";
 import { useAuthed } from "./session";
 import { getMeta, type MediaType } from "./cinemeta";
-import { tv } from "../ui/tv";
 
 // Long enough to cover the click and the page's first render, short enough not to linger.
 const KEEP_MS = 30_000;
-// On a TV focus walks across a row one card a press, so only a card it stays on counts: each prefetch is three
-// queries and a fetch, and their answers re-render on a TV's slow chip.
-const INTENT_MS = tv ? 600 : 80;
+const INTENT_MS = 80;
 
 /**
  * Starts loading a title page while the pointer rests on (or focus lands on) a link to it, so the

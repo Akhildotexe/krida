@@ -16,7 +16,7 @@ import { introValidator, mediaValidator, playbackScreenValidator, sourceSummaryV
 type Media = NonNullable<Doc<"rooms">["media"]>;
 /** Who a stream is picked for: their language settings, their screen, and the binge group the room keeps to. */
 type Viewer = { audioLang?: string; subLang?: string; screen?: Screen; binge?: string };
-/** Which source to play: its key (current pickers), its list position (older tabs), or neither for Krida's pick. */
+/** Which source to play: the selected key, its position if no key is supplied, or Krida’s pick. */
 type Choice = { index?: number; key?: string };
 
 const AUTO_TRIES = 4;

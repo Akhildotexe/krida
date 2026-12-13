@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
@@ -17,8 +17,6 @@ import { useEnglishDubs } from "./dubs";
 import { languageName } from "../../../shared/tags";
 import { plural } from "../../ui/format";
 import { Art } from "../../ui/artwork";
-import { isTvPlayKey, samsung } from "../../ui/tizen";
-import { usePlayTitle } from "../play";
 import { Button, ButtonLink, cx, EmptyState } from "../../ui/ui";
 import { FilterMenu, PosterSkeletons, SearchField, SortSelect, WideSkeletons, type SortChoice } from "./components/shared";
 import { UpNext } from "./components/UpNext";
@@ -62,42 +60,18 @@ function useWide() {
   }, () => wide().matches);
 }
 
-function SamsungLibraryRemote() {
-  const play = usePlayTitle();
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isTvPlayKey(event) || location.pathname !== "/library") return;
-      const link = document.activeElement?.closest<HTMLAnchorElement>('main a[href^="/title/"]');
-      const match = link?.pathname.match(/^\/title\/(series|movie)\/([^/]+)$/);
-      if (!match) return;
-      event.preventDefault();
-      if (!event.repeat) void play(match[1] === "series" ? "series" : "movie", match[2]);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [play]);
-  return null;
-}
-
 export function LibraryPage() {
   const { token, me } = useAuthed();
   // Opening the Library shows what it last held while the live list loads.
   const data = useStored("library:overview", { token, separateStatuses: true }, useOverview());
-  return <>{samsung && <SamsungLibraryRemote />}<LibraryView key={me._id} data={data} /></>;
+  return <LibraryView key={me._id} data={data} />;
 }
 
 export function LibraryView({ data }: { data: Overview | undefined }) {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const raw = params.get("tab") ?? "";
-  const onRate = useCallback(() => navigate("/library?tab=rate"), [navigate]);
-  return <LibraryBody data={data} raw={raw} onRate={onRate} />;
-}
-
-// Search updates its URL while typing. Keep the hidden Library's filters and grids out of that work.
-const LibraryBody = memo(function LibraryBody({ data, raw, onRate }: { data: Overview | undefined; raw: string; onRate: () => void }) {
   const { token, me } = useAuthed();
   const isWide = useWide();
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("tab") ?? "";
   const asked = LEGACY[raw] ?? (COLLECTIONS.includes(raw as Collection) ? (raw as Collection) : null);
   // On a phone, no collection means the list of them; wider screens open Plan to watch beside it.
   const current: Collection | null = asked ?? (isWide ? "plan" : null);
@@ -157,7 +131,7 @@ const LibraryBody = memo(function LibraryBody({ data, raw, onRate }: { data: Ove
   const nav = <CollectionNav current={current} counts={counts} data={data} backlog={backlog} onWrapped={() => setWrapped(true)} />;
   const offered = current && current !== "stats" ? SORTS[current] : undefined;
   const sortChoice: SortChoice | undefined = current && offered ? { ...offered, value: sort, onChange: (s) => setSorts((v) => ({ ...v, [current]: s })) } : undefined;
-  return <main data-tv-library={samsung || undefined} className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24 short:pt-16">
+  return <main className="flex flex-col px-4 pt-20 pb-16 md:px-12 md:pt-24 short:pt-16">
     {firstRun ? <><h1 className="font-display text-display font-semibold md:text-hero">Library</h1><FirstRun simkl={simkl} />
       <div className="mt-10 max-w-xl"><MyFilesGroup page /></div></>
       : !current ? <><h1 className="font-display text-display font-semibold">Library</h1>
@@ -181,13 +155,13 @@ const LibraryBody = memo(function LibraryBody({ data, raw, onRate }: { data: Ove
             <div className={cx("min-w-0", current !== "stats" && "mt-8")}>
               <CollectionView current={current} data={data} show={show} sort={sort} noMatch={noMatch} result={result}
                 refreshError={refreshError} onRefresh={refreshStats} onWrapped={() => setWrapped(true)}
-                onRate={onRate} backlog={backlog} narrowed={filtering || !!query.trim()} />
+                onRate={() => setParams({ tab: "rate" })} backlog={backlog} narrowed={filtering || !!query.trim()} />
             </div>
           </div>
         </div>}
     {wrapped && <Wrapped stats={result?.stats} story={result?.story} name={me.name} computing={result?.computing} onClose={() => setWrapped(false)} onRefresh={refreshStats} />}
   </main>;
-});
+}
 
 /**
  * Genres, languages and ratings for every title in the Library, asked for only once someone reaches for the

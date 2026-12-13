@@ -1,5 +1,5 @@
 // The controls along the bottom: the title, the timeline, and two capsules of glass with their menus.
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { Glass } from "bubli";
 import {
   ClockClockwiseIcon,
@@ -19,13 +19,12 @@ import {
   TranslateIcon,
 } from "@phosphor-icons/react";
 import { TitleArt } from "../../ui/artwork";
-import { samsung } from "../../ui/tizen";
 import { episodeLabel, languageName } from "../../ui/format";
 import { cx, IconButton, Kbd, Toggle } from "../../ui/ui";
 import { mediaLabel, ReactionPicker, type RoomData, type UpNext } from "../party";
 import { AUTO_ROWS, type AutoKey } from "./automatic";
 import { CAP, CAPSULE, capOpen, capsuleBubble, fade } from "./chrome";
-import { MenuRow, Popover, SubtitleMenu, Timeline, Volume, type RemoteSeek } from "./controls";
+import { MenuRow, Popover, SubtitleMenu, Timeline, Volume } from "./controls";
 import type { BarsState } from "./desktop";
 import type { FramePreview } from "./framePreview";
 import type { PlayerMenu } from "./keys";
@@ -45,11 +44,6 @@ const BARS_HINTS: Record<BarsState, string> = {
 };
 
 export function PlayerControls(props: {
-  remoteSeek: Ref<RemoteSeek>;
-  tvMode: string | null;
-  convert: (() => void) | null;
-  retryOriginal: (() => void) | null;
-  conversionReason: string | null;
   room: RoomData;
   video: HTMLVideoElement | null;
   visible: boolean;
@@ -118,20 +112,6 @@ export function PlayerControls(props: {
   // picture in picture, and the keys for the first two.
   const pictureRows = (
     <>
-      {props.retryOriginal && <>
-        <p className="px-3 py-2 text-caption text-fg-muted">{props.conversionReason} Conversion can change color and sound.</p>
-        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); props.retryOriginal?.(); }}>
-          Retry original file
-        </button>
-        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); onSources(); }}>
-          Change source
-        </button>
-      </>}
-      {props.convert && (
-        <button type="button" className="w-full rounded-control px-3 py-3 text-left text-body" onClick={() => { setMenu(null); props.convert?.(); }}>
-          Use converted stream
-        </button>
-      )}
       {fit &&
         FITS.map((x) => (
           <MenuRow key={x.fit} selected={fit.fit === x.fit} onClick={() => fit.setFit(x.fit)} hint={x.hint}>
@@ -158,7 +138,7 @@ export function PlayerControls(props: {
           </button>
         </div>
       )}
-      {fit && !samsung && (
+      {fit && (
         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-line px-3 pt-2 pb-1.5 text-caption text-fg-faint pointer-coarse:hidden">
           <Kbd>V</Kbd> next fit
           {bars && (
@@ -195,7 +175,6 @@ export function PlayerControls(props: {
   return (
     // Each piece fades itself (see `fade`); this wrapper only lets taps through to the video.
     <div
-      data-tv-controls={samsung || undefined}
       className={cx(
         "pointer-events-none absolute right-[var(--safe-right)] bottom-[var(--safe-bottom)] left-[var(--safe-left)] flex flex-col gap-2 px-3 pb-4 sm:px-4 stage:px-6 stage:pb-6",
       )}
@@ -211,17 +190,7 @@ export function PlayerControls(props: {
           </p>
         )}
       </div>
-      {samsung && visible && (
-        <div data-tv-hint className="flex items-center justify-between gap-4 px-1 text-body text-fg">
-          <span>← → Preview   ·   OK to {paused ? "play" : "pause"}   ·   ↓ Controls</span>
-          <span data-tv-seek-hint>Hold to speed up    ·    OK to seek    ·    Back to cancel</span>
-          {(props.tvMode || !!video?.videoHeight) && <span className="tabular-nums">
-            {[props.tvMode, video?.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : null].filter(Boolean).join(" · ")}
-          </span>}
-        </div>
-      )}
       <Timeline
-        remoteSeek={props.remoteSeek}
         video={video}
         shown={visible}
         duration={duration}
@@ -240,17 +209,12 @@ export function PlayerControls(props: {
         to play and the skips in the middle of the picture (TouchTransport), and the right one sits in the middle.
         Panels and menus open over the picture, so nothing here moves for them.
       */}
-      <div data-tv-transport={samsung || undefined} className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <Glass {...capsuleBubble()} className={cx(CAPSULE, "pointer-events-auto compact:hidden", fade(visible))}>
-          <IconButton label={samsung ? (paused ? "Play" : "Pause") : paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} data-player-play className={cx(CAP, "text-[24px]")}>
+          <IconButton label={paused ? "Play (Space)" : "Pause (Space)"} onClick={togglePlay} data-player-play className={cx(CAP, "text-[24px]")}>
             {/* Phosphor's triangle sits right of its box's centre already; a pixel back balances it. */}
             {paused ? <PlayIcon weight="fill" className="-translate-x-px" /> : <PauseIcon weight="fill" />}
           </IconButton>
-          {samsung ? (
-            <button type="button" onClick={onSources} className="flex items-center gap-2 rounded-full px-4 text-subhead font-medium" aria-label="Change source">
-              <FilmStripIcon /> Change source
-            </button>
-          ) : <>
           <IconButton label="Back 10 seconds" onClick={() => skipBy(-10)} className={CAP}>
             <ClockCounterClockwiseIcon />
           </IconButton>
@@ -265,7 +229,6 @@ export function PlayerControls(props: {
             className="flex"
             buttonClassName={CAP}
           />
-          </>}
         </Glass>
         {/* Menus open beside the capsule, not inside it: glass inside glass can't see the picture. Alone, the capsule
             sits in the middle, under play and the skips. Party and Episodes open from it too (data-panel-anchor). */}
@@ -275,7 +238,7 @@ export function PlayerControls(props: {
             <div className="flex min-w-0 items-center overflow-x-auto [scrollbar-width:none]">
             {room.kind === "party" && (
               <IconButton
-                label={samsung ? "React" : "React (R)"}
+                label="React (R)"
                 aria-haspopup="dialog"
                 aria-expanded={menu === "react"}
                 onClick={() => setMenu(menu === "react" ? null : "react")}
@@ -291,7 +254,7 @@ export function PlayerControls(props: {
             )}
             {isSeries && (
               <IconButton
-                label={samsung ? "Episodes" : "Episodes (E)"}
+                label="Episodes (E)"
                 aria-pressed={episodesOpen}
                 data-panel-anchor="episodes"
                 onClick={() => {
@@ -303,9 +266,9 @@ export function PlayerControls(props: {
                 <ListNumbersIcon weight={episodesOpen ? "fill" : "regular"} />
               </IconButton>
             )}
-            {(fit || pip || props.convert || props.retryOriginal) && (
+            {(fit || pip) && (
               <IconButton
-                label={samsung ? "Picture" : "Picture (V)"}
+                label="Picture (V)"
                 aria-haspopup="dialog"
                 aria-expanded={menu === "picture"}
                 onClick={() => setMenu(menu === "picture" ? null : "picture")}
@@ -315,7 +278,7 @@ export function PlayerControls(props: {
               </IconButton>
             )}
             <IconButton
-              label={samsung ? "Automatic" : "Automatic (A)"}
+              label="Automatic (A)"
               aria-haspopup="dialog"
               aria-expanded={menu === "auto"}
               onClick={() => setMenu(menu === "auto" ? null : "auto")}
@@ -324,7 +287,7 @@ export function PlayerControls(props: {
               <FastForwardIcon weight={menu === "auto" ? "fill" : "regular"} />
             </IconButton>
             <IconButton
-              label={samsung ? "Subtitles" : "Subtitles (C)"}
+              label="Subtitles (C)"
               aria-haspopup="dialog"
               aria-expanded={menu === "subs"}
               onClick={() => setMenu(menu === "subs" ? null : "subs")}
@@ -343,11 +306,11 @@ export function PlayerControls(props: {
                 <TranslateIcon />
               </IconButton>
             )}
-            {!samsung && <IconButton label="Change source" onClick={onSources} className={CAP}>
+            <IconButton label="Change source" onClick={onSources} className={CAP}>
               <FilmStripIcon />
-            </IconButton>}
+            </IconButton>
             {partyButton}
-            {toggleFullscreen && !samsung && (
+            {toggleFullscreen && (
               <IconButton label={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} onClick={toggleFullscreen} className={CAP}>
                 {fullscreen ? <CornersInIcon /> : <CornersOutIcon />}
               </IconButton>

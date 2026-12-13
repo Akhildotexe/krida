@@ -19,7 +19,7 @@ const bad = await c.mutation(api.profiles.signIn, { profileId: p._id, password: 
 check("a wrong password is refused", !bad.ok && !bad.token, JSON.stringify(bad));
 const { token } = await convexSignIn(c, profile);
 let t = Date.now();
-const sources = await c.action(api.sources.list, { token, type, videoId });
+const { options: sources } = await c.action(api.sources.listRanked, { token, type, videoId });
 console.log("sources", sources.length, "in", Date.now()-t, "ms; first:", JSON.stringify(sources[0]));
 check("sources don't leak stream URLs", !JSON.stringify(sources).includes("playback") && !JSON.stringify(sources).includes("stremio/"));
 t = Date.now();

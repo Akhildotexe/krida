@@ -4,10 +4,8 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
-import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -30,7 +28,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
@@ -55,7 +52,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -84,15 +80,6 @@ class MainActivity : ComponentActivity() {
     /** The status bar, navigation bar and cutout, in CSS pixels, for the page to keep its content clear of. */
     var pageInsets = JSONObject()
         private set
-
-    /**
-     * The page handles the remote's arrows and OK itself (src/ui/tv.ts). Until it says so, and again from each new page
-     * load, they go to WebView as usual, so a page that doesn't know the remote still works.
-     */
-    @Volatile var pageTakesRemote = false
-
-    /** Google TV or Android TV: Krida is the home screen there, driven by a remote. */
-    val isTv by lazy { getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
 
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     val updates by lazy { Updates(this) }
@@ -145,7 +132,6 @@ class MainActivity : ComponentActivity() {
             insets
         }
 
-        if (isTv) becomeHome()
         ContextCompat.registerReceiver(this, mediaButton, IntentFilter(ACTION_MEDIA), ContextCompat.RECEIVER_NOT_EXPORTED)
         onBackPressedDispatcher.addCallback(this) { back() }
 
@@ -235,10 +221,6 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            pageTakesRemote = false
-        }
-
         override fun onPageCommitVisible(view: WebView, url: String) {
             painted = true
         }
@@ -307,51 +289,14 @@ class MainActivity : ComponentActivity() {
                 handled == "true" -> Unit
                 fullscreen != null -> fullscreenDone?.onCustomViewHidden()
                 web.canGoBack() -> web.goBack()
-                // On a TV Krida is the home screen: there's nothing behind it to go back to.
-                isTv -> Unit
                 else -> moveTaskToBack(true)
             }
-        }
-    }
-
-    // ----- the TV
-
-    /**
-     * Turns on the home-screen alias (.TvHome in the manifest), so the Home button and switching on open Krida. It's
-     * off in the manifest so a phone never offers Krida as its home screen. Google TV's own launcher still wins until
-     * it's disabled over adb (android/README.md, Krida on a TV).
-     */
-    private fun becomeHome() {
-        val home = ComponentName(this, "$packageName.TvHome")
-        if (packageManager.getComponentEnabledSetting(home) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return
-        packageManager.setComponentEnabledSetting(home, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-    }
-
-    /** What the TV's dock can open, by the page's name for it. SmartTube comes first, then YouTube's own TV app. */
-    private fun tvAppIntent(name: String): Intent? = when (name) {
-        "youtube" -> YOUTUBE_APPS.firstNotNullOfOrNull { packageManager.getLeanbackLaunchIntentForPackage(it) ?: packageManager.getLaunchIntentForPackage(it) }
-        "settings" -> Intent(Settings.ACTION_SETTINGS).takeIf { it.resolveActivity(packageManager) != null }
-        else -> null
-    }
-
-    fun tvApps(): JSONArray = JSONArray().apply {
-        if (isTv) for (name in listOf("youtube", "settings")) if (tvAppIntent(name) != null) put(name)
-    }
-
-    fun openTvApp(name: String) {
-        val intent = tvAppIntent(name) ?: return
-        try {
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            // Uninstalled since the dock was drawn: stay put.
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.data != null) web.loadUrl(urlFor(intent))
-        // The remote's Home button, with Krida already the screen: the page goes to Home (src/app/tvShell.ts).
-        else if (isTv && intent.hasCategory(Intent.CATEGORY_HOME)) emit("home")
     }
 
     /** A Krida link (an invite, a shortcut) on whichever site this build opens. */
@@ -435,27 +380,6 @@ class MainActivity : ComponentActivity() {
     /** In the player, the volume keys move the phone's volume quietly and the page shows its own meter. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
-        // On a TV, the remote's arrows and OK go to the page's own focus (src/ui/tv.ts), never to WebView: without a
-        // touchscreen WebView moves focus on its own as well, which skipped rows and left cards past the edge.
-        if (isTv && pageTakesRemote && fullscreen == null) {
-            val name = REMOTE_KEYS[key]
-            if (name != null) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    web.evaluateJavascript("window.kridaRemote ? window.kridaRemote('$name') : ''") { answer ->
-                        // OK on a text field: the TV's keyboard, as a press on it would bring up.
-                        if (answer == "\"type\"") getSystemService(InputMethodManager::class.java).showSoftInput(web, 0)
-                    }
-                }
-                return true
-            }
-        }
-        // A remote's play/pause key, as the small window's button does.
-        if (inPlayer && key in MEDIA_KEYS) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                emit("media", "action" to if (key == KeyEvent.KEYCODE_MEDIA_PAUSE) "pause" else "toggle")
-            }
-            return true
-        }
         if (inPlayer && (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 val direction = if (key == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
@@ -567,24 +491,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val ACTION_MEDIA = "tv.krida.app.MEDIA"
-        /** The remote's arrows and OK, by the names the page knows them by. */
-        val REMOTE_KEYS = mapOf(
-            KeyEvent.KEYCODE_DPAD_UP to "ArrowUp",
-            KeyEvent.KEYCODE_DPAD_DOWN to "ArrowDown",
-            KeyEvent.KEYCODE_DPAD_LEFT to "ArrowLeft",
-            KeyEvent.KEYCODE_DPAD_RIGHT to "ArrowRight",
-            KeyEvent.KEYCODE_DPAD_CENTER to "Enter",
-            KeyEvent.KEYCODE_ENTER to "Enter",
-            KeyEvent.KEYCODE_NUMPAD_ENTER to "Enter",
-        )
-        /** A remote's play and pause keys. */
-        val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
-        /** SmartTube (stable, then beta, by its current names and then its old ones), then YouTube's own TV app. */
-        val YOUTUBE_APPS = listOf(
-            "org.smarttube.stable", "org.smarttube.beta",
-            "com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta",
-            "com.google.android.youtube.tv",
-        )
         /** Roughly how the eye sees light: what Android's own brightness slider uses. */
         const val GAMMA = 2.2f
     }

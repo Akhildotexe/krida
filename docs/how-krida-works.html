@@ -275,7 +275,7 @@ details > div { padding: 0 0 1rem; }
 </figure>
 </div>
 <p>A stream is reused: the same title for the same languages and screen starts at once for 3&nbsp;h, and after that one TorBox call restarts it. A daily cron sweeps streams nobody started for 30 days.</p>
-<p>On Samsung, widget 1.1.0 asks for a file the TV can decode. It favors HDR10 or HDR10+ and Dolby Digital Plus with Atmos. Once the room is ready, the widget gets the original file link from <code>desktop:fileLink</code> and opens it in Samsung AVPlay. The hosted page controls playback and draws the menus. If the TV cannot play the file, Krida resumes on the converted stream using the room clock.</p>
+<p>The native Samsung app asks for a file the TV can decode. Once the room is ready, it gets a playback link from <code>desktop:fileLink</code> and plays it with Tizen Multimedia.</p>
 <p>If you pick a source, later episodes of that show try the same kind of copy first (<code>room.binge</code>). If every copy fails, the error says what happened to each and can offer "Play in 720p".</p>
 
 <h2><span class="step">6</span>The video skips Krida's servers</h2>
