@@ -23,7 +23,7 @@ sealed class Api
         this.site = site;
     }
 
-    public const string Build = "0.3.1";
+    public const string Build = "0.3.2";
     int reports;
     readonly System.Collections.Generic.HashSet<string> reported = new System.Collections.Generic.HashSet<string>();
 

@@ -622,6 +622,16 @@ Journey("Leaving the picture", 1, 60);
 await app.Closed;
 await app.SyncReady;
 
+// ---- Playing again. On the TV the first press after a film had played said "That didn’t work. Try again." and
+// the second press played: the player of the film before was still listening to the cancelled request.
+await Press("Play");
+await Until(() => app.Page == Screen.Video || Shows("That didn’t work"), "the film again", 60000);
+Check(app.Page == Screen.Video && decoder.LateCancels == 0, "Play works on the first press after a film has played");
+await Press("Back");
+Check(app.Page == Screen.Title, "and leaves again");
+await app.Closed;
+await app.SyncReady;
+
 // ---- Library
 await Press("Back", "Back", "Back");
 await Until(() => app.Page == Screen.Browse, "back at search");
@@ -889,14 +899,28 @@ class TestDecoder : IDecoder, ITracks
     public double Position { get; private set; }
     /// A length to report instead of the file's own, for tests that need a long film.
     public double Pretend;
+    // As Samsung's player does: it keeps listening to the token it was opened with, and can stop an opening only
+    // while it is opening. A cancel that reaches it later, when the film plays or the player is gone, throws.
+    bool opening;
+    public int LateCancels;
     public async Task<double> Open(string url, CancellationToken ct)
     {
         if (!new Uri(url).IsLoopback) throw new Exception("Local QA video only");
-        using var http = new HttpClient();
-        var bytes = await http.GetByteArrayAsync(url, ct);
-        await File.WriteAllBytesAsync(".artifacts/native/play.mkv", bytes, ct);
-        if (Pretend > 0) return Pretend;
-        return double.Parse(await Command("ffprobe", "-v error -show_entries format=duration -of csv=p=0 .artifacts/native/play.mkv"));
+        ct.Register(() => {
+            if (opening) return;
+            LateCancels++;
+            throw new InvalidOperationException("The player is not in a valid state. Current State : Paused, Valid State : Preparing.");
+        });
+        opening = true;
+        try
+        {
+            using var http = new HttpClient();
+            var bytes = await http.GetByteArrayAsync(url, ct);
+            await File.WriteAllBytesAsync(".artifacts/native/play.mkv", bytes, ct);
+            if (Pretend > 0) return Pretend;
+            return double.Parse(await Command("ffprobe", "-v error -show_entries format=duration -of csv=p=0 .artifacts/native/play.mkv"));
+        }
+        finally { opening = false; }
     }
 
     public static async Task<string> Command(string file, string args)

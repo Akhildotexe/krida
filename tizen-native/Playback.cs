@@ -122,6 +122,15 @@ sealed class Playback
         Time = new Timeline(decoder);
     }
 
+    // Samsung's player keeps listening to the token it is opened with, and throws when a cancel reaches it after
+    // the opening is over. The request's own token is cancelled by the next press that starts something, so the
+    // player gets a token that lives only as long as the opening.
+    async Task<double> Open(string link, CancellationToken ct)
+    {
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        return await decoder.Open(link, opening.Token);
+    }
+
     public string Error;
     public async Task Start(JObject media, double startAt, JToken source, CancellationToken ct, Action<string> status = null)
     {
@@ -159,13 +168,13 @@ sealed class Playback
                 ct.ThrowIfCancellationRequested();
                 if (link == null) throw new InvalidOperationException();
                 Mode = "Original file";
-                Time.Duration = await decoder.Open(link, ct);
+                Time.Duration = await Open(link, ct);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
                 decoder.Stop();
                 Mode = "Converted stream";
-                Time.Duration = await decoder.Open(api.Converted(streamId), ct);
+                Time.Duration = await Open(api.Converted(streamId), ct);
             }
             ct.ThrowIfCancellationRequested();
             if (Time.Duration <= 0) Time.Duration = (double?)Stream["duration"] ?? 0;

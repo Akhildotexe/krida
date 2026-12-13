@@ -38,7 +38,7 @@ What the four runs give you, all in `.artifacts/native/`:
 - `--pair` scans the TV's code with uv and ZXing, opens the link in a mobile browser and checks that only the matching profile can approve it. Give it its own fresh QA session: the main run leaves a PIN on the first profile, and a locked profile asks for the PIN instead of a sign-in.
 - `render.mjs` draws the saved screens as PNGs (`render.mjs slow-home-empty slow-opening` for named ones). They use this machine's fonts and renderer: they show layout, spacing and focus, not Samsung's type or motion.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.1.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.2.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
 
 ## TV checks
 
