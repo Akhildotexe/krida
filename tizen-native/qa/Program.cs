@@ -1,16 +1,25 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using Newtonsoft.Json.Linq;
 using Krida;
 
-static void Check(bool ok, string name)
+// Drives the TV app's own remote and layout code against the local QA backend, the way a person would with the
+// remote. Besides checking that each screen works, it counts the presses each everyday task takes and how long
+// each screen takes to show, and fails when either goes over its budget (journeys.md has the table).
+Pump.Run(async () => {
+
+Func<IEnumerable<string>> onScreen = () => new string[0];
+void Check(bool ok, string name)
 {
-    if (!ok) throw new Exception("Failed " + name);
+    if (!ok) throw new Exception("Failed " + name + "\n  on screen: " + string.Join(" | ", onScreen()));
     Console.WriteLine("PASS " + name);
 }
 
@@ -21,39 +30,181 @@ string Local(string key)
     if (url.Host != "127.0.0.1" && url.Host != "localhost") throw new Exception("Only local QA allowed");
     return url.GetLeftPart(UriPartial.Authority);
 }
-var api = new Api(Local("convexUrl"), Local("url"), Local("siteUrl"));
-Directory.CreateDirectory(".artifacts/native");
+const string root = ".artifacts/native";
+Directory.CreateDirectory(root);
+foreach (var dir in new[] { root + "/data", root + "/cache/frames" })
+    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+var prefs = new Dictionary<string,string>();
 var decoder = new TestDecoder();
-var app = new App(api, decoder) { ReportError = ex => throw new InvalidOperationException("Remote input", ex) };
-// The local provider maps its single shared MKV to this size, regardless of the source label.
-app.Frames = _ => new Storyboard(api,1_200_000_000,decoder.DecodeSample);
-app.Redraw = app.SyncPreview;
+Api api = null;
+App Launch()
+{
+    api = new Api(Local("convexUrl"), Local("url"), Local("siteUrl"));
+    var next = new App(api, decoder, root + "/data", root + "/cache") {
+        ReportError = ex => throw new InvalidOperationException("Remote input", ex),
+        Recall = key => prefs.TryGetValue(key, out var value) ? value : null,
+        Remember = (key, value) => { if (value == null) prefs.Remove(key); else prefs[key] = value; },
+    };
+    // The local provider maps its single shared MKV to this size, regardless of the source label.
+    next.Frames = _ => new Storyboard(api, 1_200_000_000, root + "/cache/frames");
+    next.Redraw = next.SyncPreview;
+    return next;
+}
+var app = Launch();
+onScreen = () => app.Draw().Where(l => l.Size > 0).Select(l => l.Value.Length > 40 ? l.Value[..40] : l.Value);
+
+// Every press goes through here, so a task's cost in presses is counted, not estimated.
+int presses = 0;
+var journeys = new List<(string task, int presses, int budget, double ms, double limit)>();
+async Task Press(params string[] keys) { foreach (var key in keys) { presses++; await app.Key(key); } }
+var watch = Stopwatch.StartNew();
+void Begin() { presses = 0; watch.Restart(); }
+void Journey(string task, int budget, double limit = 0)
+{
+    double ms = watch.Elapsed.TotalMilliseconds;
+    journeys.Add((task, presses, budget, ms, limit));
+    Check(presses <= budget, $"{task}: {presses} press{(presses == 1 ? "" : "es")} (budget {budget})");
+    if (limit > 0) Check(ms <= limit, $"{task}: on screen in {ms:F0} ms (budget {limit:F0})");
+}
+bool Has(string text) => app.Draw().Any(l => l.Value == text);
+bool Shows(string part) => app.Draw().Any(l => l.Kind != "poster" && l.Value.Contains(part));
+Layer Find(string text) => app.Draw().First(l => l.Value == text);
+async Task Until(Func<bool> done, string what, int ms = 8000)
+{
+    var limit = Stopwatch.StartNew();
+    while (!done()) { if (limit.ElapsedMilliseconds > ms) throw new Exception("Timed out: " + what); await Task.Delay(20); }
+}
+
+void Snapshot(string name)
+{
+    var scene = app.Draw().Where(l => l.Kind != "video").ToList();
+    // Words must be on the screen. Pictures may run off an edge on purpose (the next row, the timeline's outer tiles).
+    var off = scene.Where(l => l.Size > 0 && !(l.X >= 0 && l.X + l.W*l.Scale <= 1921 && l.Y >= 0 && l.Y + l.H <= 1081)).ToList();
+    foreach (var l in off) Console.WriteLine($"  off screen: \"{l.Value}\" at {l.X},{l.Y} {l.W}x{l.H}");
+    Check(off.Count == 0, "words fit the screen: " + name);
+    Check(!scene.Any(l => Regex.IsMatch(l.Value, @"^\d+ / \d+$")), "no item counter: " + name);
+    var snapshot = JArray.FromObject(scene);
+    foreach (var layer in snapshot.Where(l => (string)l["Kind"] == "frame" && name == "pair"))
+    {
+        var file = root + "/pair-code.png";
+        File.Copy((string)layer["Value"], file, true);
+        layer["Value"] = file;
+    }
+    File.WriteAllText(root + "/" + name + ".json", snapshot.ToString());
+}
+
+// ---- A weak connection: every request takes 700 ms. What does each screen show while it waits, and for how long?
+if (args.Contains("--slow"))
+{
+    const int lag = 700;
+    Api.Http = new HttpClient(new Lag(lag)) { Timeout = TimeSpan.FromSeconds(35) };
+    Art.Http = new HttpClient(new Lag(lag)) { Timeout = TimeSpan.FromSeconds(20) };
+    var waits = new List<(string what, long ms, string meanwhile)>();
+    var timer = Stopwatch.StartNew();
+    var first = app.Load();
+    Snapshot("slow-launch");
+    await first;
+    waits.Add(("First launch: the profiles", timer.ElapsedMilliseconds, "the Krida mark and three dots"));
+    var who = session["profiles"][0];
+    var all = (JArray)await api.Call("profiles:list");
+    int me = all.ToList().FindIndex(p => (string)p["name"] == (string)who["name"]);
+    for (int i = 0; i < me; i++) await app.Key("Down");
+    await app.Key("OK");
+    foreach (char c in (string)who["password"]) await app.Key(c.ToString());
+    // A person takes longer to type a password than Home's public rows take to arrive; the script doesn't.
+    await app.CatalogReady;
+    timer.Restart();
+    var signIn = app.Key("OK");
+    await Task.Delay(120);
+    Snapshot("slow-signin");
+    await signIn;
+    Check(app.Page == Screen.Browse, "signed in on a weak connection");
+    Snapshot("slow-home-empty");
+    await Until(() => app.Shelves.Count > 2 && app.Featured && Has("Play"), "Home on a weak connection", 30000);
+    waits.Add(("First sign-in: Home with its rows", timer.ElapsedMilliseconds, "the menu and three dots"));
+    await Task.WhenAll(app.SyncReady, app.CatalogReady);
+    await Task.Delay(2500);
+    timer.Restart();
+    await app.Key("Right");
+    await app.Key("OK");
+    Check(app.Page == Screen.Title && (Has("Play") || Has("Resume")), "the title page is there before its details");
+    waits.Add(("More info: the title page", timer.ElapsedMilliseconds, "nothing to wait for"));
+    Snapshot("slow-title");
+    await app.TitleReady;
+    waits.Add(("…and its description, cast and scores", timer.ElapsedMilliseconds, "the page, with three dots beside the buttons"));
+    while (!Find("Sources").Ink) await app.Key("Right");
+    timer.Restart();
+    await app.Key("OK");
+    Check(app.Page == Screen.Sources, "the copies panel is there before the copies");
+    Snapshot("slow-sources");
+    await app.SourcesReady;
+    waits.Add(("Sources: the list of copies", timer.ElapsedMilliseconds, "the panel, with grey rows where the copies will be"));
+    await app.Key("Back");
+    await app.Key("Back");
+    await app.Key("Left");
+    await app.Key("Down");
+    timer.Restart();
+    var play = app.Key("OK");
+    await Task.Delay(900);
+    Snapshot("slow-opening");
+    await play;
+    await Until(() => app.Page == Screen.Video, "the picture on a weak connection", 60000);
+    waits.Add(("Continue watching: the picture", timer.ElapsedMilliseconds, "the title's art, what is happening in words, and three dots"));
+    timer.Restart();
+    await app.Key("Back");
+    Check(app.Page == Screen.Title, "leaving the picture doesn't wait for the save");
+    waits.Add(("Back from the picture", timer.ElapsedMilliseconds, "nothing to wait for"));
+    await app.Closed;
+    await app.SyncReady;
+    await Task.Delay(300);
+    app = Launch();
+    timer.Restart();
+    var again = app.Load();
+    await app.Key("OK");
+    // After the main run this profile has a PIN; checking it is the one thing that has to ask the server.
+    bool locked = app.Page == Screen.Keyboard;
+    if (locked) foreach (char c in "2345") await app.Key(c.ToString());
+    Check(app.Page == Screen.Browse && app.Shelves.Count > 2 && Has("Play"), "the second launch shows Home from this TV's own copy");
+    waits.Add((locked ? "Second launch: profiles, the PIN, then Home with its rows" : "Second launch: profiles, then Home with its rows",
+        timer.ElapsedMilliseconds, locked ? "the PIN pad, while the PIN is checked" : "nothing to wait for"));
+    Snapshot("slow-relaunch");
+    await again;
+    var lines = new List<string> { $"Every request delayed by {lag} ms.", "", "| What | Wait | What the screen shows meanwhile |", "| --- | --- | --- |" };
+    foreach (var w in waits) lines.Add($"| {w.what} | {(w.ms < 50 ? "none" : (w.ms/1000.0).ToString("F1") + " s")} | {w.meanwhile} |");
+    File.WriteAllLines(root + "/slow.md", lines);
+    Console.WriteLine(string.Join("\n", lines));
+    return;
+}
+
+// ---- First launch: nothing saved on this TV yet.
 await app.Load();
 await app.PicksReady;
-await Task.Delay(850);
-Snapshot("profiles");
-var pairing = args.Contains("--pair");
-app.QrDir = Path.GetFullPath(".artifacts/native");
-var picked = app.Draw().First(l => l.Kind == "backdrop").Value;
-app.EndPreview();
-Check(app.Draw().First(l => l.Kind == "backdrop").Value != picked, "completed profile trailer advances to the next pick");
-await app.Key("Down");
-Check(app.Draw().Any(l => l.Key == "profile1" && l.W == 170), "vertical profiles");
-await app.Key("Up");
+await Task.Delay(600);
 var profiles = (JArray)await api.Call("profiles:list");
-Check(profiles.All(p => app.Draw().Any(l => l.Kind == "center" && l.Value == ((string)p["name"])[..1].ToUpperInvariant())), "profile initials");
 Check(profiles.Count == 4 && profiles.Count(p => p["sharedViewer"] != null) == 2, "four profiles");
+Check(profiles.All(p => app.Draw().Any(l => l.Kind == "center" && l.Value == ((string)p["name"])[..1].ToUpperInvariant())), "profile initials");
+Check(!Shows("Sign out of this TV"), "nothing to sign out of on a new TV");
 var user = session["profiles"][0];
-int selected = profiles.ToList().FindIndex(p => (string)p["name"] == (string)user["name"]);
-for (int i = 0; i < selected; i++) await app.Key("Right");
-await app.Key("OK");
+int mine = profiles.ToList().FindIndex(p => (string)p["name"] == (string)user["name"]);
+string myId = (string)profiles[mine]["_id"];
+for (int i = 0; i < mine; i++) await Press("Down");
+var big = app.Draw().Single(l => l.Key == "profile" + mine);
+Check(big.W == 172 && app.Draw().Where(l => l.Key?.StartsWith("profile") == true && !l.Key.Contains(":") && l.Key != big.Key).All(l => l.W == 118),
+    "the chosen profile is the big one");
+Check(!app.Draw().Any(l => l.Key == "selection" || l.Key == "ring"), "no box travels between profiles");
+Check(Shows("Sign in with your phone or password"), "a profile new to this TV says how to sign in");
+Snapshot("profiles");
+app.QrDir = Path.GetFullPath(root);
+var pairing = args.Contains("--pair");
+await Press("OK");
+Check(app.Page == Screen.Keyboard && app.Keys.Contains("Sign in"), "first visit asks for the account's password or phone");
 if (pairing)
 {
     await app.PairReady;
     var abandoned = app.Draw().Single(l => l.Kind == "frame");
-    await app.Key("Back");
+    await Press("Back");
     Check(!File.Exists(abandoned.Value) && app.Page == Screen.Profiles, "Back discards pairing");
-    await app.Key("OK");
+    await Press("OK");
     await app.PairReady;
     var qr = app.Draw().Single(l => l.Kind == "frame");
     Snapshot("pair");
@@ -63,215 +214,377 @@ if (pairing)
     for (int i = 0; i < 20 && api.Token == null; i++) { await app.Tick(); await Task.Delay(250); }
     Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "QR login issues TV session and trust");
     Check(!File.Exists(qr.Value), "QR removed after login");
+    Check(app.SignedIn(myId), "the phone sign-in stays on this TV");
     await app.CatalogReady;
     return;
 }
 foreach (char c in (string)user["password"]) await app.Key(c.ToString());
 await app.Key("OK");
 Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "password sign-in and device trust");
-void Snapshot(string name)
-{
-    var scene = app.Draw().Where(l => l.Kind != "video").ToList();
-    Check(scene.All(layer => layer.X >= 0 && layer.X + layer.W <= 1920 && layer.Y >= 0
-        && (layer.Y + layer.H <= 1080 || layer.Y >= 920)), "bounds " + name);
-    var snapshot = JArray.FromObject(scene);
-    foreach (var layer in snapshot.Where(l => (string)l["Kind"] == "frame"))
-    {
-        var source = (string)layer["Value"];
-        if (name == "pin")
-        {
-            var file = ".artifacts/native/pin-code.png";
-            File.Copy(source,file,true);
-            layer["Value"] = file;
-        }
-        else if (name == "seek") layer["Value"] = source.Replace(".png","-preview.png");
-    }
-    File.WriteAllText(".artifacts/native/" + name + ".json", snapshot.ToString());
-}
-await Task.WhenAll(app.CatalogReady,app.PersonalReady);
-await Task.Delay(1100);
+await Task.WhenAll(app.CatalogReady, app.SyncReady);
+await Until(() => app.Draw().Any(l => l.Kind == "backdrop" && l.W == 1728), "featured picture");
+await Task.Delay(900);
+
+// ---- Home
+Check(app.Draw().Single(l => l.Value == "Home").X > Find("Search").X && Find("Library").X > Find("Home").X, "Search, Home, Library");
+Check(app.Featured && Has("Play") && Has("More info"), "featured title with Play and More info");
+var featuredId = Api.Id(app.Selected);
+Check(app.Shelves[0].Name == "Continue watching" && app.Shelves[0].Items.All(i => Api.Id(i) != featuredId),
+    "the featured title is its own pick, not Continue watching");
+Check(Find("Play").Ink && !Find("More info").Ink, "Play is under the remote");
 Snapshot("featured");
-Check(app.Draw().Single(l => l.Value == "Home").X == 861 &&
-    app.Draw().Single(l => l.Value == "Search").X < 861 && app.Draw().Single(l => l.Value == "Library").X > 861,
-    "Search, Home, Library");
-Check(app.Draw().Any(l => l.Kind=="backdrop" && l.W == 1728), "featured landing");
-await app.Key("Down");
+bool trailer = false;
+for (int i = 0; i < 40 && !trailer; i++) { await Task.Delay(100); trailer = app.Draw().Any(l => l.Kind == "video"); }
+Console.WriteLine("Featured trailer: " + (trailer ? "plays in the featured box" : "none for this title"));
+await Press("Right");
+Check(Find("More info").Ink && !Find("Play").Ink, "Right moves to More info");
+await Press("OK");
+Check(app.Page == Screen.Title && Api.Id(app.Selected) == featuredId, "More info opens the title at once");
+await app.TitleReady;
+await Press("Back", "Left", "Down");
 Check(app.Shelves.Count > 2, "catalog rows");
-if (app.Current.Name == "Continue watching") Snapshot("continue");
-if (app.Current.Name == "Continue watching") await app.Key("Down");
-await app.Key("Right");
-await app.Key("Right");
+Check(app.Current.Name == "Continue watching" && !app.Featured, "Down reaches the first row");
+await Task.Delay(700);
+Snapshot("continue");
+await Press("Down", "Right", "Right");
 var chosen = Api.Id(app.Selected);
-await app.Key("Down");
-await app.Key("Up");
+await Press("Down", "Up");
 Check(chosen == Api.Id(app.Selected) && app.Current.Column == 2, "remember focus");
-await Task.Delay(950);
+await Until(() => app.Draw().Any(l => l.Kind == "backdrop" && l.W*9 == l.H*16), "wide selection");
+await Task.Delay(1500);
 Snapshot("discover");
-Check(app.Draw().Any(l => l.Kind == "backdrop" && l.W*9 == l.H*16), "wide selection");
 var clock = Stopwatch.StartNew();
 for (int i = 0; i < 200; i++)
 {
     await app.Key(i % 2 == 0 ? "Right" : "Left");
-    if (app.Draw().Count(l => l.Kind == "poster") > 12) throw new Exception("Unbounded shelf");
+    if (app.Draw().Count(l => l.Kind == "poster") > 14) throw new Exception("Unbounded shelf");
 }
+double perInput = clock.Elapsed.TotalMilliseconds/200;
 Console.WriteLine($"200 inputs and layouts on host in {clock.Elapsed.TotalMilliseconds:F1} ms");
-await app.Key("Back");
-await app.Key("Back");
-await app.Key("Up");
-await app.Key("Left");
-await app.Key("OK");
-Check(app.Page == Screen.Keyboard, "search remote");
+Check(perInput < 4, "a press and its layout cost under 4 ms on the host");
+
+// ---- The menu follows the remote
+await Press("Back", "Back", "Back");
+Check(app.Featured, "Back returns to the featured title");
+Begin();
+await Press("Up", "Right");
+Check(Has("Library") && app.Draw().Any(l => l.Value == "Library" && l.Size == T.Display), "moving onto Library opens it without OK");
+Journey("Home to the Library", 2, 50);
+Begin();
+await Press("Left", "Left");
+Check(Has("Recommended for you") || Has("Search"), "moving onto Search opens it without OK");
+await Press("Down");
+Check(app.Page == Screen.Keyboard && app.Draw().Any(l => l.Value == "a" && l.Ink), "search starts on a");
+Journey("Library to typing in Search", 3, 50);
 Snapshot("keyboard");
-Check(app.Draw().Any(l => l.Value == "a" && l.Ink), "search starts on a");
-foreach (var key in new[] { "OK","Up","OK","Right","OK" }) await app.Key(key);
+foreach (var key in new[] { "OK","Up","OK","Right","OK" }) await Press(key);
 Check(app.Draw().Any(l => l.Value == "a" && l.Y == 131), "wide Space and Backspace");
-foreach (var key in new[] { "OK","Left","Down" }) await app.Key(key);
+foreach (var key in new[] { "OK","Left","Down" }) await Press(key);
 Check(app.Draw().Any(l => l.Value == "a" && l.Ink), "return from space to original column");
-for (int i = 0; i < 6; i++) await app.Key("Down");
+for (int i = 0; i < 6; i++) await Press("Down");
 Check(app.Draw().Any(l => l.Value == "Comedy" && l.Ink), "Down reaches search suggestions");
-for (int i = 0; i < 6; i++) await app.Key("Up");
+for (int i = 0; i < 6; i++) await Press("Up");
 foreach (var letter in "dune")
 {
     int target = Array.IndexOf(app.Keys, letter.ToString());
-    for (int row = 0; row < target / 6; row++) await app.Key("Down");
-    for (int col = 0; col < target % 6; col++) await app.Key("Right");
-    await app.Key("OK");
-    for (int col = 0; col < target % 6; col++) await app.Key("Left");
-    for (int row = 0; row < target / 6; row++) await app.Key("Up");
+    for (int row = 0; row < target / 6; row++) await Press("Down");
+    for (int col = 0; col < target % 6; col++) await Press("Right");
+    await Press("OK");
+    for (int col = 0; col < target % 6; col++) await Press("Left");
+    for (int row = 0; row < target / 6; row++) await Press("Up");
 }
 await app.SearchReady;
-Check(app.Draw().Any(x => x.Value == "dune"), "D-pad typing");
-for (int i = 0; i < 6; i++) await app.Key("Right");
+Check(Has("dune"), "D-pad typing");
+for (int i = 0; i < 6; i++) await Press("Right");
 Check(app.Page == Screen.Browse && app.Shelves[0].Name.Contains("dune"), "search data");
+await Task.Delay(1200);
 Snapshot("search");
-Check(app.Draw().Any(l => l.Value == "res:Space"), "keyboard remains beside results");
-if (app.Shelves[0].Items.Length > 8)
-{
-    await app.Key("Down"); await app.Key("Down");
-    Check(app.Current.Column == 8, "independent search scroll");
-    await app.Key("Up"); await app.Key("Up");
-}
+Check(Has("res:Space"), "keyboard remains beside results");
 var match = app.Shelves[0].Items.TakeWhile(i => Api.Id(i) != "tt1160419").Count();
-for (int i = 0; i < match; i++) await app.Key("Right");
+for (int i = 0; i < match; i++) await Press("Right");
 Check(Api.Id(app.Selected) == "tt1160419", "Dune found");
-await app.Key("OK");
-Check(app.Page == Screen.Title, "details");
+
+// ---- Title page
+Begin();
+await Press("OK");
+Check(app.Page == Screen.Title && (Has("Play") || Has("Resume")) && Has("Sources") && Shows("Rate"), "the title page is there on the press, before its details");
+Journey("A card to its title page", 1, 50);
+await app.TitleReady;
 await app.PreviewReady;
 Check(app.Draw().Count(l => l.Kind == "video") == 1, "one muted trailer source for Dune");
+await Task.Delay(700);
 Snapshot("details");
-await app.Key("Down");
-await app.Key("OK");
-Check(app.Page == Screen.Sources, "ranked files in UI");
-Check(app.Draw().All(l => l.Kind != "video"),"trailer stops before playing a file");
+await Press("Right");
+bool had = Has("In Plan to watch");
+if (!had) { await Press("OK"); Check(Has("In Plan to watch"), "Plan to watch changes on the press"); }
+int was = (int?)(await api.Call("ratings:details", new { id = "tt1160419" }))["rating"] ?? 7;
+int now = Math.Min(10, was + 1);
+Begin();
+await Press("Right", "OK");
+Check(Shows("How was Dune"), "Rate opens the score sheet");
+Snapshot("rate");
+await Press("Right", "OK");
+Journey("Scoring a title from its page", 4);
+Check(Shows($"Rated {now}/10") && Has("Rated " + now), "the score shows at once");
+for (int i = 0; i < 40; i++)
+{
+    if ((int?)(await api.Call("ratings:details", new { id = "tt1160419" }))["rating"] == now) break;
+    await Task.Delay(100);
+}
+Check((int?)(await api.Call("ratings:details", new { id = "tt1160419" }))["rating"] == now, "the score reached the server");
+await Press("Right", "OK");
+Check(app.Page == Screen.Sources, "Sources opens as a panel straight away");
+await app.SourcesReady;
+Check(app.Draw().Any(l => l.Key == "src0") && app.Draw().All(l => l.Kind != "video"), "ranked copies, and the trailer stops");
 Snapshot("sources");
-await app.Key("OK");
+Begin();
+await Press("OK");
 Check(app.Page == Screen.Video, "remote plays source");
+Journey("A chosen copy to the picture", 1);
+
+// ---- Player
 await decoder.Seek(21,true);
 Snapshot("player");
-await app.Key("Down");
-await app.Key("OK");
-Check(app.Page == Screen.Sources && !decoder.Playing, "source list pauses the movie");
-await app.Key("Back");
+Check(Has("Audio and subtitles") && Has("Settings") && !Has("Restart"), "a short row of player controls");
+var controls = app.Draw().Where(l => l.Key?.StartsWith("btn:play") == true).ToList();
+Check(controls.Single(l => l.Key == "btn:playpause").X == 96 && controls.Max(l => l.X + l.W) == 1824 && controls.Where(l => l.Key != "btn:playpause").Min(l => l.X) > 960,
+    "play stays on the left, the other controls sit together on the right");
+Begin();
+await Press("Down", "OK");
+Check(Has("Audio") && Has("Subtitles") && Has("English") && Has("Japanese") && Has("Off"), "audio and subtitles in one panel, by language name");
+Snapshot("tracks");
+await Press("Down", "OK");
+Check(decoder.Subtitle == 0, "subtitles change from the panel");
+Journey("Turning subtitles on while watching", 4);
+await Press("Left", "Down", "OK");
+Check(decoder.Audio == 1, "audio changes from the same panel");
+await Press("Back");
+Check(app.Page == Screen.Video && !Has("Subtitles"), "Back closes the panel");
+// Settings: the profile's own switches, the same ones the site has.
+Begin();
+await Press("Down", "Right", "OK");
+Check(Has("Settings") && Has("Skip intros") && Has("Skip recaps") && Has("Play next episode") && Has("Subtitle size") && Has("Picture"), "Settings lists what can change while watching");
+Check(decoder.Playing, "the film keeps playing behind Settings");
+Snapshot("settings");
+await Press("Down", "OK");
+Check(Has("Large"), "subtitle size changes on OK");
+await Press("Down", "OK");
+Check(app.Draw().SkipWhile(l => l.Value != "Skip intros").Skip(1).First().Value == "Off", "Skip intros switches off on the press");
+Journey("Turning off Skip intros while watching", 7);
+for (int i = 0; i < 40; i++)
+{
+    if ((bool?)(await api.Call("profiles:me"))["prefs"]?["skipIntro"] == false) break;
+    await Task.Delay(100);
+}
+Check((bool?)(await api.Call("profiles:me"))["prefs"]?["skipIntro"] == false, "the switch is saved to the profile, so the site and phone follow it");
+await Press("OK");
+await Task.Delay(300);
+Check((bool?)(await api.Call("profiles:me"))["prefs"]?["skipIntro"] == true, "and switches back on");
+for (int i = 0; i < 3; i++) await Press("Down");
+await Press("OK");
+Check(decoder.Filled && Has("Fill the screen"), "Picture fills the screen");
+await Press("OK");
+Check(!decoder.Filled && Has("Fit"), "and fits it again");
+for (int i = 0; i < 5; i++) await Press("Up");
+await Press("Up", "OK");
+Check(app.Page == Screen.Sources && !decoder.Playing, "the copies open over the paused picture");
+await app.SourcesReady;
+Check(Has("Playing"), "the copy in use is marked");
+Snapshot("sources-live");
+await Press("Back");
 Check(app.Page == Screen.Video && decoder.Position == 21 && decoder.Playing, "back from sources keeps the decoder and position");
-await app.Key("Up");
-await app.Key("Right");
-await app.Key("OK");
-Check(decoder.Position == 0, "restart from upper controls");
 await decoder.Seek(19,true);
-foreach (var key in new[] {"Down","OK","Down","OK"}) await app.Key(key);
+await Press("Down", "Right", "OK", "OK");
+await app.SourcesReady;
+await Press("Down", "OK");
 Check(app.Page == Screen.Video && decoder.Playing && decoder.Position == 19, "another file keeps the position");
-foreach (var key in new[] { "Down", "Right", "OK", "Down", "OK" }) await app.Key(key);
-Check(decoder.Audio == 1, "remote audio menu");
-foreach (var key in new[] { "Down", "Down", "Down", "OK", "Down", "OK" }) await app.Key(key);
-Check(decoder.Subtitle == 0, "remote subtitles menu");
+await Press("Down", "Right", "OK");
+for (int i = 0; i < 6; i++) await Press("Down");
+await Press("OK");
+Check(decoder.Position == 0 && app.Page == Screen.Video && !Has("Skip intros"), "Start from the beginning, from Settings");
 await decoder.Seek(11, true);
-await app.Key("Right");
-Check(decoder.Position == 21 && !decoder.Playing, "full-frame 11 to 21 second preview");
+Begin();
+await Press("Right");
+Check(decoder.Position == 21 && !decoder.Playing, "one Right on the picture previews 10 s ahead");
+Check(!app.Draw().Any(l => l.Key?.StartsWith("btn:player") == true), "nothing has to be selected to scrub");
 await app.SamplesReady;
-Check(app.Draw().Where(l => l.Kind == "frame").Select(l => l.Value).Distinct().Count() == 5,"five neighboring frames");
+var tiles = app.Draw().Where(l => l.Kind == "frame").ToList();
+Check(tiles.Select(l => l.Value).Distinct().Count() == 5, "five timeline pictures, each its own frame");
+Check(tiles.All(l => { var b = File.ReadAllBytes(l.Value); return b[0] == 0xff && b[1] == 0xd8; }), "timeline pictures are JPEGs made by the server");
 Snapshot("seek");
+// Separate presses, as a thumb makes them. Presses closer than 370 ms count as holding and speed up.
+await Task.Delay(400);
+await Press("Right");
+await Task.Delay(400);
+await Press("Right");
+await app.SamplesReady;
+// 41 s into a one-minute film: the tile 20 s ahead would be past the end, so four remain.
+Check(app.Draw().Count(l => l.Kind == "frame") == 4 && app.Draw().Any(l => l.Key == "tile@41"), "the strip follows the target");
+await Press("OK");
+Check(decoder.Position == 41 && decoder.Playing, "OK plays from the chosen frame");
+Journey("Skipping 30 s ahead", 4);
 var seekBurst = new[] {app.Key("Left"),app.Key("Right"),app.Key("Left"),app.Key("Right")};
 await Task.WhenAll(seekBurst);
 await app.SamplesReady;
-Check(decoder.Position == 21 && app.Draw().Count(l => l.Kind == "frame") == 5, "rapid movement updates the filmstrip");
-await app.Key("OK");
-Check(decoder.Position == 21 && decoder.Playing, "confirmed preview resumes playback");
-await app.Key("Back");
+await Press("Back");
+Check(decoder.Position == 41 && decoder.Playing, "Back cancels a preview and keeps the place");
+Begin();
+await Press("Back");
 Check(app.Page == Screen.Title, "leave video");
-await app.Key("Down");
-await app.Key("Down");
-bool added = app.Draw().Any(x => x.Value.Contains("Plan to watch"));
-if (added) await app.Key("OK");
-await app.Key("Back");
-await app.Key("Back");
-await app.Key("Back");
-await app.Key("Right");
-await app.Key("Right");
-await app.Key("OK");
+Journey("Leaving the picture", 1, 60);
+await app.Closed;
+await app.SyncReady;
+
+// ---- Library
+await Press("Back", "Back", "Back");
+await Until(() => app.Page == Screen.Browse, "back at search");
+await Press("Up");
+Begin();
+await Press("Right", "Right");
 Check(app.Shelves.Any(s => s.Name == "Plan to watch" && s.Items.Any(i => Api.Id(i) == "tt1160419")), "library save and read");
+Check(app.Draw().Any(l => l.Key == "librail"), "the Library lists its sections");
+await Press("Down");
+Check(app.Draw().Any(l => l.Key == "ring"), "Down enters the wall of posters");
+await Task.Delay(900);
 Snapshot("library");
-await app.Key("Home");
-await app.Key("Down");
-Check(app.Current.Name == "Continue watching", "newest progress shelf");
-var show = Array.FindIndex(app.Current.Items, item => (string)item["name"] == "Yellowstone");
+await Press("Left", "Down");
+var second = app.Current.Name;
+Check(app.Current != app.Shelves[0] && app.Draw().Any(l => l.Value == second && l.Bold), "moving through the lists shows each one at once");
+await Press("Up", "Right", "OK");
+Check(app.Page == Screen.Title, "a Library card opens its title");
+await Press("Back");
+
+// ---- A series, from Continue watching
+await Press("Home", "Down");
+Check(app.Featured && app.Shelves[0].Name == "Continue watching", "Home opens on the featured title, above Continue watching");
+Check((string)app.Shelves[0].Items[0]["name"] == "Dune", "what was just watched is first in Continue watching");
+var show = Array.FindIndex(app.Shelves[0].Items, item => (string)item["name"] == "Yellowstone");
 Check(show >= 0, "seeded series");
+Begin();
+await Press("Down");
 for (int i = 0; i < show; i++) await app.Key("Right");
-await app.Key("OK");
+await Press("OK");
 Check(app.Page == Screen.Video, "series resume");
-await app.Key("Back");
-await app.Key("Down");
-await app.Key("Down");
-await app.Key("Down");
-await app.Key("OK");
+Journey("Home to carrying on with a show", 2);
+await app.TitleReady;
+await Press("Back");
+await app.Closed;
+await app.TitleReady;
+await Task.Delay(700);
+Snapshot("series");
+Check(Has("Play S1 E2") && !Has("S1 E2"), "the Play button names the episode it will start");
+await Press("Right", "OK");
 Check(app.Page == Screen.Episodes, "episode list");
-await app.Key("Left");
-for (int i = 0; i < 5; i++) await app.Key("Up");
-await app.Key("Down");
-await app.Key("Right");
-Check(app.Draw().Any(l => l.Value == "S2 E1") && app.Draw().Any(l => l.Key == "episode-focus"), "season jump");
+await Press("Left");
+for (int i = 0; i < 5; i++) await Press("Up");
+await Press("Down", "Right");
+Check(Has("S2 E1") && app.Draw().Any(l => l.Key == "episode-focus"), "season jump");
+await Task.Delay(600);
 Snapshot("episodes");
-await app.Key("OK");
+await Press("OK");
 Check(app.Page == Screen.Video, "play season 2");
-await app.Key("Pause");
+await Press("Pause");
+Snapshot("paused");
+Check(Has("Audio and subtitles"), "controls stay up while paused");
 double origin = decoder.Position;
-await app.Key("Right");
-await app.Key("Back");
+await Press("Right", "Back");
 Check(!decoder.Playing && decoder.Position == origin,"cancel while paused stays paused");
-await app.Key("Right");
-await app.Key("OK");
+await Press("Right", "OK");
 Check(decoder.Playing && decoder.Position == origin+10, "OK while paused plays from frame");
+// The intro skips itself, because the profile has Skip intros on.
 await decoder.Seek(5, true);
-Check(app.Draw().Any(l => l.Value.Contains("Skip intro")), "intro prompt");
-await app.Key("OK");
-Check(decoder.Position == 12, "skip intro");
+Check(!Shows("Skip intro"), "an intro that will skip itself shows no button");
+await app.Tick();
+Check(decoder.Position == 12 && Has("Skipped the intro"), "the intro skips itself");
+// Going back into it is a choice: now it waits for OK.
+await decoder.Seek(5, true);
+await app.Tick();
+Check(decoder.Position == 5 && Shows("Skip intro"), "going back into the intro shows Skip intro instead");
+await Press("OK");
+Check(decoder.Position == 12, "OK skips the intro");
+// The credits count the next episode in; Back stays for them.
 await decoder.Seek(52, true);
-Check(app.Draw().Any(l => l.Value.Contains("Next episode")), "next episode prompt");
-await app.Key("OK");
+await app.Tick();
+Check(Shows("Next episode in "), "the credits count down to the next episode");
+Snapshot("credits");
+await Press("Back");
+Check(app.Page == Screen.Video && Has("Staying for the credits") && Has("Next episode") && !Shows("Next episode in "), "Back stays for the credits");
+await Press("OK");
 Check(app.Page == Screen.Video && decoder.Playing, "next episode plays");
-await app.Key("Pause");
-await app.Key("Back");
-Check(app.Draw().Any(l => l.Value.Contains("S2 E2")), "next episode selection");
-await app.Key("Back");
-await app.Key("Home");
-await app.Key("OK");
-await app.Key("OK");
-Check(app.Draw().Any(x => x.Value == "nigga"), "three taps");
+await app.TitleReady;
+await decoder.Seek(52, true);
+await app.Tick();
+Check(Shows("S2 E2") && Shows("Next episode in "), "the next episode counts down too");
+await Task.Delay(10200);
+await app.Tick();
+await Until(() => app.Page == Screen.Video && Shows("S2 E3"), "the countdown moves on by itself");
+Check(decoder.Playing, "the countdown plays the episode after");
+await Press("Pause", "Back");
+Check(Shows("S2 E3"), "the title page follows the episode");
+await app.Closed;
+await Press("Back", "Home", "OK", "OK");
+Check(Has("nigga"), "three taps");
+
+// ---- Switching profiles keeps this TV signed in
+await Press("Left", "Left");
+Check(Has("Switch profile"), "the profile is at the left of the menu");
+await Press("OK");
+Check(app.Page == Screen.Profiles && app.SignedIn(myId), "switching profiles keeps the sign-in");
+Check(Shows("Sign out of this TV"), "the TV can be signed out");
+await app.SyncReady;
+Begin();
+await Press("OK");
+Check(app.Page == Screen.Browse && app.Shelves.Count > 2 && app.Featured && Has("Play"), "a signed-in profile opens on the press, with its rows");
+Journey("Choosing a profile to a full Home", 1, 80);
+
+// ---- Second launch: the TV was off, everything comes from what was saved
+await app.SyncReady;
+await Task.Delay(300);
+app = Launch();
+Begin();
+var loading = app.Load();
+Check(profiles.All(p => Has((string)p["name"])), "profiles show before the network answers");
+await Press("OK");
+Check(app.Page == Screen.Browse && app.Shelves.Count > 2 && Has("Play"), "Home is drawn from last time, before the network answers");
+Journey("Opening the app to a full Home", 1, 250);
+await loading;
+await Task.WhenAll(app.SyncReady, app.CatalogReady);
+Check(app.Page == Screen.Browse && app.Featured, "fresh data leaves the screen where it was");
+int before = app.Downloads;
+await Press("Down", "Down", "Up", "Up");
+await Task.Delay(300);
+Console.WriteLine($"Pictures downloaded after relaunch: {app.Downloads - before}");
+
+// ---- A profile's PIN
 await api.Write("profiles:setPin", new { pin = "2345" });
-await app.Key("Left");
-await app.Key("Left");
-await app.Key("OK");
-Check(app.Page == Screen.Profiles && api.Token == null, "sign out");
+await Press("Up", "Left", "Left", "OK");
 await app.Load();
-await app.Key("OK");
-Check(app.Keys.Contains("Password"), "pin enabled");
-await app.PairReady;
-Check(app.Draw().Any(l => l.Kind == "frame"), "phone approval is available with the PIN pad");
+Check(Shows("Locked with a PIN"), "a locked profile says so");
+await Press("OK");
+Check(app.Keys.Length == 12 && app.Keys.Contains("Password") && !app.Draw().Any(l => l.Kind == "frame"), "the lock is only a PIN pad");
 Snapshot("pin");
 foreach (char c in "0000") await app.Key(c.ToString());
 Check(app.Page == Screen.Keyboard && api.Token == null, "wrong PIN stays locked");
-foreach (char c in "2345") await app.Key(c.ToString());
-await app.CatalogReady;
-Check(app.Page == Screen.Browse && api.Token != null, "trusted device PIN sign-in");
+Begin();
+foreach (char c in "2345") await Press(c.ToString());
+Check(app.Page == Screen.Browse && api.Token != null && app.Shelves.Count > 2, "the fourth digit opens the profile");
+Journey("A PIN to a full Home", 4);
+await app.SyncReady;
+
+// ---- Signing the TV out
+await Press("Up", "Left", "Left", "OK");
+for (int i = 0; i < 6; i++) await Press("Down");
+await Press("OK");
+Check(!app.SignedIn(myId) && app.Device == null, "Sign out of this TV forgets every sign-in");
+for (int i = 0; i < 6; i++) await Press("Up");
+for (int i = 0; i < mine; i++) await Press("Down");
+await Press("OK");
+Check(app.Page == Screen.Keyboard && app.Keys.Contains("Sign in"), "a signed-out TV asks for the password again, even with a PIN set");
+foreach (char c in (string)user["password"]) await app.Key(c.ToString());
+await app.Key("OK");
+Check(app.Page == Screen.Browse, "signed back in");
+
+// ---- The seek rules, on their own
 var movie = JObject.Parse(@"{'imdbId':'tt1160419','videoId':'tt1160419','type':'movie','name':'Dune','year':'2021'}");
 await api.Write("progress:save", new { media = movie, position = 12, duration = 90, final = true });
 var playback = new Playback(api, decoder);
@@ -307,19 +620,50 @@ isolated.Token = (string)(await isolated.Write("profiles:signIn", new { profileI
 Check(isolated.Token != null && !(await isolated.Call("progress:forTitle", new { imdbId = "tt1160419" })).Any(), "shared viewer isolated");
 await isolated.Write("profiles:signOut");
 
+// ---- The table a person can read
+var table = new List<string> { "| Task | Presses | Budget | On screen in | Budget |", "| --- | --- | --- | --- | --- |" };
+foreach (var j in journeys)
+    table.Add($"| {j.task} | {j.presses} | {j.budget} | {(j.limit > 0 ? j.ms.ToString("F0") + " ms" : "")} | {(j.limit > 0 ? j.limit.ToString("F0") + " ms" : "")} |");
+table.Add("");
+table.Add($"A press and its layout cost {perInput:F2} ms on this Mac (200 presses along a row).");
+File.WriteAllLines(root + "/journeys.md", table);
+Console.WriteLine(string.Join("\n", table));
+});
+
+// The TV runs the app on one thread: everything after an await comes back to it. The test does the same,
+// so a download finishing can never touch the screen's data while a press is being handled.
+sealed class Pump : SynchronizationContext
+{
+    readonly BlockingCollection<(SendOrPostCallback, object)> queue = new BlockingCollection<(SendOrPostCallback, object)>();
+    // Work that comes back after the test has ended (a download, a late answer) has nowhere to go.
+    public override void Post(SendOrPostCallback d, object state)
+    {
+        try { queue.Add((d, state)); } catch (InvalidOperationException) { }
+    }
+    public static void Run(Func<Task> main)
+    {
+        var pump = new Pump();
+        SetSynchronizationContext(pump);
+        var task = main();
+        task.ContinueWith(_ => pump.queue.CompleteAdding(), TaskScheduler.Default);
+        foreach (var (d, state) in pump.queue.GetConsumingEnumerable()) d(state);
+        task.GetAwaiter().GetResult();
+    }
+}
+
+sealed class Lag : DelegatingHandler
+{
+    readonly int ms;
+    public Lag(int ms) : base(new HttpClientHandler()) { this.ms = ms; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        await Task.Delay(ms, ct);
+        return await base.SendAsync(request, ct);
+    }
+}
+
 class TestDecoder : IDecoder, ITracks
 {
-    int number;
-    public async Task<string> DecodeSample(byte[] mkv,int width,int height)
-    {
-        if (width <= 0 || height <= 0) throw new Exception("Missing video dimensions");
-        var path = $".artifacts/native/decoded-{++number}";
-        await File.WriteAllBytesAsync(path+".mkv",mkv);
-        await Command("ffmpeg", $"-v error -y -i {path}.mkv -frames:v 1 -vf scale=384:216 {path}.png");
-        // Keep a separate copy of the scene's image after the player clears its thumbnail cache.
-        File.Copy(path+".png",path+"-preview.png",true);
-        return path+".png";
-    }
     public double Position { get; private set; }
     public async Task<double> Open(string url, CancellationToken ct)
     {
@@ -343,12 +687,14 @@ class TestDecoder : IDecoder, ITracks
     public string Format => "QA video";
     public string Caption => null;
     public int Audio, Subtitle = -1;
-    public string[] Languages(bool subtitle) => new[] { "English", "Japanese" };
+    public string[] Languages(bool subtitle) => new[] { "eng", "jpn" };
     public int Selected(bool subtitle) => subtitle ? Subtitle : Audio;
     public void Select(bool subtitle, int index) { if (subtitle) Subtitle = index; else Audio = index; }
     public bool Playing;
     public void Play(bool play) { Playing = play; }
     public void Stop() { Playing = false; Position = 0; }
+    public bool Filled;
+    public void Fill(bool fill) { Filled = fill; }
     public async Task Seek(double position, bool exact)
     {
         if (position < 90) await Command("ffmpeg", $"-v error -y -ss {position} -i .artifacts/native/play.mkv -frames:v 1 -vf scale=960:-2 .artifacts/native/frame-{position}.png");

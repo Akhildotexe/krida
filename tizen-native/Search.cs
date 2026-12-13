@@ -20,7 +20,7 @@ sealed partial class App
 
     void Suggestions()
     {
-        var cards = tabs[0].Where(r => r.Name != "Continue watching").SelectMany(r => r.Items.Take(4));
+        var cards = tabs[0].Where(r => r.Name != "Continue watching").Take(8).SelectMany(r => r.Items.Take(4));
         Results("Recommended for you", cards.Concat(publicPicks));
     }
 
@@ -141,7 +141,7 @@ sealed partial class App
         var shelf = Current;
         int n = shelf.Column;
         if (key == "Back" || (key == "Left" && n % 4 == 0)) { Page = Screen.Keyboard; suggestion = -1; return; }
-        if (key == "OK" || key == "Play") { await Run(ct => Details(key == "Play", ct)); return; }
+        if (key == "OK" || key == "Play") { await OpenTitle(Selected, key == "Play"); return; }
         if (key == "Up" && n < 4) { top = true; return; }
         var delta = key == "Left" ? -1 : key == "Right" ? 1 : key == "Up" ? -4 : key == "Down" ? 4 :
             key == "Forward" ? 8 : key == "Rewind" ? -8 : 0;

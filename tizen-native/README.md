@@ -2,6 +2,15 @@
 
 This is a separate Samsung TV app with a native NUI interface and Tizen Multimedia playback. It targets the 2023 TV platform (Tizen 7.0, .NET API level 10). Installing it leaves the web widget in place.
 
+## How it is put together
+
+- `App` (one class across `Browse.cs`, `Remote.cs`, `Previews.cs`, `Search.cs`, `Library.cs`, `Pairing.cs`, `Storyboard.cs` and the `*Scene.cs` files) holds the state and turns remote keys into changes. `Draw()` describes the screen as a list of `Layer`s in 1080p coordinates. `Program.cs` is the only Tizen code: it turns layers into NUI views and glides the ones that keep their key between frames.
+- `Scene.cs` has the type sizes, spacing and helpers every screen uses (`T`, `Button`, `Poster`, `Ring`, `Dots`). Use them before adding a number.
+- Nothing waits for the network before drawing. Profiles, each profile's Home and Library, the public rows and title details are kept on disk (`Disk.cs`) and shown at once, then replaced when the server answers. Pictures are downloaded once into a disk cache (`Art`) and shown from there.
+- A TV stays signed in per profile. Switching profiles keeps the sign-ins; a profile with a PIN asks for it every time and the server checks it. "Sign out of this TV" forgets them all.
+- The timeline's pictures come from `/api/frame?…&jpeg=384`: the same keyframe the site decodes in the browser, decoded on the server (`server/thumb.ts`) because the TV's one video decoder is playing the film. Against a server without that mode the app shows the time instead of pictures.
+- The app reports failures and a few timings (profiles, Home data, time to the picture, timeline pictures) to `logs:report` with platform `tizen-native`. Read them with `node scripts/logs.mjs --prod`.
+
 ## Build and test
 
 From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
@@ -9,24 +18,34 @@ From the repository root, with .NET 8, Node, ffmpeg and ffprobe on PATH, run
 ```sh
 dotnet build -c Release tizen-native/Krida.csproj
 npm run qa -- up --shared-viewers
-dotnet run -c Release --project tizen-native/qa -- --pair
+dotnet run -c Release --project tizen-native/qa -- --slow
 dotnet run -c Release --project tizen-native/qa
+dotnet run -c Release --project tizen-native/qa -- --pair
 node tizen-native/qa/render.mjs
 npm run qa -- down
 ```
 
-Use a fresh QA session. The pairing check uses uv and ZXing to scan the rendered TV code, then opens the link in a mobile browser and checks that only the matching profile can approve it. The test writes progress, a PIN and a Plan to watch entry in the disposable local database. It refuses non-local database and playback URLs. It reads public catalogs and episode metadata over the network. It drives the same C# remote and layout code as the TV, checks a real trailer URL, reads five frames through the local frame endpoints, and uses simulated audio and subtitle track lists. FFmpeg decodes the same single-frame Matroska files that the TV passes to Tizen MetadataExtractor. The test never plays a remote movie. The layout images in `.artifacts/native` use the host's fonts and renderer.
+Use a fresh QA session. The test drives the same C# remote and layout code as the TV, on one thread as the TV does, against the disposable local database. It writes progress, a score, a PIN, a profile setting and a Plan to watch entry there, refuses non-local database and playback URLs, and reads public catalogs and episode metadata over the network. It never plays a remote movie; audio and subtitle tracks are simulated.
 
-The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.2.1.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. This binary needs a new signed install to update.
+What the three runs give you, all in `.artifacts/native/`:
+
+- The main run checks every screen and writes `journeys.md`: how many presses each everyday task takes and how long the screen takes to show, each against a budget. It fails when a task gets longer or slower. Add a row with `Begin()` and `Journey(…)` when you add a flow.
+- `--slow` delays every request by 700 ms and writes `slow.md`: how long each wait is and what the screen shows meanwhile. It saves those loading screens as `slow-*.json`.
+- `--pair` scans the TV's code with uv and ZXing, opens the link in a mobile browser and checks that only the matching profile can approve it. Give it its own fresh QA session: the main run leaves a PIN on the first profile, and a locked profile asks for the PIN instead of a sign-in.
+- `render.mjs` draws the saved screens as PNGs (`render.mjs slow-home-empty slow-opening` for named ones). They use this machine's fonts and renderer: they show layout, spacing and focus, not Samsung's type or motion.
+
+The SDK produces `bin/Release/tizen10.0/KridaNtv01-0.3.0.tpk` under this directory. The default SDK certificate is for development. Use a Samsung TV signing profile containing the TV's device ID for a real install. Keep the author certificate for subsequent updates. A sideloaded app can't update itself: each version is a new signed install. Bump `version` in `tizen-manifest.xml` and `Api.Build` together.
 
 ## TV checks
 
-- Confirm the profile picker fills the panel and Back never exposes the previous profile. Choose a personal profile, scan the TV code with your phone camera and check that the six characters match before approving. The code expires after three minutes. A password also enables shared profiles and PIN sign-in.
-- Move down the profile list. The picker rotates public catalog titles until that profile has signed in on the TV and has recommendations. After that it rotates the profile’s recommended titles. It stores only public title IDs, names and media types for that preview. A locked profile with a PIN submits the fourth digit automatically.
-- Home opens on a featured title. Down expands a title in the first row. Pause on a selection for a muted trailer when available. Move across a shelf, then down and up. The same card should be selected. The two media seek keys page through a shelf. Play opens the file directly. OK resumes Continue watching or opens the title.
-- Type a title in Search, then move right from the keyboard into the results. The grid scrolls independently. On a series, select Episodes and press Left for the seasons, then Right to return.
-- During playback, press Left or Right to preview. Hold to accelerate and reverse for a short step. OK plays the selected frame, even from pause. Back restores the original position and pause state. Indexed files can show up to five thumbnails. Other files use the paused movie for the preview. Up opens the back, restart and next controls. Down leads to sources, audio, subtitles and the next episode.
-- Check a known HDR file and its audio track on the actual TV. The resolution comes from the decoder. “Original file” indicates the transport path only. Confirm HDR and surround output on the display and receiver.
-- Verify that leaving the player saves the position and that changing the source resumes there.
+The host test can't show Samsung's renderer, motion, decoder or Wi-Fi. Check these on the TV.
+
+- The profile picker fills the panel. Moving down makes the next profile bigger and brighter; no box travels. A profile this TV has opened before opens on OK with last time's Home. A profile with a PIN shows the PIN pad and opens on the fourth digit. A new profile asks for its password or a phone scan; check the six characters match before approving.
+- Home opens on a featured title with Play under the remote and More info beside it; its trailer starts muted after a rest. Down goes to the rows: the selected card is wide with its facts under it. Rows remember their card. Left and Right in the top menu open Search, Home and Library as you move, with the pill gliding.
+- Library: the lists on the left, a wall of posters on the right. OK on To rate opens the score sheet.
+- A title page is there on the press. Rate, Plan to watch and Sources change on the press.
+- During playback, Left or Right previews with five pictures; hold to accelerate. OK plays from the middle picture, Back returns. Down reaches Audio and subtitles, Next episode and Settings. Settings has Source, Subtitle size, Skip intros, Skip recaps, Play next episode, Picture and Start from the beginning. Intros skip themselves when the profile has that on; the credits count down to the next episode and Back stays for them.
+- Check a known HDR file and its audio on the actual TV, and Picture → Fill the screen. The resolution comes from the decoder. "Original file" indicates the transport path only.
+- Leaving the player is immediate and the position is saved; changing the source resumes there.
 
 The native app covers solo playback. Parties, phone remote controls and the hosted widget updater remain in the existing app.

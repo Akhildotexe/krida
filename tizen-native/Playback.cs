@@ -8,6 +8,7 @@ namespace Krida;
 interface ITracks
 {
     string Format { get; }
+    /// Language codes as the file names them ("eng", "ja"), empty where a track has none.
     string[] Languages(bool subtitle);
     int Selected(bool subtitle);
     void Select(bool subtitle, int track);
@@ -21,6 +22,8 @@ interface IDecoder
     void Play(bool play);
     double Position { get; }
     void Stop();
+    /// Fill the screen by cropping the picture's edges, or show all of it with bars.
+    void Fill(bool fill);
 }
 
 // A preview moves the paused decoder, never the persisted playhead. Serialize hardware
@@ -119,9 +122,11 @@ sealed class Playback
         Time = new Timeline(decoder);
     }
 
-    public async Task Start(JObject media, double startAt, JToken source, CancellationToken ct)
+    public string Error;
+    public async Task Start(JObject media, double startAt, JToken source, CancellationToken ct, Action<string> status = null)
     {
         Media = media;
+        Error = null;
         var roomId = (string)await api.Write("rooms:create", new {
             media, startAt, sourceIndex = source?["index"], sourceKey = source?["key"], screen = "hdr", avplay = true
         });
@@ -131,14 +136,23 @@ sealed class Playback
             return;
         }
         Room = roomId;
-        for (var i = 0; i < 80; i++)
+        string step = null;
+        // Checked often at first: a copy that's already on TorBox is ready within a second.
+        for (var i = 0; i < 140; i++)
         {
             var room = await api.Call("rooms:get", new { roomId }, "query", ct);
             ct.ThrowIfCancellationRequested();
-            if ((string)room["status"] == "error") break;
-            if ((string)room["status"] != "ready") { await Task.Delay(750, ct); continue; }
+            if ((string)room["status"] == "error") { Error = (string)room["error"]; break; }
+            if ((string)room["status"] != "ready")
+            {
+                string now = (string)(room["stepNote"] ?? room["step"]);
+                if (now != null && now != step) status?.Invoke(step = now);
+                await Task.Delay(i < 30 ? 250 : 750, ct);
+                continue;
+            }
             Stream = room["stream"];
             var streamId = (string)Stream["_id"];
+            status?.Invoke("Starting playback");
             try
             {
                 var link = await api.Original(streamId, ct);
@@ -160,7 +174,7 @@ sealed class Playback
             Time.Toggle();
             return;
         }
-        throw new InvalidOperationException("No playable source");
+        throw new InvalidOperationException(Error ?? "No playable source");
     }
 
     public async Task Save(bool final)

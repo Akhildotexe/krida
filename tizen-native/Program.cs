@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using Tizen.Multimedia.Util;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,11 +27,7 @@ sealed class SamsungDecoder : IDecoder, ITracks
         {
             var tracks = Tracks(subtitle);
             var names = new string[tracks.GetCount()];
-            for (int i = 0; i < names.Length; i++)
-            {
-                string code = tracks.GetLanguageCode(i);
-                names[i] = string.IsNullOrWhiteSpace(code) ? "Track " + (i+1) : code.ToUpperInvariant() + "   " + (i+1);
-            }
+            for (int i = 0; i < names.Length; i++) names[i] = tracks.GetLanguageCode(i) ?? "";
             return names;
         }
         catch (NotSupportedException) { return Array.Empty<string>(); }
@@ -72,6 +67,8 @@ sealed class SamsungDecoder : IDecoder, ITracks
         return player.SetPlayPositionAsync((int)(seconds * 1000), exact);
     }
     public void Play(bool play) { if (play) player.Start(); else player.Pause(); }
+    public void Fill(bool fill) =>
+        player.DisplaySettings.Mode = fill ? PlayerDisplayMode.CroppedFull : PlayerDisplayMode.LetterBox;
     public void Stop()
     {
         var old = player;
@@ -84,10 +81,14 @@ sealed class SamsungDecoder : IDecoder, ITracks
 
 sealed class Program : NUIApplication
 {
+    const int Tempo = 190;
     readonly Dictionary<string,(Layer layer, View view)> views = new Dictionary<string,(Layer,View)>();
-    Animation motion;
+    // One animation per moving thing, so a redraw for something else (a poster that just arrived)
+    // never cuts a glide short.
+    readonly Dictionary<string,Animation> gliding = new Dictionary<string,Animation>();
     AlphaFunction ease;
-    long lastInput;
+    long lastKey = -1000, keyBefore = -2000;
+    readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     readonly SamsungDecoder decoder = new SamsungDecoder();
     readonly Dictionary<string,string> keys = new Dictionary<string,string> {
         ["Return"]="OK", ["Enter"]="OK", ["Select"]="OK", ["XF86Back"]="Back", ["BackSpace"]="Back",
@@ -103,55 +104,35 @@ sealed class Program : NUIApplication
     protected override async void OnCreate()
     {
         base.OnCreate();
-        ease = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseOut);
+        // Quick out of the gate, long settle: the same curve the web app's menus use.
+        ease = new AlphaFunction(new Vector2(.23f,1f), new Vector2(.32f,1f));
         var window = Window.Instance;
         window.BackgroundColor = Color.Transparent;
         var api = new Api();
-        app = new App(api, decoder) { QrDir = Application.Current.DirectoryInfo.Cache };
-        if (Preference.Contains("trusted")) app.Device = Preference.Get<string>("trusted");
-        app.Trust = device => Preference.Set("trusted", device);
+        var folders = Application.Current.DirectoryInfo;
+        app = new App(api, decoder, folders.Data, folders.Cache) { QrDir = folders.Cache };
         app.Recall = key => Preference.Contains(key) ? Preference.Get<string>(key) : null;
-        app.Remember = (key,data) => Preference.Set(key,data);
-        app.Frames = size => new Storyboard(api,size,DecodeFrame);
+        app.Remember = (key,data) => {
+            if (data != null) Preference.Set(key,data);
+            else if (Preference.Contains(key)) Preference.Remove(key);
+        };
         app.Redraw = Render;
         app.Exit = Exit;
         decoder.Completed = async () => await app.FinishVideo();
         decoder.Failed = async () => await app.DecoderError();
         window.KeyEvent += async (_, args) => {
             if (args.Key.State != Key.StateType.Down) return;
+            keyBefore = lastKey;
+            lastKey = clock.ElapsedMilliseconds;
             var name = args.Key.KeyPressedName;
             await app.Key(keys.TryGetValue(name, out var key) ? key : name);
         };
         timer = new Tizen.NUI.Timer(350);
         timer.Tick += (sender, args) => { _ = app.Tick(); return true; };
         timer.Start();
+        Render();
         await app.Initialize();
     }
-
-    static Task<string> DecodeFrame(byte[] mkv,int width,int height) => Task.Run(async () =>
-    {
-        if (width <= 0 || height <= 0 || width > 4096 || height > 2304) return null;
-        using var metadata = new MetadataExtractor(mkv);
-        byte[] rgb = metadata.GetFrameAt(0,false);
-        if (rgb == null || rgb.Length != width*height*3) return null;
-        // Only a thumbnail crosses into the image cache. Never retain full-resolution frames.
-        int w = 384, h = 216;
-        var pixels = new byte[w*h*3];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int a = ((y*height/h)*width+x*width/w)*3, b = (y*w+x)*3;
-                pixels[b] = rgb[a]; pixels[b+1] = rgb[a+1]; pixels[b+2] = rgb[a+2];
-            }
-        using var encoder = new JpegEncoder(85);
-        encoder.SetColorSpace(ColorSpace.Rgb888);
-        encoder.SetResolution(new Tizen.Multimedia.Size(w,h));
-        string path = System.IO.Path.Combine(Application.Current.DirectoryInfo.Cache, "seek-"+Guid.NewGuid()+".jpg");
-        using var buffer = new MemoryStream();
-        await encoder.EncodeAsync(pixels,buffer);
-        File.WriteAllBytes(path,buffer.ToArray());
-        return path;
-    });
 
     static View Actor(string kind)
     {
@@ -170,8 +151,17 @@ sealed class Program : NUIApplication
         return view;
     }
 
+    void Settle(string key)
+    {
+        if (!gliding.TryGetValue(key,out var old)) return;
+        gliding.Remove(key);
+        old.Stop(Animation.EndActions.StopFinal);
+        old.Dispose();
+    }
+
     void Remove(string key)
     {
+        Settle(key);
         View view = views[key].view;
         views.Remove(key);
         if (view is VideoView video) { try { video.Stop(); } catch (Exception) { } }
@@ -197,16 +187,14 @@ sealed class Program : NUIApplication
         }
         bool changed = false;
         foreach (var key in views.Keys.Where(k => !keep.Contains(k)).ToArray()) { Remove(key); changed = true; }
-        bool animate = app.Page != Screen.Video && scene.Any(s => s.Key != null &&
-            (!views.TryGetValue(s.Kind+":"+s.Key,out var before) || before.layer.X != s.X || before.layer.Y != s.Y));
-        if (animate)
+        foreach (var done in gliding.Where(g => g.Value.State == Animation.States.Stopped).Select(g => g.Key).ToArray())
         {
-            motion?.Stop(Animation.EndActions.StopFinal);
-            motion?.Dispose();
-            var now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
-            motion = now-lastInput < 95 ? null : new Animation(155);
-            lastInput = now;
+            gliding[done].Dispose();
+            gliding.Remove(done);
         }
+        // A held button repeats faster than a glide can finish. Then things jump, so the screen keeps up.
+        long now = clock.ElapsedMilliseconds;
+        bool quick = lastKey - keyBefore < 140 && now - lastKey < 260;
         int index = 0;
         foreach (var s in scene)
         {
@@ -220,35 +208,70 @@ sealed class Program : NUIApplication
             }
             var old = before.layer;
             var view = create ? Actor(s.Kind) : before.view;
-            view.Position2D = new Position2D(Px(s.X), Px(s.Y));
-            view.Size2D = new Size2D(Px(s.W), Px(s.H));
-            view.Opacity = s.Alpha;
+            bool moved = create || old.X != s.X || old.Y != s.Y, sized = create || old.W != s.W || old.H != s.H;
+            bool faded = create || old.Alpha != s.Alpha, scaled = create || old.Scale != s.Scale;
+            bool glide = s.Key != null && !quick && s.Kind != "video" && (moved || sized || faded || scaled);
+            Animation motion = null;
+            if (s.Key != null) Settle(key);
+            if (glide)
+            {
+                motion = new Animation(Tempo);
+                gliding[key] = motion;
+            }
+            bool text = view is TextLabel;
+            if (create || !glide)
+            {
+                view.Position2D = new Position2D(Px(s.X), Px(s.Y));
+                view.Size2D = new Size2D(Px(s.W), Px(s.H));
+                view.Scale = new Vector3(s.Scale,s.Scale,1);
+                view.Opacity = glide ? 0 : s.Alpha;
+                if (glide)
+                {
+                    // New on screen: fade in where it belongs. The wide card also opens out of a poster's width.
+                    motion.AnimateTo(view,"Opacity",s.Alpha,ease);
+                    if (s.Kind == "backdrop" && s.W == 864)
+                    {
+                        view.Size2D = new Size2D(Px(299),Px(s.H));
+                        motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
+                    }
+                }
+            }
+            else
+            {
+                if (moved) motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
+                if (sized && !text) motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
+                else if (sized) view.Size2D = new Size2D(Px(s.W), Px(s.H));
+                if (faded) motion.AnimateTo(view,"Opacity",s.Alpha,ease);
+                if (scaled) motion.AnimateTo(view,"Scale",new Vector3(s.Scale,s.Scale,1),ease);
+            }
             if (create || old.Radius != s.Radius)
             {
                 float r = Px(s.Radius);
                 view.CornerRadius = new Vector4(r,r,r,r);
             }
-            if (view is TextLabel text)
+            if (view is TextLabel label)
             {
-                text.HorizontalAlignment = s.Kind == "center" ? HorizontalAlignment.Center :
+                label.HorizontalAlignment = s.Kind == "center" ? HorizontalAlignment.Center :
                     s.Kind == "right" ? HorizontalAlignment.End : HorizontalAlignment.Begin;
-                text.MultiLine = s.H > s.Size*2;
-                text.PixelSize = Px(s.Size);
-                text.TextColor = s.Ink ? Color.Black : Color.White;
+                label.MultiLine = s.H > s.Size*2;
+                label.PixelSize = Px(s.Size);
+                label.TextColor = s.Ink ? Color.Black : Color.White;
                 if (create || s.Bold != old.Bold)
                 {
                     var font = new PropertyMap();
                     font.Add("weight",new PropertyValue(s.Bold ? "bold" : "normal"));
-                    text.FontStyle = font;
+                    label.FontStyle = font;
                 }
-                if (create || old.Value != s.Value) text.Text = s.Value;
+                if (create || old.Value != s.Value) label.Text = s.Value;
             }
             else if (view is ImageView image)
             {
-                if (create || old.Value != s.Value || old.W != s.W || old.H != s.H)
+                // Decoded once per picture, at a size that also covers the slightly larger card it may grow into.
+                if (create || old.Value != s.Value)
                 {
-                    image.DesiredWidth = Px(s.W);
-                    image.DesiredHeight = Px(s.H);
+                    bool poster = s.Kind == "poster";
+                    image.DesiredWidth = Px(poster ? Math.Max(s.W,300) : s.W);
+                    image.DesiredHeight = Px(poster ? Math.Max(s.H,450) : s.H);
                     image.FittingMode = s.Kind == "asset" ? FittingModeType.Fill : s.Kind == "logo" ?
                         FittingModeType.ShrinkToFit : FittingModeType.ScaleToFill;
                     image.ResourceUrl = s.Kind == "asset" ? System.IO.Path.Combine(Application.Current.DirectoryInfo.Resource,s.Value.Substring(4)+".png") : s.Value;
@@ -268,24 +291,8 @@ sealed class Program : NUIApplication
             {
                 try { movie.Play(); } catch (Exception) { Remove(key); }
             }
-            if (!animate || motion == null || s.Key == null) continue;
-            if (!create && (s.X != old.X || s.Y != old.Y))
-            {
-                view.Position2D = new Position2D(Px(old.X),Px(old.Y));
-                motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),ease);
-            }
-            if (create && s.Kind == "backdrop")
-            {
-                view.Opacity = .22f;
-                motion.AnimateTo(view,"Opacity",1f,ease);
-                if (s.W == 864)
-                {
-                    view.Size2D = new Size2D(Px(299),Px(s.H));
-                    motion.AnimateTo(view,"Size",new Tizen.NUI.Size(Px(s.W),Px(s.H),0),ease);
-                }
-            }
+            motion?.Play();
         }
-        if (animate) motion?.Play();
     }
 
     protected override void OnResume() { base.OnResume(); app?.ResumeApp(); }
@@ -297,9 +304,8 @@ sealed class Program : NUIApplication
         timer?.Stop();
         timer?.Dispose();
         decoder.Stop();
-        motion?.Dispose();
-        ease.Dispose();
         foreach (var key in views.Keys.ToArray()) Remove(key);
+        ease.Dispose();
         base.OnTerminate();
     }
 }

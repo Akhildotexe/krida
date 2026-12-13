@@ -7,16 +7,17 @@ namespace Krida;
 sealed partial class App
 {
     static readonly int[] hues = { 251,194,35,153 };
-    void Avatar(int index, int x, int y, int size, int radius, float alpha = 1)
+    void Avatar(int index, int x, int y, int size, int radius, float alpha = 1, string key = null)
     {
         var p = profiles[index];
         string name = ((string)p["name"] ?? "").Trim();
         string letter = name.Length == 0 ? "?" : System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
         int hue = (int?)p["hue"] ?? 251;
         int color = Array.IndexOf(hues,hues.OrderBy(h => Math.Abs((h-hue+540)%360-180)).First());
-        Image("res:avatar"+color,x,y,size,size,radius,alpha,key:"profile"+index);
-        int font = size/2;
-        Text(letter,x,y+(size-font*3/2)/2,size,font,alpha,true,"center");
+        layers.Add(new Layer("asset","res:avatar"+color,x,y,size,size,0,alpha,radius,key:key));
+        // One text size for every avatar, scaled to fit, so the letter grows with the picture.
+        float scale = size/176f;
+        Text(letter,x,y+(int)((size-132*scale)/2),176,88,alpha,true,"center",key:key == null ? null : key + ":letter",scale:scale);
     }
 
     void DrawProfiles()
@@ -24,67 +25,84 @@ sealed partial class App
         var pick = PickerItem;
         if (pick != null)
         {
-            FeatureArt(pick,0,0,1920,1080,0,true);
-            Logo(pick,1310,692,500,185,53,true);
-            Text((string)pick["name"],990,902,820,36,1,true,"right");
-            Text(string.Join("   ·   ",ArrayOf(Info(pick,"genres")).Take(3)),990,956,820,28,.82f,false,"right");
+            Backdrop(pick,0,0,1920,1080,0,"picker:" + Api.Id(pick),true);
+            Shade("left",0,0,1500,1080);
+            Shade("bottom",0,620,1920,460,.8f);
+            Text((string)pick["name"],1010,930,820,T.Title,1,true,"right");
+            Text(string.Join("   ·   ",ArrayOf(Info(pick,"genres")).Take(3)),1010,982,820,T.Meta,T.Dim,false,"right");
         }
-        Text("▶ krida",165,65,495,62,1,true);
-        Text("Choose a profile",172,159,680,32,.9f);
-        int start = Math.Max(0, Math.Min(profile-2,profiles.Count-5));
-        for (int i = start, y = 242; i < Math.Min(start+5,profiles.Count); i++)
+        Text("▶ krida",96,60,400,54,1,true);
+        Text("Who’s watching?",98,150,700,T.Body,T.Dim);
+        if (profiles.Count == 0)
+        {
+            if (busy || !loaded) Dots(100,330,14);
+            else Text("Couldn’t reach Krida. Press OK to try again.",98,320,1100,T.Body);
+            return;
+        }
+        int count = profiles.Count + (tokens.Count > 0 ? 1 : 0);
+        int start = Math.Max(0, Math.Min(profile-2,count-5));
+        for (int i = start, y = 248; i < Math.Min(start+5,count); i++)
         {
             bool on = i == profile;
-            int size = on ? 170 : 124, x = 245-size/2;
-            if (on) Box(x-4,y-4,size+8,size+8,1,true,20,"selection");
-            Avatar(i,x,y,size,16,on ? 1 : .79f);
-            if (profiles[i]["sharedViewer"] == null)
+            if (i == profiles.Count)
             {
-                Box(x+5,y+size-40,35,35,.78f,false,11);
-                Icon("LockSimple",x+10,y+size-35,25);
+                Button("Sign out of this TV",98,y+26,60,on,key:"signout",size:T.Meta);
+                break;
             }
-            Text((string)profiles[i]["name"],365,y+size/2-(on ? 34 : 23),655,on ? 46 : 31,on ? 1 : .63f,on);
-            y += size + 28;
+            // The profile under the remote is bigger and brighter. Nothing else moves.
+            int size = on ? 172 : 118, x = 184-size/2;
+            var who = profiles[i];
+            string id = (string)who["_id"];
+            bool locked = (bool?)who["hasPin"] == true;
+            Avatar(i,x,y,size,size/7,on ? 1 : .62f,"profile" + i);
+            if (locked) Icon("LockSimple",x+size-34,y+size-34,26,key:"lock" + i);
+            float scale = on ? 1 : .7f;
+            string note = locked ? "Locked with a PIN" : tokens.ContainsKey(id) || who["sharedViewer"] != null ? null : "Sign in with your phone or password";
+            int mid = y+size/2-(on && note != null ? 18 : 0);
+            Text((string)who["name"],300,mid-(int)(69*scale/2),900,46,on ? 1 : .6f,true,key:"name" + i,scale:scale);
+            if (on && note != null) Text(note,302,mid+34,900,T.Meta,T.Dim);
+            y += size + 30;
         }
-        if (profiles.Count == 0 && !busy) Text("Press OK to reload profiles",170,360,960,34);
     }
 
     void DrawLogin()
     {
         string name = (string)profiles[profile]["name"];
-        DrawPairing();
-        Text(pin ? "Enter your PIN" : "Enter your password",830,114,1010,46,1,true,"center");
-        Text(name,830,193,1010,32,.78f,false,"center");
-        if (!pin)
+        if (pin)
         {
-            Text(new string('•',Math.Min(entry.Length,36)),830,259,1010,40,1,true,"center");
-            DrawKeys(834,350,168,82);
+            // A profile's lock: just the four digits, in the middle of the screen.
+            Avatar(profile,900,96,120,17);
+            Text(name,460,236,1000,T.Heading,1,true,"center");
+            Text("Enter your PIN",460,300,1000,T.Body,T.Dim,false,"center");
+            for (int i = 0; i < 4; i++)
+            {
+                int x = 786+i*90;
+                Box(x,372,78,78,i < entry.Length ? .26f : .12f,true,16);
+                if (i < entry.Length) Box(x+29,401,20,20,1,true,10);
+            }
+            if (busy) Dots(930,462);
+            var pad = Keys;
+            for (int i = 0; i < pad.Length; i++)
+                KeyCap(pad[i] == "Password" ? "Use password" : pad[i],726+i%3*160,500+i/3*104,148,92,keyIndex == i);
             return;
         }
-        for (int i = 0; i < 4; i++)
-        {
-            int x = 1139+i*102;
-            Box(x,262,86,106,i == entry.Length ? .35f : .17f,true,17);
-            if (i < entry.Length) Box(x+32,304,22,22,1,true,11);
-        }
-        var keys = Keys;
-        for (int i = 0; i < keys.Length; i++)
-        {
-            int y = 428+i/3*80;
-            if (i == 12) Pill("Cancel",1135,y+18,400,72,keyIndex == i);
-            else KeyCap(keys[i],1010+i%3*218,y,212,74,keyIndex == i);
-        }
+        DrawPairing();
+        Text("Or type your password",830,114,1010,T.Display,1,true,"center");
+        Text(name,830,193,1010,T.Body,T.Dim,false,"center");
+        Text(new string('•',Math.Min(entry.Length,36)),830,259,1010,40,1,true,"center");
+        if (busy) Dots(1311,312);
+        DrawKeys(834,350,168,82);
     }
     void KeyCap(string key,int x,int y,int w,int h,bool active)
     {
-        Box(x,y,w,h,active ? 1 : .105f,true,8);
+        Box(x,y,w,h,active ? 1 : .105f,true,10);
         if (key == "Space" || key == "Delete")
         {
             Icon(key == "Space" ? "Space" : "Backspace",x+(w-40)/2,y+(h-40)/2,40,active);
             return;
         }
-        int size = key.Length == 1 ? 36 : w < 100 ? 21 : 26;
-        Text(key,x,y+(h-size*3/2)/2,w,size,1,active,"center",active);
+        int size = key.Length == 1 ? 36 : key.Length > 8 ? 20 : w < 100 ? 21 : 26;
+        Text(key,x,y+(h-size*3/2)/2,w,size,1,active || key.Length == 1,"center",active);
     }
     void DrawKeys(int x,int y,int width,int height)
     {
@@ -99,23 +117,34 @@ sealed partial class App
             KeyCap(keys[i],x+i%6*width,y+i/6*height,width-5,height-5,keyIndex == i && suggestion < 0 && Page == Screen.Keyboard);
     }
 
+    // The menu: profile on the left, the three places in the middle. One pill glides to the place
+    // you're on, white while the remote is in the menu.
     void Header()
     {
         int[] x = { 861, 645, 1077 };
-        if (top && nav == 3) Box(92,32,66,66,1,true,13);
-        Avatar(profile,96,36,58,10);
+        bool here = top && nav == 3;
+        if (here) Box(88,28,74,74,1,true,17);
+        if (activeId != null) Avatar(Math.Max(0,profiles.ToList().FindIndex(p => (string)p["_id"] == activeId)),96,36,58,10);
         Icon("CaretDown",170,54,23);
-        if (top && nav == 3) Text("Switch profile",210,42,390,30,1,true);
+        if (here) Text("Switch profile",210,44,390,T.Body,1,true);
+        bool menu = top && nav != 3;
+        Box(x[menu ? nav : tab],32,198,66,menu ? 1 : .14f,true,33,"navpill");
         for (int i = 0; i < 3; i++)
-            Pill(names[i],x[i],32,198,66,top && nav == i,29,tab == i ? .12f : 0,i == 1 ? "MagnifyingGlass" : null);
+        {
+            bool on = menu && nav == i;
+            int w = Wide(names[i],29) + (i == 1 ? 46 : 0), left = x[i] + (198-w)/2;
+            if (i == 1) Icon("MagnifyingGlass",left,32+19,29,on);
+            Text(names[i],left + (i == 1 ? 46 : 0),32+11,198,29,on || tab == i ? 1 : .8f,true,"label",on);
+        }
         Text("▶ krida",1520,35,303,39,1,true,"right");
+        if (busy) Dots(1440,60);
     }
 
     void DrawSearch()
     {
         Header();
         bool grid = Page == Screen.Browse && !top;
-        Text(entry.Length == 0 ? "Search" : entry.Substring(Math.Max(0,entry.Length-26)),96,131,496,38,1,true);
+        Text(entry.Length == 0 ? "Search" : entry.Substring(Math.Max(0,entry.Length-26)),96,131,496,38,entry.Length == 0 ? T.Faint : 1,true);
         DrawKeys(96,217,81,66);
         var terms = Terms;
         for (int i = 0; i < terms.Length; i++)
@@ -123,76 +152,119 @@ sealed partial class App
             bool active = !grid && !top && suggestion == i;
             int y = 699+61*i;
             if (active) Box(96,y,481,57,1,true,10);
-            Text(terms[i],115,y+7,443,29,active ? 1 : .88f,active,ink:active);
+            Text(terms[i],115,y+7,443,T.Body,active ? 1 : .88f,active,ink:active);
         }
-        Text(search != null ? "Searching…" : searchError ?? Current?.Name ?? "Recommended for you",645,131,1180,38,1,true);
+        Text(searchError ?? Current?.Name ?? (search != null ? "Searching…" : "Recommended for you"),645,131,1000,T.Heading,1,true);
+        if (search != null) Dots(1764,150);
         if (Current == null || searchError != null) return;
         int start = Math.Max(0,Current.Column/4-1)*4;
-        for (int i = start; i < Math.Min(start+8,Current.Items.Length); i++)
+        for (int i = start; i < Math.Min(start+12,Current.Items.Length); i++)
         {
             var item = Current.Items[i];
-            Poster(item,646+298*(i%4),217+(i-start)/4*408,278,391,"result"+Api.Id(item),grid && i == Current.Column);
+            int x = 646+298*(i%4), y = 217+(i-start)/4*408;
+            if (grid && i == Current.Column) Ring(x,y,278,391,T.Card);
+            Poster(item,x,y,278,391,"result" + Api.Id(item));
         }
     }
 
+    // A row waiting below the one in use: its name and the tops of its posters.
     void Peek(int row, int y)
     {
         if (row >= Shelves.Count) return;
         var shelf = Shelves[row];
-        Text(shelf.Name,96,y,1650,34,.8f,true);
+        Text(shelf.Name,T.Edge,y,1650,T.Title,.82f,true,key:"row" + row);
         int start = Math.Min(shelf.Column, Math.Max(0,shelf.Items.Length-6));
-        for (int i = start; i < Math.Min(start+6,shelf.Items.Length); i++)
-            Poster(shelf.Items[i],96+(i-start)*291,y+66,274,411,"peek"+row+"-"+i);
+        for (int i = start; i < Math.Min(start+7,shelf.Items.Length); i++)
+            Poster(shelf.Items[i],T.Edge+(i-start)*291,y+58,274,411,"card:" + row + ":" + Api.Id(shelf.Items[i]),shelf.Name == "Continue watching");
     }
 
-    void DrawBrowse()
+    // Get the pictures the next presses will need before they're needed.
+    void Prefetch()
+    {
+        var shelf = Current;
+        if (shelf == null || racing) return;
+        if (!featured)
+            foreach (int step in new[] { 1,-1,2 })
+            {
+                int i = shelf.Column + step;
+                if (i < 0 || i >= shelf.Items.Length) continue;
+                art.Warm(ArtUrl(shelf.Items[i],"background"));
+                art.Warm(ArtUrl(shelf.Items[i],"logo"));
+            }
+        for (int row = Row; row <= Row+2 && row < Shelves.Count; row++)
+        {
+            var next = Shelves[row];
+            for (int i = next.Column; i < Math.Min(next.Column+7,next.Items.Length); i++) art.Warm(ArtUrl(next.Items[i],"poster"));
+            if (row != Row && next.Items.Length > 0) art.Warm(ArtUrl(next.Items[next.Column],"background"));
+        }
+    }
+
+    void DrawHome()
     {
         Header();
-        if (Current == null)
+        Prefetch();
+        if (featured)
         {
-            Text(tab == 2 ? "Your Library is empty" : "Finding your next watch…",100,420,1720,54,1,true,"center");
-            if (tab == 2) Text("Choose Plan to watch on a title to save it here.",100,525,1720,33,.78f,false,"center");
+            if (hero == null)
+            {
+                // First visit on this TV, before anything has arrived: the shape of the page, quietly.
+                Box(T.Edge,129,1728,702,.06f,true,T.Panel,"hero:empty");
+                Dots(160,760,14);
+                if (Shelves.Count == 0)
+                {
+                    Box(T.Edge,872,300,30,.06f,true,8);
+                    for (int i = 0; i < 7; i++) Box(T.Edge+i*291,917,274,411,.06f,true,T.Card);
+                }
+            }
+            else
+            {
+                const int x = T.Edge, y = 129, w = 1728, h = 702;
+                Backdrop(hero,x,y,w,h,T.Panel,"hero:" + Api.Id(hero),true);
+                Shade("left",x,y,1180,h,1,T.Panel);
+                Shade("bottom",x,y+h/2,w,h/2,.92f,T.Panel);
+                Text(heroNote,160,y+214,900,T.Small,.86f,true);
+                Logo(hero,160,y+258,540,184,58,"herologo:" + Api.Id(hero));
+                Text(Facts(hero),160,y+462,1100,T.Meta,.95f,true);
+                Text((string)(Info(hero,"description") ?? hero["overview"]),160,y+508,860,T.Meta,.82f,lines:2);
+                int next = 160 + Button("Play",160,y+604,66,!top && heroAction == 0,"Play","heroplay",30,shade:T.Raised) + 16;
+                Button("More info",next,y+604,66,!top && heroAction == 1,"Info","heroinfo",30,shade:T.Raised);
+                Scores(hero,x+w-36,y+h-76,true);
+            }
+            Peek(0,859);
             return;
         }
         var item = Selected;
         string id = Api.Id(item);
         bool watching = Current.Name == "Continue watching";
         resumes.TryGetValue(id,out var p);
-        if (featured)
-        {
-            FeatureArt(item,96,129,1728,702,25);
-            Logo(item,150,454,557,196,68);
-            Text(Facts(item),159,681,1540,29,.94f,true);
-            Text(Join((string)item["name"],Episode(item),watching ? "Resume" : null),159,736,1510,36,1,true);
-            if (watching) Progress(item,119,817,1682);
-            Peek(Row,859);
-            return;
-        }
-        Text(Current.Name,96,126,1630,37,1,true);
+        Text(Current.Name,T.Edge,124,1630,T.Heading,1,true,key:"row" + Row);
         int col = Current.Column;
-        if (col > 0) Text($"{col+1} / {Current.Items.Length}",1614,130,206,27,.66f,false,"right");
-        const int x = 96, y = 198, w = 864, h = 486;
-        if (!top) Box(x-4,y-4,w+8,h+8,1,true,19,"selection");
-        Box(x,y,w,h,1,false,15);
-        FeatureArt(item,x,y,w,h,15);
-        Logo(item,x+28,y+327,344,118,42);
-        if (watching) Progress(item,x+5,y+h-12,w-10);
+        const int cx = T.Edge, cy = 196, cw = 864, ch = 486;
+        if (col > 0) Poster(Current.Items[col-1],cx-317,cy,299,ch,"card:" + Row + ":" + Api.Id(Current.Items[col-1]),alpha:.5f);
+        if (!top) Ring(cx,cy,cw,ch,14);
+        Box(cx,cy,cw,ch,1,false,14);
+        Backdrop(item,cx,cy,cw,ch,14,"wide:" + Row + ":" + id);
+        Shade("bottom",cx,cy+ch/2,cw,ch/2,.9f,14);
+        Logo(item,cx+30,cy+ch-152,340,118,36,"widelogo:" + id);
+        if (watching) Progress(item,cx+30,cy+ch-22,cw-60);
+        else Scores(item,cx+cw-24,cy+ch-64,true);
         for (int i = 1; i <= 3 && col+i < Current.Items.Length; i++)
         {
             var next = Current.Items[col+i];
-            Poster(next,978+(i-1)*317,y,299,h,"strip"+Row+"-"+Api.Id(next),progress:watching);
+            Poster(next,978+(i-1)*317,cy,299,ch,"card:" + Row + ":" + Api.Id(next),watching);
         }
-        string name = (string)item["name"];
-        string left = null;
-        if (watching && p != null)
+        if (watching)
         {
-            int mins = (int)Math.Ceiling(((double)p["duration"]-(double)p["position"])/60);
-            left = (bool?)p["finished"] == true ? "Next episode" :
-                (mins >= 60 ? (mins/60)+"h " : "") + Math.Max(0,mins%60)+"m left";
+            string left = p == null ? null : (bool?)p["finished"] == true ? "Next episode" :
+                Left((double)p["duration"]-(double)p["position"]);
+            Text(Join((string)item["name"],Episode(item)),T.Edge,712,1500,T.Title,1,true);
+            Text(Join(left,(string)item["episodeTitle"]),T.Edge,764,1500,T.Meta,T.Dim);
         }
-        Text(Join(name,Episode(item),left),96,703,1710,35,1,true);
-        Text(Facts(item),97,761,1700,28,.88f,true);
-        Text((string)(Info(item,"description") ?? item["overview"] ?? item["note"]),96,815,1410,30,.86f,lines:2);
-        Peek(Row+1,915);
+        else
+        {
+            Text(Facts(item),T.Edge,712,1500,T.Meta,.96f,true);
+            Text((string)(Info(item,"description") ?? item["overview"] ?? item["note"]),T.Edge,758,1180,T.Meta,.8f,lines:2);
+        }
+        Peek(Row+1,872);
     }
 }

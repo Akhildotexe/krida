@@ -1,80 +1,171 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace Krida;
 
 sealed partial class App
 {
+    static readonly Dictionary<string,string> Tongues = new Dictionary<string,string> {
+        ["en"]="English",["eng"]="English",["ja"]="Japanese",["jpn"]="Japanese",["es"]="Spanish",["spa"]="Spanish",
+        ["fr"]="French",["fre"]="French",["fra"]="French",["de"]="German",["ger"]="German",["deu"]="German",
+        ["it"]="Italian",["ita"]="Italian",["pt"]="Portuguese",["por"]="Portuguese",["ru"]="Russian",["rus"]="Russian",
+        ["ko"]="Korean",["kor"]="Korean",["zh"]="Chinese",["chi"]="Chinese",["zho"]="Chinese",["hi"]="Hindi",["hin"]="Hindi",
+        ["te"]="Telugu",["tel"]="Telugu",["ta"]="Tamil",["tam"]="Tamil",["ml"]="Malayalam",["mal"]="Malayalam",
+        ["kn"]="Kannada",["kan"]="Kannada",["bn"]="Bengali",["ben"]="Bengali",["mr"]="Marathi",["mar"]="Marathi",
+        ["pa"]="Punjabi",["pan"]="Punjabi",["ur"]="Urdu",["urd"]="Urdu",["ar"]="Arabic",["ara"]="Arabic",
+        ["tr"]="Turkish",["tur"]="Turkish",["nl"]="Dutch",["dut"]="Dutch",["nld"]="Dutch",["sv"]="Swedish",["swe"]="Swedish",
+        ["no"]="Norwegian",["nor"]="Norwegian",["da"]="Danish",["dan"]="Danish",["fi"]="Finnish",["fin"]="Finnish",
+        ["pl"]="Polish",["pol"]="Polish",["cs"]="Czech",["cze"]="Czech",["ces"]="Czech",["el"]="Greek",["gre"]="Greek",["ell"]="Greek",
+        ["he"]="Hebrew",["heb"]="Hebrew",["th"]="Thai",["tha"]="Thai",["vi"]="Vietnamese",["vie"]="Vietnamese",
+        ["id"]="Indonesian",["ind"]="Indonesian",["uk"]="Ukrainian",["ukr"]="Ukrainian",["hu"]="Hungarian",["hun"]="Hungarian",
+        ["ro"]="Romanian",["rum"]="Romanian",["ron"]="Romanian",["und"]="Unknown"
+    };
+    // "eng" → "English"; two tracks in one language get a number so they can be told apart.
+    static string[] Named(string[] codes)
+    {
+        var names = codes.Select((c,i) => string.IsNullOrWhiteSpace(c) ? "Track " + (i+1) :
+            Tongues.TryGetValue(c.Trim().ToLowerInvariant(),out var name) ? name : c.Trim().ToUpperInvariant()).ToArray();
+        var seen = new Dictionary<string,int>();
+        for (int i = 0; i < names.Length; i++)
+        {
+            string name = names[i];
+            seen[name] = seen.TryGetValue(name,out int n) ? n+1 : 1;
+            if (names.Count(x => x == name) > 1 || seen[name] > 1) names[i] = name + " " + seen[name];
+        }
+        return names;
+    }
+
+    (string name, string icon)[] PlayerButtons
+    {
+        get
+        {
+            var list = new List<(string,string)> { ("Audio and subtitles","Subtitles") };
+            if (HasNext) list.Add(("Next episode","SkipForward"));
+            list.Add(("Settings","GearSix"));
+            return list.ToArray();
+        }
+    }
+    static int ButtonWidth(string name, int size, bool icon) => Wide(name,size) + (icon ? size+22 : 0) + 64;
+
+    void DrawTracks()
+    {
+        Box(0,0,1920,1080,.4f);
+        Box(960,0,960,1080,.95f,false,0,"panel");
+        string[] heads = { "Audio", "Subtitles" };
+        for (int c = 0; c < 2; c++)
+        {
+            int x = 1020+c*420;
+            Text(heads[c],x,72,380,T.Heading,1,true);
+            var list = trackLists[c];
+            if (list.Length == 0) { Text("None in this file",x,170,380,T.Meta,T.Faint); continue; }
+            int at = trackIndex[c], start = Math.Max(0,Math.Min(at-5,list.Length-11));
+            for (int i = start; i < Math.Min(start+11,list.Length); i++)
+            {
+                int y = 160+(i-start)*78;
+                bool on = c == trackColumn && i == at, active = i == trackActive[c];
+                if (on) Box(x-24,y,396,66,1,true,33,"trackfocus");
+                if (active) Icon("Check",x,y+19,28,on);
+                Text(list[i],x+44,y+13,310,T.Body,active || on ? 1 : T.Dim,active,ink:on);
+            }
+        }
+    }
+
+    // Everything else that can change while watching, in one list: the row under the remote is white, and each
+    // row says what it is set to now.
+    void DrawSettings()
+    {
+        Box(0,0,1920,1080,.4f);
+        Box(1060,0,860,1080,.95f,false,0,"panel");
+        Text("Settings",1120,72,700,T.Heading,1,true);
+        var rows = SettingRows;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int y = 168+i*84;
+            bool on = i == settingIndex;
+            if (on) Box(1096,y,788,70,1,true,35,"settingfocus");
+            Text(rows[i].name,1128,y+14,420,T.Body,on ? 1 : .92f,on,ink:on);
+            Text(rows[i].value,1440,y+16,412,T.Meta,on ? .8f : T.Faint,false,"right",on);
+        }
+        string id = rows[settingIndex].id;
+        Text(id == "source" || id == "restart" ? "OK to open" : "OK to change",1128,980,700,T.Small,T.Faint);
+    }
+
     void DrawVideo()
     {
-        if (trackList != null)
-        {
-            Box(1090,0,830,1080,.95f);
-            Text(subtitle ? "Subtitles" : "Audio",1160,86,660,48,1,true);
-            int start = Math.Max(0,Math.Min(track-3,trackList.Length-8));
-            for (int i = start; i < Math.Min(start+8,trackList.Length); i++)
-                Pill(trackList[i],1150,200+97*(i-start),680,81,i == track,33,0);
-            return;
-        }
+        if (tracks) { DrawTracks(); return; }
+        if (settings) { DrawSettings(); return; }
         var position = Time.Position;
         bool scrub = Time.Active;
-        var prompt = scrub ? null : NextPrompt ? "Next episode" : Skip != null ?
-            "Skip " + (Segment("intro") != null ? "intro" : "recap") : null;
-        bool hidden = !scrub && transport < 0 && clock.ElapsedMilliseconds > controlsUntil;
+        // An intro about to skip itself needs no button; one that won't does.
+        var prompt = scrub ? null : NextPrompt ? nextAt > 0 ? "Next episode in " + Math.Max(1,(nextAt-clock.ElapsedMilliseconds+999)/1000) : "Next episode"
+            : Skip != null && SkipsItself(out _) == null ? "Skip " + (Segment("intro") != null ? "intro" : "recap") : null;
+        bool hidden = !scrub && transport < 0 && Time.Playing && clock.ElapsedMilliseconds > controlsUntil;
+        // The dimming goes down first, so the words and buttons on top of it stay at full strength.
+        if (scrub) Shade("bottom",0,330,1920,750);
+        else if (!hidden)
+        {
+            Shade("top",0,0,1920,300);
+            Shade("bottom",0,560,1920,520);
+        }
         if (!scrub && !string.IsNullOrWhiteSpace(player.Tracks?.Caption))
-            Text(player.Tracks.Caption,197,hidden && prompt == null ? 826 : 636,1526,45,1,true,"center",lines:2);
-        if (prompt != null) Pill(prompt,1410,hidden ? 868 : 720,398,75,transport < 0,31,.4f,"SkipForward");
+        {
+            int size = new[] { 36,46,60 }[CaptionSize];
+            Text(player.Tracks.Caption,197,(hidden ? 990 : 820)-size*5/2,1526,size,1,true,"center",lines:2);
+        }
+        if (prompt != null)
+        {
+            int w = ButtonWidth(prompt,30,true);
+            Button(prompt,1824-w,hidden ? 930 : 780,72,transport < 0,"SkipForward","prompt",30,w,.34f);
+        }
         if (hidden) return;
-        Image("res:bottom",0,scrub ? 339 : 588,1920,scrub ? 741 : 492);
+        const int x0 = T.Edge, wide = 1728, line = 892;
         if (scrub)
         {
-            double delta = Time.Target-position;
-            foreach (var sample in samples)
+            // The frame you'd land on in the middle, its neighbours ten seconds either side.
+            for (int slot = -2; slot <= 2; slot++)
             {
-                int slot = sample.Key;
-                int x = 768+slot*382;
-                if (slot == 0) Box(x-4,531,392,224,1,true,16);
-                int w = slot == 0 ? 384 : 368;
-                Image(sample.Value,x,slot == 0 ? 535 : 540,w,w*9/16,12,slot == 0 ? 1 : .72f,"frame","sample"+slot);
+                double at = Time.Target + slot*10;
+                if (at < 0 || at >= Time.Duration) continue;
+                bool mid = slot == 0;
+                int w = mid ? 416 : 368, h = w*9/16;
+                int x = mid ? 752 : slot < 0 ? 752-(16+368)*-slot : 1184+(16+368)*(slot-1), y = mid ? 523 : 536;
+                if (mid) Ring(x,y,w,h,14,"tilering");
+                if (framesOff && !mid) continue;
+                Box(x,y,w,h,.62f,false,14,"tileslot" + slot);
+                Box(x,y,w,h,.07f,true,14);
+                long second = (long)Math.Round(at);
+                if (frameAt.TryGetValue(second,out var file)) Image(file,x,y,w,h,14,mid ? 1 : .8f,"frame","tile@" + second);
+                else if (mid && framesOff) Text(Stamp(at),x,y+h/2-27,w,T.Heading,1,true,"center");
             }
-            Text((delta < 0 ? "−" : "+")+Stamp(Math.Abs(delta)),620,777,680,41,1,true,"center");
+            double delta = Time.Target-position;
+            Text(Stamp(Time.Target),752,772,416,T.Heading,1,true,"center");
+            Text((delta < 0 ? "−" : "+")+Stamp(Math.Abs(delta)),752,826,416,T.Meta,T.Dim,false,"center");
+            Text("OK to play from here   ·   Back to cancel",520,966,880,T.Small,T.Faint,false,"center");
         }
         else
         {
-            Image("res:top",0,0,1920,309);
-            var icons = new[] { "ArrowLeft","ArrowCounterClockwise","SkipForward" };
-            var labels = new[] { "Back","Restart","Next episode" };
-            for (int i = 0; i < (HasNext ? 3 : 2); i++)
-            {
-                int x = 114+i*108;
-                bool active = transport == i+4;
-                if (active) Box(x,76,78,78,1,true,39);
-                Icon(icons[i],x+17,93,44,active);
-                if (active) Text(labels[i],x-73,168,224,27,1,true,"center");
-            }
-            Text((string)media["name"],680,72,1128,39,1,true,"right");
-            Text(Join(Episode(media),(string)media["episodeTitle"]),675,133,1133,31,.9f,false,"right");
-            Text(Join(player.Mode,player.Tracks?.Format),645,188,1163,24,.78f,false,"right");
+            Text((string)media["name"],x0,56,1200,T.Display,1,true);
+            Text(Join(Episode(media),(string)media["episodeTitle"]),x0,122,1200,T.Body,.86f);
+            Text(Join(player.Mode,player.Tracks?.Format),1024,66,800,T.Small,T.Dim,false,"right");
+            // Play stays under the left end of the timeline, where the time is. The few other buttons
+            // sit together at the right end.
             bool main = transport < 0 && prompt == null;
-            Box(122,811,94,94,main ? 1 : .18f,true,47);
-            Icon(Time.Playing ? "Pause" : "Play",144,833,50,main);
-            var actions = Transport;
-            int x0 = HasNext ? 390 : 524;
-            for (int i = 0; i < actions.Length; i++)
-            {
-                int w = i == 0 ? 328 : i == 1 ? 186 : i == 2 ? 232 : 304;
-                Pill(actions[i],x0,948,w,69,transport == i,28,.19f,i == 0 ? "GearSix" : null);
-                x0 += w+16;
-            }
+            var buttons = PlayerButtons;
+            Box(x0,964,72,72,main ? 1 : T.Raised,true,36,"btn:playpause");
+            Icon(Time.Playing ? "Pause" : "Play",x0+18,982,36,main);
+            int at = x0+wide-(buttons.Sum(b => ButtonWidth(b.name,T.Meta,true)+14)-14);
+            for (int i = 0; i < buttons.Length; i++)
+                at += Button(buttons[i].name,at,968,64,transport == i,buttons[i].icon,"player" + buttons[i].name,T.Meta) + 14;
         }
         double pos = scrub ? Time.Target : position;
-        int line = scrub ? 904 : 858;
-        int progress = (int)(1220*Math.Min(1,pos/Math.Max(1,Time.Duration)));
-        Text(Stamp(pos),213,line-24,178,32,1,true,"right");
-        Box(420,line-4,1220,8,.42f,true,4);
-        Box(420,line-4,progress,8,1,true,4);
-        Box(411+progress,line-9,18,18,1,true,9);
-        Text(Stamp(Time.Duration),1665,line-24,220,32,.95f);
-        if (scrub) Text("OK  Play from here      Back  Cancel",520,963,880,27,.82f,false,"center");
+        int progress = (int)(wide*Math.Min(1,pos/Math.Max(1,Time.Duration)));
+        Box(x0,line,wide,6,.3f,true,3);
+        if (scrub) Box(x0+(int)(wide*Math.Min(1,position/Math.Max(1,Time.Duration)))-2,line-7,4,20,.7f,true,2);
+        Box(x0,line,progress,6,1,true,3);
+        Box(x0+progress-11,line-8,22,22,1,true,11,"knob");
+        Text(Stamp(pos),x0,line+18,300,T.Meta,1,true);
+        Text(scrub ? Stamp(Time.Duration) : "−" + Stamp(Time.Duration-pos),1524,line+18,300,T.Meta,.9f,false,"right");
     }
 }

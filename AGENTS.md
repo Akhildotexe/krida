@@ -22,6 +22,7 @@ Tailwind v4 on the front, Convex for what has to sync, Vercel functions for publ
 | `api/`, `server/` | Vercel functions for public data (search, ratings, artwork, rows, recommender); `api/` is one file per endpoint |
 | `workers/frames/` | The Cloudflare Worker that serves the timeline's keyframes (`docs/ops.md`) |
 | `android/` | The Android app: the live site in a WebView plus a bridge to the phone (`src/ui/android.ts`). Building, signing, testing: `android/README.md` |
+| `tizen-native/` | The native Samsung TV app (C#, NUI): its own interface and player, talking to the same backend. Building, testing, what to check on a TV: `tizen-native/README.md` |
 | `desktop/` | Krida for Windows: a Tauri shell around the live site, with mpv playing the picture (`docs/desktop.md`) |
 | `shared/` | Plain TypeScript used by the browser, Convex and Vercel (TMDB, MDBList, IMDb, tags, taste) |
 | `src/features/<name>/` | One folder per thing a person does: `home`, `title`, `person`, `search`, `library`, `files`, `play`, `player`, `party`, `trailers`, `settings`. Each has an `index.ts`; other features import only that |

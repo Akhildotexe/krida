@@ -23,8 +23,19 @@ sealed partial class App
     CancellationTokenSource preview;
     public Task PreviewReady { get; private set; } = Task.CompletedTask;
     public Task PicksReady { get; private set; } = Task.CompletedTask;
-    public Task PersonalReady { get; private set; } = Task.CompletedTask;
-    string PickerId => profiles.Count == 0 ? null : (string)profiles[profile]["_id"];
+    string PickerId => profile >= profiles.Count ? null : (string)profiles[profile]["_id"];
+    bool titlesDirty, loaded;
+    long titlesSaved;
+
+    // Details of titles the remote has rested on, kept so the next visit shows them without asking again.
+    void SaveTitles(long now)
+    {
+        titlesDirty = false;
+        titlesSaved = now;
+        var known = new JObject();
+        foreach (var pair in metadata.Skip(Math.Max(0, metadata.Count - 300))) known[pair.Key] = pair.Value;
+        disk.Write("titles", known);
+    }
 
     JToken PickerItem
     {
@@ -60,31 +71,19 @@ sealed partial class App
         catch (Exception) { /* Profiles still work without catalog access. */ }
     }
 
-    async Task Personal(string id, CancellationToken ct)
+    // The signed-out picker may display public recommendations, never a history row or a reason.
+    void KeepPicks(string id, HomeData data)
     {
-        try
-        {
-            var data = await api.Call("recs:rows", null, "query", ct);
-            if (ct.IsCancellationRequested || PickerId != id) return;
-            var shelves = ArrayOf(data["rows"]).Select(r => new Shelf((string)r["title"], ArrayOf(r["items"])))
-                .Where(s => s.Items.Length > 0).ToArray();
-            if (shelves.Length == 0) return;
-            var keep = tabs[0].ElementAtOrDefault(rows[0]);
-            tabs[0].InsertRange(tabs[0].FirstOrDefault()?.Name == "Continue watching" ? 1 : 0, shelves);
-            if (keep != null && !featured) rows[0] = tabs[0].IndexOf(keep);
-            Redraw();
-            // The signed-out picker may display public recommendations, never a history row or a reason.
-            var cards = shelves.SelectMany(s => s.Items).Where(i => Api.Id(i).StartsWith("tt"))
-                .GroupBy(Api.Id).Select(g => g.First()).Take(8)
-                .Select(i => (JToken)new JObject { ["id"] = Api.Id(i), ["type"] = i["type"], ["name"] = i["name"] }).ToArray();
-            picks[id] = cards;
-            Remember("picks-" + id, new JArray(cards).ToString(Formatting.None));
-        }
-        catch (Exception) { /* Public shelves remain available. */ }
+        var cards = data.Recs.SelectMany(r => ArrayOf(r["items"])).Where(i => Api.Id(i)?.StartsWith("tt") == true)
+            .GroupBy(Api.Id).Select(g => g.First()).Take(8)
+            .Select(i => (JToken)new JObject { ["id"] = Api.Id(i), ["type"] = i["type"], ["name"] = i["name"] }).ToArray();
+        if (cards.Length == 0) return;
+        picks[id] = cards;
+        Remember("picks-" + id, new JArray(cards).ToString(Formatting.None));
     }
 
-    JToken PreviewItem => suspended || busy ? null : Page == Screen.Profiles ? PickerItem :
-        Page == Screen.Title ? title : Page == Screen.Browse && tab != 1 && !top ? Selected : null;
+    JToken PreviewItem => suspended || busy || opening != null ? null : Page == Screen.Profiles ? PickerItem :
+        Page == Screen.Title ? title : Page == Screen.Browse && tab == 0 && !top ? Selected : null;
 
     public void SyncPreview()
     {
@@ -143,8 +142,9 @@ sealed partial class App
                 }
                 catch (Exception) { }
                 ct.ThrowIfCancellationRequested();
-                if (metadata.Count >= 80) metadata.Remove(metadata.Keys.First());
+                if (metadata.Count >= 400) metadata.Remove(metadata.Keys.First());
                 metadata[id] = info;
+                titlesDirty = info.Count > 0;
                 Redraw();
             }
             if (Page != Screen.Profiles && id.StartsWith("tt") && metadata[id]["facts"] == null)
@@ -181,6 +181,7 @@ sealed partial class App
             var data = await api.Data($"title?id={Api.Id(item)}&type={item["type"]}", ct);
             if (ct.IsCancellationRequested) return;
             info["facts"] = data;
+            titlesDirty = true;
             Redraw();
         }
         catch (Exception) { }

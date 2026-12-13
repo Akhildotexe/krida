@@ -5,56 +5,96 @@ using Newtonsoft.Json.Linq;
 
 namespace Krida;
 
-// Logical 1080p coordinates. Keys keep moving artwork attached to its native actor.
+// Logical 1080p coordinates. A layer with a key keeps its native actor between frames, so the
+// renderer can glide it to a new place, size or opacity instead of redrawing it there.
 readonly struct Layer
 {
     public readonly string Kind, Value, Key;
     public readonly int X, Y, W, H, Size, Radius;
-    public readonly float Alpha;
+    public readonly float Alpha, Scale;
     public readonly bool Bold, Ink;
     public Layer(string kind, string value, int x, int y, int w, int h, int size = 0, float alpha = 1,
-        int radius = 0, bool bold = false, bool ink = false, string key = null)
+        int radius = 0, bool bold = false, bool ink = false, string key = null, float scale = 1)
     {
         Kind = kind; Value = value ?? ""; X = x; Y = y; W = w; H = h; Size = size; Alpha = alpha;
-        Radius = radius; Bold = bold; Ink = ink; Key = key;
+        Radius = radius; Bold = bold; Ink = ink; Key = key; Scale = scale;
     }
     public bool Equals(Layer other) => Kind == other.Kind && Value == other.Value && X == other.X && Y == other.Y &&
         W == other.W && H == other.H && Size == other.Size && Alpha == other.Alpha && Radius == other.Radius &&
-        Bold == other.Bold && Ink == other.Ink && Key == other.Key;
+        Bold == other.Bold && Ink == other.Ink && Key == other.Key && Scale == other.Scale;
+}
+
+// One scale for the whole app, so every screen spaces and sizes things the same way.
+static class T
+{
+    public const int Edge = 96;                       // left and right page margin
+    public const int Display = 46, Heading = 36, Title = 31, Body = 28, Meta = 25, Small = 22;
+    public const float Dim = .74f, Faint = .5f, Glass = .13f, Raised = .22f;
+    public const int Card = 12, Panel = 24;
 }
 
 sealed partial class App
 {
-    readonly List<Layer> layers = new List<Layer>(100);
+    readonly List<Layer> layers = new List<Layer>(160);
     void Text(string text, int x, int y, int w, int size, float alpha = 1, bool bold = false, string align = "label",
-        bool ink = false, int lines = 1) =>
-        layers.Add(new Layer(align, text, x, y, w, lines == 1 ? size*3/2 : size*lines*5/4, size, alpha, 0, bold, ink));
+        bool ink = false, int lines = 1, string key = null, float scale = 1)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        layers.Add(new Layer(align, text, x, y, w, lines == 1 ? size*3/2 : size*lines*5/4, size, alpha, 0, bold, ink, key, scale));
+    }
     void Box(int x, int y, int w, int h, float alpha = 1, bool light = false, int radius = 0, string key = null)
     {
         if (w > 0 && h > 0) layers.Add(new Layer("box", light ? "white" : "black", x, y, w, h, 0, alpha, radius, key:key));
     }
-    void Icon(string icon, int x, int y, int size, bool ink = false, float alpha = 1) =>
-        Image("res:" + icon + (ink ? "-ink" : ""), x,y,size,size,0,alpha);
-    void Image(string url, int x, int y, int w, int h, int radius = 0, float alpha = 1,
+    void Icon(string icon, int x, int y, int size, bool ink = false, float alpha = 1, string key = null) =>
+        layers.Add(new Layer("asset","res:" + icon + (ink ? "-ink" : ""),x,y,size,size,0,alpha,key:key));
+    void Shade(string edge, int x, int y, int w, int h, float alpha = 1, int radius = 0, string key = null) =>
+        layers.Add(new Layer("asset","res:" + edge,x,y,w,h,0,alpha,radius,key:key));
+
+    // Remote pictures come from the disk cache, so a card that was seen once appears at once the next time.
+    bool Image(string url, int x, int y, int w, int h, int radius = 0, float alpha = 1,
         string kind = "poster", string key = null)
     {
-        if (string.IsNullOrWhiteSpace(url)) return;
-        if (url.StartsWith("res:")) kind = "asset";
-        else if (kind != "frame" && !url.StartsWith("https://", StringComparison.Ordinal)) return;
-        layers.Add(new Layer(kind,url,x,y,w,h,0,alpha,radius,key:key));
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        string file = kind == "frame" ? url : art.Path(url);
+        if (file == null) return false;
+        layers.Add(new Layer(kind,file,x,y,w,h,0,alpha,radius,key:key));
+        return true;
     }
-    void Pill(string name, int x, int y, int w, int h, bool focus, int size = 30, float shade = .13f, string icon = null)
+
+    // Width a label needs, near enough to size a pill around it without measuring text on the device.
+    static int Wide(string text, int size, bool bold = true) =>
+        (int)Math.Ceiling((text ?? "").Sum(c => char.IsUpper(c) || char.IsDigit(c) ? .64 : c == ' ' ? .3 : "iljtf.,:;'·".IndexOf(c) >= 0 ? .32 : .54) * size * (bold ? 1.04 : 1));
+
+    // A button: white with dark text under the remote, glass otherwise. Its fill is keyed, so focus fades across.
+    int Button(string name, int x, int y, int h, bool focus, string icon = null, string key = null, int size = 28,
+        int w = 0, float shade = T.Glass)
     {
-        if (focus || shade > 0) Box(x,y,w,h,focus ? 1 : shade,true,h/2);
-        if (icon != null) Icon(icon,x+25,y+(h-size)/2,size,focus);
-        int inset = icon != null ? size+46 : 0;
-        Text(name,x+inset,y+(h-size*3/2)/2,w-inset-(icon == null ? 0 : 14),size,1,true,
-            icon == null ? "center" : "label",focus);
+        int inset = icon != null ? size + 22 : 0;
+        if (w == 0) w = Wide(name,size) + inset + 64;
+        Box(x,y,w,h,focus ? 1 : shade,true,h/2,key == null ? null : "btn:" + key);
+        int left = x + (w - Wide(name,size) - inset)/2;
+        if (icon != null) Icon(icon,left,y+(h-size)/2,size,focus);
+        Text(name,left+inset,y+(h-size*3/2)/2,w-(left-x)-inset,size,1,true,"label",focus);
+        return w;
+    }
+    void Badge(string text, int x, int y, bool right = false)
+    {
+        int w = Wide(text,T.Small) + 28;
+        if (right) x -= w;
+        Box(x,y,w,40,.78f,false,8);
+        Box(x,y,w,40,.1f,true,8);
+        Text(text,x,y+4,w,T.Small,1,true,"center");
     }
     static string Stamp(double seconds)
     {
         var t = TimeSpan.FromSeconds(Math.Max(0, seconds));
         return (t.TotalHours >= 1 ? (int)t.TotalHours + ":" : "") + $"{t.Minutes:00}:{t.Seconds:00}";
+    }
+    static string Left(double seconds)
+    {
+        int mins = (int)Math.Ceiling(Math.Max(0,seconds)/60);
+        return (mins >= 60 ? mins/60 + "h " : "") + mins%60 + "m left";
     }
     static string Join(params string[] bits) => string.Join("   ·   ", bits.Where(s => !string.IsNullOrWhiteSpace(s)));
     static string Episode(JToken m) => m?["episode"] == null ? null : $"S{m["season"]} E{m["episode"]}";
@@ -64,76 +104,132 @@ sealed partial class App
         metadata.TryGetValue(Api.Id(item), out var info);
         return item[key]?.Type != JTokenType.Null && item[key] != null ? item[key] : info?[key];
     }
-    string ArtUrl(JToken item, string key)
+    string ArtUrl(JToken item, string key, string size = "medium")
     {
         var id = Api.Id(item);
         var url = (string)Info(item,key);
         if (key == "poster" && id.StartsWith("tt") && url?.StartsWith("https://images.justwatch.com/") == true)
             return $"https://images.metahub.space/poster/medium/{id}/img";
-        if (url?.StartsWith("https://") == true) return url;
-        return id.StartsWith("tt") ? $"https://images.metahub.space/{key}/medium/{id}/img" : null;
+        if (id.StartsWith("tt") && (url == null || url.StartsWith("https://images.metahub.space/")))
+            return $"https://images.metahub.space/{key}/{size}/{id}/img";
+        return url?.StartsWith("https://") == true ? url : null;
     }
+    static string Runtime(string runtime)
+    {
+        if (runtime == null || !int.TryParse(runtime.Split(' ')[0], out int mins) || mins < 60) return runtime;
+        return mins/60 + "h" + (mins%60 > 0 ? " " + mins%60 + "m" : "");
+    }
+    JObject Ratings(JToken item) => (Info(item,"facts") as JObject)?["ratings"] as JObject ?? item["ratings"] as JObject;
     string Facts(JToken item)
     {
         var facts = Info(item,"facts") as JObject;
-        var ratings = facts?["ratings"] as JObject ?? item["ratings"] as JObject;
-        string score = (string)(ratings?["imdb"] ?? Info(item,"imdbRating"));
-        var rt = ratings?["tomatoes"];
+        string year = (string)Info(item,"year");
         return Join((string)item["type"] == "series" ? "Series" : "Movie",
-            (string)ArrayOf(Info(item,"genres")).FirstOrDefault(), (string)Info(item,"year"),
-            (string)Info(item,"runtime"), (string)(facts?["certification"] ?? item["certification"]),
-            string.IsNullOrEmpty(score) ? null : "IMDb " + score, rt?.Type == JTokenType.Integer ? $"RT {rt}%" : null);
+            (string)ArrayOf(Info(item,"genres")).FirstOrDefault(), year?.TrimEnd('-','–'),
+            Runtime((string)Info(item,"runtime")), (string)(facts?["certification"] ?? item["certification"]));
     }
-    void Logo(JToken item, int x, int y, int w, int h, int size, bool right = false)
+    // The scores people know a title by, as small plates. Returns where the next plate would go.
+    int Scores(JToken item, int x, int y, bool right = false)
     {
-        if (racing) return;
-        var logo = ArtUrl(item,"logo");
-        if (logo != null) Image(logo,x,y,w,h,kind:"logo");
-        else Text((string)item["name"],x,y+h-size*3/2,w,size,1,true,right ? "right" : "label");
+        var ratings = Ratings(item);
+        string imdb = (string)(ratings?["imdb"] ?? Info(item,"imdbRating"));
+        var rt = ratings?["tomatoes"];
+        var plates = new List<string>();
+        if (!string.IsNullOrEmpty(imdb)) plates.Add("IMDb " + imdb);
+        if (rt?.Type == JTokenType.Integer) plates.Add("RT " + rt + "%");
+        if (right) plates.Reverse();
+        foreach (var plate in plates)
+        {
+            int w = Wide(plate,T.Small) + 28;
+            Badge(plate,x,y,right);
+            x += right ? -(w+10) : w+10;
+        }
+        return x;
     }
-    void FeatureArt(JToken item, int x, int y, int w, int h, int radius, bool full = false)
+    // A title's logo, as large as fits the box and resting on its bottom edge: flush left, or centred.
+    // The layer is the logo's own shape, so it sits exactly where the words beside it start.
+    void Logo(JToken item, int x, int y, int w, int h, int size, string key = null, bool center = false)
     {
-        string url = (racing ? null : ArtUrl(item,"background")) ?? ArtUrl(item,"poster");
-        Image(url,x,y,w,h,radius,1,"backdrop","feature:"+Api.Id(item));
-        if (clip != null && PreviewItem != null)
+        var logo = racing ? null : ArtUrl(item,"logo");
+        string file = logo == null ? null : art.Path(logo);
+        if (file == null)
+        {
+            Text((string)item["name"],x,y+h-size*5/2,w,size,1,true,center ? "center" : "label",lines:2);
+            return;
+        }
+        var (iw,ih) = art.Size(file);
+        if (iw > 0 && ih > 0)
+        {
+            double k = Math.Min((double)w/iw,(double)h/ih);
+            int fw = Math.Max(1,(int)(iw*k)), fh = Math.Max(1,(int)(ih*k));
+            x += center ? (w-fw)/2 : 0; y += h-fh; w = fw; h = fh;
+        }
+        layers.Add(new Layer("logo",file,x,y,w,h,key:key));
+    }
+    void Backdrop(JToken item, int x, int y, int w, int h, int radius, string key, bool large = false, bool trailer = true)
+    {
+        string url = racing ? null : ArtUrl(item,"background",large ? "large" : "medium");
+        if (!Image(url,x,y,w,h,radius,1,"backdrop",key))
+            Image(ArtUrl(item,"poster"),x,y,w,h,radius,1,"backdrop",key + ":poster");
+        if (trailer && clip != null && PreviewItem != null)
             layers.Add(new Layer("video",clip,x,y,w,h,radius:radius));
-        if (full) Image("res:left",x,y,1430,h);
-        Image("res:bottom",x,y+h/3,w,h-h/3,radius,full ? .75f : .94f);
     }
     void Progress(JToken item, int x, int y, int w)
     {
         if (!resumes.TryGetValue(Api.Id(item), out var p) || (bool?)p["finished"] == true || !((double?)p["duration"] > 0)) return;
-        Box(x,y,w,8,.4f,true,4);
-        Box(x,y,(int)(w*Math.Min(1,(double)p["position"]/(double)p["duration"])),8,1,true,4);
+        Bar(x,y,w,(double)p["position"]/(double)p["duration"]);
     }
-    void Poster(JToken item, int x, int y, int w, int h, string key, bool focus = false, bool progress = false)
+    void Bar(int x, int y, int w, double part)
     {
-        if (focus) Box(x-4,y-4,w+8,h+8,1,true,15,"selection");
-        Box(x,y,w,h,1,false,11);
-        Box(x,y,w,h,.09f,true,11);
-        Text((string)item["name"],x+12,y+28,w-24,26,.86f,true,"center",lines:2);
-        Image(ArtUrl(item,"poster"),x,y,w,h,11,key:key);
-        if (progress) Progress(item,x+3,y+h-10,w-6);
+        Box(x,y,w,6,.34f,true,3);
+        Box(x,y,(int)(w*Math.Max(.02,Math.Min(1,part))),6,1,true,3);
+    }
+    void Poster(JToken item, int x, int y, int w, int h, string key, bool progress = false, float alpha = 1)
+    {
+        Box(x,y,w,h,.09f*alpha,true,T.Card,key + ":slot");
+        // A card whose picture hasn't arrived carries its name, unless it's the cut-off row at the bottom.
+        if (!Image(ArtUrl(item,"poster"),x,y,w,h,T.Card,alpha,key:key) && y+h/2+50 <= 1080)
+            Text((string)item["name"],x+14,y+h/2-40,w-28,24,.8f*alpha,true,"center",lines:3);
+        if (progress) Progress(item,x+10,y+h-18,w-20);
+    }
+    // The outline that marks the card under the remote: white with a dark gap, behind the card.
+    void Ring(int x, int y, int w, int h, int radius, string key = "ring")
+    {
+        Box(x-8,y-8,w+16,h+16,1,true,radius+8,key);
+        Box(x-4,y-4,w+8,h+8,1,false,radius+4,key + ":gap");
+    }
+    // Three dots that step with the clock while something loads.
+    void Dots(int x, int y, int size = 12)
+    {
+        int step = (int)(clock.ElapsedMilliseconds/350%3);
+        for (int i = 0; i < 3; i++) Box(x+i*(size*2),y,size,size,i == step ? 1 : .3f,true,size/2);
     }
 
     public List<Layer> Draw()
     {
         layers.Clear();
-        if (Page != Screen.Video) Box(0,0,1920,1080);
-        switch (Page)
+        bool picture = Page == Screen.Video || (Page == Screen.Sources && player.Room != null && opening == null);
+        if (!picture || opening != null) Box(0,0,1920,1080);
+        if (opening != null) DrawOpening();
+        else switch (Page)
         {
             case Screen.Profiles: DrawProfiles(); break;
             case Screen.Keyboard: if (signing) DrawLogin(); else DrawSearch(); break;
-            case Screen.Browse: if (tab == 1) DrawSearch(); else DrawBrowse(); break;
+            case Screen.Browse: if (tab == 1) DrawSearch(); else if (tab == 2) DrawLibrary(); else DrawHome(); break;
             case Screen.Video: DrawVideo(); break;
+            case Screen.Episodes: DrawEpisodes(); break;
+            case Screen.Sources: DrawSources(); break;
             default: DrawTitle(); break;
         }
-        if (busy || message != null)
+        if (rateItem != null) DrawRating();
+        if (message != null && clock.ElapsedMilliseconds <= dismiss)
         {
-            var status = message ?? (Page == Screen.Keyboard ? "Signing in…" : Page == Screen.Sources || Page == Screen.Title ?
-                "Loading…" : Page == Screen.Video ? "Saving progress…" : "Opening…");
-            Box(500,928,920,82,.96f,false,41);
-            Text(status,520,946,880,30,1,true,"center");
+            // Over the film a note sits at the top, clear of the controls, and is quiet: dark glass, not a white slab.
+            bool film = Page == Screen.Video;
+            int w = Math.Min(1500,Wide(message,T.Body) + 96), y = film ? 48 : 944;
+            Box(960-w/2,y,w,72,film ? .78f : .96f,!film,36);
+            if (film) Box(960-w/2,y,w,72,.12f,true,36);
+            Text(message,960-w/2,y+15,w,T.Body,1,true,"center",!film);
         }
         return layers;
     }

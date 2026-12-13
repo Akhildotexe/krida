@@ -2,79 +2,51 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace Krida;
 
-// Wrap a single compressed block from /api/frame as an in-memory Matroska clip.
-// The metadata decoder can read this without stopping or opening a second movie player.
-static class SingleFrame
-{
-    static byte[] Number(int n)
-    {
-        var bytes = BitConverter.GetBytes(n);
-        if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
-        return bytes.SkipWhile((b,i) => b == 0 && i < 3).ToArray();
-    }
-    static byte[] Element(int tag, params byte[][] data)
-    {
-        int length = data.Sum(a => a.Length);
-        using var stream = new MemoryStream(length+8);
-        void Put(byte[] bytes) => stream.Write(bytes,0,bytes.Length);
-        Put(Number(tag));
-        Put(Number(length | 0x10000000));
-        foreach (var part in data) Put(part);
-        return stream.ToArray();
-    }
-    public static byte[] Wrap(JToken idx, byte[] sample)
-    {
-        var header = Element(0x1a45dfa3,Element(0x4282,Encoding.ASCII.GetBytes("matroska")),
-            Element(0x4287,Number(4)),Element(0x4285,Number(2)));
-        var name = Encoding.ASCII.GetBytes("Krida");
-        var info = Element(0x1549a966,Element(0x2ad7b1,Number(1000000)),Element(0x4d80,name),Element(0x5741,name),
-            Element(0x4489,new byte[] { 0x44,0x7a,0,0 })); // 1000 ms, big-endian float
-        var track = Element(0xae,Element(0xd7,Number(1)),Element(0x73c5,Number(1)),Element(0x83,Number(1)),
-            Element(0x86,Encoding.ASCII.GetBytes((string)idx["codec"])),Element(0x63a2,Convert.FromBase64String((string)idx["private"])),
-            Element(0xe0,Element(0xb0,Number((int)idx["width"])),Element(0xba,Number((int)idx["height"]))));
-        var cluster = Element(0x1f43b675,Element(0xe7,Number(0)),Element(0xa3,new byte[]{0x81,0,0,0x80},sample));
-        var segment = Element(0x18538067,info,Element(0x1654ae6b,track),cluster);
-        var clip = new byte[header.Length+segment.Length];
-        header.CopyTo(clip,0);
-        segment.CopyTo(clip,header.Length);
-        return clip;
-    }
-}
-
 interface IFrames
 {
     Task<string> ReadFrame(double at, CancellationToken ct);
-    void Clear();
+    /// Why no frames can be shown for this file, once that is known.
+    string Unsupported { get; }
 }
 
+// The timeline's pictures. /api/frames says where a file's keyframes are and /api/frame?jpeg returns one as a
+// small JPEG, decoded on the server. The TV only shows pictures, so its one video decoder stays with the film.
+// Frames are kept on disk: scrubbing back over the same stretch, tonight or next week, costs nothing.
 sealed class Storyboard : IFrames
 {
     readonly Api api;
     readonly long size;
-    readonly Func<byte[],int,int,Task<string>> decode;
-    readonly Dictionary<int,string> cache = new Dictionary<int,string>();
-    readonly Queue<int> order = new Queue<int>();
-    JToken index;
-    bool unsupported;
+    readonly string dir;
+    readonly Dictionary<int,Task<string>> reads = new Dictionary<int,Task<string>>();
+    Task<JToken> index;
+    public string Unsupported { get; private set; }
 
-    public Storyboard(Api api, long size, Func<byte[],int,int,Task<string>> decode)
+    public Storyboard(Api api, long size, string dir)
     {
-        this.api = api; this.size = size; this.decode = decode;
+        this.api = api; this.size = size; this.dir = dir;
+        Directory.CreateDirectory(dir);
+        // Keep the newest few hundred frames, whatever films they're from.
+        var old = new DirectoryInfo(dir).GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).Skip(600);
+        foreach (var f in old) { try { f.Delete(); } catch (Exception) { } }
     }
+
     public async Task<string> ReadFrame(double at, CancellationToken ct)
     {
-        if (unsupported || size <= 0) return null;
-        index ??= await api.Data("frames?size="+size,ct);
-        if (!(index is JObject) || !(index["points"] is JArray points) || points.Count == 0)
+        if (Unsupported != null) return null;
+        if (size <= 0) { Unsupported = "The file's size is unknown"; return null; }
+        index ??= api.Data("frames?size="+size,default);
+        JToken found;
+        try { found = await index; }
+        catch (Exception ex) { index = null; Unsupported = "Keyframe index: " + ex.Message; return null; }
+        if (!(found is JObject) || !(found["points"] is JArray points) || points.Count == 0)
         {
-            unsupported = true;
+            Unsupported = "This file has no keyframe index";
             return null;
         }
         int lo = 0, hi = points.Count-1;
@@ -84,89 +56,103 @@ sealed class Storyboard : IFrames
             if ((double)points[mid][0] <= at*1000) lo = mid;
             else hi = mid-1;
         }
-        if (cache.TryGetValue(lo,out var path)) return path;
-        var p = points[lo];
-        var bytes = await api.Read($"frame?size={size}&cluster={p[1]}&relative={p[2]}&track={index["track"]}",ct);
+        // One read per keyframe, shared by every tile and every key press that asks for it.
+        if (!reads.TryGetValue(lo,out var read)) reads[lo] = read = Read(points[lo],found);
+        var file = await read;
+        if (file == null) reads.Remove(lo);
         ct.ThrowIfCancellationRequested();
-        var picture = SingleFrame.Wrap(index,bytes);
-        path = await decode(picture,(int)index["width"],(int)index["height"]);
-        if (path == null) { unsupported = true; return null; }
-        if (ct.IsCancellationRequested) { Delete(path); return null; }
-        cache[lo] = path;
-        order.Enqueue(lo);
-        if (order.Count > 24)
-        {
-            int old = order.Dequeue();
-            Delete(cache[old]);
-            cache.Remove(old);
-        }
-        return path;
+        return file;
     }
-    static void Delete(string path) { try { File.Delete(path); } catch (IOException) { } }
-    public void Clear()
+
+    async Task<string> Read(JToken p, JToken found)
     {
-        foreach (var path in cache.Values) Delete(path);
-        cache.Clear();
-        order.Clear();
+        string file = Path.Combine(dir,$"{size}-{p[1]}-{p[2]}.jpg");
+        if (File.Exists(file)) return file;
+        try
+        {
+            var bytes = await api.Read($"frame?size={size}&cluster={p[1]}&relative={p[2]}&track={found["track"]}&jpeg=384"
+                + $"&codec={Uri.EscapeDataString((string)found["codec"] ?? "")}&private={Uri.EscapeDataString((string)found["private"] ?? "")}"
+                + $"&width={found["width"]}&height={found["height"]}",default);
+            if (bytes.Length < 4 || bytes[0] != 0xff || bytes[1] != 0xd8)
+            {
+                Unsupported = "The server sent no picture (it is older than this app)";
+                return null;
+            }
+            string part = file + "." + Guid.NewGuid().ToString("N");
+            await File.WriteAllBytesAsync(part,bytes);
+            File.Move(part,file,true);
+            return file;
+        }
+        catch (Exception) { return null; /* One frame that didn't arrive leaves an empty tile. */ }
     }
 }
 
 sealed partial class App
 {
     public Func<long,IFrames> Frames;
+    readonly string frameDir;
     IFrames storyboard;
+    bool framesOff;
     CancellationTokenSource sampleRequest;
-    readonly Dictionary<int,string> samples = new Dictionary<int,string>();
+    // Frames by the second they show, so the strip slides as the target moves instead of reloading.
+    readonly Dictionary<long,string> frameAt = new Dictionary<long,string>();
     public Task SamplesReady { get; private set; } = Task.CompletedTask;
     void StopSamples()
     {
         sampleRequest?.Cancel();
         sampleRequest?.Dispose();
         sampleRequest = null;
-        samples.Clear();
     }
     void Sample()
     {
-        if (storyboard == null || !SamplesReady.IsCompleted && sampleRequest != null) return;
+        if (storyboard == null || framesOff || !SamplesReady.IsCompleted && sampleRequest != null) return;
         sampleRequest?.Dispose();
         sampleRequest = new CancellationTokenSource();
         SamplesReady = ReadSamples(storyboard,sampleRequest.Token);
     }
 
-    // Keep one request in flight during a hold. Sample the newest target on each completion.
-    // Repeated keys must never starve the filmstrip or queue a seek for every intervening frame.
+    // One pass at a time during a hold, always for the newest target: the five tiles are asked for together
+    // and each is shown as it lands.
     async Task ReadSamples(IFrames frames,CancellationToken ct)
     {
+        long began = clock.ElapsedMilliseconds;
         try
         {
-            await Task.Delay(60,ct);
             double target;
             do
             {
                 target = Time.Target;
-                foreach (int slot in new[] {0,1,-1,2,-2})
+                double from = target;
+                int landed = 0;
+                async Task Tile(int slot)
                 {
-                    double at = target + slot*10;
-                    if (at < 0 || at >= Time.Duration) continue;
+                    double at = from + slot*10;
+                    long second = (long)Math.Round(at);
+                    if (at < 0 || at >= Time.Duration || frameAt.ContainsKey(second)) return;
                     var path = await frames.ReadFrame(at,ct);
-                    ct.ThrowIfCancellationRequested();
-                    if (path == null) return;
-                    if (slot == 0)
-                    {
-                        samples.Clear();
-                        samples[0] = path;
-                        Redraw();
-                        await Task.Delay(80,ct);
-                    }
-                    else if (target == Time.Target)
-                    {
-                        samples[slot] = path;
-                        Redraw();
-                    }
-                    if (target != Time.Target) break;
+                    if (path == null || ct.IsCancellationRequested) return;
+                    frameAt[second] = path;
+                    landed++;
+                    Redraw();
+                }
+                await Task.WhenAll(new[] {0,1,-1,2,-2}.Select(Tile));
+                ct.ThrowIfCancellationRequested();
+                if (frames.Unsupported != null)
+                {
+                    framesOff = true;
+                    frameAt.Clear();
+                    Log("native-frames", frames.Unsupported, Join(player.Mode, player.Tracks?.Format));
+                    Redraw();
+                    return;
+                }
+                if (began > 0 && landed > 0)
+                {
+                    Log("native-perf", "Timeline pictures", $"{clock.ElapsedMilliseconds-began} ms to the first {landed}");
+                    began = 0;
                 }
             } while (target != Time.Target);
         }
-        catch (Exception) { /* Unindexed media still previews with the paused decoder. */ }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Fail(ex); }
     }
 }

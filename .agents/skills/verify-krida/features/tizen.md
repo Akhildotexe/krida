@@ -20,6 +20,21 @@ site for the live site, blocks inline styles and simulates Samsung key registrat
 - Return to the personal profile. After setting a PIN, the number pad should accept it on this device. Test a fresh browser separately. Run `npx vitest run tests/pins.test.ts` for unknown devices, duplicate names and profile protections.
 - On a phone signed in to the same profile, choose Samsung TV, send a search, use Home and start a title with Play on TV. Verify the video advances, pauses, seeks and resumes. Switch viewers and check the previous phone loses control.
 
+## The native app (`tizen-native/`)
+
+It has its own test, which presses remote keys through the app's real code on this machine. Run the commands in
+[its README](../../../../tizen-native/README.md) on a fresh QA session: the main run, `--slow` and `--pair`, then
+`render.mjs`.
+
+- Read `.artifacts/native/journeys.md`: presses and time per task, against budgets. A change that adds a press or a
+  wait fails the run; decide whether the budget or the change is wrong.
+- Read `.artifacts/native/slow.md` and look at the `slow-*.png` screens: what a person sees while a weak connection
+  answers. Nothing should be blank or blocked by a message.
+- Look at every PNG the renderer made, not only the ones you changed. They show layout and focus with this
+  machine's fonts; motion, Samsung's type, the decoder and real Wi-Fi need the TV (the README lists what to check).
+- After an install on the TV, `node scripts/logs.mjs --prod` shows what it reported: `native-error`, `native-frames`
+  and `native-perf` rows with platform `tizen-native`.
+
 ## Evidence
 
 Inspect `.artifacts/tizen/` for `profiles.png`, `profiles-uhd.png`, `home.png`, `changal.png`, the matching accessibility trees, `phone-home.png` and `phone.png`. The regression walk uses two personal profiles. Its `tv-apps` capture now shows Krida Home. The separate shared-viewer test requires all four.

@@ -45,9 +45,9 @@ try {
   for (const name of ["left","top","bottom"]) await save(name, {});
   const icon = (name, color, weight = "regular") =>
     renderToStaticMarkup(createElement(icons[name + "Icon"], { color, weight, size: 96 }));
-  for (const name of ["Backspace", "Play", "Pause", "Plus", "Check", "Stack", "FilmStrip", "ArrowLeft", "SkipForward", "GearSix", "LockSimple", "CaretDown","MagnifyingGlass","ArrowCounterClockwise"]) {
+  for (const name of ["Backspace", "Play", "Pause", "Plus", "Check", "Stack", "FilmStrip", "ArrowLeft", "SkipForward", "GearSix", "LockSimple", "CaretDown","MagnifyingGlass","ArrowCounterClockwise","Info","Star","Subtitles"]) {
     for (const dark of [false, true]) await save(name + (dark ? "-ink" : ""), {
-      svg: icon(name, dark ? "#101012" : "#fff", ["Play","Pause","SkipForward"].includes(name) ? "fill" : "bold")
+      svg: icon(name, dark ? "#101012" : "#fff", ["Play","Pause","SkipForward","Star"].includes(name) ? "fill" : "bold")
     });
   }
   for (const dark of [false, true]) await save("Space" + (dark ? "-ink" : ""), {

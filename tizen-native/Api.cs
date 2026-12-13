@@ -11,7 +11,8 @@ namespace Krida;
 
 sealed class Api
 {
-    static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(35) };
+    // Not readonly: the host test swaps in a slow connection to see what a weak Wi-Fi shows.
+    internal static HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(35) };
     readonly string cloud, web, site;
     public string Token;
     public Api(string cloud = "https://marvelous-hare-564.convex.cloud", string web = "https://krida-tv.vercel.app",
@@ -22,18 +23,40 @@ sealed class Api
         this.site = site;
     }
 
+    public const string Build = "0.3.0";
+    int reports;
+    readonly System.Collections.Generic.HashSet<string> reported = new System.Collections.Generic.HashSet<string>();
+
+    /// What went wrong or how long something took on the TV, where `node scripts/logs.mjs` can read it.
+    /// Capped per launch and sent once per message, so a loop can't flood the log.
+    public async void Report(string kind, string message, string detail = null, string page = "tv")
+    {
+        if (reports >= 40 || !reported.Add(kind + ":" + message)) return;
+        reports++;
+        try { await Write("logs:report", new { kind, message, detail, page, platform = "tizen-native", build = Build }); }
+        catch (Exception) { /* Reporting must never get in the way. */ }
+    }
+
     public string PairUrl(string code) => web + "/tv-login?code=" + Uri.EscapeDataString(code);
 
-    public async Task<JToken> Call(string path, object args = null, string kind = "query", CancellationToken ct = default)
+    public Task<JToken> Call(string path, object args = null, string kind = "query", CancellationToken ct = default)
     {
         var data = args == null ? new JObject() : JObject.FromObject(args);
         foreach (var p in data.Properties().Where(p => p.Value.Type == JTokenType.Null).ToArray()) p.Remove();
+        return Send(path, data, kind, ct);
+    }
+
+    /// A score, where null means "remove it" and so has to reach the server as null.
+    public Task<JToken> Rate(JObject args) => Send("ratings:save", args, "mutation", default);
+
+    async Task<JToken> Send(string path, JObject data, string kind, CancellationToken ct)
+    {
         if (Token != null && data["token"] == null) data["token"] = Token;
         var body = JsonConvert.SerializeObject(new { path, format = "json", args = data });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         using var response = await Http.PostAsync(cloud + "/api/" + kind, content, ct);
         var result = JObject.Parse(await response.Content.ReadAsStringAsync());
-        if ((string)result["status"] != "success") throw new InvalidOperationException(path);
+        if ((string)result["status"] != "success") throw new InvalidOperationException(path + ": " + result["errorMessage"]);
         return result["value"];
     }
 

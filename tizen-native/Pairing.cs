@@ -79,6 +79,7 @@ sealed partial class App
             if (status == "expired") { ExpireCode(); return; }
             if (status != "approved") return;
             await Run(async ct => {
+                string id = PickerId;
                 var result = await api.Write("profiles:finishTvLogin",new { code = pairCode,proof = pairProof,deviceToken = Device });
                 if (current != generation || ct.IsCancellationRequested)
                 {
@@ -86,7 +87,8 @@ sealed partial class App
                     return;
                 }
                 if (!(result is JObject user)) { ExpireCode(); return; }
-                await EnterHome(user,ct,paired:true);
+                Trusted(user);
+                Enter(id,(string)user["token"]);
             });
         }
         catch { /* A transient disconnect must leave manual sign-in available. */ }
@@ -102,7 +104,7 @@ sealed partial class App
 
     void DrawPairing()
     {
-        Text("Sign in with your phone",72,178,650,43,1,true,"center");
+        Text("Sign in with your phone",72,178,650,T.Display,1,true,"center");
         if (qrPath != null)
         {
             Image(qrPath,177,282,440,440,kind:"frame");
