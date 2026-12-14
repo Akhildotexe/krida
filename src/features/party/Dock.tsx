@@ -18,6 +18,7 @@ import { useReactionSounds } from "./soundboard";
 import { ONLINE_MS, useServerNow, type RoomData } from "./shared";
 import { useStartParty } from "../play";
 import { useMedia } from "../../ui/media";
+import { GuestLinkButton, GuestLinkSheet } from "./TemporaryProfile";
 
 /**
  * The Party panel while you browse: a pane floating at the corner, over the page rather than beside it, so opening it
@@ -32,6 +33,8 @@ export function PartyDock() {
   const room = party && queried && !queried.closedAt ? queried : null;
   const { pathname } = useLocation();
   const [open, setOpen] = usePartyPanel();
+  // The offer unmounts when the party starts. Keep the link on screen so the host can copy it.
+  const [guestOpen, setGuestOpen] = useState(false);
   const wide = useMedia("(min-width: 48rem)");
 
   // Following a title or navigation link should reveal that page on a phone.
@@ -99,11 +102,13 @@ export function PartyDock() {
             )}
           >
             <Pane thin>
-              {party ? room && <PartyBody room={room} onClose={close} /> : <PartyOffer onClose={close} />}
+              {party ? room && <PartyBody room={room} onClose={close} /> :
+                <PartyOffer onClose={close} onInviteGuest={() => setGuestOpen(true)} />}
             </Pane>
           </motion.aside>
         )}
       </AnimatePresence>
+      <GuestLinkSheet roomId={party?._id} open={guestOpen} onClose={() => setGuestOpen(false)} />
       {room && <PartyDuties key={room._id} room={room} />}
     </>
   );
@@ -121,7 +126,7 @@ function useOnline(room: RoomData) {
 }
 
 /** Who you could watch with. A party begins when you invite one of them, and they join from the invite. */
-function PartyOffer({ onClose }: { onClose: () => void }) {
+function PartyOffer({ onClose, onInviteGuest }: { onClose: () => void; onInviteGuest: () => void }) {
   const { me } = useAuthed();
   const profiles = useQuery(api.profiles.list);
   const others = (profiles ?? []).filter((p) => !p.temporary && p._id !== me._id);
@@ -133,7 +138,7 @@ function PartyOffer({ onClose }: { onClose: () => void }) {
     setBusy(null);
   };
   return (
-    <div className="flex flex-col gap-3 p-4">
+    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
       <div className="-mr-2 flex h-10 items-center gap-1">
         <h2 className="min-w-0 flex-1 text-title font-semibold">Party</h2>
         <IconButton label="Close" size="sm" className={cx(HEADER_ICON, "bg-white/8")} onClick={onClose}>
@@ -141,7 +146,7 @@ function PartyOffer({ onClose }: { onClose: () => void }) {
         </IconButton>
       </div>
       <p className="text-body text-pretty text-fg-muted">
-        {others.length ? "Invite someone. They can join from wherever they are, and you pick something together." : "There’s nobody else to invite yet."}
+        Invite someone to pick what to watch together.
       </p>
       {others.length > 0 && (
         <ul className="-mx-2 flex flex-col">
@@ -166,7 +171,8 @@ function PartyOffer({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
       )}
-      <Button variant="ghost" className="-ml-4 h-9 self-start" loading={busy === "alone"} disabled={!!busy} onClick={() => void begin("alone", [])}>
+      {!me.temporary && <GuestLinkButton onClick={onInviteGuest} disabled={!!busy} />}
+      <Button variant="ghost" className="h-9" loading={busy === "alone"} disabled={!!busy} onClick={() => void begin("alone", [])}>
         Start without inviting anyone
       </Button>
     </div>

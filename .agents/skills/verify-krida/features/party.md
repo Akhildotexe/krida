@@ -5,7 +5,8 @@ with synced playback, a shared queue, chat and reactions in the Party panel.
 
 ## Sub-features
 
-- `party-offer` opens the Party panel from the dock. It starts nothing until you press Invite (or Start without inviting anyone).
+- `party-offer` opens the Party panel from the dock. A party starts when you invite a profile, create a guest link or select Start without inviting anyone.
+- `party-guest` lets the host choose Invite guest by link before or during a party. Enter a guest name, create a one-time link and copy it. Run `node scripts/e2e-party-guest.ts` on a fresh QA app to check joining without a password, chat and rejection of a second use.
 - `party-start` starts a party with a title from its page, in the `Start a watch party` sheet.
 - `party-join` accepts an invite from the notification.
 - Invites can go to profiles on other accounts. The chooser shows their account name. Only personal profiles on this account start checked.

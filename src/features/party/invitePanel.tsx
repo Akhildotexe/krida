@@ -4,17 +4,14 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "../../ui/toast";
-import {
-  CaretDownIcon,
-  UserPlusIcon,
-} from "@phosphor-icons/react";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { useAuthed } from "../../data/session";
 import { errorMessage } from "../play";
 import { Avatar, Button, cx } from "../../ui/ui";
 import { useServerNow, type RoomData } from "./shared";
-import { TemporaryProfile } from "./TemporaryProfile";
+import { GuestLinkButton, GuestLinkSheet } from "./TemporaryProfile";
 
 // ---------------------------------------------------------------------------------------------
 // Invites
@@ -31,6 +28,7 @@ export function Invites({ room }: { room: RoomData }) {
   const send = useMutation(api.invites.send);
   const now = useServerNow(1000);
   const [open, setOpen] = useState(false);
+  const [guestOpen, setGuestOpen] = useState(false);
   const members = new Set(room.members.map((m) => m._id as string));
 
   const rows = (profiles ?? [])
@@ -48,8 +46,13 @@ export function Invites({ room }: { room: RoomData }) {
             : "Not in the party";
       return { p, pending, status };
     });
-  const temporary = room.hostId === me._id && !me.temporary ? <TemporaryProfile roomId={room._id} /> : null;
-  if (rows.length === 0 && !temporary) return null;
+  const guest = room.hostId === me._id && !me.temporary ? (
+    <>
+      <GuestLinkButton onClick={() => setGuestOpen(true)} />
+      <GuestLinkSheet roomId={room._id} open={guestOpen} onClose={() => setGuestOpen(false)} />
+    </>
+  ) : null;
+  if (rows.length === 0) return guest;
 
   const list = (
     <ul className="flex flex-col">
@@ -79,29 +82,23 @@ export function Invites({ room }: { room: RoomData }) {
       ))}
     </ul>
   );
-  if (rows.length === 1 && !temporary) return list;
+  if (rows.length === 1 && !guest) return list;
 
   const invited = rows.filter((r) => r.pending).length;
   return (
-    <section className="flex flex-col">
+    <section className="flex flex-col gap-1">
       <button
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-3 rounded-card p-2 text-left text-fg-muted hover:bg-white/5 hover:text-fg"
       >
-        {rows.length > 0 ? (
-          <span className="flex shrink-0 -space-x-2">
-            {rows.slice(0, 3).map(({ p }) => (
-              <Avatar key={p._id} name={p.name} hue={p.hue} size={24} className="opacity-80 ring-2 ring-surface" />
-            ))}
-          </span>
-        ) : (
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/8 text-[14px]">
-            <UserPlusIcon />
-          </span>
-        )}
+        <span className="flex shrink-0 -space-x-2">
+          {rows.slice(0, 3).map(({ p }) => (
+            <Avatar key={p._id} name={p.name} hue={p.hue} size={24} className="opacity-80 ring-2 ring-surface" />
+          ))}
+        </span>
         <span className="min-w-0 flex-1 truncate text-body">
-          {rows.length > 0 ? "Invite someone" : "Invite a guest"}
+          Invite someone
           {invited > 0 && <span className="text-fg-faint tabular-nums"> · {invited} invited</span>}
         </span>
         <CaretDownIcon className={cx("shrink-0 text-fg-faint transition-transform duration-150 ease-out", open && "rotate-180")} />
@@ -116,10 +113,10 @@ export function Invites({ room }: { room: RoomData }) {
             className="-m-1 flex flex-col overflow-hidden p-1"
           >
             {list}
-            {temporary}
           </motion.div>
         )}
       </AnimatePresence>
+      {guest}
     </section>
   );
 }
