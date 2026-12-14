@@ -519,9 +519,9 @@ if (args.Contains("--motion"))
         if (key == null && scene == last) return;
         last = scene;
         long now = walked.ElapsedMilliseconds;
-        var slide = rows.Next(app.HomeRow,now);
+        var slide = rows.Next(app,now);
         takes.Add(new JObject { ["at"] = now, ["key"] = key, ["stage"] = app.Stage, ["scene"] = JArray.Parse(scene),
-            ["offset"] = slide.offset, ["span"] = slide.span, ["homeEnd"] = app.HomeEnd });
+            ["slide"] = JObject.FromObject(slide) });
     }
     // The press, then whatever arrives on its own before the next one (a picture, the dots).
     async Task Step(string key, int rest)
@@ -566,8 +566,31 @@ if (args.Contains("--motion"))
     await Step("Back", 1300);
     foreach (var _ in Enumerable.Range(0,4)) await Step("Up", 600);
     await Step("Right", 1200);
+    // Library: move across the wall, scroll past the last full row, then switch lists.
+    await Step("Down", 450);
+    await Step("Right", 450);
+    await Step("Down", 450);
+    await Step("Down", 500);
+    Check(app.Stage == "library" && app.Current.Top > 0, "the Library wall scrolled");
+    await Step("Up", 100);
+    await Step("Up", 500);
+    await Step("Left", 400);
+    await Step("Left", 400);
+    await Step("Down", 500);
+    await Step("Up", 450);
+    await Step("Back", 450);
     await Step("Left", 1000);
     await Step("Left", 1200);
+    // Search: leave the keys and scroll the recommendations in both directions.
+    await Step("Down", 400);
+    for (int i = 0; i < 6; i++) await Step("Right", 180);
+    await Step("Right", 450);
+    await Step("Down", 450);
+    await Step("Down", 500);
+    Check(app.Stage == "search" && app.Current.Top > 0, "the Search results scrolled");
+    await Step("Up", 100);
+    await Step("Up", 450);
+    await Step("Up", 400);
     await Step("Right", 1000);
     await Step("Down", 1200);
     Check(takes.Select(t => (string)t["stage"]).Distinct().Count() >= 4, "the walk passes through Home, a title, the Library and Search");

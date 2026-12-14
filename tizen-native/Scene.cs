@@ -38,6 +38,17 @@ static class T
 sealed partial class App
 {
     readonly List<Layer> layers = new List<Layer>(160);
+    // Ranges in drawing order. A tab moves its content, a scroll moves only the cards,
+    // and moving within a grid brings the new outline in with just its poster.
+    public int ContentStart { get; private set; }
+    public int ContentEnd { get; private set; }
+    public int CardsStart { get; private set; }
+    public int CardsEnd { get; private set; }
+    public int FocusStart { get; private set; }
+    public int FocusEnd { get; private set; }
+    public (int tab, int row, int column, int scroll) BrowsePosition =>
+        (Array.IndexOf(navOrder,tab), tab == 0 && featured ? -1 : Row,
+         Current?.Column ?? 0, Current?.Top ?? 0);
     void Text(string text, int x, int y, int w, int size, float alpha = 1, bool bold = false, string align = "label",
         bool ink = false, int lines = 1, string key = null, float scale = 1)
     {
@@ -188,10 +199,10 @@ sealed partial class App
         if (trailer && clip != null && PreviewItem != null)
             layers.Add(new Layer("video",clip,x,y,w,h,radius:radius));
     }
-    void Progress(JToken item, int x, int y, int w)
+    void Progress(JToken item, int x, int y, int w, string key = null)
     {
         if (!resumes.TryGetValue(Api.Id(item), out var p) || (bool?)p["finished"] == true || !((double?)p["duration"] > 0)) return;
-        Bar(x,y,w,(double)p["position"]/(double)p["duration"]);
+        Bar(x,y,w,(double)p["position"]/(double)p["duration"],key);
     }
     void Bar(int x, int y, int w, double part, string key = null)
     {
@@ -204,7 +215,7 @@ sealed partial class App
         // A card whose picture hasn't arrived carries its name, unless the card is cut off by the screen's edge.
         if (!Image(ArtUrl(item,"poster"),x,y,w,h,T.Card,alpha,key:key) && alpha > 0 && y+h/2+50 <= 1080 && y >= 0 && x+w <= 1920)
             Text((string)item["name"],x+14,y+h/2-40,w-28,24,.8f*alpha,true,"center",lines:3);
-        if (progress) Progress(item,x+10,y+h-18,w-20);
+        if (progress) Progress(item,x+10,y+h-18,w-20,key + ":progress");
     }
     // The outline that marks the card under the remote: white with a dark gap, behind the card.
     void Ring(int x, int y, int w, int h, int radius, string key = "ring")
@@ -248,6 +259,8 @@ sealed partial class App
         bool picture = Page == Screen.Video || (Page == Screen.Sources && player.Room != null && opening == null);
         // One black ground for every screen that has one, so it stays put while screens change over it.
         if (!picture || opening != null) Box(0,0,1920,1080,key:"ground");
+        ContentStart = layers.Count;
+        CardsStart = CardsEnd = FocusStart = FocusEnd = 0;
         if (opening != null) DrawOpening();
         else switch (Page)
         {
@@ -260,6 +273,7 @@ sealed partial class App
             case Screen.Sources: DrawSources(); break;
             default: DrawTitle(); break;
         }
+        ContentEnd = layers.Count;
         if (rateItem != null) DrawRating();
         if (shareCode != null) DrawShare();
         if (message != null && clock.ElapsedMilliseconds <= dismiss)

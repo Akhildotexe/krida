@@ -129,8 +129,7 @@ sealed partial class App
             KeyCap(keys[i],x+i%6*width,y+i/6*height,width-5,height-5,keyIndex == i && suggestion < 0 && Page == Screen.Keyboard);
     }
 
-    // The menu: profile on the left, the three places in the middle. One pill glides to the place
-    // you're on, white while the remote is in the menu.
+    // The menu: profile on the left, the three places in the middle.
     // The menu is keyed throughout: it is the same menu on Home, Search and the Library, so it stays put while
     // the screen under it changes.
     void Header()
@@ -152,6 +151,7 @@ sealed partial class App
         }
         Text("▶ krida",1520,35,303,39,1,true,"right",key:"menu:krida");
         if (busy) Dots(1440,60);
+        ContentStart = layers.Count;
     }
 
     void DrawSearch()
@@ -172,16 +172,18 @@ sealed partial class App
         if (search != null) Dots(1764,150);
         if (Current == null || searchError != null) return;
         int above = GridTop(Current,4,2);
-        // As in the Library: the row above is kept, unseen, so scrolling fades a row out and back in, and the row
-        // below the screen is kept so the next one slides up into view.
+        CardsStart = layers.Count;
         for (int i = Math.Max(0,above-1)*4; i < Math.Min((above+4)*4,Current.Items.Length); i++)
         {
             var item = Current.Items[i];
             int line = i/4-above;
             int x = 646+298*(i%4), y = 217+line*408;
-            if (grid && i == Current.Column) Ring(x,y,278,391,T.Card);
+            bool selected = grid && i == Current.Column;
+            if (selected) { FocusStart = layers.Count; Ring(x,y,278,391,T.Card); }
             Poster(item,x,y,278,391,"result" + Api.Id(item),alpha:line < 0 ? 0 : 1);
+            if (selected) FocusEnd = layers.Count;
         }
+        CardsEnd = layers.Count;
     }
 
     // A row waiting below the one in use: its name and the tops of its posters.
@@ -245,16 +247,11 @@ sealed partial class App
         Logo(item,x+30+dx,y+h-152+dy,340,118,36,"widelogo:" + row + ":" + id,alpha:seen ? 1 : 0);
     }
 
-    // Only the row content moves. The header and any notification stay anchored.
-    public int? HomeRow => Stage == "home" ? (featured ? -1 : Row) : (int?)null;
-    public int HomeEnd { get; private set; }
-
     void DrawHome()
     {
-        DrawRows();
-        HomeEnd = layers.Count;
-        Prefetch();
         Header();
+        DrawRows();
+        Prefetch();
     }
 
     void DrawRows()
@@ -311,11 +308,14 @@ sealed partial class App
             Logo(hero,160,129+258-(rise-13),540,184,58,"herologo:" + Api.Id(hero),alpha:0);
         }
         Text(Current.Name,T.Edge,124,1630,T.Heading,1,true,key:"row" + Row);
-        // Left of the wide card: the title before it, dimmed at the screen's edge, and the one before that, off
-        // the screen. Under the wide card: this title's own poster, unseen. Each is where the next press needs it.
+        // Keep the poster strip scrolling behind the opaque wide card. Its current poster waits
+        // one pitch behind the right edge, ready to come back on Left without crossing the logo.
         if (col > 1) Poster(Current.Items[col-2],cx-2*pitch,cy,pw,ch,Card(col-2),alpha:0);
         if (col > 0) Poster(Current.Items[col-1],cx-pitch,cy,pw,ch,Card(col-1),alpha:.5f);
-        Poster(item,cx,cy,pw,ch,Card(col),alpha:0);
+        Poster(item,978-pitch,cy,pw,ch,Card(col),alpha:0);
+        for (int i = 1; i <= 4 && col+i < Current.Items.Length; i++)
+            Poster(Current.Items[col+i],978+(i-1)*pitch,cy,pw,ch,Card(col+i),watching);
+        CardsStart = layers.Count;
         if (!top) Ring(cx,cy,cw,ch,14);
         Box(cx,cy,cw,ch,1,false,14);
         WideCard(Current,Row,-1,-pitch,0,false);
@@ -324,9 +324,6 @@ sealed partial class App
         WideCard(Current,Row,0,0,0,true);
         if (watching) Progress(item,cx+30,cy+ch-22,cw-60);
         else Badge(PublicScore(item),cx+cw-24,cy+ch-64,true);
-        // Right of it: three more titles, and a fourth waiting off the screen to slide in.
-        for (int i = 1; i <= 4 && col+i < Current.Items.Length; i++)
-            Poster(Current.Items[col+i],978+(i-1)*pitch,cy,pw,ch,Card(col+i),watching);
         if (watching)
         {
             string left = p == null ? null : (bool?)p["finished"] == true ? "Next episode" :
@@ -339,6 +336,7 @@ sealed partial class App
             Text(Facts(item),T.Edge,708,1500,T.Meta,.96f,true);
             Text((string)(Info(item,"description") ?? item["overview"] ?? item["note"]),T.Edge,752,1180,T.Body,.84f,align:"para",lines:2);
         }
+        CardsEnd = layers.Count;
         Peek(Row+1,872);
     }
 }

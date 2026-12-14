@@ -2,8 +2,7 @@ using System;
 
 namespace Krida;
 
-// How things move on the TV: four paces and one family of curves. Plain arithmetic, so the host test can check
-// it. Program.cs plays it.
+// Shared by the native renderer and the recorded remote walk.
 static class Motion
 {
     // A picture or a row takes Travel to move. What shows where the remote is (an outline, a pill) takes Step, so
@@ -16,6 +15,7 @@ static class Motion
     public sealed class RowSlide
     {
         int? previous;
+        (int tab, int row, int column, int scroll)? previousPosition;
         long last = -1000;
 
         public (int offset, int span) Next(int? row, long now)
@@ -23,9 +23,61 @@ static class Motion
             var from = previous;
             previous = row;
             if (!row.HasValue || !from.HasValue || row == from) return (0,0);
+            return Step(row.Value-from.Value,now);
+        }
+
+        (int offset, int span) Step(int direction, long now, int limit = 32)
+        {
             bool quick = now-last < 150;
             last = now;
-            return (Math.Sign(row.Value-from.Value) * (quick ? 12 : 32), quick ? 120 : 190);
+            int distance = Math.Min(limit,quick ? 12 : 32);
+            return (Math.Sign(direction)*distance,quick || limit <= 8 ? 120 : 190);
+        }
+
+        // Opening a title and returning shouldn't count as a move.
+        public Slide Next(App app, long now)
+        {
+            var stage = app.Stage;
+            if (stage != "home" && stage != "search" && stage != "library")
+            {
+                previousPosition = null;
+                previous = null;
+                return default;
+            }
+            var from = previousPosition;
+            var at = app.BrowsePosition;
+            previousPosition = at;
+            var vertical = Next(stage == "home" ? at.row : (int?)null,now);
+            if (!from.HasValue) return default;
+            var old = from.Value;
+            if (old.tab != at.tab)
+                return new Slide(app.ContentStart,app.ContentEnd,Step(at.tab-old.tab,now),horizontal:true,tab:true);
+            if (vertical.offset != 0) return new Slide(app.ContentStart,app.ContentEnd,vertical);
+            if (stage == "home")
+            {
+                if (at.row < 0 || old.column == at.column) return default;
+                return new Slide(app.CardsStart,app.CardsEnd,Step(at.column-old.column,now),horizontal:true);
+            }
+            // Keep the top edge below the heading, including on an upward reversal.
+            int rows = old.row != at.row ? at.row-old.row : at.scroll-old.scroll;
+            if (rows != 0) return new Slide(app.CardsStart,app.CardsEnd,Step(rows,now,12));
+            if (old.column == at.column || app.FocusEnd == 0) return default;
+            int columns = stage == "search" ? 4 : 5;
+            return new Slide(app.FocusStart,app.FocusEnd,Step(at.column-old.column,now,8),
+                horizontal:old.column/columns == at.column/columns);
+        }
+    }
+
+    public readonly struct Slide
+    {
+        public readonly int Start, End, X, Y, Span;
+        public readonly bool Tab;
+        public Slide(int start, int end, (int offset,int span) step, bool horizontal = false, bool tab = false)
+        {
+            Start = start; End = end; Tab = tab;
+            X = horizontal ? step.offset : 0;
+            Y = horizontal ? 0 : step.offset;
+            Span = step.span;
         }
     }
 

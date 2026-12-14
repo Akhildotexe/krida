@@ -61,15 +61,15 @@ sealed partial class App
         if (shelf.Name == "To rate") Text("OK to rate",1500,136,324,T.Meta,T.Dim,false,"right");
         const int w = 240, h = 360, pitch = 264, rowPitch = 388;
         int above = GridTop(shelf,LibraryColumns,2);
-        // The row just above the grid is kept, unseen, so a row that scrolls away fades as it goes and comes
-        // back the same way. The row below the screen is kept too, so the next row slides up into view.
+        CardsStart = layers.Count;
         for (int i = Math.Max(0,above-1)*LibraryColumns; i < Math.Min((above+4)*LibraryColumns,shelf.Items.Length); i++)
         {
             var card = shelf.Items[i];
             int line = i/LibraryColumns-above;
             int x = 520+(i%LibraryColumns)*pitch, y = 248+line*rowPitch;
             string key = "lib:" + Row + ":" + Api.Id(card);
-            if (grid && i == shelf.Column) Ring(x,y,w,h,T.Card);
+            bool selected = grid && i == shelf.Column;
+            if (selected) { FocusStart = layers.Count; Ring(x,y,w,h,T.Card); }
             Poster(card,x,y,w,h,key,alpha:line < 0 ? 0 : 1);
             if (line < 0) continue;
             // What sits on a card is keyed to it, so it travels with the card when the grid scrolls.
@@ -81,7 +81,9 @@ sealed partial class App
                 Icon("Star",x+w-70,y+18,22,key:key + ":star");
                 if (y < 1080) Text(mine.ToString(),x+w-46,y+12,32,T.Small,1,true,"center",key:key + ":score");
             }
+            if (selected) FocusEnd = layers.Count;
         }
+        CardsEnd = layers.Count;
         for (int i = above*LibraryColumns; i < Math.Min((above+4)*LibraryColumns,shelf.Items.Length); i++) art.Warm(ArtUrl(shelf.Items[i],"poster"));
     }
 

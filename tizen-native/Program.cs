@@ -292,7 +292,7 @@ sealed class Program : NUIApplication
         var window = Window.Instance;
         unit = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
         var scene = app.Draw();
-        var slide = rows.Next(app.HomeRow,now);
+        var slide = rows.Next(app,now);
         // Another screen: what only the old one had is left to dissolve over the new one, which is whole from
         // its first frame.
         string next = app.Stage;
@@ -322,7 +322,7 @@ sealed class Program : NUIApplication
             var (layer,view) = views[key];
             // What is left dissolves on top of the new screen. A note is on top of its screen anyway, so it
             // dissolves too; anything else that leaves within a screen may be under other things, and goes at once.
-            bool dissolve = (turned || layer.Key?.StartsWith("note") == true) && layer.Alpha > 0 && !(view is VideoView);
+            bool dissolve = (turned && !slide.Tab || layer.Key?.StartsWith("note") == true) && layer.Alpha > 0 && !(view is VideoView);
             if (dissolve && exit == null) exit = new Leaving { Motion = new Animation(Motion.Leave), Ends = now + Motion.Leave + 100 };
             Remove(key,dissolve ? exit : null);
             changed = true;
@@ -355,9 +355,11 @@ sealed class Program : NUIApplication
         {
             int order = index++;
             string key = keys[order];
-            bool rowChange = slide.offset != 0 && order > 0 && order < app.HomeEnd;
+            bool moving = order >= slide.Start && order < slide.End;
+            // The label changes ink immediately. Its white pill must arrive on the same frame.
+            bool snap = moving || (slide.Span > 0 && (s.Key == "navpill" || s.Key == "librail"));
             bool create = !views.TryGetValue(key,out var before);
-            if (!create && !rowChange && before.layer.Equals(s))
+            if (!create && !moving && before.layer.Equals(s))
             {
                 if (changed) before.view.SiblingOrder = order;
                 continue;
@@ -378,23 +380,23 @@ sealed class Program : NUIApplication
             bool glide = s.Key != null && s.Kind != "video" && placed;
             bool text = view is TextLabel, cropped = Cropped(view,s);
             if (create && cropped) made[key] = (s.W,s.H);
-            if (rowChange)
+            if (snap)
             {
-                // End any horizontal glide before placing the new row, including its hidden neighbours.
+                // Clear interrupted moves before placing the incoming group, including hidden neighbours.
                 Cut(key);
                 loose.Remove(key);
                 flights.Remove(key);
                 if (create || !cropped) view.Size2D = new Size2D(Px(s.W), Px(s.H));
                 view.Scale = Grow(key,s);
                 view.Opacity = s.Alpha;
-                int dy = s.Alpha > 0 ? slide.offset : 0;
-                view.Position2D = new Position2D(Px(s.X),Px(s.Y+dy));
-                if (dy != 0)
+                bool enter = moving && s.Alpha > 0;
+                view.Position2D = new Position2D(Px(s.X + (enter ? slide.X : 0)),Px(s.Y + (enter ? slide.Y : 0)));
+                if (enter)
                 {
                     wave ??= new Wave { Motion = new Animation(Motion.Travel) };
                     wave.Riders[key] = Place;
                     riding[key] = wave;
-                    wave.Motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),0,slide.span,rowEase);
+                    wave.Motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),0,slide.Span,rowEase);
                 }
             }
             else if (create)

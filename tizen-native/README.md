@@ -57,7 +57,7 @@ Use a fresh QA session. The test drives the same C# remote and layout code as th
 The runs save their results in `.artifacts/native/`.
 
 - `--previews` checks slow metadata, nearby trailer links, scrolling past cards and returning to a card. It simulates trailer responses and checks the video layer without decoding a movie.
-- `--motion` records a walk with the remote. Open `motion.html` to compare the same scenes with the old and current motion. The check looks for posters crossing the synopsis during Down, Up and quick reversals. `motion.md` samples positions in that simulation. Use the TV to judge actual playback.
+- `--motion` records a walk with the remote. Open `motion.html` to compare the same scenes with the old and current motion. The check catches posters covering text, the outline slipping between cards, Home showing through another tab and jumps while holding Right. `motion.md` samples positions in that simulation. Use the TV to judge actual playback.
 
 - The main run checks every screen and writes `journeys.md`: how many presses each everyday task takes and how long the screen takes to show, each against a budget. It fails when a task gets longer or slower. Add a row with `Begin()` and `Journey(…)` when you add a flow. It also checks that a press on Home drops no picture and brings none in from nowhere (`Glides`).
 - `--slow` delays every request by 700 ms and writes `slow.md`: how long each wait is and what the screen shows meanwhile. It saves those loading screens as `slow-*.json`.
@@ -74,7 +74,7 @@ The host test can't show Samsung's renderer, motion, decoder or Wi-Fi. Check the
 
 - On a signed-out TV, check that no names appear before sign-in. Compare the six characters on your phone and TV before approving. Check that the picker appears, then sign out and try the name and password route.
 - The profile picker fills the panel. Moving down makes the next profile bigger and brighter. A profile this TV has opened before opens on OK with last time's Home. A profile with a PIN shows the PIN pad and opens on the fourth digit.
-- Home opens on a featured title with Play under the remote and More info beside it; its trailer starts muted after a rest. Down goes to the rows: the selected card is wide with its facts under it. Rows remember their card. Left and Right in the top menu open Search, Home and Library as you move, with the pill gliding.
+- Home opens on a featured title with Play under the remote and More info beside it. Its trailer starts muted after a rest. Down goes to the rows. The selected card is wide with its facts under it. Rows remember their card. Switch between Search, Home and Library. The menu highlight should arrive with its label and the previous page should disappear immediately.
 - Try single presses, holds and quick reversals on Home. Left and Right slide the cards one place. On Down and Up, the new row moves a short distance with its title, artwork and description together. Posters should never cover the description. The menu stays still. In Library and Search, the outline moves to the card and the wall scrolls only when the outline reaches its last whole row.
 - Home and title pages show one public rating when available. Check Letterboxd first, then Rotten Tomatoes critics, then IMDb. A personal rating stays separate on the title page.
 - Library: the lists on the left, a wall of posters on the right. OK on To rate opens the score sheet.

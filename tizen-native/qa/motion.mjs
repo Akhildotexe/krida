@@ -90,6 +90,7 @@ function page(takes, images) {
     }
     dress(el, s, old) {
       el.dataset.kind = s.Kind;
+      el.dataset.key = s.Key ?? "";
       if (s.Key?.startsWith("card:") && s.Key.endsWith(":slot")) el.dataset.card = "true";
       const image = PICTURES.includes(s.Kind), multi = s.Size > 0 && s.H > s.Size*2, para = s.Kind === "para";
       Object.assign(el.style, { fontSize: s.Size+"px", lineHeight: para ? "1.36" : multi ? "1.24" : s.H+"px", borderRadius: s.Radius+"px",
@@ -104,6 +105,7 @@ function page(takes, images) {
     }
     redraw(take, now) {
       const scene = take.scene, fresh = this.fresh;
+      const slide = fresh ? take.slide : null;
       if (take.key) { this.keyBefore = this.lastKey; this.lastKey = now; }
       const turned = fresh && this.stage !== null && take.stage !== this.stage;
       if (take.stage !== this.stage) { this.stage = take.stage; this.turn++; }
@@ -120,7 +122,7 @@ function page(takes, images) {
       this.ghosts = this.ghosts.filter(g => now < g.ends || (g.el.remove(), false));
       for (const key of [...this.views.keys()]) if (!keep.has(key)) {
         const layer = this.views.get(key).layer;
-        this.remove(key, now, fresh && (turned || layer.Key?.startsWith("note")) && layer.Alpha > 0);
+        this.remove(key, now, fresh && (turned && !slide?.Tab || layer.Key?.startsWith("note")) && layer.Alpha > 0);
       }
       const quick = this.lastKey - this.keyBefore < 140 && now - this.lastKey < 260;
       let wave = null;
@@ -160,24 +162,27 @@ function page(takes, images) {
         if (before?.made && (before.layer.Value !== s.Value && (before.made.w !== s.W || before.made.h !== s.H) ||
             Math.abs(s.W*before.made.h - s.H*before.made.w) > .02*s.H*before.made.w)) { this.remove(key, now, false); before = null; }
         const text = !PICTURES.includes(s.Kind) && s.Kind !== "box";
-        const rowChange = fresh && take.offset && i > 0 && i < take.homeEnd;
-        if (!before || rowChange) {
+        const moving = slide && i >= slide.Start && i < slide.End;
+        const snap = moving || (slide?.Span && (s.Key === "navpill" || s.Key === "librail"));
+        if (!before || snap) {
           const view = before ?? { el: this.make(s), a: {}, made: ["poster","backdrop","logo"].includes(s.Kind) ? { w: s.W, h: s.H } : null };
-          if (rowChange) {
+          if (snap) {
             this.cut(key, now);
             this.loose.delete(key); this.flights.delete(key);
           }
-          const glide = !rowChange && s.Key != null;
-          const startY = rowChange && s.Alpha > 0 ? s.Y + take.offset :
+          const glide = !snap && s.Key != null;
+          const enter = moving && s.Alpha > 0;
+          const startY = enter ? s.Y + slide.Y :
             fresh && glide && s.Key.startsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
           for (const [p, v] of Object.entries({ x: s.X, y: startY, w: s.W, h: s.H, scale: s.Scale, alpha: glide ? 0 : s.Alpha })) view.a[p] = this.still(v);
           this.dress(view.el, s, view.layer);
           view.layer = s;
           this.views.set(key, view);
-          if (rowChange && s.Alpha > 0) {
+          if (enter) {
             wave ??= { start: now, span: Motion.Travel, riders: new Map() };
             wave.riders.set(key, Place); this.riding.set(key, wave);
-            view.a.y = { from: startY, to: s.Y, start: now, span: take.span, ease: snappy };
+            view.a.x = { from: s.X + slide.X, to: s.X, start: now, span: slide.Span, ease: snappy };
+            view.a.y = { from: startY, to: s.Y, start: now, span: slide.Span, ease: snappy };
           }
           if (glide && s.Alpha > 0) ride(key, view, s, startY === s.Y ? Fade : Fade | Place, s.X, startY);
           return;
@@ -355,6 +360,50 @@ if (process.argv.includes("--check")) {
     if (!crossings.checked) throw Error("No Home synopsis and poster frames checked");
     if (crossings.problems.length) throw Error("Posters cross Home text: " + crossings.problems.join(", "));
     console.log("PASS Home posters stay clear of the synopsis during vertical navigation");
+    // Measure the rendered layers during each press, including a reversal before the first move ends.
+    const failures = await tab.evaluate(frame => {
+      const { takes, advance } = window.motion;
+      const issues = new Set(), checked = new Set();
+      const browse = stage => ["home","library","search"].includes(stage);
+      for (const [i,take] of takes.entries()) {
+        const previous = takes[i-1]?.stage;
+        if (!take.key || !browse(previous) || !browse(take.stage)) continue;
+        const changed = previous !== take.stage;
+        const next = takes.slice(i+1).find(t => t.key);
+        for (let t = take.at; t < Math.min(take.at+330,next?.at ?? Infinity); t += frame) {
+          advance(t);
+          const layers = [...document.querySelectorAll("#after .tv > *")].filter(e => +e.style.opacity > .01);
+          const key = e => e.dataset.key;
+          const rect = e => e.getBoundingClientRect();
+          if (changed) {
+            checked.add("tabs");
+            if (layers.some(e => key(e).startsWith("hero:") && take.stage !== "home"))
+              issues.add("Home still visible over " + take.stage);
+          }
+          const ring = layers.find(e => key(e) === "ring");
+          if (!ring) continue;
+          if (take.stage === "home") {
+            if (!["Left","Right"].includes(take.key)) continue;
+            const wide = layers.filter(e => key(e).startsWith("wide:"));
+            if (wide.length) checked.add("Home");
+            if (wide.some(e => rect(e).left < rect(ring).left || rect(e).right > rect(ring).right))
+              issues.add("Home artwork outside focus");
+          } else {
+            const slots = layers.filter(e => key(e).endsWith(":slot"));
+            checked.add(take.stage);
+            const screen = rect(document.querySelector("#after .tv"));
+            const headingBottom = screen.top + screen.width * (take.stage === "library" ? 222 : 185)/1920;
+            if (slots.some(e => rect(e).top < headingBottom)) issues.add(take.stage + " posters over heading");
+            if (!slots.some(e => rect(e).left >= rect(ring).left && rect(e).right <= rect(ring).right &&
+              rect(e).top >= rect(ring).top && rect(e).bottom <= rect(ring).bottom)) issues.add(take.stage + " focus between posters");
+          }
+        }
+      }
+      for (const area of ["Home","tabs","search","library"]) if (!checked.has(area)) issues.add("Missing walk for " + area);
+      return [...issues];
+    },frame);
+    if (failures.length) throw Error(failures.join(", "));
+    console.log("PASS tabs replace the outgoing page and focus stays on the selected picture");
     const speeds = (from, to) => tab.evaluate(({ from, to, frame }) => {
       const out = [[], []];
       let before = null;
@@ -374,13 +423,15 @@ if (process.argv.includes("--check")) {
     const single = keyed.find(t => t.key === "Right");
     const run = keyed.filter((t, i) => t.key === "Right" && i > 0 && t.at - keyed[i-1].at < 140);
     const one = await speeds(single.at, single.at + 400), held = await speeds(run[3].at, run[run.length-1].at);
+    // Neighbouring cards must keep gliding even while the wide card changes immediately.
+    if (held[1].some(px => px >= 342/2)) throw Error("The poster strip jumped on a held Right");
     for (const frames of [...one, ...held]) {
       if (!frames.every(Number.isFinite) || !frames.some(x => x > 0)) throw Error("No measurable row movement");
     }
     const row = (name, list) => `| ${name} | ${Math.round(list[0])} px | ${Math.round(Math.max(...list))} px | ${list.findIndex((v, i) => i > 2 && v < .5) + 1} frames |`;
     const ratio = list => (Math.min(...list)/Math.max(...list)).toFixed(2);
     const lines = ["Measured in the browser at 60 frames a second, from the walk in motion.json. Not on a TV.", "",
-      "One press along a row (the cards move 342 px):", "", "| | First frame | Fastest frame | Moving for |", "| --- | --- | --- | --- |",
+      "One press along a row (card positions after the selection changes):", "", "| | First frame | Fastest frame | Moving for |", "| --- | --- | --- | --- |",
       row("0.3.2", one[0]), row("This build", one[1]), "",
       "A held button, from its fourth press to its last:", "", "| | Slowest frame | Fastest frame | Slowest ÷ fastest |", "| --- | --- | --- | --- |",
       `| 0.3.2 | ${Math.min(...held[0]).toFixed(0)} px | ${Math.max(...held[0]).toFixed(0)} px | ${ratio(held[0])} |`,
