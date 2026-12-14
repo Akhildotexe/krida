@@ -162,8 +162,11 @@ function page(takes, images) {
         if (before?.made && (before.layer.Value !== s.Value && (before.made.w !== s.W || before.made.h !== s.H) ||
             Math.abs(s.W*before.made.h - s.H*before.made.w) > .02*s.H*before.made.w)) { this.remove(key, now, false); before = null; }
         const text = !PICTURES.includes(s.Kind) && s.Kind !== "box";
-        const moving = slide && i >= slide.Start && i < slide.End;
-        const snap = moving || (slide?.Span && (s.Key === "navpill" || s.Key === "librail"));
+        const fields = ["Kind","Value","X","Y","W","H","Size","Alpha","Radius","Bold","Ink","Scale"];
+        const still = slide && i >= slide.StillStart && i < slide.StillEnd;
+        const moving = slide && !still && i >= slide.Start && i < slide.End;
+        const snap = moving || still || (slide?.Span && (s.Key === "navpill" || s.Key === "librail"));
+        if (before && !moving && fields.every(p => before.layer[p] === s[p])) return;
         if (!before || snap) {
           const view = before ?? { el: this.make(s), a: {}, made: ["poster","backdrop","logo"].includes(s.Kind) ? { w: s.W, h: s.H } : null };
           if (snap) {
@@ -174,23 +177,29 @@ function page(takes, images) {
           const enter = moving && s.Alpha > 0;
           const startY = enter ? s.Y + slide.Y :
             fresh && glide && s.Key.startsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
-          for (const [p, v] of Object.entries({ x: s.X, y: startY, w: s.W, h: s.H, scale: s.Scale, alpha: glide ? 0 : s.Alpha })) view.a[p] = this.still(v);
+          // As on the TV: what arrives softly fades in, and in the still part the old picture fades over the new.
+          const travels = enter && (slide.X !== 0 || slide.Y !== 0), was = before ? before.layer.Alpha : 0;
+          const leaving = still && slide.Soft && before && s.Alpha < was;
+          const arriving = slide?.Soft && (still ? s.Alpha > was && s.Kind !== "backdrop" : enter && !travels);
+          const alpha = leaving ? this.value(view.a.alpha, now) : arriving ? (still ? was : 0) : glide ? 0 : s.Alpha;
+          for (const [p, v] of Object.entries({ x: s.X, y: startY, w: s.W, h: s.H, scale: s.Scale, alpha })) view.a[p] = this.still(v);
           this.dress(view.el, s, view.layer);
           view.layer = s;
           this.views.set(key, view);
-          if (enter) {
+          if (travels || arriving || leaving) {
             wave ??= { start: now, span: Motion.Travel, riders: new Map() };
-            wave.riders.set(key, Place); this.riding.set(key, wave);
-            view.a.x = { from: s.X + slide.X, to: s.X, start: now, span: slide.Span, ease: snappy };
-            view.a.y = { from: startY, to: s.Y, start: now, span: slide.Span, ease: snappy };
+            wave.riders.set(key, (travels ? Place : 0) | (arriving || leaving ? Fade : 0)); this.riding.set(key, wave);
+            if (travels) {
+              view.a.x = { from: s.X + slide.X, to: s.X, start: now, span: slide.Span, ease: snappy };
+              view.a.y = { from: startY, to: s.Y, start: now, span: slide.Span, ease: snappy };
+            }
+            if (arriving || leaving) view.a.alpha = { from: alpha, to: s.Alpha, start: now, span: Motion.Dissolve, ease: outSine };
           }
           if (glide && s.Alpha > 0) ride(key, view, s, startY === s.Y ? Fade : Fade | Place, s.X, startY);
           return;
         }
         const old = before.layer;
         before.layer = s;
-        const same = ["Kind","Value","X","Y","W","H","Size","Alpha","Radius","Bold","Ink","Scale"].every(p => old[p] === s[p]);
-        if (same) return;
         const moved = old.X !== s.X || old.Y !== s.Y, sized = old.W !== s.W || old.H !== s.H || old.Scale !== s.Scale, faded = old.Alpha !== s.Alpha;
         if (s.Key != null && (moved || sized || faded)) {
           this.cut(key, now);
@@ -370,11 +379,24 @@ if (process.argv.includes("--check")) {
         if (!take.key || !browse(previous) || !browse(take.stage)) continue;
         const changed = previous !== take.stage;
         const next = takes.slice(i+1).find(t => t.key);
+        const key = e => e.dataset.key;
+        const rect = e => e.getBoundingClientRect();
+        const shown = () => [...document.querySelectorAll("#after .tv > *")].filter(e => +e.style.opacity > .01);
+        // Home's frame as it was before the press: between rows and along one it must not move or empty.
+        advance(take.at-1);
+        const held = take.stage === "home" && !changed && shown().find(e => key(e) === "ring");
+        const place = held && rect(held);
         for (let t = take.at; t < Math.min(take.at+330,next?.at ?? Infinity); t += frame) {
           advance(t);
-          const layers = [...document.querySelectorAll("#after .tv > *")].filter(e => +e.style.opacity > .01);
-          const key = e => e.dataset.key;
-          const rect = e => e.getBoundingClientRect();
+          const layers = shown();
+          const frameNow = layers.find(e => key(e) === "ring");
+          if (place && frameNow) {
+            checked.add("frame");
+            if (Math.abs(rect(frameNow).left-place.left) > .5 || Math.abs(rect(frameNow).top-place.top) > .5)
+              issues.add("Home's frame moved on " + take.key);
+            if (!layers.some(e => key(e).startsWith("wide:") && +e.style.opacity > .99))
+              issues.add("Home's frame showed no whole picture on " + take.key);
+          }
           if (changed) {
             checked.add("tabs");
             if (layers.some(e => key(e).startsWith("hero:") && take.stage !== "home"))
@@ -399,11 +421,11 @@ if (process.argv.includes("--check")) {
           }
         }
       }
-      for (const area of ["Home","tabs","search","library"]) if (!checked.has(area)) issues.add("Missing walk for " + area);
+      for (const area of ["Home","frame","tabs","search","library"]) if (!checked.has(area)) issues.add("Missing walk for " + area);
       return [...issues];
     },frame);
     if (failures.length) throw Error(failures.join(", "));
-    console.log("PASS tabs replace the outgoing page and focus stays on the selected picture");
+    console.log("PASS tabs replace the outgoing page, focus stays on the selected picture and Home's frame holds");
     const speeds = (from, to) => tab.evaluate(({ from, to, frame }) => {
       const out = [[], []];
       let before = null;

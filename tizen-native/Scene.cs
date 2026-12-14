@@ -46,6 +46,9 @@ sealed partial class App
     public int CardsEnd { get; private set; }
     public int FocusStart { get; private set; }
     public int FocusEnd { get; private set; }
+    // Home's wide card: its outline and the pictures inside it. It stays where it is while a row changes.
+    public int FrameStart { get; private set; }
+    public int FrameEnd { get; private set; }
     public (int tab, int row, int column, int scroll) BrowsePosition =>
         (Array.IndexOf(navOrder,tab), tab == 0 && featured ? -1 : Row,
          Current?.Column ?? 0, Current?.Top ?? 0);
@@ -260,7 +263,7 @@ sealed partial class App
         // One black ground for every screen that has one, so it stays put while screens change over it.
         if (!picture || opening != null) Box(0,0,1920,1080,key:"ground");
         ContentStart = layers.Count;
-        CardsStart = CardsEnd = FocusStart = FocusEnd = 0;
+        CardsStart = CardsEnd = FocusStart = FocusEnd = FrameStart = FrameEnd = 0;
         if (opening != null) DrawOpening();
         else switch (Page)
         {

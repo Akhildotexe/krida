@@ -355,9 +355,11 @@ sealed class Program : NUIApplication
         {
             int order = index++;
             string key = keys[order];
-            bool moving = order >= slide.Start && order < slide.End;
+            // The still part of a slide keeps its place: what is in it changes where it is.
+            bool still = order >= slide.StillStart && order < slide.StillEnd;
+            bool moving = !still && order >= slide.Start && order < slide.End;
             // The label changes ink immediately. Its white pill must arrive on the same frame.
-            bool snap = moving || (slide.Span > 0 && (s.Key == "navpill" || s.Key == "librail"));
+            bool snap = moving || still || (slide.Span > 0 && (s.Key == "navpill" || s.Key == "librail"));
             bool create = !views.TryGetValue(key,out var before);
             if (!create && !moving && before.layer.Equals(s))
             {
@@ -388,15 +390,24 @@ sealed class Program : NUIApplication
                 flights.Remove(key);
                 if (create || !cropped) view.Size2D = new Size2D(Px(s.W), Px(s.H));
                 view.Scale = Grow(key,s);
-                view.Opacity = s.Alpha;
                 bool enter = moving && s.Alpha > 0;
                 view.Position2D = new Position2D(Px(s.X + (enter ? slide.X : 0)),Px(s.Y + (enter ? slide.Y : 0)));
-                if (enter)
+                // A soft slide: in its still part the new picture is there at once, under the old one, and the old
+                // one fades out over it, so one picture becomes the other with no gap. What lies over the pictures
+                // (a logo) fades in as the old one fades out. Outside it, what arrives in place fades in; what
+                // arrives from a side is whole from its first frame, or the screen would dim on every press.
+                bool travels = enter && (slide.X != 0 || slide.Y != 0);
+                bool leaving = still && slide.Soft && !create && s.Alpha < old.Alpha;
+                bool arriving = slide.Soft && (still ? s.Alpha > old.Alpha && s.Kind != "backdrop" : enter && !travels);
+                if (arriving) view.Opacity = still ? old.Alpha : 0;
+                else if (!leaving) view.Opacity = s.Alpha;
+                if (travels || arriving || leaving)
                 {
                     wave ??= new Wave { Motion = new Animation(Motion.Travel) };
-                    wave.Riders[key] = Place;
+                    wave.Riders[key] = (travels ? Place : 0) | (arriving || leaving ? Fade : 0);
                     riding[key] = wave;
-                    wave.Motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),0,slide.Span,rowEase);
+                    if (travels) wave.Motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),0,slide.Span,rowEase);
+                    if (arriving || leaving) wave.Motion.AnimateTo(view,"Opacity",s.Alpha,0,Motion.Dissolve,appear);
                 }
             }
             else if (create)

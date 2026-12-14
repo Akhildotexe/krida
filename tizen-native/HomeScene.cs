@@ -234,17 +234,21 @@ sealed partial class App
         Shade("bottom",x,y+h/2,w,h/2,.92f,T.Panel);
     }
 
-    // Keep the neighbouring backdrops and logos ready so a press can reveal them immediately.
-    void WideCard(Shelf shelf, int row, int step, int dx, int dy, bool seen)
+    // A row's wide picture, and separately its logo, so the frame can stack every picture under every logo.
+    // One that isn't seen is still drawn, at no opacity: its view exists, so a press shows it at once.
+    void WideArt(Shelf shelf, int row, int step, int dx, int dy, bool seen)
     {
         int i = shelf.Column+step;
         if (i < 0 || i >= shelf.Items.Length) return;
-        const int x = T.Edge, y = 196, w = 864, h = 486;
         var item = shelf.Items[i];
-        string id = Api.Id(item);
-        Backdrop(item,x+dx,y+dy,w,h,14,"wide:" + row + ":" + id,trailer:seen,alpha:seen ? 1 : 0,under:seen);
-        if (seen) Shade("bottom",x,y+h/2,w,h/2,.9f,14);
-        Logo(item,x+30+dx,y+h-152+dy,340,118,36,"widelogo:" + row + ":" + id,alpha:seen ? 1 : 0);
+        Backdrop(item,T.Edge+dx,196+dy,864,486,14,"wide:" + row + ":" + Api.Id(item),trailer:seen,alpha:seen ? 1 : 0,under:seen);
+    }
+    void WideLogo(Shelf shelf, int row, int step, int dx, int dy, bool seen)
+    {
+        int i = shelf.Column+step;
+        if (i < 0 || i >= shelf.Items.Length) return;
+        var item = shelf.Items[i];
+        Logo(item,T.Edge+30+dx,196+486-152+dy,340,118,36,"widelogo:" + row + ":" + Api.Id(item),alpha:seen ? 1 : 0);
     }
 
     void DrawHome()
@@ -274,7 +278,7 @@ sealed partial class App
             else
             {
                 const int y = 129;
-                if (Shelves.Count > 0) WideCard(Shelves[0],0,0,0,rise-13,false);
+                if (Shelves.Count > 0) { WideArt(Shelves[0],0,0,0,rise-13,false); WideLogo(Shelves[0],0,0,0,rise-13,false); }
                 HeroArt(0,true);
                 Text(heroNote,160,y+214,900,T.Small,.86f,true);
                 Logo(hero,160,y+258,540,184,58,"herologo:" + Api.Id(hero));
@@ -297,11 +301,7 @@ sealed partial class App
         const int pw = 324, pitch = pw+18;
         string Card(int i) => "card:" + Row + ":" + Api.Id(Current.Items[i]);
         // Unseen above: the row before this one, or the hero before the first row.
-        if (Row > 0)
-        {
-            Text(Shelves[Row-1].Name,T.Edge,124-56,1630,T.Heading,0,true,key:"row" + (Row-1));
-            WideCard(Shelves[Row-1],Row-1,0,0,-rise,false);
-        }
+        if (Row > 0) Text(Shelves[Row-1].Name,T.Edge,124-56,1630,T.Heading,0,true,key:"row" + (Row-1));
         else if (hero != null)
         {
             HeroArt(-(rise-13),false);
@@ -315,13 +315,21 @@ sealed partial class App
         Poster(item,978-pitch,cy,pw,ch,Card(col),alpha:0);
         for (int i = 1; i <= 4 && col+i < Current.Items.Length; i++)
             Poster(Current.Items[col+i],978+(i-1)*pitch,cy,pw,ch,Card(col+i),watching);
-        CardsStart = layers.Count;
+        // The frame: the outline and what shows inside it. It never moves. The pictures a press can ask for (the
+        // titles either side, the rows above and below) lie in it unseen, over the one on show. A press shows
+        // the new one beneath at once and lets the old one fade above it, so the frame is never empty and never
+        // holds two pictures side by side.
+        FrameStart = layers.Count;
         if (!top) Ring(cx,cy,cw,ch,14);
         Box(cx,cy,cw,ch,1,false,14);
-        WideCard(Current,Row,-1,-pitch,0,false);
-        WideCard(Current,Row,1,pitch,0,false);
-        if (Row+1 < Shelves.Count) WideCard(Shelves[Row+1],Row+1,0,0,rise,false);
-        WideCard(Current,Row,0,0,0,true);
+        var beside = new (Shelf shelf, int row, int step)[] { (Current,Row,-1), (Current,Row,1),
+            (Row > 0 ? Shelves[Row-1] : null,Row-1,0), (Row+1 < Shelves.Count ? Shelves[Row+1] : null,Row+1,0) };
+        WideArt(Current,Row,0,0,0,true);
+        foreach (var (shelf,row,step) in beside) if (shelf != null) WideArt(shelf,row,step,0,0,false);
+        Shade("bottom",cx,cy+ch/2,cw,ch/2,.9f,14);
+        WideLogo(Current,Row,0,0,0,true);
+        foreach (var (shelf,row,step) in beside) if (shelf != null) WideLogo(shelf,row,step,0,0,false);
+        FrameEnd = CardsStart = layers.Count;
         if (watching) Progress(item,cx+30,cy+ch-22,cw-60);
         else Badge(PublicScore(item),cx+cw-24,cy+ch-64,true);
         if (watching)

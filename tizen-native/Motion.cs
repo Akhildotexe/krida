@@ -10,28 +10,36 @@ static class Motion
     // moving. What leaves takes Leave: shorter and quieter than what arrives.
     public const int Travel = 320, Step = 200, Dissolve = 150, Leave = 120;
 
-    // A compact preview and an expanded row have different columns. Never interpolate between
-    // those layouts. Bring the new layout in as one piece, using the old Home ease-out.
+    // How Home, Search and the Library answer the remote.
+    //
+    // On Home the remote never moves: the wide card's frame is in one place, and titles come to it. So the frame
+    // stays still (Still), and the picture inside it changes by the old one fading over the new one (Soft). A new
+    // row arrives around the frame as one piece, from the side the remote moved to. Along a row the posters
+    // glide behind the frame and the words under it fade in where they are.
+    // A compact preview and an expanded row have different columns, so one is never interpolated into the other.
+    // Presses that come quicker than a fade lasts get no fades and a shorter arrival: nothing is left half shown.
     public sealed class RowSlide
     {
         int? previous;
         (int tab, int row, int column, int scroll)? previousPosition;
         long last = -1000;
 
+        // The arrival for a change of Home row: how far from its place the new row starts, and how long it takes.
         public (int offset, int span) Next(int? row, long now)
         {
             var from = previous;
             previous = row;
             if (!row.HasValue || !from.HasValue || row == from) return (0,0);
-            return Step(row.Value-from.Value,now);
+            var step = Step(row.Value-from.Value,now);
+            return (step.offset,step.span);
         }
 
-        (int offset, int span) Step(int direction, long now, int limit = 32)
+        (int offset, int span, bool quick) Step(int direction, long now, int limit = 32)
         {
-            bool quick = now-last < 150;
+            bool quick = now-last < Dissolve;
             last = now;
             int distance = Math.Min(limit,quick ? 12 : 32);
-            return (Math.Sign(direction)*distance,quick || limit <= 8 ? 120 : 190);
+            return (Math.Sign(direction)*distance,quick || limit <= 8 ? 120 : 190,quick);
         }
 
         // Opening a title and returning shouldn't count as a move.
@@ -47,20 +55,33 @@ static class Motion
             var from = previousPosition;
             var at = app.BrowsePosition;
             previousPosition = at;
+            bool quick = now-last < Dissolve;
             var vertical = Next(stage == "home" ? at.row : (int?)null,now);
             if (!from.HasValue) return default;
             var old = from.Value;
             if (old.tab != at.tab)
                 return new Slide(app.ContentStart,app.ContentEnd,Step(at.tab-old.tab,now),horizontal:true,tab:true);
-            if (vertical.offset != 0) return new Slide(app.ContentStart,app.ContentEnd,vertical);
             if (stage == "home")
             {
+                if (vertical.offset != 0)
+                {
+                    // Between rows the frame holds. To and from the featured title there is no frame to hold.
+                    // Beside a frame that holds, the row comes half as far: its name and its words stop short of
+                    // the outline they sit next to.
+                    bool rows = old.row >= 0 && at.row >= 0;
+                    if (rows) vertical.offset = Math.Sign(vertical.offset)*Math.Min(16,Math.Abs(vertical.offset));
+                    return new Slide(app.ContentStart,app.ContentEnd,(vertical.offset,vertical.span,quick),
+                        still:rows ? (app.FrameStart,app.FrameEnd) : (0,0),soft:rows && !quick);
+                }
                 if (at.row < 0 || old.column == at.column) return default;
-                return new Slide(app.CardsStart,app.CardsEnd,Step(at.column-old.column,now),horizontal:true);
+                // Along a row the posters glide behind the frame on their own. The words under it change in place.
+                var along = Step(at.column-old.column,now);
+                return new Slide(app.CardsStart,app.CardsEnd,(0,Dissolve,along.quick),still:(app.FrameStart,app.FrameEnd),
+                    soft:!along.quick);
             }
             // Keep the top edge below the heading, including on an upward reversal.
-            int rows = old.row != at.row ? at.row-old.row : at.scroll-old.scroll;
-            if (rows != 0) return new Slide(app.CardsStart,app.CardsEnd,Step(rows,now,12));
+            int lines = old.row != at.row ? at.row-old.row : at.scroll-old.scroll;
+            if (lines != 0) return new Slide(app.CardsStart,app.CardsEnd,Step(lines,now,12));
             if (old.column == at.column || app.FocusEnd == 0) return default;
             int columns = stage == "search" ? 4 : 5;
             return new Slide(app.FocusStart,app.FocusEnd,Step(at.column-old.column,now,8),
@@ -68,13 +89,17 @@ static class Motion
         }
     }
 
+    // What one press moves. Layers from Start to End arrive from (X,Y) over Span, except those from StillStart to
+    // StillEnd, which keep their place. Soft: what leaves the still part fades out, and what arrives in place fades in.
     public readonly struct Slide
     {
-        public readonly int Start, End, X, Y, Span;
-        public readonly bool Tab;
-        public Slide(int start, int end, (int offset,int span) step, bool horizontal = false, bool tab = false)
+        public readonly int Start, End, X, Y, Span, StillStart, StillEnd;
+        public readonly bool Tab, Soft;
+        public Slide(int start, int end, (int offset,int span,bool quick) step, bool horizontal = false, bool tab = false,
+            (int start,int end) still = default, bool soft = false)
         {
-            Start = start; End = end; Tab = tab;
+            Start = start; End = end; Tab = tab; Soft = soft;
+            StillStart = still.start; StillEnd = still.end;
             X = horizontal ? step.offset : 0;
             Y = horizontal ? 0 : step.offset;
             Span = step.span;
