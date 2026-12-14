@@ -1,5 +1,5 @@
 // Settings → Profile and Account: the name, the password and the PIN.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { toast } from "../../ui/toast";
 import { api } from "../../../convex/_generated/api";
@@ -60,10 +60,6 @@ export function PasswordForm() {
   const [errors, setErrors] = useState<{ current?: string; next?: string }>({});
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    setErrors({});
-  }, [current, next]);
-
   return (
     <form
       className="flex flex-col gap-4"
@@ -92,7 +88,7 @@ export function PasswordForm() {
           type="password"
           autoComplete="current-password"
           value={current}
-          onChange={(e) => setCurrent(e.target.value)}
+          onChange={(e) => { setCurrent(e.target.value); setErrors({}); }}
           className={inputClass}
         />
       </Field>
@@ -102,7 +98,7 @@ export function PasswordForm() {
           type="password"
           autoComplete="new-password"
           value={next}
-          onChange={(e) => setNext(e.target.value)}
+          onChange={(e) => { setNext(e.target.value); setErrors({}); }}
           className={inputClass}
         />
       </Field>
@@ -118,11 +114,28 @@ export function PasswordForm() {
 export function PinForm() {
   const { token, me } = useAuthed();
   const setPin = useMutation(api.profiles.setPin);
+  const unlock = useMutation(api.profiles.unlockMode);
+  const [confirm, setConfirm] = useState(false);
+  const oneTap = !me.hasPin && (me.managed || me.oneTap);
   const [pin, setPinValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  async function changeAccess(open: boolean) {
+    setSaving(true);
+    try {
+      await unlock({ token, oneTap: open });
+      setConfirm(false);
+      setPinValue("");
+      setError(null);
+      toast(open ? "Your profile opens in one tap." : "Your profile now requires your password.");
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't change profile access."));
+    } finally { setSaving(false); }
+  }
+
   return (
+    <>
     <form
       className="flex flex-col gap-4"
       onSubmit={async (e) => {
@@ -132,6 +145,7 @@ export function PinForm() {
         try {
           const result = await setPin({ token, pin });
           if (result.ok) {
+            setConfirm(false);
             setPinValue("");
             toast(me.hasPin ? "PIN changed." : "PIN set. Pick your profile on a device you've signed in on, and enter it.");
           } else setError(result.message);
@@ -167,5 +181,19 @@ export function PinForm() {
         </Button>
       </div>
     </form>
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-body font-medium">{me.hasPin ? "PIN required" : oneTap ? "One-tap access" : "Password required"}</p>
+      {!oneTap && <p className="text-body text-fg-muted">One-tap access lets anyone on a signed-in device open your profile{me.hasPin ? " and removes your PIN" : ""}.</p>}
+      <div className="flex flex-wrap gap-2">
+        {!oneTap && <Button disabled={saving} onClick={() => confirm ? void changeAccess(true) : setConfirm(true)}>
+          {confirm ? "Confirm one-tap access" : "Allow one-tap access"}
+        </Button>}
+        {confirm ? <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button> :
+          !me.managed && (me.hasPin || oneTap) && <Button disabled={saving} onClick={() => void changeAccess(false)}>
+            {me.hasPin ? "Remove PIN and use password" : "Require password"}
+          </Button>}
+      </div>
+    </div>
+    </>
   );
 }

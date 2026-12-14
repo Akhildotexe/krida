@@ -34,7 +34,7 @@ export function StartPartySheet({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) setPicked(new Set(others.map((o) => o._id)));
+    if (open) setPicked(new Set(others.filter(o => !o.sharedViewer && !o.managed && o.account === me.account).map(o => o._id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, profiles?.length]);
 
@@ -116,7 +116,9 @@ export function StartPartySheet({
                   }
                 />
                 <Avatar name={o.name} hue={o.hue} size={36} />
-                <span className="flex-1 text-subhead">{o.name}</span>
+                <span className="min-w-0 flex-1 truncate text-subhead">{o.name}
+                  {o.account !== me.account && <span className="block truncate text-caption text-fg-muted">{o.account ?? "Krida"}</span>}
+                </span>
                 <span
                   className={cx(
                     "grid size-6 place-items-center rounded-full text-[14px]",

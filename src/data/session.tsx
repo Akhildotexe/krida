@@ -7,6 +7,7 @@ import { onProduction } from "./backend";
 import { forgetStored } from "./stored";
 import { forgetSynced } from "./sync";
 import { toast } from "../ui/toast";
+import { deviceToken, rememberDevice } from "./device";
 
 // One session per backend, so switching a preview between its own data and yours keeps both signed in.
 const SESSION_KEY = onProduction ? "krida.session.production" : "krida.session";
@@ -20,6 +21,7 @@ type Session = {
   me: Me | null | undefined;
   setToken: (token: string | null) => void;
   signOut: () => Promise<void>;
+  switchProfile: () => Promise<void>;
 };
 
 const SessionContext = createContext<Session | null>(null);
@@ -28,6 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [token, setTokenState] = useState<string | null>(readSession);
   const me = useQuery(api.profiles.me, token ? { token } : "skip");
   const signOutMutation = useMutation(api.profiles.signOut);
+  const forgetDevice = useMutation(api.profiles.forgetDevice);
 
   const setToken = useCallback((next: string | null) => {
     if (next) localStorage.setItem(SESSION_KEY, next);
@@ -40,15 +43,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setTokenState(next);
   }, []);
 
-  const signOut = useCallback(async () => {
+  const switchProfile = useCallback(async () => {
     const current = token;
     setToken(null);
     if (current) await signOutMutation({ token: current }).catch(() => {});
   }, [token, setToken, signOutMutation]);
 
+  const signOut = useCallback(async () => {
+    const device = deviceToken();
+    rememberDevice(null);
+    await Promise.all([
+      switchProfile(),
+      device && forgetDevice({ deviceToken: device }).catch(() => toast.error("Couldn't remove this device. Check your connection.")),
+    ]);
+  }, [forgetDevice, switchProfile]);
+
   const value = useMemo<Session>(
-    () => ({ token, me: token ? me : null, setToken, signOut }),
-    [token, me, setToken, signOut],
+    () => ({ token, me: token ? me : null, setToken, signOut, switchProfile }),
+    [token, me, setToken, signOut, switchProfile],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

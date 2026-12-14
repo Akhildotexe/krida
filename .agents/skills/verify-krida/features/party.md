@@ -8,6 +8,7 @@ with synced playback, a shared queue, chat and reactions in the Party panel.
 - `party-offer` opens the Party panel from the dock. It starts nothing until you press Invite (or Start without inviting anyone).
 - `party-start` starts a party with a title from its page, in the `Start a watch party` sheet.
 - `party-join` accepts an invite from the notification.
+- Invites can go to profiles on other accounts. The chooser shows their account name. Only personal profiles on this account start checked.
 - `party-knock` asks to join a friend watching alone (the party button says "Ask to join"); they answer Let in or Not now.
 - `party-suggest` suggests a title from its page or a poster; `I'm in` votes; all in starts a countdown.
 - `party-chat` sends messages and reactions.

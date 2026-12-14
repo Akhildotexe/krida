@@ -60,7 +60,9 @@ export function Invites({ room }: { room: RoomData }) {
             <span className="block truncate text-body font-medium" title={p.name}>
               {p.name}
             </span>
-            <span className="block truncate text-caption text-fg-faint tabular-nums">{status}</span>
+            <span className="block truncate text-caption text-fg-faint tabular-nums">
+              {p.account !== me.account && (p.account ?? "Krida") + " · "}{status}
+            </span>
           </span>
           <Button
             variant={pending ? "ghost" : "secondary"}

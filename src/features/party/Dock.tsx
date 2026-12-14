@@ -150,6 +150,7 @@ function PartyOffer({ onClose }: { onClose: () => void }) {
               <Avatar name={p.name} hue={p.hue} size={32} />
               <span className="min-w-0 flex-1 truncate text-body font-medium" title={p.name}>
                 {p.name}
+                {p.account !== me.account && <span className="block truncate text-caption text-fg-muted">{p.account ?? "Krida"}</span>}
               </span>
               <Button
                 variant="primary"

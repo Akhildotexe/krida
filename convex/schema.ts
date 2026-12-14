@@ -191,6 +191,11 @@ export const sourceFallbackValidator = v.object({ index: v.number(), key: v.stri
 export default defineSchema({
   profiles: defineTable({
     name: v.string(),
+    // Existing profiles and devices belong to the original Krida account (unset).
+    account: v.optional(v.string()),
+    // Added from Account settings. These profiles never have a password of their own.
+    managed: v.optional(v.boolean()),
+    oneTap: v.optional(v.boolean()),
     // The account's owner (Kausthubh): only this profile sees My files, the files that are his alone.
     owner: v.optional(v.boolean()),
     // Shared viewers can only enter from a device already trusted by a password sign-in.
@@ -211,7 +216,7 @@ export default defineSchema({
     prepare: v.optional(v.boolean()),
     recsJobId: v.optional(v.id("_scheduled_functions")),
     expiresAt: v.optional(v.number()),
-  }),
+  }).index("by_account", ["account"]),
 
   temporaryInvites: defineTable({
     roomId: v.id("rooms"),
@@ -413,6 +418,7 @@ export default defineSchema({
   }).index("by_install", ["install"]).index("by_profile", ["profileId", "seen"]).index("by_code", ["codeHash"]),
 
   tvLogins: defineTable({
+    desktop: v.optional(v.boolean()),
     profileId: v.id("profiles"),
     codeHash: v.string(),
     proofHash: v.string(),
@@ -423,20 +429,25 @@ export default defineSchema({
     .index("by_profile", ["profileId", "expiresAt"]),
 
   sessions: defineTable({
+    deviceId: v.optional(v.id("devices")),
     profileId: v.id("profiles"),
     tokenHash: v.string(),
     createdAt: v.number(),
   })
     .index("by_tokenHash", ["tokenHash"])
+    .index("by_device", ["deviceId"])
     .index("by_profile", ["profileId"]),
 
   // Browsers where someone signed in with a password once. Only these can sign in with a PIN, so a PIN can't be
   // guessed from anywhere else. The token is the browser's to keep (localStorage); this holds its hash.
   devices: defineTable({
+    account: v.optional(v.string()),
+    label: v.optional(v.string()),
+    lastProfileId: v.optional(v.id("profiles")),
     tokenHash: v.string(),
     createdAt: v.number(),
     lastUsedAt: v.number(),
-  }).index("by_tokenHash", ["tokenHash"]),
+  }).index("by_tokenHash", ["tokenHash"]).index("by_account", ["account", "lastUsedAt"]),
 
   library: defineTable({
     profileId: v.id("profiles"),

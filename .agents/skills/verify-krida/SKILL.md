@@ -60,6 +60,8 @@ await signIn(page, s.url, s.profiles[0]);                    // refuses non-loca
 Run a script like this with `node scripts/<name>.ts`. Stable handles, from the app's accessible names:
 
 - Sign in: button with the profile's name, textbox `Password`, button `Sign in`; signed in when link `Krida home` shows.
+- Settings → Account lists profiles and devices. Switch profile keeps the account on this device. Sign out forgets it.
+  Run `node scripts/e2e-account.ts` on fresh QA for QR sign-in and remote sign-out, then `node scripts/e2e-pin.ts` for PIN entry.
 - Home: rows are level-2 headings. Title page: `/title/movie/<imdb id>` or `/title/series/<id>`, heading = the title.
 - Plan to watch (title page): button `Add <title> to Plan to watch or set a watch status` opens menu `Watch status for
   <title>`; menuitemradio `Plan to watch` saves it, and the button becomes `Plan to watch. Change watch status for

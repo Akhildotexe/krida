@@ -57,7 +57,8 @@ sealed partial class App
             Avatar(i,x,y,size,size/7,on ? 1 : .62f,"profile" + i);
             if (locked) Icon("LockSimple",x+size-34,y+size-34,26,key:"lock" + i);
             float scale = on ? 1 : .7f;
-            string note = locked ? "Locked with a PIN" : tokens.ContainsKey(id) || who["sharedViewer"] != null ? null : "Sign in with your phone or password";
+            bool oneTap = Device != null && ((bool?)who["managed"] == true || (bool?)who["oneTap"] == true);
+            string note = locked ? "Locked with a PIN" : tokens.ContainsKey(id) || who["sharedViewer"] != null || oneTap ? null : "Sign in with your phone or password";
             int mid = y+size/2-(on && note != null ? 18 : 0);
             Text((string)who["name"],300,mid-(int)(69*scale/2),900,46,on ? 1 : .6f,true,key:"name" + i,scale:scale);
             if (on && note != null) Text(note,302,mid+34,900,T.Meta,T.Dim);

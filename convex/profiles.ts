@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalQuery, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { assertSafeTarget } from "./lib/deployment";
 import { mergePrefs, prefsPatchValidator } from "./lib/prefs";
 import {
@@ -102,12 +102,17 @@ export const expireTemporary = internalMutation({
   },
 });
 
+function listed(p: Doc<"profiles">) {
+  return { ...publicProfile(p), hasPin: p.pinHash !== undefined, sharedViewer: p.sharedViewer,
+    managed: p.managed, oneTap: p.oneTap, account: p.account };
+}
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const profiles = await ctx.db.query("profiles").collect();
     return profiles.filter((p) => p.expiresAt === undefined || p.expiresAt > Date.now())
-      .sort((a, b) => a.order - b.order).map((p) => ({ ...publicProfile(p), hasPin: p.pinHash !== undefined, sharedViewer: p.sharedViewer }));
+      .sort((a, b) => a.order - b.order).map(listed);
   },
 });
 
@@ -116,25 +121,24 @@ export const me = query({
   handler: async (ctx, { token }) => {
     const profile = await profileFromToken(ctx, token);
     if (!profile) return null;
-    return { ...publicProfile(profile), hasPin: profile.pinHash !== undefined, prefs: profile.prefs, owner: profile.owner === true, sharedViewer: profile.sharedViewer };
+    return { ...listed(profile), prefs: profile.prefs, owner: profile.owner === true };
   },
 });
 
 export const signIn = mutation({
   // `deviceToken`: the one this browser was given before, so it keeps a single one.
-  args: { profileId: v.id("profiles"), password: v.string(), deviceToken: v.optional(v.string()) },
-  handler: async (ctx, { profileId, password, deviceToken }) => {
+  args: { profileId: v.id("profiles"), password: v.string(), deviceToken: v.optional(v.string()), label: v.optional(v.string()) },
+  handler: async (ctx, { profileId, password, deviceToken, label }) => {
     const profile = await ctx.db.get(profileId);
     if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
     if (profile.expiresAt !== undefined)
       throw new ConvexError({ code: "INVALID", message: "Use your temporary profile's join link" });
     const now = Date.now();
-    if (profile.sharedViewer) {
+    if (profile.sharedViewer || profile.managed || (profile.oneTap && !password)) {
       const known = await findDevice(ctx, deviceToken);
-      if (!known || !deviceToken || password !== "")
+      if (!known || !deviceToken || known.account !== profile.account || password !== "" || profile.pinHash)
         throw new ConvexError({ code: "UNTRUSTED", message: "Sign in with a personal profile and password once on this device." });
-      await ctx.db.patch(known._id, { lastUsedAt: now });
-      return { ok: true as const, token: await startSession(ctx, profileId, now), deviceToken };
+      return { ok: true as const, token: await startSession(ctx, profileId, known._id, now), deviceToken };
     }
     if (profile.lockedUntil && profile.lockedUntil > now) {
       const minutes = Math.ceil((profile.lockedUntil - now) / 60000);
@@ -155,8 +159,7 @@ export const signIn = mutation({
       return { ok: false as const, message: "Wrong password. Check it and try again." };
     }
     await ctx.db.patch(profileId, { failedAttempts: 0, lockedUntil: undefined });
-    const token = await startSession(ctx, profileId, now);
-    return { ok: true as const, token, deviceToken: await trustDevice(ctx, deviceToken, now) };
+    return await trustDevice(ctx, profile, deviceToken, now, label);
   },
 });
 
@@ -170,6 +173,8 @@ export const signInWithPin = mutation({
     if (!PIN.test(pin)) throw new ConvexError({ code: "INVALID", message: "Enter 4 digits" });
     const profile = await ctx.db.get(profileId);
     if (!profile) throw new ConvexError({ code: "NOT_FOUND", message: "That profile no longer exists" });
+    if (device.account !== profile.account)
+      throw new ConvexError({ code: "UNTRUSTED", message: "Sign in to this account first." });
     if (profile.sharedViewer || profile.expiresAt !== undefined || profile.pinHash === undefined)
       throw new ConvexError({ code: "NO_PIN", message: "This profile has no PIN. Use your password." });
     const now = Date.now();
@@ -192,14 +197,14 @@ export const signInWithPin = mutation({
       };
     }
     await ctx.db.patch(profileId, { pinFailedAttempts: 0, pinLockedUntil: undefined });
-    await ctx.db.patch(device._id, { lastUsedAt: now });
-    return { ok: true as const, token: await startSession(ctx, profileId, now) };
+    return { ok: true as const, token: await startSession(ctx, profileId, device._id, now) };
   },
 });
 
-async function startSession(ctx: MutationCtx, profileId: Id<"profiles">, now: number) {
+async function startSession(ctx: MutationCtx, profileId: Id<"profiles">, deviceId: Id<"devices">, now: number) {
   const token = randomHex(32);
-  await ctx.db.insert("sessions", { profileId, tokenHash: await sha256(token), createdAt: now });
+  await ctx.db.patch(deviceId, { lastUsedAt: now, lastProfileId: profileId });
+  await ctx.db.insert("sessions", { profileId, deviceId, tokenHash: await sha256(token), createdAt: now });
   return token;
 }
 
@@ -210,15 +215,15 @@ async function findDevice(ctx: QueryCtx, deviceToken: string | undefined) {
 }
 
 /** The token this browser keeps for PIN sign-ins: the one it sent while that's still known, else a new one. */
-async function trustDevice(ctx: MutationCtx, sent: string | undefined, now: number) {
+async function trustDevice(ctx: MutationCtx, profile: Doc<"profiles">, sent: string | undefined, now: number, label?: string) {
   const known = await findDevice(ctx, sent);
-  if (sent && known) {
-    await ctx.db.patch(known._id, { lastUsedAt: now });
-    return sent;
-  }
-  const deviceToken = randomHex(32);
-  await ctx.db.insert("devices", { tokenHash: await sha256(deviceToken), createdAt: now, lastUsedAt: now });
-  return deviceToken;
+  const reuse = sent && known && known.account === profile.account;
+  const deviceToken = reuse ? sent : randomHex(32);
+  const deviceId = reuse ? known._id : await ctx.db.insert("devices", {
+    account: profile.account, tokenHash: await sha256(deviceToken), createdAt: now, lastUsedAt: now,
+  });
+  if (label?.trim()) await ctx.db.patch(deviceId, { label: label.trim().slice(0, 48) });
+  return { ok: true as const, token: await startSession(ctx, profile._id, deviceId, now), deviceToken };
 }
 
 // The QR is a public request identifier. Only the initiating TV gets the separate redemption proof.
@@ -231,18 +236,18 @@ async function tvRequest(ctx: QueryCtx, code: string) {
 }
 
 export const beginTvLogin = mutation({
-  args: { profileId: v.id("profiles") },
-  handler: async (ctx, { profileId }) => {
+  args: { profileId: v.id("profiles"), desktop: v.optional(v.boolean()) },
+  handler: async (ctx, { profileId, desktop }) => {
     const profile = await ctx.db.get(profileId);
     const now = Date.now();
-    if (!profile || profile.sharedViewer || profile.expiresAt !== undefined || (profile.lockedUntil ?? 0) > now) return null;
+    if (!profile || profile.sharedViewer || profile.managed || profile.expiresAt !== undefined || (profile.lockedUntil ?? 0) > now) return null;
     const pending = await ctx.db.query("tvLogins")
       .withIndex("by_profile", q => q.eq("profileId", profileId).gt("expiresAt", now)).take(8);
     if (pending.length >= 8) return null;
     const code = randomHex(20);
     const proof = randomHex(32);
     const id = await ctx.db.insert("tvLogins", {
-      profileId, codeHash: await sha256(code), proofHash: await sha256(proof), expiresAt: now + TV_LOGIN_MS,
+      profileId, desktop, codeHash: await sha256(code), proofHash: await sha256(proof), expiresAt: now + TV_LOGIN_MS,
     });
     await ctx.scheduler.runAfter(TV_LOGIN_MS, internal.profiles.expireTvLogin, { id });
     return { code, proof };
@@ -262,7 +267,7 @@ export const tvLoginStatus = query({
     const request = await tvRequest(ctx, code);
     if (!request) return "expired";
     if (token !== undefined && (await profileFromToken(ctx, token))?._id !== request.profileId) return "mismatch";
-    return request.approvedBy ? "approved" : "waiting";
+    return request.approvedBy ? "approved" : request.desktop ? "desktop" : "waiting";
   },
 });
 
@@ -292,7 +297,7 @@ export const finishTvLogin = mutation({
     const now = Date.now();
     if (!profile || session?.profileId !== profile._id || profile.sharedViewer ||
         profile.expiresAt !== undefined || (profile.lockedUntil ?? 0) > now) return null;
-    return { ok: true, token: await startSession(ctx, profile._id, now), deviceToken: await trustDevice(ctx, deviceToken, now) };
+    return await trustDevice(ctx, profile, deviceToken, now, request.desktop ? "Desktop" : "Samsung TV");
   },
 });
 
@@ -305,6 +310,133 @@ export const signOut = mutation({
       .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
       .unique();
     if (session) await ctx.db.delete(session._id);
+  },
+});
+
+async function requirePersonal(ctx: QueryCtx, token: string) {
+  const me = await requireProfile(ctx, token);
+  if (me.sharedViewer || me.managed || me.expiresAt !== undefined)
+    throw new ConvexError({ code: "FORBIDDEN", message: "Use a personal profile to manage this account." });
+  return me;
+}
+
+export const addProfile = mutation({
+  args: { token: v.string(), name: v.string(), pin: v.optional(v.string()) },
+  returns: v.id("profiles"),
+  handler: async (ctx, { token, name, pin }) => {
+    const me = await requirePersonal(ctx, token);
+    name = name.trim();
+    if (!name || name.length > 24 || (pin !== undefined && !PIN.test(pin)))
+      throw new ConvexError({ code: "INVALID", message: "Use a name up to 24 characters and a four-digit PIN or leave the PIN blank." });
+    const profiles = await ctx.db.query("profiles").withIndex("by_account", q => q.eq("account", me.account)).collect();
+    const members = profiles.filter(p => p.expiresAt === undefined);
+    if (members.length >= 12) throw new ConvexError({ code: "LIMIT", message: "This account already has 12 profiles." });
+    if (members.some(p => p.name.toLowerCase() === name.toLowerCase()))
+      throw new ConvexError({ code: "INVALID", message: "This account already has a profile with that name." });
+    const salt = randomHex(16);
+    return await ctx.db.insert("profiles", {
+      account: me.account, managed: true, name, hue: (me.hue + 137 * members.length) % 360,
+      order: Math.max(...members.map(p => p.order)) + 1, salt, passwordHash: randomHex(32),
+      pinHash: pin && await hashPassword(pin, salt), failedAttempts: 0,
+      prefs: { audioLang: "eng", sounds: true }, prepare: false,
+    });
+  },
+});
+
+export const unlockMode = mutation({
+  args: { token: v.string(), oneTap: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { token, oneTap }) => {
+    const me = await requireProfile(ctx, token);
+    if (me.sharedViewer || me.expiresAt !== undefined || (me.managed && !oneTap))
+      throw new ConvexError({ code: "FORBIDDEN", message: "This profile can’t use that sign-in method." });
+    await ctx.db.patch(me._id, { ...NO_PIN, oneTap: oneTap || undefined });
+    return null;
+  },
+});
+
+async function forget(ctx: MutationCtx, deviceId: Id<"devices">) {
+  const sessions = await ctx.db.query("sessions").withIndex("by_device", q => q.eq("deviceId", deviceId)).collect();
+  for (const session of sessions) await ctx.db.delete(session._id);
+  await ctx.db.delete(deviceId);
+}
+
+// Also works at the picker, where the last profile session has already ended.
+export const forgetDevice = mutation({
+  args: { deviceToken: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { deviceToken }) => {
+    const device = await findDevice(ctx, deviceToken);
+    if (device) await forget(ctx, device._id);
+    return null;
+  },
+});
+
+export const trustedAccount = query({
+  args: { deviceToken: v.string() },
+  returns: v.union(v.null(), v.object({ name: v.optional(v.string()) })),
+  handler: async (ctx, { deviceToken }) => {
+    const device = await findDevice(ctx, deviceToken);
+    return device ? { name: device.account } : null;
+  },
+});
+
+export const devices = query({
+  args: { token: v.string(), deviceToken: v.optional(v.string()) },
+  returns: v.array(v.object({
+    id: v.union(v.id("devices"), v.id("sessions")), label: v.string(), current: v.boolean(),
+    lastUsedAt: v.number(), profileId: v.optional(v.id("profiles")),
+  })),
+  handler: async (ctx, { token, deviceToken }) => {
+    const me = await requirePersonal(ctx, token);
+    const hash = await sha256(token);
+    const sessions = await ctx.db.query("sessions").withIndex("by_profile", q => q.eq("profileId", me._id)).collect();
+    const current = sessions.find(s => s.tokenHash === hash)?.deviceId ?? (await findDevice(ctx, deviceToken))?._id;
+    const devices = await ctx.db.query("devices").withIndex("by_account", q => q.eq("account", me.account)).order("desc").collect();
+    // Old installations didn't record which browser owned a session. Never guess from its timestamp.
+    return [
+      ...devices.map(d => ({ id: d._id, label: d.label ?? "Browser", lastUsedAt: d.lastUsedAt,
+        profileId: d.lastProfileId, current: current === d._id })),
+      ...sessions.filter(s => !s.deviceId).map(s => ({ id: s._id, label: "Earlier sign-in",
+        lastUsedAt: s.createdAt, profileId: me._id, current: s.tokenHash === hash })),
+    ].sort((a, b) => Number(b.current) - Number(a.current) || b.lastUsedAt - a.lastUsedAt);
+  },
+});
+
+export const revoke = mutation({
+  args: { token: v.string(), id: v.union(v.id("devices"), v.id("sessions")) },
+  returns: v.null(),
+  handler: async (ctx, { token, id }) => {
+    const me = await requirePersonal(ctx, token);
+    const target = await ctx.db.get(id);
+    if (!target) return null;
+    if ("profileId" in target) {
+      if (target.profileId === me._id && !target.deviceId) await ctx.db.delete(target._id);
+    } else if (target.account === me.account) {
+      await forget(ctx, target._id);
+    }
+    return null;
+  },
+});
+
+export const signOutOthers = mutation({
+  args: { token: v.string(), deviceToken: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { token, deviceToken }) => {
+    const me = await requirePersonal(ctx, token);
+    const hash = await sha256(token);
+    const session = await ctx.db.query("sessions").withIndex("by_tokenHash", q => q.eq("tokenHash", hash)).unique();
+    const keep = session?.deviceId ?? (await findDevice(ctx, deviceToken))?._id;
+    const devices = await ctx.db.query("devices").withIndex("by_account", q => q.eq("account", me.account)).collect();
+    for (const d of devices) if (d._id !== keep) await forget(ctx, d._id);
+    // Sessions from before device tracking can't be matched to a device, including on older TVs.
+    const profiles = await ctx.db.query("profiles").withIndex("by_account", q => q.eq("account", me.account)).collect();
+    for (const p of profiles) {
+      if (p.expiresAt !== undefined) continue;
+      const sessions = await ctx.db.query("sessions").withIndex("by_profile", q => q.eq("profileId", p._id)).collect();
+      for (const s of sessions) if (!s.deviceId && s.tokenHash !== hash) await ctx.db.delete(s._id);
+    }
+    return null;
   },
 });
 
@@ -348,7 +480,7 @@ export const changePassword = mutation({
     }
     const salt = randomHex(16);
     // The PIN was hashed with the old salt, so it goes with the old password.
-    await ctx.db.patch(profile._id, { salt, passwordHash: await hashPassword(next, salt), ...NO_PIN });
+    await ctx.db.patch(profile._id, { salt, passwordHash: await hashPassword(next, salt), oneTap: undefined, ...NO_PIN });
     // Sign out every other device that used the old password.
     const keep = await sha256(token);
     const sessions = await ctx.db
@@ -368,7 +500,7 @@ export const setPin = mutation({
     if (profile.expiresAt !== undefined)
       throw new ConvexError({ code: "FORBIDDEN", message: "Temporary profiles can't have a PIN" });
     if (!PIN.test(pin)) return { ok: false as const, message: "Use exactly 4 digits" };
-    await ctx.db.patch(profile._id, { pinHash: await hashPassword(pin, profile.salt), pinFailedAttempts: 0, pinLockedUntil: undefined });
+    await ctx.db.patch(profile._id, { oneTap: undefined, pinHash: await hashPassword(pin, profile.salt), pinFailedAttempts: 0, pinLockedUntil: undefined });
     return { ok: true as const };
   },
 });
@@ -467,12 +599,13 @@ export const addSharedViewers = internalMutation({
 
 /** Adds one more profile (from the CLI). */
 export const add = internalMutation({
-  args: { name: v.string(), hue: v.number(), password: v.string() },
-  handler: async (ctx, { name, hue, password }) => {
+  args: { name: v.string(), hue: v.number(), password: v.string(), account: v.optional(v.string()) },
+  handler: async (ctx, { name, hue, password, account }) => {
     const all = await ctx.db.query("profiles").collect();
     if (all.some((p) => p.name === name)) throw new Error("A profile with that name exists");
     const salt = randomHex(16);
     return await ctx.db.insert("profiles", {
+      account: account?.trim() || undefined,
       name,
       hue,
       salt,

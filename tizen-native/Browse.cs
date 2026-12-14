@@ -130,7 +130,11 @@ sealed partial class App
         if (!catalogAsked) CatalogReady = LoadCatalog();
         try
         {
-            profiles = (JArray)await api.Call("profiles:list");
+            var all = (JArray)await api.Call("profiles:list");
+            var account = Device == null ? null : await api.Call("profiles:trustedAccount",new { deviceToken = Device }) as JObject;
+            if (Device != null && account == null) SignOutTv();
+            profiles = new JArray(all.Where(p => (bool?)p["temporary"] != true && (account == null
+                ? (bool?)p["managed"] != true : (string)p["account"] == (string)account["name"])));
             disk.Write("profiles", profiles);
         }
         catch (Exception)
@@ -341,6 +345,7 @@ sealed partial class App
 
     void SignOutTv()
     {
+        if (Device != null) _ = api.Write("profiles:forgetDevice", new { deviceToken = Device });
         foreach (var token in tokens.Values) _ = api.Write("profiles:signOut", new { token });
         foreach (var id in tokens.Keys.ToArray()) Forget(id);
         Remember("trusted", null);
@@ -447,7 +452,7 @@ sealed partial class App
         get
         {
             if (!signing) return SearchKeys;
-            if (pin) return new[] { "1","2","3","4","5","6","7","8","9","Password","0","Delete" };
+            if (pin) return new[] { "1","2","3","4","5","6","7","8","9",(bool?)profiles[profile]["managed"] == true ? "Back" : "Password","0","Delete" };
             var letters = keyboard == 2 ? "!@#$%^&*()_+-=[]{};':\",.<>/?\\|~`" : "abcdefghijklmnopqrstuvwxyz0123456789";
             if (keyboard == 1) letters = letters.ToUpperInvariant();
             return new[] { "Sign in", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
@@ -483,6 +488,7 @@ sealed partial class App
             else if (signing) await Run(Login);
             else await ShowResults();
         }
+        else if (value == "Back") { pin = signing = false; entry = ""; Page = Screen.Profiles; }
         else if (value == "Password") OpenKeyboard(true);
         else if (value == "Clear") entry = "";
         else if (value == "Delete") { if (entry.Length > 0) entry = entry.Substring(0, entry.Length - 1); }
@@ -514,7 +520,7 @@ sealed partial class App
             Enter(profileId, fresh);
             return;
         }
-        var user = await api.Write("profiles:signIn", new { profileId, password = entry, deviceToken = Device });
+        var user = await api.Write("profiles:signIn", new { profileId, password = entry, deviceToken = Device, label = "Samsung TV" });
         ct.ThrowIfCancellationRequested();
         entry = "";
         if ((bool?)user["ok"] != true) { Notify("Check your password"); return; }
@@ -532,13 +538,13 @@ sealed partial class App
     async Task ChooseProfile()
     {
         if (profiles.Count == 0) { await Load(); return; }
-        if (profile == profiles.Count) { SignOutTv(); return; }
+        if (profile == profiles.Count) { SignOutTv(); await Load(); return; }
         chosen = true;
         var who = profiles[profile];
         string id = (string)who["_id"];
         bool hasPin = (bool?)who["hasPin"] == true;
         tokens.TryGetValue(id, out var token);
-        if (who["sharedViewer"] != null)
+        if (who["sharedViewer"] != null || (Device != null && !hasPin && ((bool?)who["managed"] == true || (bool?)who["oneTap"] == true)))
         {
             if (token != null) Enter(id, token);
             else if (Device == null) Notify("Sign in to a personal profile first");
@@ -579,7 +585,7 @@ sealed partial class App
                 if (nav != 3) SwitchTab(nav);
             }
             if (key != "OK" && key != "Down") return;
-            if (nav == 3) { if (key == "OK") Leave(); }
+            if (nav == 3) { if (key == "OK") { Leave(); await Load(); } }
             else if (nav == 1) OpenKeyboard(false);
             else top = Current == null && !(tab == 0 && hero != null);
             return;

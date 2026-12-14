@@ -30,7 +30,8 @@ import { useInstall } from "../../ui/install";
 import { useAppUpdate } from "../../ui/appUpdate";
 import { useOpenFullscreen } from "../../data/desktop";
 import { Field, Group, SelectRow, Switch } from "./settingsParts";
-import { NameField, PasswordForm, PinForm } from "./profileFields";
+import { NameField, PinForm } from "./profileFields";
+import { AccountSection } from "./Account";
 import { SimklConnection } from "./simklSettings";
 import { Ratings } from "./ratingsSettings";
 import { HomeRows } from "./homeRowsSettings";
@@ -232,14 +233,6 @@ function PrivacySection() {
   );
 }
 
-function AccountSection() {
-  return (
-    <Group>
-      <PasswordForm />
-    </Group>
-  );
-}
-
 function PinSection() {
   return (
     <Group>
@@ -290,11 +283,11 @@ function useSections(): SectionDef[][] {
         body: <PrivacySection />,
         value: me.prefs.private ? "On" : "Off",
       },
-      { id: "account", title: "Account", lede: "Changing your password signs you out on other devices.", icon: <LockIcon />, body: <AccountSection /> },
+      { id: "account", title: "Account", icon: <LockIcon />, body: <AccountSection /> },
       {
         id: "pin",
         title: "PIN",
-        lede: "Use a four-digit PIN after signing in with your password once on each device.",
+        lede: "Choose how your profile opens on devices signed in to your account.",
         icon: <NumpadIcon />,
         body: <PinSection />,
         value: me.hasPin ? "On" : "Off",
@@ -316,7 +309,11 @@ export function SettingsPage() {
   const { signOut } = useSession();
   const { section } = useParams();
   const wide = useMedia(DESKTOP);
-  const groups = useSections().map(group => group.filter(s => !me.sharedViewer || (s.id !== "pin" && s.id !== "account")));
+  const groups = useSections().map(group => group.filter(s => {
+    if (s.id === "account") return !me.managed && !me.sharedViewer && !me.temporary;
+    if (s.id === "pin") return !me.sharedViewer && !me.temporary;
+    return true;
+  }));
   const all = groups.flat();
   // Simkl sends people back to #connections, from before Settings had sections.
   if (!section && location.hash === "#connections") return <Navigate to="/settings/taste" replace />;

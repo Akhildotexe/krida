@@ -1,12 +1,11 @@
 # Profile gate and sign-in
 
-Krida opens on a screen of profiles. Choosing one asks for its password; signing in opens Home. A wrong password says
-so and keeps you on the gate. A profile with a PIN (Settings → PIN) asks for the PIN on a number pad instead, but only
-in a browser that signed in with a password before (it keeps a device token).
+On a new device, choose a personal profile and use its password or scan its QR code from a phone. A wrong password
+keeps you on the gate. A signed-in device shows this account's profiles. Each opens with a PIN, a password or one tap.
 
 ## Sub-features
 
-- `gate-list` shows personal profiles as named buttons. Shared viewers appear on Samsung TV and on other devices after a password sign-in. See [Samsung TV](tizen.md) for the trust and switching checks.
+- `gate-list` shows personal profiles as named buttons. Shared viewers appear on Samsung TV and on other devices after password or QR sign-in. See [Samsung TV](tizen.md) for the trust and switching checks.
 - `gate-sign-in` signs in with the right password and opens Home.
 - `gate-wrong` refuses a wrong password with "Wrong password. Check it and try again."
 - `gate-switch` goes back to the list with `Switch profile`.
@@ -34,7 +33,8 @@ Preconditions: QA app up; signed out (a fresh browser context is signed out).
 
 - Five wrong passwords lock the profile for a while (`failedAttempts`, `lockedUntil`). Don't loop on wrong passwords.
 - The session lives in `localStorage` under `krida.session`; a new browser context starts signed out.
-- The device token lives under `krida.device` and survives signing out. A new context has none, so it gets the
-  password form even for a profile with a PIN.
+- Switch profile keeps `krida.device`. Sign out revokes it and all linked sessions. The next visit requires a password or phone approval.
+- On a fresh QA app run `node scripts/e2e-account.ts` to scan a desktop QR, approve on a phone, create a PIN profile,
+  switch to one tap and revoke one device or all other devices from the phone. Check Settings → Account after reload.
 - Five wrong PINs lock that profile's PIN for 15 minutes (`pinFailedAttempts`, `pinLockedUntil`); the password still
   works. Changing or resetting the password removes the PIN.

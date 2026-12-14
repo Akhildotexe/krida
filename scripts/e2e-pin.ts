@@ -68,10 +68,11 @@ try {
   await page.screenshot({ path: `${out}/settings-pin.png` });
   await page.getByText(/^PIN (set|changed)/).waitFor({ state: "detached", timeout: 15_000 });
 
-  // 4. Sign out.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // 4. Switching profiles keeps this account on the device.
+  await page.goto(`${base}/settings/account`);
+  await page.getByRole("button", { name: "Switch profile" }).click();
   await gate.waitFor();
-  check("signing out keeps the device token", (await page.evaluate(() => localStorage.getItem("krida.device"))) === device);
+  check("switching profiles keeps the device token", (await page.evaluate(() => localStorage.getItem("krida.device"))) === device);
 
   // 5. Enter a wrong PIN and then the right one with the keyboard.
   await page.goto(base);
@@ -101,8 +102,9 @@ try {
 
   // 6. The same pad by pointer, on a computer and a phone.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${base}/settings`);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.goto(`${base}/settings/account`);
+  await page.getByRole("button", { name: "Switch profile" }).click();
+  await gate.waitFor();
   await page.goto(base);
   await page.getByRole("button", { name: profile.name, exact: true }).click();
   await pad.waitFor();
@@ -115,16 +117,16 @@ try {
   await page.getByRole("link", { name: "Krida home" }).first().waitFor({ timeout: 30_000 });
   check("tapping the right PIN signs in on a phone", new URL(page.url()).pathname === "/");
 
-  // 7. A device token the server doesn't know (its devices were cleared): the pad hands over to the password.
+  // 7. Sign out, then replay the old device token. The gate checks trust before offering a PIN.
   await page.goto(`${base}/settings`);
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.evaluate(() => localStorage.setItem("krida.device", "f".repeat(64)));
+  await gate.waitFor();
+  check("signing out clears the device token", (await page.evaluate(() => localStorage.getItem("krida.device"))) === null);
+  await page.evaluate(token => localStorage.setItem("krida.device", token!), device);
   await page.goto(base);
   await page.getByRole("button", { name: profile.name, exact: true }).click();
-  for (const digit of PIN) await pad.getByRole("button", { name: digit, exact: true }).click();
   await page.getByRole("textbox", { name: "Password" }).waitFor();
-  check("an unknown device token falls back to the password, saying why",
-    await page.getByText("Sign in with your password once on this device to use your PIN").isVisible());
+  check("a revoked device gets no PIN pad", await pad.count() === 0);
   check("and the browser forgets it", (await page.evaluate(() => localStorage.getItem("krida.device"))) === null);
 
   finish();

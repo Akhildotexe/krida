@@ -364,7 +364,7 @@ function UpdateItem({ close }: { close: () => void }) {
 }
 
 function ProfileMenu() {
-  const { token, me, signOut } = useSession();
+  const { token, me, signOut, switchProfile } = useSession();
   const update = useUpdateProfile();
   const navigate = useNavigate();
   const fullscreen = useFullscreen();
@@ -467,7 +467,7 @@ function ProfileMenu() {
             icon={<UserSwitchIcon />}
             onClick={() => {
               close(false);
-              void signOut();
+              void switchProfile();
             }}
           >
             Switch profile

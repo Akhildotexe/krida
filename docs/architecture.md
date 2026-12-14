@@ -2,7 +2,7 @@
 
 ## What it is
 
-Krida is a private streaming site for two friends: Kausthubh and Sahir. Each has a password-protected profile. They
+Kausthubh and Sahir share one private Krida account. Each keeps a personal profile and password. They
 search any movie, show or anime, press Play, and it streams in the browser from the owner's TorBox account. Or they
 watch together in a watch party with synced playback, a shared queue, chat and reactions.
 
@@ -13,6 +13,22 @@ It is a Netflix-style app on top of Stremio-style sources:
 - **Discovery:** TMDB (search, people, trending, "fans also liked", genre browsing), MDBList (ratings from IMDb,
   Rotten Tomatoes, Metacritic and Letterboxd), and Simkl (each profile's own watch history).
 - **Live:** https://krida-tv.vercel.app. Repo `kausthubh-coder/krida`; pushing to `main` deploys the frontend on Vercel.
+
+## Accounts and profiles
+
+Either personal profile can sign a device into the account with a password or approve its QR code from a phone.
+Settings → Account adds profiles that open on those devices with a PIN or one tap. Only personal profiles can add
+profiles, approve new devices or manage the device list. Settings → PIN controls how the current profile opens.
+Libraries, viewing history, preferences and party membership still belong to each profile.
+
+The original account has no `account` field. To provision a separate account, pass the same distinct `account`
+name to the internal `profiles:add` mutation for its personal profiles. This is still a private site. Everyone
+on it can see the profile directory, invite each other to parties and use the existing friend features.
+Device trust and session management stay within an account.
+
+Switch profile ends the browser session and keeps the device signed in. Sign out revokes the device and its
+linked sessions. Older sessions predate device tracking, so they appear separately as Earlier sign-in.
+Sign out other devices ends those older sessions too, keeping the current sign-in.
   Convex prod is `marvelous-hare-564`, dev is `bold-stingray-467`.
 
 ## Stack
