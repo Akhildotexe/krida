@@ -11,6 +11,24 @@ static class Motion
     // moving. What leaves takes Leave: shorter and quieter than what arrives.
     public const int Travel = 320, Step = 200, Dissolve = 150, Leave = 120;
 
+    // A compact preview and an expanded row have different columns. Never interpolate between
+    // those layouts. Bring the new layout in as one piece, using the old Home ease-out.
+    public sealed class RowSlide
+    {
+        int? previous;
+        long last = -1000;
+
+        public (int offset, int span) Next(int? row, long now)
+        {
+            var from = previous;
+            previous = row;
+            if (!row.HasValue || !from.HasValue || row == from) return (0,0);
+            bool quick = now-last < 150;
+            last = now;
+            return (Math.Sign(row.Value-from.Value) * (quick ? 12 : 32), quick ? 120 : 190);
+        }
+    }
+
     // Every move follows a bezier from (0,0) to (1,1) with control points (Lead, speed × Lead) and (Tail, 1): it
     // sets off at "speed" and settles long, like a spring with no bounce. Speed is in distances per duration.
     // A move from rest has speed 0: it starts gently, so its first frame is a small step and not a jump.

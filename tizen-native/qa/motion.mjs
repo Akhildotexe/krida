@@ -1,9 +1,8 @@
 // Plays the walk that `qa -- --motion` saved, in a browser, under the TV's rules for moving things: once as the
-// last release moved (0.3.2) and once as this one does, side by side. Writes .artifacts/native/motion.html, one file
+// 0.3.2 moved and once as this one does, side by side. Writes .artifacts/native/motion.html, one file
 // with its pictures inside. The page mirrors Program.cs and Motion.cs by hand: change those and change this.
 // It shows pace, curves and what crosses what. It does not show Samsung's renderer, its frame rate or its type.
-// With --check it also plays the page in a browser and writes motion.md: how fast a row moves on each frame of a
-// single press and of a held button, in both.
+// With --check it checks vertical overlap in a browser and writes horizontal speeds to motion.md.
 import { readFile, writeFile } from "node:fs/promises";
 
 const root = ".artifacts/native";
@@ -90,6 +89,8 @@ function page(takes, images) {
       return el;
     }
     dress(el, s, old) {
+      el.dataset.kind = s.Kind;
+      if (s.Key?.startsWith("card:") && s.Key.endsWith(":slot")) el.dataset.card = "true";
       const image = PICTURES.includes(s.Kind), multi = s.Size > 0 && s.H > s.Size*2, para = s.Kind === "para";
       Object.assign(el.style, { fontSize: s.Size+"px", lineHeight: para ? "1.36" : multi ? "1.24" : s.H+"px", borderRadius: s.Radius+"px",
         color: s.Ink ? "#0a0a0b" : "white", fontWeight: s.Bold ? "bold" : "normal",
@@ -159,13 +160,25 @@ function page(takes, images) {
         if (before?.made && (before.layer.Value !== s.Value && (before.made.w !== s.W || before.made.h !== s.H) ||
             Math.abs(s.W*before.made.h - s.H*before.made.w) > .02*s.H*before.made.w)) { this.remove(key, now, false); before = null; }
         const text = !PICTURES.includes(s.Kind) && s.Kind !== "box";
-        if (!before) {
-          const view = { el: this.make(s), layer: s, a: {}, made: ["poster","backdrop","logo"].includes(s.Kind) ? { w: s.W, h: s.H } : null };
-          const glide = s.Key != null;
-          const startY = fresh && glide && s.Key.startsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
+        const rowChange = fresh && take.offset && i > 0 && i < take.homeEnd;
+        if (!before || rowChange) {
+          const view = before ?? { el: this.make(s), a: {}, made: ["poster","backdrop","logo"].includes(s.Kind) ? { w: s.W, h: s.H } : null };
+          if (rowChange) {
+            this.cut(key, now);
+            this.loose.delete(key); this.flights.delete(key);
+          }
+          const glide = !rowChange && s.Key != null;
+          const startY = rowChange && s.Alpha > 0 ? s.Y + take.offset :
+            fresh && glide && s.Key.startsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
           for (const [p, v] of Object.entries({ x: s.X, y: startY, w: s.W, h: s.H, scale: s.Scale, alpha: glide ? 0 : s.Alpha })) view.a[p] = this.still(v);
-          this.dress(view.el, s, null);
+          this.dress(view.el, s, view.layer);
+          view.layer = s;
           this.views.set(key, view);
+          if (rowChange && s.Alpha > 0) {
+            wave ??= { start: now, span: Motion.Travel, riders: new Map() };
+            wave.riders.set(key, Place); this.riding.set(key, wave);
+            view.a.y = { from: startY, to: s.Y, start: now, span: take.span, ease: snappy };
+          }
           if (glide && s.Alpha > 0) ride(key, view, s, startY === s.Y ? Fade : Fade | Place, s.X, startY);
           return;
         }
@@ -311,8 +324,37 @@ if (process.argv.includes("--check")) {
   try {
     const tab = await browser.newPage({ viewport: { width: 1920, height: 760 } });
     await tab.goto("file://" + resolve(root + "/motion.html"));
-    // A row's speed on a frame: how far the cards on screen on both sides of it moved.
     const frame = 1000/60;
+    // The steady layouts are fine even when posters sweep through the new synopsis between them.
+    const crossings = await tab.evaluate(frame => {
+      const { takes, advance } = window.motion;
+      const problems = [];
+      let checked = 0;
+      for (const [i,take] of takes.entries()) {
+        if (take.stage !== "home" || !["Up","Down"].includes(take.key) || takes[i-1]?.stage !== "home") continue;
+        const next = takes.slice(i+1).find(t => t.key);
+        for (let t = take.at; t < Math.min(take.at+350,next?.at ?? Infinity); t += frame) {
+          advance(t);
+          const children = [...document.querySelectorAll("#after .tv > *")];
+          const visible = el => Number(el.style.opacity) > .1;
+          const summaries = children.filter(el => el.dataset.kind === "para" && visible(el));
+          // Include the backing slots even when a poster is still downloading.
+          const posters = children.filter(el => el.dataset.kind === "poster" && visible(el) ||
+            el.dataset.card && Number(el.style.opacity) > 0);
+          if (!summaries.length || !posters.length) continue;
+          checked++;
+          const intersects = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          if (summaries.some(el => posters.some(p => intersects(el.getBoundingClientRect(),p.getBoundingClientRect())))) {
+            problems.push(take.key + " at " + take.at + "ms, +" + Math.round(t-take.at) + "ms");
+            break;
+          }
+        }
+      }
+      return { checked, problems };
+    }, frame);
+    if (!crossings.checked) throw Error("No Home synopsis and poster frames checked");
+    if (crossings.problems.length) throw Error("Posters cross Home text: " + crossings.problems.join(", "));
+    console.log("PASS Home posters stay clear of the synopsis during vertical navigation");
     const speeds = (from, to) => tab.evaluate(({ from, to, frame }) => {
       const out = [[], []];
       let before = null;

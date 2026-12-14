@@ -112,7 +112,8 @@ sealed class Program : NUIApplication
     readonly Dictionary<string,(int w,int h)> made = new Dictionary<string,(int,int)>();
     // One curve per starting speed, in eighths.
     readonly Dictionary<int,AlphaFunction> curves = new Dictionary<int,AlphaFunction>();
-    AlphaFunction appear, vanish;
+    readonly Motion.RowSlide rows = new Motion.RowSlide();
+    AlphaFunction appear, vanish, rowEase;
     // The screen on show, and how many there have been.
     string stage;
     int turn;
@@ -140,6 +141,7 @@ sealed class Program : NUIApplication
         base.OnCreate();
         appear = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseOutSine);
         vanish = new AlphaFunction(AlphaFunction.BuiltinFunctions.EaseInSine);
+        rowEase = new AlphaFunction(new Vector2(.23f,1f), new Vector2(.32f,1f));
         var window = Window.Instance;
         window.BackgroundColor = Color.Transparent;
         var api = new Api();
@@ -290,6 +292,7 @@ sealed class Program : NUIApplication
         var window = Window.Instance;
         unit = Math.Min(window.WindowSize.Width / 1920f, window.WindowSize.Height / 1080f);
         var scene = app.Draw();
+        var slide = rows.Next(app.HomeRow,now);
         // Another screen: what only the old one had is left to dissolve over the new one, which is whole from
         // its first frame.
         string next = app.Stage;
@@ -352,8 +355,9 @@ sealed class Program : NUIApplication
         {
             int order = index++;
             string key = keys[order];
+            bool rowChange = slide.offset != 0 && order > 0 && order < app.HomeEnd;
             bool create = !views.TryGetValue(key,out var before);
-            if (!create && before.layer.Equals(s))
+            if (!create && !rowChange && before.layer.Equals(s))
             {
                 if (changed) before.view.SiblingOrder = order;
                 continue;
@@ -374,7 +378,26 @@ sealed class Program : NUIApplication
             bool glide = s.Key != null && s.Kind != "video" && placed;
             bool text = view is TextLabel, cropped = Cropped(view,s);
             if (create && cropped) made[key] = (s.W,s.H);
-            if (create)
+            if (rowChange)
+            {
+                // End any horizontal glide before placing the new row, including its hidden neighbours.
+                Cut(key);
+                loose.Remove(key);
+                flights.Remove(key);
+                if (create || !cropped) view.Size2D = new Size2D(Px(s.W), Px(s.H));
+                view.Scale = Grow(key,s);
+                view.Opacity = s.Alpha;
+                int dy = s.Alpha > 0 ? slide.offset : 0;
+                view.Position2D = new Position2D(Px(s.X),Px(s.Y+dy));
+                if (dy != 0)
+                {
+                    wave ??= new Wave { Motion = new Animation(Motion.Travel) };
+                    wave.Riders[key] = Place;
+                    riding[key] = wave;
+                    wave.Motion.AnimateTo(view,"Position",new Position(Px(s.X),Px(s.Y),0),0,slide.span,rowEase);
+                }
+            }
+            else if (create)
             {
                 // New on screen: it fades in where it belongs. A note also comes in from its edge of the screen.
                 int startY = glide && s.Key.StartsWith("note") ? s.Y + (s.Y < 540 ? -12 : 12) : s.Y;
@@ -483,6 +506,7 @@ sealed class Program : NUIApplication
         foreach (var curve in curves.Values) curve.Dispose();
         appear.Dispose();
         vanish.Dispose();
+        rowEase.Dispose();
         base.OnTerminate();
     }
 }

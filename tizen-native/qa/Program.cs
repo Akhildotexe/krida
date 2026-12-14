@@ -55,6 +55,20 @@ App Launch()
 var app = Launch();
 onScreen = () => app.Draw().Where(l => l.Size > 0).Select(l => l.Value.Length > 40 ? l.Value[..40] : l.Value);
 
+var rated = JObject.Parse(@"{'id':'tt1234567','scores':{'letterboxd':4,'tomatoes':88},
+    'facts':{'ratings':{'imdb':7.8}},'imdbRating':'7,7'}");
+Check(app.PublicScore(rated) == "Letterboxd 4.0/5", "catalog Letterboxd wins even after IMDb arrives");
+rated["scores"]["letterboxd"] = null;
+Check(app.PublicScore(rated) == "Rotten Tomatoes 88%", "Rotten Tomatoes comes before IMDb");
+rated["scores"]["tomatoes"] = 0;
+Check(app.PublicScore(rated) == "IMDb 7.8/10", "IMDb fills in when neither preferred score is available");
+rated["facts"]["ratings"] = JObject.Parse("{'letterboxd':3.7,'tomatoes':74}");
+Check(app.PublicScore(rated) == "Letterboxd 3.7/5", "title details can supply the Letterboxd score");
+rated.Remove("facts");
+Check(app.PublicScore(rated) == "IMDb 7.7/10", "Cinemeta can supply IMDb with a decimal comma");
+Check(app.PublicScore(JObject.Parse("{'id':'tt1234567','rating':8,'ratingSource':'tmdb'}")) == null &&
+    app.PublicScore(JObject.Parse("{'imdbId':'tt1234567','rating':8}")) == null, "neither TMDB nor a personal score is IMDb");
+
 // Every press goes through here, so a task's cost in presses is counted, not estimated.
 int presses = 0;
 var journeys = new List<(string task, int presses, int budget, double ms, double limit)>();
@@ -97,6 +111,11 @@ void Snapshot(string name)
 
 // ---- Motion: the arithmetic the TV's glides follow (Motion.cs), played here the way Program.cs plays it.
 {
+    var slide = new Motion.RowSlide();
+    Check(slide.Next(-1,0) == (0,0) && slide.Next(0,500) == (32,190) && slide.Next(0,525) == (0,0),
+        "Down moves the whole row once, even if artwork arrives mid-slide");
+    Check(slide.Next(1,600) == (12,120) && slide.Next(0,700) == (-12,120),
+        "held presses and reversals take the shorter step in the new direction");
     const double frame = 1000/60.0;
     Check(Motion.At(0,frame/Motion.Travel).progress is > 0 and < .06f, "a move from rest starts with a small step, not a jump");
     Check(Motion.At(0,100.0/Motion.Travel).progress > .55f && Motion.At(0,200.0/Motion.Travel).progress > .85f,
@@ -469,10 +488,12 @@ if (args.Contains("--previews"))
     bool Showing(string id) => app.Draw().SingleOrDefault(l => l.Kind == "video").Value == "https://preview.invalid/" + id;
     await Task.Delay(950);
     Check(Showing(selected), "a slow synopsis does not hold up the trailer");
+    Check(Has("Rotten Tomatoes 82%") && !Shows("IMDb "), "the Home card gets the critics score before the synopsis");
     await app.Key("Right");
     var adjacent = Api.Id(app.Selected);
     await Task.Delay(950);
     Check(adjacent != selected && Showing(adjacent), "a nearby trailer is ready on focus");
+    Check(Has("Letterboxd 3.9/5") && !Shows("Rotten Tomatoes "), "the next card shows only its preferred score");
     await app.Key("Left");
     await Task.Delay(950);
     Check(Showing(selected) && probe.Calls == 1, "returning uses the same batch of preview links");
@@ -490,13 +511,17 @@ if (args.Contains("--motion"))
 {
     var takes = new JArray();
     var walked = Stopwatch.StartNew();
+    var rows = new Motion.RowSlide();
     string last = null;
     void Take(string key)
     {
         var scene = JArray.FromObject(app.Draw().Where(l => l.Kind != "video")).ToString(Newtonsoft.Json.Formatting.None);
         if (key == null && scene == last) return;
         last = scene;
-        takes.Add(new JObject { ["at"] = walked.ElapsedMilliseconds, ["key"] = key, ["stage"] = app.Stage, ["scene"] = JArray.Parse(scene) });
+        long now = walked.ElapsedMilliseconds;
+        var slide = rows.Next(app.HomeRow,now);
+        takes.Add(new JObject { ["at"] = now, ["key"] = key, ["stage"] = app.Stage, ["scene"] = JArray.Parse(scene),
+            ["offset"] = slide.offset, ["span"] = slide.span, ["homeEnd"] = app.HomeEnd });
     }
     // The press, then whatever arrives on its own before the next one (a picture, the dots).
     async Task Step(string key, int rest)
@@ -508,6 +533,14 @@ if (args.Contains("--motion"))
     }
     await Step(null, 1200);
     await Step("Down", 1000);
+    // Crossing rows, reversing while they are moving, and returning to the featured title.
+    await Step("Down", 600);
+    await Step("Down", 100);
+    await Step("Down", 100);
+    await Step("Up", 100);
+    await Step("Up", 500);
+    await Step("Back", 500);
+    await Step("Down", 600);
     var longRow = app.Shelves.FindIndex(s => s.Items.Length >= 18);
     Check(longRow >= 0, "the measured row has room for the entire hold");
     for (int i = 0; i < longRow; i++) await Step("Down", 500);
@@ -577,8 +610,7 @@ Snapshot("discover");
 var about = app.Draw().Single(l => l.Kind == "para");
 Check(about.Size == T.Body && about.H == T.Body*3, "a row's description has room for two whole lines");
 
-// ---- Nothing appears or disappears in one frame. What a press sends away, and what it brings in, is in the scene
-// on both sides of the press (unseen or off the screen on one of them), so the TV slides and fades it.
+// ---- Adjacent pictures stay in the scene on both sides of the press, ready to show without a reload.
 bool Lit(Layer l) => l.Alpha > 0 && l.X < 1920 && l.X + l.W > 0 && l.Y < 1080 && l.Y + l.H > 0;
 List<string> Keyed(bool lit, bool cards)
 {
@@ -604,8 +636,8 @@ async Task Glides(string key, bool cards, string name)
 }
 await Glides("Right", true, "Right along a row: every card and the wide picture slide, none is dropped or appears");
 await Glides("Left", true, "Left along a row: the same, the other way");
-await Glides("Down", false, "Down a row: the wide picture leaves upwards and the next one was waiting below");
-await Glides("Up", false, "Up a row: the wide picture comes back from above");
+await Glides("Down", false, "Down a row keeps the previous and next wide pictures ready");
+await Glides("Up", false, "Up a row reuses the previous wide picture");
 Check(chosen == Api.Id(app.Selected) && app.Current.Column == 2, "and the row is where it was");
 var clock = Stopwatch.StartNew();
 for (int i = 0; i < 200; i++)
@@ -620,8 +652,8 @@ Check(perInput < 4, "a press and its layout cost under 4 ms on the host");
 // ---- The menu follows the remote
 await Press("Back", "Back", "Back");
 Check(app.Featured, "Back returns to the featured title");
-await Glides("Down", false, "Down from the featured title: its picture leaves upwards and the first row's was waiting");
-await Glides("Up", false, "Up to the featured title: its picture comes back from above");
+await Glides("Down", false, "Down from the featured title reuses the first row's picture");
+await Glides("Up", false, "Up to the featured title reuses its picture");
 Check(app.Featured, "and the featured title is under the remote again");
 Begin();
 await Press("Up", "Right");
@@ -1055,6 +1087,12 @@ sealed class PreviewProbe : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var uri = request.RequestUri;
+        if (uri.AbsolutePath.EndsWith("/title"))
+        {
+            var scores = new JObject { ["tomatoes"] = 82, ["imdb"] = 7.1 };
+            if (uri.Query.Contains("tt999999991")) scores["letterboxd"] = 3.9;
+            return new HttpResponseMessage { Content = new StringContent(new JObject { ["ratings"] = scores }.ToString()) };
+        }
         if (uri.AbsolutePath.EndsWith("/trailers"))
         {
             Calls++;

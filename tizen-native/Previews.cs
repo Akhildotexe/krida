@@ -176,35 +176,39 @@ sealed partial class App
             else await Task.Delay(160, ct);
             var id = Api.Id(item);
             var trailer = ShowClip(id, ct);
-            if (!metadata.ContainsKey(id))
+            if (!metadata.TryGetValue(id,out var info)) info = new JObject();
+            // Either lookup can finish first. A cached score alone still needs a synopsis on the next visit.
+            if (Page != Screen.Profiles && id.StartsWith("tt") && info["facts"] == null)
+                _ = Ratings(item, info, ct);
+            if (info.Count == 0 || (info.Count == 1 && info["facts"] != null))
             {
-                var info = new JObject();
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(4000);
                     var meta = await api.Meta(item, timeout.Token);
+                    ct.ThrowIfCancellationRequested();
                     foreach (string k in new[] { "description","genres","year","runtime","imdbRating","cast","director","logo","background","country" })
                         if (meta?[k] != null) info[k] = meta[k];
+                    if (info.Count > 0) KeepDetails(id,info);
                 }
                 catch (Exception) { }
                 ct.ThrowIfCancellationRequested();
-                if (info.Count > 0)
-                {
-                    if (metadata.Count >= 400) metadata.Remove(metadata.Keys.First());
-                    metadata[id] = info;
-                    titlesDirty = true;
-                    Redraw();
-                }
             }
-            if (Page != Screen.Profiles && id.StartsWith("tt") && metadata.TryGetValue(id, out var saved) && saved["facts"] == null)
-                _ = Ratings(item, saved, ct);
             await trailer;
             if (ct.IsCancellationRequested || Page != Screen.Profiles) return;
             await Task.Delay(clip == null ? 4500 : 45000, ct);
             EndPreview();
         }
         catch (OperationCanceledException) { }
+    }
+
+    void KeepDetails(string id, JObject info)
+    {
+        if (metadata.Count >= 400 && !metadata.ContainsKey(id)) metadata.Remove(metadata.Keys.First());
+        metadata[id] = info;
+        titlesDirty = true;
+        Redraw();
     }
 
     async Task Ratings(JToken item, JObject info, CancellationToken ct)
@@ -214,8 +218,7 @@ sealed partial class App
             var data = await api.Data($"title?id={Api.Id(item)}&type={item["type"]}", ct);
             if (ct.IsCancellationRequested) return;
             info["facts"] = data;
-            titlesDirty = true;
-            Redraw();
+            KeepDetails(Api.Id(item),info);
         }
         catch (Exception) { }
     }

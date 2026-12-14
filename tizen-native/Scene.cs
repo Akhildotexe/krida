@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 
@@ -82,13 +83,15 @@ sealed partial class App
         Text(name,left+inset,y+(h-size*3/2)/2,w-(left-x)-inset,size,1,true,"label",focus);
         return w;
     }
-    void Badge(string text, int x, int y, bool right = false)
+    int Badge(string text, int x, int y, bool right = false)
     {
+        if (text == null) return x;
         int w = Wide(text,T.Small) + 28;
         if (right) x -= w;
         Box(x,y,w,40,.78f,false,8);
         Box(x,y,w,40,.1f,true,8);
         Text(text,x,y+4,w,T.Small,1,true,"center");
+        return right ? x-10 : x+w+10;
     }
     static string Stamp(double seconds)
     {
@@ -123,7 +126,6 @@ sealed partial class App
         if (runtime == null || !int.TryParse(runtime.Split(' ')[0], out int mins) || mins < 60) return runtime;
         return mins/60 + "h" + (mins%60 > 0 ? " " + mins%60 + "m" : "");
     }
-    JObject Ratings(JToken item) => (Info(item,"facts") as JObject)?["ratings"] as JObject ?? item["ratings"] as JObject;
     string Facts(JToken item)
     {
         var facts = Info(item,"facts") as JObject;
@@ -132,23 +134,26 @@ sealed partial class App
             (string)ArrayOf(Info(item,"genres")).FirstOrDefault(), year?.TrimEnd('-','–'),
             Runtime((string)Info(item,"runtime")), (string)(facts?["certification"] ?? item["certification"]));
     }
-    // The scores people know a title by, as small plates. Returns where the next plate would go.
-    int Scores(JToken item, int x, int y, bool right = false)
+    // Home can have a Letterboxd score before the title lookup finishes. Prefer the source
+    // across both replies, even if the later reply has only IMDb.
+    public string PublicScore(JToken item)
     {
-        var ratings = Ratings(item);
-        string imdb = (string)(ratings?["imdb"] ?? Info(item,"imdbRating"));
-        var rt = ratings?["tomatoes"];
-        var plates = new List<string>();
-        if (!string.IsNullOrEmpty(imdb)) plates.Add("IMDb " + imdb);
-        if (rt?.Type == JTokenType.Integer) plates.Add("RT " + rt + "%");
-        if (right) plates.Reverse();
-        foreach (var plate in plates)
-        {
-            int w = Wide(plate,T.Small) + 28;
-            Badge(plate,x,y,right);
-            x += right ? -(w+10) : w+10;
-        }
-        return x;
+        var facts = (Info(item,"facts") as JObject)?["ratings"] as JObject;
+        var ratings = item["ratings"] as JObject;
+        var scores = item["scores"] as JObject;
+        var culture = CultureInfo.InvariantCulture;
+        decimal? Read(JToken value, int max) =>
+            value is JValue && decimal.TryParse(((string)value)?.Replace(',','.'),NumberStyles.AllowDecimalPoint,culture,out var n)
+                && n > 0 && n <= max ? n : (decimal?)null;
+        decimal? From(string key, int max) =>
+            Read(facts?[key],max) ?? Read(ratings?[key],max) ?? Read(scores?[key],max);
+
+        if (From("letterboxd",5) is decimal stars) return "Letterboxd " + stars.ToString("0.0",culture) + "/5";
+        if (From("tomatoes",100) is decimal critics) return "Rotten Tomatoes " + critics.ToString("0",culture) + "%";
+        // Only catalog titles have a public rating here. Library entries can carry the viewer's own rating.
+        var catalog = ((string)item["id"])?.StartsWith("tt") == true && item["imdbId"] == null && (string)item["ratingSource"] != "tmdb";
+        var imdb = From("imdb",10) ?? Read(Info(item,"imdbRating"),10) ?? (catalog ? Read(item["rating"],10) : null);
+        return imdb.HasValue ? "IMDb " + imdb.Value.ToString("0.0",culture) + "/10" : null;
     }
     // A title's logo, as large as fits the box and resting on its bottom edge: flush left, or centred.
     // The layer is the logo's own shape, so it sits exactly where the words beside it start.

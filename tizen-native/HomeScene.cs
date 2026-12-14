@@ -222,8 +222,7 @@ sealed partial class App
         }
     }
 
-    // The hero: Home's featured title. Off the page it stays in the scene, unseen above the first row, so going
-    // down slides it away and coming back slides it in without loading it again.
+    // Keep the featured picture ready above the first row for the return trip.
     void HeroArt(int dy, bool seen)
     {
         const int x = T.Edge, y = 129, w = 1728, h = 702;
@@ -233,9 +232,7 @@ sealed partial class App
         Shade("bottom",x,y+h/2,w,h/2,.92f,T.Panel);
     }
 
-    // A title's wide card: its backdrop and logo. The cards a press would bring in (the titles either side, the
-    // row above, the row below) are in the scene too, unseen and one step off, so a press slides and fades one
-    // card out as the next comes in and nothing appears or disappears in a single frame.
+    // Keep the neighbouring backdrops and logos ready so a press can reveal them immediately.
     void WideCard(Shelf shelf, int row, int step, int dx, int dy, bool seen)
     {
         int i = shelf.Column+step;
@@ -248,17 +245,21 @@ sealed partial class App
         Logo(item,x+30+dx,y+h-152+dy,340,118,36,"widelogo:" + row + ":" + id,alpha:seen ? 1 : 0);
     }
 
+    // Only the row content moves. The header and any notification stay anchored.
+    public int? HomeRow => Stage == "home" ? (featured ? -1 : Row) : (int?)null;
+    public int HomeEnd { get; private set; }
+
     void DrawHome()
     {
         DrawRows();
+        HomeEnd = layers.Count;
         Prefetch();
-        // The menu is drawn last, so a row sliding away passes under it.
         Header();
     }
 
     void DrawRows()
     {
-        // How far a row travels between waiting below and being in use.
+        // Park the adjacent wide pictures outside the active row.
         const int rise = 734;
         if (featured)
         {
@@ -284,7 +285,7 @@ sealed partial class App
                 Text((string)(Info(hero,"description") ?? hero["overview"]),160,y+506,900,T.Body,.84f,align:"para",lines:2);
                 int next = 160 + Button("Play",160,y+604,66,!top && heroAction == 0,"Play","heroplay",30,shade:T.Raised) + 16;
                 Button("More info",next,y+604,66,!top && heroAction == 1,"Info","heroinfo",30,shade:T.Raised);
-                Scores(hero,T.Edge+1728-36,y+702-76,true);
+                Badge(PublicScore(hero),T.Edge+1728-36,y+702-76,true);
             }
             Peek(0,859);
             return;
@@ -322,7 +323,7 @@ sealed partial class App
         if (Row+1 < Shelves.Count) WideCard(Shelves[Row+1],Row+1,0,0,rise,false);
         WideCard(Current,Row,0,0,0,true);
         if (watching) Progress(item,cx+30,cy+ch-22,cw-60);
-        else Scores(item,cx+cw-24,cy+ch-64,true);
+        else Badge(PublicScore(item),cx+cw-24,cy+ch-64,true);
         // Right of it: three more titles, and a fourth waiting off the screen to slide in.
         for (int i = 1; i <= 4 && col+i < Current.Items.Length; i++)
             Poster(Current.Items[col+i],978+(i-1)*pitch,cy,pw,ch,Card(col+i),watching);

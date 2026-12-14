@@ -60,10 +60,11 @@ sealed partial class App
             y -= 22;
         }
         int? mine = Score(title);
-        if (mine != null || Ratings(title) != null || Info(title,"imdbRating") != null)
+        var score = PublicScore(title);
+        if (mine != null || score != null)
         {
             y -= 40;
-            int x = Scores(title,T.Edge,y);
+            int x = Badge(score,T.Edge,y);
             if (mine != null) Badge("You " + mine + "/10",x,y);
             y -= 18;
         }
