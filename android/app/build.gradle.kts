@@ -28,8 +28,8 @@ android {
         applicationId = "tv.krida.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
         kridaVersionCode?.let { versionCode = it }
         kridaVersionName?.let { versionName = it }
         buildConfigField("String", "START_URL", "\"$kridaUrl\"")

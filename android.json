@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.8",
-  "notes": "Phone and desktop updates now come from Krida Releases. For Samsung TV, use the native app.",
-  "url": "https://github.com/kausthubh-coder/krida/releases/download/android-v1.8.0/Krida-1.8.apk",
-  "sha256": "27c4aea720bd2331b4eab0d4364b1802fca8aab76d16f3d0c56081831e262592"
+  "versionCode": 10,
+  "versionName": "1.9",
+  "notes": "Control your Samsung TV and move playback between your phone and TV.",
+  "url": "https://github.com/kausthubh-coder/krida/releases/download/android-v1.9.0/Krida-1.9.apk",
+  "sha256": "ce59cb459f3f48df3dd21c6d3805322904a6e5258c80c7165c29685e6317c7dc"
 }
