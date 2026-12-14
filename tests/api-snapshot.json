@@ -1170,6 +1170,10 @@
       }
     }
   },
+  "profiles:beginDeviceLogin": {
+    "kind": "mutation",
+    "args": {}
+  },
   "profiles:beginTvLogin": {
     "kind": "mutation",
     "args": {

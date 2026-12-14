@@ -633,11 +633,12 @@ sealed partial class App
             if (key == "Start" && Page != Screen.Video) key = "Play";
             switch (Page)
             {
+                case Screen.SignIn: SignInKey(key); break;
                 case Screen.Profiles:
                     if (key == "Back") Exit();
                     if (key == "Left" || key == "Right" || key == "Up" || key == "Down")
                     {
-                        int count = profiles.Count + (tokens.Count > 0 ? 1 : 0);
+                        int count = profiles.Count + 1;
                         int next = Bound(profile + (key == "Right" || key == "Down" ? 1 : -1), count);
                         if (next != profile) { profile = next; chosen = true; reel = 0; Warm(); }
                     }
@@ -668,7 +669,7 @@ sealed partial class App
         PhoneTick(now);
         if (message != null && now > dismiss) { message = null; Redraw(); }
         if (titlesDirty && now - titlesSaved > 6000) SaveTitles(now);
-        if (Page == Screen.Keyboard && signing && !pin && !busy && !suspended) await PollPairing(now);
+        if (PairingScreen && !busy && !suspended) await PollPairing(now);
         // Anything showing loading dots steps with the clock.
         if (waiting || busy || opening != null || sourcesLoading || titleLoading && Page != Screen.Video || search != null ||
             (Page == Screen.Browse && !home.Loaded)) Redraw();

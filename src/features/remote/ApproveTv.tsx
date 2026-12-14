@@ -42,7 +42,7 @@ function Confirmation({ code }: { code: string }) {
   const detail = done ? "Keep Krida open on the other screen while it signs in." :
     expired ? "Get a new code on the other screen and scan it again." :
     !online ? "Reconnect to approve this device." :
-    mismatch ? "Choose the same profile you picked on the other screen." :
+    mismatch ? "Use a personal profile. If you chose one on the other screen, use that same profile here." :
     ready ? "Only approve if the code matches your screen. Anyone on that device can open unlocked profiles and use profile PINs." : "";
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-5 px-6 py-12 text-center">

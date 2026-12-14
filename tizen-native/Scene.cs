@@ -246,6 +246,7 @@ sealed partial class App
         if (opening != null) DrawOpening();
         else switch (Page)
         {
+            case Screen.SignIn: DrawSignIn(); break;
             case Screen.Profiles: DrawProfiles(); break;
             case Screen.Keyboard: if (signing) DrawLogin(); else DrawSearch(); break;
             case Screen.Browse: if (tab == 1) DrawSearch(); else if (tab == 2) DrawLibrary(); else DrawHome(); break;

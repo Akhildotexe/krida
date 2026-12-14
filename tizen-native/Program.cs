@@ -163,7 +163,6 @@ sealed class Program : NUIApplication
         timer = new Tizen.NUI.Timer(350);
         timer.Tick += (sender, args) => { Sweep(clock.ElapsedMilliseconds); _ = app.Tick(); return true; };
         timer.Start();
-        Render();
         await app.Initialize();
     }
 

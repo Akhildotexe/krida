@@ -15,15 +15,18 @@ const [owner, other] = qaProfiles([undefined, undefined]);
 const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await signIn(page, decoded, other);
-  await page.getByRole("button", { name: "Switch profile" }).click();
-  await page.getByRole("button", { name: owner.name, exact: true }).click();
-  const password = page.getByRole("textbox", { name: "Password" });
-  const usePassword = page.getByRole("button", { name: "Use password" });
-  await password.or(usePassword).waitFor();
-  if (await usePassword.isVisible()) await usePassword.click();
-  await password.fill(owner.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  if (process.argv.includes("--device")) await signIn(page, decoded, other);
+  else {
+    await signIn(page, decoded, other);
+    await page.getByRole("button", { name: "Switch profile" }).click();
+    await page.getByRole("button", { name: owner.name, exact: true }).click();
+    const password = page.getByRole("textbox", { name: "Password" });
+    const usePassword = page.getByRole("button", { name: "Use password" });
+    await password.or(usePassword).waitFor();
+    if (await usePassword.isVisible()) await usePassword.click();
+    await password.fill(owner.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
   const approve = page.getByRole("button", { name: "Sign in on TV" });
   await approve.waitFor();
   await page.getByText(url.searchParams.get("code").slice(0,6).toUpperCase(), { exact: true }).waitFor();

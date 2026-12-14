@@ -14,8 +14,29 @@ async function fixture() {
   const signed = await t.mutation(api.profiles.signIn, { profileId, password: "test-password" });
   const request = await t.mutation(api.profiles.beginTvLogin, { profileId });
   if (!signed.ok || !request) throw new Error("Missing test session");
-  return { t, profileId, request, phone: { token: signed.token, code: request.code } };
+  return { t, profileId, request, deviceToken: signed.deviceToken, phone: { token: signed.token, code: request.code } };
 }
+
+test("a new TV learns the account only after a personal phone session approves", async () => {
+  const { t, profileId, phone, deviceToken } = await fixture();
+  const request = await t.mutation(api.profiles.beginDeviceLogin, {});
+  if (!request) throw new Error("Missing device code");
+  const approval = { code: request.code, token: phone.token };
+  expect(await t.mutation(api.profiles.finishTvLogin, request)).toBeNull();
+  expect(await t.query(api.profiles.tvLoginStatus, approval)).toBe("waiting");
+  await t.mutation(internal.profiles.addSharedViewers, {});
+  const guest = (await t.query(api.profiles.list, {})).find(p => p.sharedViewer === "guest")!;
+  const shared = await t.mutation(api.profiles.signIn, { profileId: guest._id, password: "", deviceToken });
+  if (!shared.ok) throw new Error("Missing guest session");
+  const guestApproval = { ...approval, token: shared.token };
+  expect(await t.query(api.profiles.tvLoginStatus, guestApproval)).toBe("mismatch");
+  expect(await t.mutation(api.profiles.approveTvLogin, guestApproval)).toBe(false);
+  expect(await t.mutation(api.profiles.approveTvLogin, approval)).toBe(true);
+  expect(await t.mutation(api.profiles.approveTvLogin, approval)).toBe(false);
+  const result = await t.mutation(api.profiles.finishTvLogin, request);
+  expect(result?.profileId).toBe(profileId);
+  expect(await t.mutation(api.profiles.finishTvLogin, request)).toBeNull();
+});
 
 test("the matching phone approves one independent session, redeemable only by that TV", async () => {
   const { t, request, phone } = await fixture();

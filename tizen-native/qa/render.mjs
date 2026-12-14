@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 
 const root = ".artifacts/native";
-const names = ["profiles","pin","featured","continue","discover","keyboard","search","library","details","series","rate","sources",
+const names = ["login","login-name","login-password","profiles","pin","featured","continue","discover","keyboard","search","library","details","series","rate","sources",
   "episodes","player","tracks","settings","sources-live","paused","credits","seek"];
 // These are drawn over the film, so the film's frame stands behind them here too.
 const overPicture = ["player","tracks","settings","sources-live","paused","credits","seek"];

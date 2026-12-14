@@ -42,6 +42,7 @@ App Launch()
 {
     api = new Api(Local("convexUrl"), Local("url"), Local("siteUrl"));
     var next = new App(api, decoder, root + "/data", root + "/cache") {
+        QrDir = Path.GetFullPath(root),
         ReportError = ex => throw new InvalidOperationException("Remote input", ex),
         Recall = key => prefs.TryGetValue(key, out var value) ? value : null,
         Remember = (key, value) => { if (value == null) prefs.Remove(key); else prefs[key] = value; },
@@ -85,9 +86,9 @@ void Snapshot(string name)
     Check(off.Count == 0, "words fit the screen: " + name);
     Check(!scene.Any(l => Regex.IsMatch(l.Value, @"^\d+ / \d+$")), "no item counter: " + name);
     var snapshot = JArray.FromObject(scene);
-    foreach (var layer in snapshot.Where(l => (string)l["Kind"] == "frame" && name == "pair"))
+    foreach (var layer in snapshot.Where(l => (string)l["Kind"] == "frame" && (name == "pair" || name == "login")))
     {
-        var file = root + "/pair-code.png";
+        var file = root + "/" + name + "-code.png";
         File.Copy((string)layer["Value"], file, true);
         layer["Value"] = file;
     }
@@ -140,13 +141,8 @@ if (args.Contains("--slow"))
     var first = app.Load();
     Snapshot("slow-launch");
     await first;
-    waits.Add(("First launch: the profiles", timer.ElapsedMilliseconds, "the Krida mark and three dots"));
-    var who = session["profiles"][0];
-    var all = (JArray)await api.Call("profiles:list");
-    int me = all.ToList().FindIndex(p => (string)p["name"] == (string)who["name"]);
-    for (int i = 0; i < me; i++) await app.Key("Down");
-    await app.Key("OK");
-    foreach (char c in (string)who["password"]) await app.Key(c.ToString());
+    waits.Add(("First launch: sign in", timer.ElapsedMilliseconds, "name and password are available immediately"));
+    await TypeCredentials();
     // A person takes longer to type a password than Home's public rows take to arrive; the script doesn't.
     await app.CatalogReady;
     timer.Restart();
@@ -154,6 +150,8 @@ if (args.Contains("--slow"))
     await Task.Delay(120);
     Snapshot("slow-signin");
     await signIn;
+    Check(app.Page == Screen.Profiles, "sign-in reaches profiles on a weak connection");
+    await app.Key("OK");
     Check(app.Page == Screen.Browse, "signed in on a weak connection");
     Snapshot("slow-home-empty");
     await Until(() => app.Shelves.Count > 2 && app.Featured && Has("Play"), "Home on a weak connection", 30000);
@@ -221,13 +219,8 @@ if (args.Contains("--scrub"))
     decoder.Pretend = 7200;
     app.Frames = _ => wide;
     await app.Load();
-    var who = session["profiles"][0];
-    var all = (JArray)await api.Call("profiles:list");
-    int me = all.ToList().FindIndex(p => (string)p["name"] == (string)who["name"]);
-    for (int i = 0; i < me; i++) await app.Key("Down");
-    await app.Key("OK");
-    foreach (char c in (string)who["password"]) await app.Key(c.ToString());
-    await app.Key("OK");
+    await TypeCredentials();
+    await Press("OK", "OK");
     await Until(() => app.Page == Screen.Browse && app.Featured && Has("Play"), "Home", 30000);
     await app.Key("OK");
     await Until(() => app.Page == Screen.Video, "the picture", 60000);
@@ -347,51 +340,88 @@ if (args.Contains("--scrub"))
     return;
 }
 
+async Task TypeCredentials()
+{
+    var who = session["profiles"][0];
+    Check(app.Page == Screen.SignIn && Has("Sign in to Krida") && !Shows("Who’s watching?"), "sign in before profiles");
+    await Press("OK");
+    Check(Has("Enter your name"), "manual sign-in starts with a name");
+    foreach (char c in ((string)who["name"]).ToLowerInvariant()) await app.Key(c.ToString());
+    Snapshot("login-name");
+    await Press("OK");
+    Check(Has("Enter your password"), "Next asks for a password");
+    foreach (char c in (string)who["password"]) await app.Key(c.ToString());
+    Check(!Shows((string)who["password"]), "the password stays hidden");
+    Snapshot("login-password");
+}
+
 // ---- First launch: nothing saved on this TV yet.
 await app.Load();
-await app.PicksReady;
-await Task.Delay(600);
 var profiles = (JArray)await api.Call("profiles:list");
 Check(profiles.Count == 4 && profiles.Count(p => p["sharedViewer"] != null) == 2, "four profiles");
-Check(profiles.All(p => app.Draw().Any(l => l.Kind == "center" && l.Value == ((string)p["name"])[..1].ToUpperInvariant())), "profile initials");
+Check(app.Page == Screen.SignIn && profiles.All(p => !Has((string)p["name"])), "no profiles on a new TV");
 Check(!Shows("Sign out of this TV"), "nothing to sign out of on a new TV");
 var user = session["profiles"][0];
 int mine = profiles.ToList().FindIndex(p => (string)p["name"] == (string)user["name"]);
 string myId = (string)profiles[mine]["_id"];
-for (int i = 0; i < mine; i++) await Press("Down");
+var pairing = args.Contains("--pair");
+await app.PairReady;
+var abandoned = app.Draw().Single(l => l.Kind == "frame");
+await Press("OK");
+Check(!File.Exists(abandoned.Value) && Has("Enter your name"), "manual login discards pairing");
+await Press("Back");
+Check(app.Page == Screen.SignIn, "Back from name entry returns to sign-in");
+await app.PairReady;
+Snapshot("login");
+if (pairing)
+{
+    async Task Approve(string option)
+    {
+        var qr = app.Draw().Single(l => l.Kind == "frame");
+        using var phone = Process.Start("node", "tizen-native/qa/phone.mjs" + option);
+        await phone.WaitForExitAsync();
+        Check(phone.ExitCode == 0, "phone approval");
+        for (int i = 0; i < 20 && File.Exists(qr.Value); i++) { await app.Tick(); await Task.Delay(250); }
+        Check(!File.Exists(qr.Value), "QR removed after login");
+    }
+    Snapshot("pair");
+    await Approve(" --device");
+    Check(app.Page == Screen.Profiles && api.Token == null && app.Device != null && !app.SignedIn(myId),
+        "phone login shows profiles without opening Home");
+    string otherName = (string)session["profiles"][1]["name"];
+    Check(Has(otherName) && app.SignedIn((string)profiles.First(p => (string)p["name"] == otherName)["_id"]),
+        "the approving phone's profile is signed in");
+    await Press("Up");
+    Check(Shows("Sign in with your phone or password"), "another personal profile still requires sign-in");
+    await Press("OK");
+    await app.PairReady;
+    Snapshot("pair");
+    await Approve("");
+    Check(app.Page == Screen.Browse && app.SignedIn(myId), "the matching phone opens the chosen profile");
+    await app.CatalogReady;
+    return;
+}
+await Press("OK", "Down", "OK", "Right", "OK", "Left", "Up", "OK");
+Check(Has("Enter your password") && Has("ab"), "remote keys enter the name");
+await Press("Down", "OK", "Up", "OK");
+Check(Has("Check your name and password") && app.Device == null, "unknown names stay signed out");
+await Press("Back");
+Check(Has("Enter your name") && Has("ab"), "Back from password restores the name");
+await Press("Back");
+await TypeCredentials();
+await Press("OK");
+Check(app.Page == Screen.Profiles && api.Token == null && app.Device != null && app.SignedIn(myId),
+    "account login stops at the picker, with the personal sign-in saved");
+await app.PicksReady;
+await Task.Delay(600);
+Check(profiles.All(p => app.Draw().Any(l => l.Kind == "center" && l.Value == ((string)p["name"])[..1].ToUpperInvariant())), "profile initials");
 var big = app.Draw().Single(l => l.Key == "profile" + mine);
 Check(big.W == 172 && app.Draw().Where(l => l.Key?.StartsWith("profile") == true && !l.Key.Contains(":") && l.Key != big.Key).All(l => l.W == 118),
     "the chosen profile is the big one");
 Check(!app.Draw().Any(l => l.Key == "selection" || l.Key == "ring"), "no box travels between profiles");
-Check(Shows("Sign in with your phone or password"), "a profile new to this TV says how to sign in");
 Snapshot("profiles");
-app.QrDir = Path.GetFullPath(root);
-var pairing = args.Contains("--pair");
 await Press("OK");
-Check(app.Page == Screen.Keyboard && app.Keys.Contains("Sign in"), "first visit asks for the account's password or phone");
-if (pairing)
-{
-    await app.PairReady;
-    var abandoned = app.Draw().Single(l => l.Kind == "frame");
-    await Press("Back");
-    Check(!File.Exists(abandoned.Value) && app.Page == Screen.Profiles, "Back discards pairing");
-    await Press("OK");
-    await app.PairReady;
-    var qr = app.Draw().Single(l => l.Kind == "frame");
-    Snapshot("pair");
-    using var phone = Process.Start("node", "tizen-native/qa/phone.mjs");
-    await phone.WaitForExitAsync();
-    Check(phone.ExitCode == 0, "phone approval");
-    for (int i = 0; i < 20 && api.Token == null; i++) { await app.Tick(); await Task.Delay(250); }
-    Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "QR login issues TV session and trust");
-    Check(!File.Exists(qr.Value), "QR removed after login");
-    Check(app.SignedIn(myId), "the phone sign-in stays on this TV");
-    await app.CatalogReady;
-    return;
-}
-foreach (char c in (string)user["password"]) await app.Key(c.ToString());
-await app.Key("OK");
-Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "password sign-in and device trust");
+Check(api.Token != null && app.Device != null && app.Page == Screen.Browse, "choosing a profile opens Home");
 if (args.Contains("--remote"))
 {
     // The browser drives the phone. Only a physical key on this side can approve a guest.
@@ -943,12 +973,12 @@ await Press("Up", "Left", "Left", "OK");
 for (int i = 0; i < 6; i++) await Press("Down");
 await Press("OK");
 Check(!app.SignedIn(myId) && app.Device == null, "Sign out of this TV forgets every sign-in");
-for (int i = 0; i < 6; i++) await Press("Up");
-for (int i = 0; i < mine; i++) await Press("Down");
+Check(app.Page == Screen.SignIn && !Has((string)user["name"]), "sign-out hides the picker");
+await TypeCredentials();
 await Press("OK");
-Check(app.Page == Screen.Keyboard && app.Keys.Contains("Sign in"), "a signed-out TV asks for the password again, even with a PIN set");
-foreach (char c in (string)user["password"]) await app.Key(c.ToString());
-await app.Key("OK");
+Check(app.Page == Screen.Profiles && Shows("Locked with a PIN"), "account login keeps PIN locks");
+await Press("OK");
+foreach (char c in "2345") await Press(c.ToString());
 Check(app.Page == Screen.Browse, "signed back in");
 
 // ---- The seek rules, on their own

@@ -39,7 +39,7 @@ sealed partial class App
             else Text("Couldn’t reach Krida. Press OK to try again.",98,320,1100,T.Body);
             return;
         }
-        int count = profiles.Count + (tokens.Count > 0 ? 1 : 0);
+        int count = profiles.Count + 1;
         int start = Math.Max(0, Math.Min(profile-2,count-5));
         for (int i = start, y = 248; i < Math.Min(start+5,count); i++)
         {
@@ -68,6 +68,17 @@ sealed partial class App
 
     void DrawLogin()
     {
+        if (Device == null)
+        {
+            bool nameStep = loginName == null;
+            Text(nameStep ? "Enter your name" : "Enter your password",456,85,1008,T.Display,1,true,"center");
+            Text(nameStep ? "Use your personal profile name in Krida." : loginName,456,170,1008,T.Body,T.Dim,false,"center");
+            Box(456,246,1008,78,T.Glass,true,T.Card);
+            Text(nameStep ? entry : new string('•',Math.Min(entry.Length,36)),480,257,960,T.Heading,1,true,"center");
+            if (busy) Dots(930,340);
+            DrawKeys(456,388,168,82);
+            return;
+        }
         string name = (string)profiles[profile]["name"];
         if (pin)
         {

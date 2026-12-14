@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Krida;
 
-enum Screen { Profiles, Keyboard, Browse, Title, Episodes, Sources, Video }
+enum Screen { SignIn, Profiles, Keyboard, Browse, Title, Episodes, Sources, Video }
 
 sealed class Shelf
 {
@@ -78,7 +78,7 @@ sealed partial class App
     JArray profiles = new JArray();
     int profile, tab, nav, keyIndex, keyboard, heroAction;
     bool top, signing, pin, busy, rail;
-    string entry = "", message, query = "";
+    string entry = "", message, query = "", loginName;
     long dismiss, lastHome = -2000, entered;
     int presses;
     public string Device;
@@ -114,32 +114,36 @@ sealed partial class App
     public void Note(string what, string detail) => Log("native-perf", what, detail);
     void Fail(Exception ex) { ReportError(ex); Log("native-error", ex.GetType().Name + ": " + ex.Message, ex.StackTrace); }
 
-    /// Opens on the profiles this TV saw last time, then checks them with the server.
+    /// Only a TV with a saved sign-in can show the account's cached picker.
     public async Task Load()
     {
         long started = clock.ElapsedMilliseconds;
-        Page = Screen.Profiles;
         Device = Recall("trusted");
-        bool cached = profiles.Count > 0;
-        if (!cached && disk.Read("profiles") is JArray last && last.Count > 0) { profiles = last; cached = true; }
         if (catalog.Length == 0 && disk.Read("catalog") is JArray rowsSeen) catalog = rowsSeen.ToArray();
         if (metadata.Count == 0 && disk.Read("titles") is JObject known)
             foreach (var p in known.Properties().Where(p => p.Value is JObject)) metadata[p.Name] = (JObject)p.Value;
-        if (cached) Ready();
-        // Home's public rows need no profile, so they're fetched while someone is still choosing one.
         if (!catalogAsked) CatalogReady = LoadCatalog();
+        if (Device == null) { ShowSignIn(); return; }
+        Page = Screen.Profiles;
+        if (profiles.Count == 0 && disk.Read("account-profiles") is JArray last) profiles = last;
+        bool cached = profiles.Count > 0;
+        if (cached) Ready();
+        else { loaded = false; Redraw(); }
+        var device = Device;
         try
         {
-            var all = (JArray)await api.Call("profiles:list");
-            var account = Device == null ? null : await api.Call("profiles:trustedAccount",new { deviceToken = Device }) as JObject;
-            if (Device != null && account == null) SignOutTv();
-            profiles = new JArray(all.Where(p => (bool?)p["temporary"] != true && (account == null
-                ? (bool?)p["managed"] != true : (string)p["account"] == (string)account["name"])));
-            disk.Write("profiles", profiles);
+            // Start both before a cached profile can open and attach its session to later calls.
+            var results = await Task.WhenAll(api.Call("profiles:trustedAccount",new { deviceToken = device }), api.Call("profiles:list"));
+            if (Device != device) return;
+            if (!(results[0] is JObject account)) { SignOutTv(); return; }
+            var all = (JArray)results[1];
+            profiles = new JArray(all.Where(p => (bool?)p["temporary"] != true && (string)p["account"] == (string)account["name"]));
+            disk.Write("account-profiles", profiles);
         }
         catch (Exception)
         {
             // Offline: the profiles from last time still open their saved Home.
+            if (Device != device) return;
             if (!cached) { loaded = true; Redraw(); return; }
         }
         Ready();
@@ -294,7 +298,7 @@ sealed partial class App
     /// Opens a profile on this TV. Nothing here waits for the network: Home draws from what was saved.
     void Enter(string id, string token)
     {
-        StopPairing(false);
+        StopPairing();
         entry = "";
         pin = signing = false;
         api.Token = token;
@@ -345,13 +349,17 @@ sealed partial class App
 
     void SignOutTv()
     {
+        if (activeId != null) Leave();
         if (Device != null) _ = api.Write("profiles:forgetDevice", new { deviceToken = Device });
         foreach (var token in tokens.Values) _ = api.Write("profiles:signOut", new { token });
         foreach (var id in tokens.Keys.ToArray()) Forget(id);
         Remember("trusted", null);
         Remember("profile", null);
         Device = null;
+        disk.Remove("account-profiles");
+        profiles.Clear();
         profile = 0;
+        ShowSignIn();
         Notify("Signed out of this TV");
     }
 
@@ -435,8 +443,8 @@ sealed partial class App
         entry = auth ? "" : query;
         keyboard = keyIndex = 0;
         suggestion = -1;
-        if (auth) StartPairing();
-        else { tab = nav = 1; top = false; if (entry.Length == 0) Suggestions(); }
+        if (!auth) { tab = nav = 1; top = false; if (entry.Length == 0) Suggestions(); }
+        else if (Device != null) StartPairing();
     }
 
     void OpenPin()
@@ -455,7 +463,7 @@ sealed partial class App
             if (pin) return new[] { "1","2","3","4","5","6","7","8","9",(bool?)profiles[profile]["managed"] == true ? "Back" : "Password","0","Delete" };
             var letters = keyboard == 2 ? "!@#$%^&*()_+-=[]{};':\",.<>/?\\|~`" : "abcdefghijklmnopqrstuvwxyz0123456789";
             if (keyboard == 1) letters = letters.ToUpperInvariant();
-            return new[] { "Sign in", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
+            return new[] { Device == null && loginName == null ? "Next" : "Sign in", "Space", "Delete", "Clear", keyboard == 0 ? "ABC" : "abc", "#+=" }
                 .Concat(letters.Select(c => c.ToString())).ToArray();
         }
     }
@@ -467,10 +475,17 @@ sealed partial class App
         var width = pin ? 3 : 6;
         if (key == "Back")
         {
+            if (signing && Device == null)
+            {
+                if (loginName == null) ShowSignIn();
+                else { OpenKeyboard(true); entry = loginName; loginName = null; }
+                return;
+            }
             entry = "";
             StopPairing();
             Page = signing ? Screen.Profiles : Screen.Browse;
             top = !signing;
+            signing = pin = false;
             return;
         }
         if (key == "Left" || key == "Right" || key == "Up" || key == "Down")
@@ -482,9 +497,16 @@ sealed partial class App
             return;
         }
         var value = key == "OK" ? keys[keyIndex] : key;
-        if (value == "Search" || value == "Sign in" || value == "Play")
+        if (value == "Search" || value == "Next" || value == "Sign in" || value == "Play")
         {
             if (pin) { /* The fourth digit submits a PIN. */ }
+            else if (signing && Device == null && loginName == null)
+            {
+                if (entry.Trim().Length == 0) { Notify("Enter your name"); return; }
+                loginName = entry.Trim();
+                OpenKeyboard(true);
+            }
+            else if (signing && Device == null) await Run(SignInByName);
             else if (signing) await Run(Login);
             else await ShowResults();
         }
@@ -538,7 +560,7 @@ sealed partial class App
     async Task ChooseProfile()
     {
         if (profiles.Count == 0) { await Load(); return; }
-        if (profile == profiles.Count) { SignOutTv(); await Load(); return; }
+        if (profile == profiles.Count) { SignOutTv(); return; }
         chosen = true;
         var who = profiles[profile];
         string id = (string)who["_id"];

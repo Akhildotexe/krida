@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using QRCoder;
@@ -14,10 +16,66 @@ sealed partial class App
     int generation;
     bool polling;
     long nextPoll, pairExpires;
+    bool retryCode;
+    bool PairingScreen => Page == Screen.SignIn || (Page == Screen.Keyboard && signing && !pin && Device != null);
+
+    void ShowSignIn()
+    {
+        Page = Screen.SignIn;
+        signing = pin = chosen = false;
+        loginName = null;
+        entry = "";
+        StartPairing();
+        Redraw();
+    }
+
+    void SignInKey(string key)
+    {
+        if (key == "Back") { StopPairing(); Exit(); }
+        else if (key == "OK")
+        {
+            if (retryCode) StartPairing();
+            else { StopPairing(); OpenKeyboard(true); }
+        }
+        else if (pairCode == null && pairMessage != null && PairReady.IsCompleted)
+        {
+            if (key == "Down") retryCode = true;
+            if (key == "Up") retryCode = false;
+        }
+    }
+
+    async Task SignInByName(CancellationToken ct)
+    {
+        if (entry.Length == 0) { Notify("Enter your password"); return; }
+        var all = (JArray)await api.Call("profiles:list",ct:ct);
+        ct.ThrowIfCancellationRequested();
+        var who = all.FirstOrDefault(p => (bool?)p["temporary"] != true && (bool?)p["managed"] != true &&
+            p["sharedViewer"] == null && string.Equals((string)p["name"],loginName,StringComparison.OrdinalIgnoreCase));
+        var id = (string)who?["_id"];
+        var user = id == null ? null : await api.Write("profiles:signIn", new { profileId = id, password = entry, label = "Samsung TV" });
+        ct.ThrowIfCancellationRequested();
+        entry = "";
+        if ((bool?)user?["ok"] != true) { Notify("Check your name and password"); return; }
+        await OpenAccount(id,user);
+    }
+
+    // Remember who signed in, but let the viewer choose who is watching. PINs still apply.
+    async Task OpenAccount(string id, JToken user)
+    {
+        StopPairing(false);
+        Trusted(user);
+        Remember("token-" + id,(string)user["token"]);
+        Remember("profile",id);
+        loginName = null;
+        signing = false;
+        entry = "";
+        await Load();
+    }
 
     void StartPairing()
     {
         StopPairing();
+        retryCode = false;
         if (QrDir == null) return;
         pairMessage = "Getting a code…";
         PairReady = BeginPairing(generation);
@@ -27,7 +85,8 @@ sealed partial class App
     {
         try
         {
-            var response = await api.Write("profiles:beginTvLogin", new { profileId = PickerId });
+            var response = Page == Screen.SignIn ? await api.Write("profiles:beginDeviceLogin") :
+                await api.Write("profiles:beginTvLogin", new { profileId = PickerId });
             if (response == null || response.Type == JTokenType.Null) throw new InvalidOperationException();
             var code = (string)response["code"];
             var proof = (string)response["proof"];
@@ -87,8 +146,13 @@ sealed partial class App
                     return;
                 }
                 if (!(result is JObject user)) { ExpireCode(); return; }
-                Trusted(user);
-                Enter(id,(string)user["token"]);
+                if (Page == Screen.SignIn) await OpenAccount((string)user["profileId"],user);
+                else
+                {
+                    StopPairing(false);
+                    Trusted(user);
+                    Enter(id,(string)user["token"]);
+                }
             });
         }
         catch { /* A transient disconnect must leave manual sign-in available. */ }
@@ -98,8 +162,30 @@ sealed partial class App
     void ExpireCode()
     {
         StopPairing(false);
-        pairMessage = "Reopen this profile for a new code";
+        pairMessage = Page == Screen.SignIn ? "This code expired" : "Reopen this profile for a new code";
         Redraw();
+    }
+
+    void DrawSignIn()
+    {
+        Text("▶ krida",T.Edge,60,400,54,1,true);
+        Text("Sign in to Krida",224,316,920,64,1,true);
+        Text("Scan the QR code with your phone.",226,462,900,T.Heading);
+        Text("Check that the codes match, then approve",226,540,910,T.Title,T.Dim);
+        Text("sign-in on your phone.",226,586,910,T.Title,T.Dim);
+        Button("Use name and password",226,710,80,!retryCode,key:"password",size:T.Title);
+        if (busy) Dots(1400,494);
+        else if (qrPath != null)
+        {
+            Image(qrPath,1176,232,520,520,kind:"frame");
+            Text(pairCode.Substring(0,6).ToUpperInvariant(),1176,788,520,T.Display,1,true,"center");
+        }
+        else if (PairReady.IsCompleted && pairMessage != null)
+        {
+            Text(pairMessage,1080,480,712,T.Title,T.Dim,false,"center");
+            Button("Get a new code",226,806,80,retryCode,key:"retry",size:T.Title);
+        }
+        else Dots(1400,494);
     }
 
     void DrawPairing()

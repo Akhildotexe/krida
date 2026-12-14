@@ -235,22 +235,36 @@ async function tvRequest(ctx: QueryCtx, code: string) {
   return request && request.expiresAt > Date.now() ? request : null;
 }
 
+async function makeLoginCode(ctx: MutationCtx, profileId?: Id<"profiles">, desktop?: boolean) {
+  const now = Date.now();
+  const pending = await ctx.db.query("tvLogins")
+    .withIndex("by_profile", q => q.eq("profileId", profileId).gt("expiresAt", now)).take(8);
+  if (pending.length >= 8) return null;
+  const code = randomHex(20);
+  const proof = randomHex(32);
+  const id = await ctx.db.insert("tvLogins", {
+    profileId, desktop, codeHash: await sha256(code), proofHash: await sha256(proof), expiresAt: now + TV_LOGIN_MS,
+  });
+  await ctx.scheduler.runAfter(TV_LOGIN_MS, internal.profiles.expireTvLogin, { id });
+  return { code, proof };
+}
+
+export const beginDeviceLogin = mutation({
+  args: {},
+  returns: v.union(v.null(), v.object({ code: v.string(), proof: v.string() })),
+  handler: ctx => makeLoginCode(ctx),
+});
+
+function canPair(profile: Doc<"profiles"> | null) {
+  return profile && !profile.sharedViewer && !profile.managed && profile.expiresAt === undefined &&
+    (profile.lockedUntil ?? 0) <= Date.now();
+}
+
 export const beginTvLogin = mutation({
   args: { profileId: v.id("profiles"), desktop: v.optional(v.boolean()) },
   handler: async (ctx, { profileId, desktop }) => {
     const profile = await ctx.db.get(profileId);
-    const now = Date.now();
-    if (!profile || profile.sharedViewer || profile.managed || profile.expiresAt !== undefined || (profile.lockedUntil ?? 0) > now) return null;
-    const pending = await ctx.db.query("tvLogins")
-      .withIndex("by_profile", q => q.eq("profileId", profileId).gt("expiresAt", now)).take(8);
-    if (pending.length >= 8) return null;
-    const code = randomHex(20);
-    const proof = randomHex(32);
-    const id = await ctx.db.insert("tvLogins", {
-      profileId, desktop, codeHash: await sha256(code), proofHash: await sha256(proof), expiresAt: now + TV_LOGIN_MS,
-    });
-    await ctx.scheduler.runAfter(TV_LOGIN_MS, internal.profiles.expireTvLogin, { id });
-    return { code, proof };
+    return canPair(profile) ? makeLoginCode(ctx, profileId, desktop) : null;
   },
 });
 
@@ -266,7 +280,10 @@ export const tvLoginStatus = query({
   handler: async (ctx, { code, token }) => {
     const request = await tvRequest(ctx, code);
     if (!request) return "expired";
-    if (token !== undefined && (await profileFromToken(ctx, token))?._id !== request.profileId) return "mismatch";
+    if (token !== undefined) {
+      const phone = await profileFromToken(ctx, token);
+      if (request.profileId ? phone?._id !== request.profileId : !canPair(phone)) return "mismatch";
+    }
     return request.approvedBy ? "approved" : request.desktop ? "desktop" : "waiting";
   },
 });
@@ -278,8 +295,9 @@ export const approveTvLogin = mutation({
     if (!request || request.approvedBy) return false;
     const hash = await sha256(token);
     const session = await ctx.db.query("sessions").withIndex("by_tokenHash", q => q.eq("tokenHash", hash)).unique();
-    if (!session || session.profileId !== request.profileId) return false;
-    await ctx.db.patch(request._id, { approvedBy: session._id });
+    if (!session || (request.profileId && session.profileId !== request.profileId)) return false;
+    if (!canPair(await ctx.db.get(session.profileId))) return false;
+    await ctx.db.patch(request._id, { approvedBy: session._id, profileId: session.profileId });
     return true;
   },
 });
@@ -290,14 +308,14 @@ export const finishTvLogin = mutation({
     const request = await tvRequest(ctx, code);
     if (!request || proof.length !== 64 || !safeEqual(request.proofHash, await sha256(proof))) return null;
     if (cancel) { await ctx.db.delete(request._id); return null; }
-    if (!request.approvedBy) return null;
+    if (!request.approvedBy || !request.profileId) return null;
     await ctx.db.delete(request._id);
     const session = await ctx.db.get(request.approvedBy);
     const profile = await ctx.db.get(request.profileId);
     const now = Date.now();
-    if (!profile || session?.profileId !== profile._id || profile.sharedViewer ||
-        profile.expiresAt !== undefined || (profile.lockedUntil ?? 0) > now) return null;
-    return await trustDevice(ctx, profile, deviceToken, now, request.desktop ? "Desktop" : "Samsung TV");
+    if (!profile || session?.profileId !== profile._id || !canPair(profile)) return null;
+    const login = await trustDevice(ctx, profile, deviceToken, now, request.desktop ? "Desktop" : "Samsung TV");
+    return { ...login, profileId: profile._id };
   },
 });
 

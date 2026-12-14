@@ -419,7 +419,8 @@ export default defineSchema({
 
   tvLogins: defineTable({
     desktop: v.optional(v.boolean()),
-    profileId: v.id("profiles"),
+    // On a new TV the phone supplies the profile when it approves the request.
+    profileId: v.optional(v.id("profiles")),
     codeHash: v.string(),
     proofHash: v.string(),
     expiresAt: v.number(),

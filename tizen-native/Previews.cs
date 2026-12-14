@@ -107,7 +107,7 @@ sealed partial class App
     {
         suspended = false;
         ConnectPhone();
-        if (Page == Screen.Keyboard && signing) StartPairing();
+        if (PairingScreen) StartPairing();
         Redraw();
     }
     public void EndPreview()
