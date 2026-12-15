@@ -243,9 +243,11 @@ extension XCUIElementSnapshot {
     // card separately can mix frames from before and after the same swipe.
     private func centeredFeature(in app: XCUIApplication) -> String? {
         guard let screen = try? app.snapshot() else { return nil }
-        return screen.firstButton {
-            $0.identifier.hasPrefix("Feature.")
-                && abs($0.frame.midX - screen.frame.midX) < screen.frame.width * 0.04
+        // A docked iPad sidebar shifts the carousel away from the screen's
+        // midpoint. Check the amount of the page in view instead.
+        return screen.firstButton { card in
+            card.identifier.hasPrefix("Feature.") && !card.frame.isEmpty
+                && card.frame.intersection(screen.frame).width >= card.frame.width * 0.96
         }?.identifier
     }
 
@@ -355,7 +357,8 @@ extension XCUIElementSnapshot {
         XCTAssertTrue(next.isEnabled)
         // Scrolling down collapses the system tab bar to the current tab.
         // Scroll back toward the header to reveal the other tabs.
-        let party = app.buttons["Party"].firstMatch
+        // An iPad can expose Party as a sidebar row rather than a tab button.
+        let party = app.descendants(matching: .any)["Party"].firstMatch
         if !party.isHittable {
             let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
             top.press(
